@@ -21,6 +21,8 @@ static inline constexpr auto screenHeight = 160;
 static inline constexpr auto dispControl  = reg::read_write_overlay<vram::disp_control, 0x04000000>{};
 static inline constexpr auto dispStat     = reg::read_write_overlay<vram::disp_status, 0x04000004>{};
 
+static inline constexpr auto vcount = reg::read_only<uint16_t, 0x0400006>{};
+
 static inline constexpr auto bg2Control = reg::read_write_overlay<vram::bg_control, uint16_t, 0x0400000c>{};
 
 static inline constexpr auto bg2aff = vram::memmap<vram::affine::param, 0x04000020>{};

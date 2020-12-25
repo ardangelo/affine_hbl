@@ -329,7 +329,7 @@ viewangle_for(coord_fp a_y, coord_fp a_z, angle_fp theta, coord_fp y, coord_fp z
 struct Range
 {
 	h_fp top, bottom;
-	bool operator==(Range const& rhs) const
+	constexpr bool operator==(Range const& rhs) const
 	{
 		return (top == rhs.top) && (bottom == rhs.bottom);
 	}
@@ -337,8 +337,8 @@ struct Range
 
 struct Drawseg
 {
-	scale_fp lam_1;
-	dscale_fp dlam_dh;
+	scale_fp scale_1;
+	dscale_fp dscale_dh;
 	Linedef const* linedef;
 };
 
@@ -411,7 +411,7 @@ public: // interface
 			return std::make_tuple(normal_angle, normal_dist);
 		}(a_y, a_z, linedef);
 
-		auto const lambda_h = [](angle_fp normal_angle, coord_fp normal_dist, angle_fp theta, int h) {
+		auto const scale_h = [](angle_fp normal_angle, coord_fp normal_dist, angle_fp theta, int h) {
 			auto const y = (screen_fp)(h - 80);
 			auto const skew = normal_angle - (theta + ytoviewangle(y));
 			auto const dist = abs(normal_dist * safe_div_cos(skew));
@@ -421,12 +421,12 @@ public: // interface
 				: std::numeric_limits<scale_fp>::max();
 		};
 
-		auto const lam_1 = lambda_h(normal_angle, normal_dist, theta, h_1);
-		auto const lam_2 = lambda_h(normal_angle, normal_dist, theta, h_2);
+		auto const scale_1 = scale_h(normal_angle, normal_dist, theta, h_1);
+		auto const scale_2 = scale_h(normal_angle, normal_dist, theta, h_2);
 
 		return Drawseg
-			{ .lam_1   = lam_1
-			, .dlam_dh = (lam_2 - lam_1) / (h_2 - h_1)
+			{ .scale_1   = scale_1
+			, .dscale_dh = (scale_2 - scale_1) / (h_2 - h_1)
 			, .linedef = linedef
 		};
 	}

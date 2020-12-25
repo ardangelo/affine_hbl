@@ -138,20 +138,22 @@ public: // interface
 			auto const [bg_r, bg_b, bg_g] = std::make_tuple(0x3f, 0x3f, 0x3f);
 
 			for (auto i = h_1; i <= h_2; i++) {
-				auto const lambda = drawsegPtr->dlam_dh * (i - h_1) + drawsegPtr->lam_1;
-				auto const line_width = (int)(bsp::m7::D * lambda);
+				auto const scale = drawsegPtr->dscale_dh * (i - h_1) + drawsegPtr->scale_1;
+				auto const line_width = (int)(bsp::m7::D * scale);
 
 				auto const [r, g, b] = rgb15(linedefPtr->front->color);
 
 				auto const z_1 = 100 - (line_width / 2);
-				auto const z_2 = 100 + (line_width / 2);
-				plotLine(i, z_1, i, z_2,
-					std::min(0xff, (int)(8 * r * lambda)),
-					std::min(0xff, (int)(8 * g * lambda)),
-					std::min(0xff, (int)(8 * b * lambda)));
+				auto const z_2 = 100 + (line_width / 2) + 1;
 
-				plotLine(i, 0, i, z_1 - 1, bg_r, bg_b, bg_g);
-				plotLine(i, z_2 + 1, i, 200, bg_r, bg_b, bg_g);
+				auto const row = 160 - (i + 1);
+				plotLine(row, z_1, row, z_2,
+					std::min(0xff, (int)(8 * r * scale)),
+					std::min(0xff, (int)(8 * g * scale)),
+					std::min(0xff, (int)(8 * b * scale)));
+
+				plotLine(row, 0, row, z_1 - 1, bg_r, bg_b, bg_g);
+				plotLine(row, z_2 + 1, row, 200, bg_r, bg_b, bg_g);
 			}
 		}
 	}

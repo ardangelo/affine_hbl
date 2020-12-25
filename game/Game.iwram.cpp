@@ -1,19 +1,10 @@
 #include "Game.hpp"
 
-static constexpr auto stopDmaControl = vram::dma_control{};
-static constexpr auto affineHblankDmaControl = vram::dma_control
-	{ .count = 4
-	, .destAdjust    = vram::dma_control::Adjust::Reload
-	, .sourceAdjust  = vram::dma_control::Adjust::Increment
-	, .repeatAtBlank = true
-	, .chunkSize     = vram::dma_control::ChunkSize::Bits32
-	, .timing        = vram::dma_control::Timing::Hblank
-	, .irqNotify     = false
-	, .enabled       = true
-};
-
 static constexpr auto vblankEnabledMask = vram::interrupt_mask
 	{ .vblank = 1
+};
+static constexpr auto hblankEnabledMask = vram::interrupt_mask
+	{ .hblank = 1
 };
 static constexpr auto interruptsEnabled = vram::interrupt_master
 	{ .enabled = 1
@@ -34,13 +25,15 @@ void isr()
 	if (auto const vblankMask = sys::irqsRaised & vblankEnabledMask) {
 		vblankCount++;
 
-		sys::dma3Control = stopDmaControl;
-		sys::dma3Source  = (const void*)&affineParams[1];
-		sys::dma3Dest    = (void*)sys::bg2aff.begin();
-		sys::dma3Control = affineHblankDmaControl;
-
 		sys::irqsRaised     = vblankMask;
 		sys::biosIrqsRaised = vblankMask;
+
+	} else if (auto const hblankMask = sys::irqsRaised & hblankEnabledMask) {
+		sys::bg2aff = affineParams[sys::vcount];
+		sys::win0Horz = win0Horzs[sys::vcount];
+
+		sys::irqsRaised     = hblankMask;
+		sys::biosIrqsRaised = hblankMask;
 	}
 }
 
@@ -48,7 +41,10 @@ IWRAM_CODE
 void install()
 {
 	sys::irqServiceRoutine = isr;
-	sys::irqsEnabled = vblankEnabledMask;
+	sys::irqsEnabled = vram::interrupt_mask
+		{ .vblank = 1
+		, .hblank = 1
+	};
 	sys::irqsEnabledFlag = interruptsEnabled;
 }
 
@@ -96,23 +92,23 @@ void Game::Render()
 			);
 	}
 
-	for (int i = 0; i < sys::screenHeight; i++) {
-		m_affineParams[i].P[0] = 1 << 8;
-		m_affineParams[i].P[1] = 0;
-		m_affineParams[i].P[2] = 0;
-		m_affineParams[i].P[3] = 1 << 8;
-
-		m_affineParams[i].dx[0] = 0;
-		m_affineParams[i].dx[1] = i << 8;
-	}
-
 	for (auto&& drawrange : renderer) {
 		auto const [h_1, h_2] = drawrange.range;
 		auto const drawsegPtr = drawrange.drawseg;
 
 		for (auto i = h_1; i <= h_2; i++) {
-			auto const lambda = drawsegPtr->dlam_dh * (i - h_1) + drawsegPtr->lam_1;
-			auto const line_width = (int)(bsp::m7::D * lambda);
+			auto const scale = drawsegPtr->dscale_dh * (i - h_1) + drawsegPtr->scale_1;
+			auto const line_width = (int)(bsp::m7::D * scale);
+
+			fprintf(stderr, "h %3d scale %.04f width %d\n", i, scale, line_width);
+
+			m_affineParams[i].P[0] = 1 << 7;
+			m_affineParams[i].P[1] = 0;
+			m_affineParams[i].P[2] = 0;
+			m_affineParams[i].P[3] = 1 << 7;
+
+			m_affineParams[i].dx[0] = 0;
+			m_affineParams[i].dx[1] = i << 7;
 
 			m_win0Horzs[i].left  = 100 - (line_width / 2);
 			m_win0Horzs[i].right = 100 + (line_width / 2) + 1;

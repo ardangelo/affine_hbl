@@ -54,6 +54,8 @@ public: // static members
 	static inline auto dispControl = vram::disp_control{};
 	static inline auto dispStat = vram::disp_status{};
 
+	static inline auto vcount = uint16_t{};
+
 	static inline auto bg2Control = vram::bg_control{};
 
 	static inline auto  bg2aff = vram::affine::param::storage{};
@@ -261,6 +263,7 @@ void PC<DrawImpl>::runRender()
 template <typename DrawImpl>
 void PC<DrawImpl>::runHblank()
 {
+	// TODO: should hblank DMA run before or after user interrupt?
 	static constexpr auto hblankEnabledDmaMask = vram::dma_control
 		{ .timing = vram::dma_control::Timing::Hblank
 		, .enabled = true
@@ -274,12 +277,24 @@ void PC<DrawImpl>::runHblank()
 	if (dma3.control.Get().repeatAtBlank == false) {
 		dma3.control.Get().enabled = false;
 	}
+
+	constexpr auto hblankInterruptMask = vram::interrupt_mask{ .hblank = 1 };
+	if (irqsEnabledFlag) {
+		if (irqsEnabled & hblankInterruptMask) {
+			irqsRaised->hblank = 1;
+			irqServiceRoutine();
+			biosIrqsRaised->hblank = 0;
+			irqsRaised->hblank = 0;
+		}
+	}
+
+	vcount++;
 }
 
 template <typename DrawImpl>
 void PC<DrawImpl>::runVblank()
 {
-	constexpr auto vblankInterruptMask = vram::interrupt_mask{ .vblank = 1 };
+	static constexpr auto vblankInterruptMask = vram::interrupt_mask{ .vblank = 1 };
 	if (irqsEnabledFlag) {
 		if (irqsEnabled & vblankInterruptMask) {
 			irqsRaised->vblank = 1;
@@ -288,6 +303,8 @@ void PC<DrawImpl>::runVblank()
 			irqsRaised->vblank = 0;
 		}
 	}
+
+	vcount = 0;
 
 	runRender();
 }
