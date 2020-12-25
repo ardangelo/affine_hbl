@@ -129,61 +129,29 @@ public: // interface
 			assert(drawrange.drawseg != nullptr);
 			fprintf(stderr, "(%d, %d)\n", drawrange.range.top, drawrange.range.bottom);
 
+			auto const [h_1, h_2] = drawrange.range;
 			auto const drawsegPtr = drawrange.drawseg;
 			auto const linedefPtr = drawsegPtr->linedef;
 
 			plotLine(linedefPtr->v1.y, linedefPtr->v1.z, linedefPtr->v2.y, linedefPtr->v2.z, 0xff, 0xff, 0xff);
 
-			{ using namespace bsp;
-				auto const [h_1, h_2] = drawrange.range;
-				auto const linedef = drawrange.drawseg->linedef;
+			auto const [bg_r, bg_b, bg_g] = std::make_tuple(0x3f, 0x3f, 0x3f);
 
-				auto const normal_angle = recenter(linedef->slope + pi / 2);
+			for (auto i = h_1; i <= h_2; i++) {
+				auto const lambda = drawsegPtr->dlam_dh * (i - h_1) + drawsegPtr->lam_1;
+				auto const line_width = (int)(bsp::m7::D * lambda);
 
-				auto const v1_cam_world_angle = recenter(safe_atan2(linedef->v1.y - a_y, linedef->v1.z - a_z));
+				auto const [r, g, b] = rgb15(linedefPtr->front->color);
 
-				auto const linedef_v1_world_angle = v1_cam_world_angle - linedef->slope;
+				auto const z_1 = 100 - (line_width / 2);
+				auto const z_2 = 100 + (line_width / 2);
+				plotLine(i, z_1, i, z_2,
+					std::min(0xff, (int)(8 * r * lambda)),
+					std::min(0xff, (int)(8 * g * lambda)),
+					std::min(0xff, (int)(8 * b * lambda)));
 
-				auto const v1_cam_dist = point_distance(linedef->v1.y - a_y, linedef->v1.z - a_z);
-
-				auto const normal_dist = abs(coord_fp{bsp::sin(linedef_v1_world_angle) * v1_cam_dist});
-
-				plotPolar(a_y, a_z, normal_dist, normal_angle, 0xff, 0xff, 0x00);
-
-				auto const skew_1 = normal_angle - (theta + ytoviewangle(h_1 - 80));
-				auto const dist_1 = (skew_1 != (pi / 2))
-					? normal_dist / abs(bsp::cos(skew_1))
-					: 100;
-
-				auto const skew_2 = normal_angle - (theta + ytoviewangle(h_2 - 80));
-				auto const dist_2 = (skew_2 != (pi / 2))
-					? normal_dist / abs(bsp::cos(skew_2))
-					: 100;
-
-				auto const y_dist = [](screen_fp y) {
-					return (coord_fp)::sqrt(m7::D * m7::D + y * y);
-				};
-				auto const lambda_1 = (dist_1 > 0)
-					? y_dist(h_1 - 80) / dist_1
-					: std::numeric_limits<scale_fp>::max();
-				auto const lambda_2 = (dist_2 > 0)
-					? y_dist(h_2 - 80) / dist_2
-					: std::numeric_limits<scale_fp>::max();
-				auto const dlambda_dh = (lambda_2 - lambda_1) / (h_2 - h_1);
-
-				for (auto i = h_1; i < h_2; i++) {
-					auto const lambda = dlambda_dh * (i - h_1) + lambda_1;
-					auto const line_width = (int)(m7::D * lambda);
-
-					auto const [r, g, b] = rgb15(linedef->front->color);
-
-					auto const z_1 = 100 - (line_width / 2);
-					auto const z_2 = 100 + (line_width / 2);
-					plotLine(i, z_1, i, z_2,
-						std::min(0xff, (int)(8 * r * lambda)),
-						std::min(0xff, (int)(8 * g * lambda)),
-						std::min(0xff, (int)(8 * b * lambda)));
-				}
+				plotLine(i, 0, i, z_1 - 1, bg_r, bg_b, bg_g);
+				plotLine(i, z_2 + 1, i, 200, bg_r, bg_b, bg_g);
 			}
 		}
 	}

@@ -44,6 +44,53 @@ struct memmap {
 	}
 };
 
+struct disp_control : public overlay<disp_control, uint16_t> {
+	enum VideoMode : uint16_t
+		{ Reg4     = 0 // Reg: 0 1 2 3, Aff:
+		, Reg2Aff1 = 1 // Reg: 0 1      Aff: 2
+		, Aff2     = 2 // Reg:          Aff: 2 3
+		, Bits16NoPageFlip = 3
+		, Bits8PageFlip    = 4
+		, Bits16PageFlip   = 5
+	};
+	uint16_t mode : 3;
+
+	uint16_t isGbc : 1;
+	uint16_t pageSelect : 1;
+
+	uint16_t oamInHbl : 1;
+	uint16_t oamOneDim : 1;
+
+	uint16_t screenBlank : 1;
+
+	uint16_t bg0Enabled : 1;
+	uint16_t bg1Enabled : 1;
+	uint16_t bg2Enabled : 1;
+	uint16_t bg3Enabled : 1;
+	uint16_t objEnabled : 1;
+
+	uint16_t win0Enabled : 1;
+	uint16_t win1Enabled : 1;
+	uint16_t winObjEnabled : 1;
+} __attribute__((packed));
+static_assert(sizeof(disp_control) == sizeof(uint16_t));
+
+struct disp_status : public overlay<disp_status, uint16_t> {
+	uint16_t vblankFlag : 1;
+	uint16_t hblankFlag : 1;
+	uint16_t vcountFlag : 1;
+
+	uint16_t vblankIrqEnabled : 1;
+	uint16_t hblankIrqEnabled : 1;
+	uint16_t vcountIrqEnabled : 1;
+
+	uint16_t _ : 2;
+
+	uint16_t vcountIrqAt : 8;
+
+} __attribute__((packed));
+static_assert(sizeof(disp_status) == sizeof(uint16_t));
+
 struct bg_control : public overlay<bg_control, uint16_t> {
 	uint16_t priority : 2;
 	uint16_t charBlockBase : 2;
@@ -78,6 +125,56 @@ struct bg_control : public overlay<bg_control, uint16_t> {
 	uint16_t mapSize : 2;
 } __attribute__((packed));
 static_assert(sizeof(bg_control) == sizeof(uint16_t));
+
+struct win_horz : public overlay<win_horz, uint16_t> {
+	uint16_t right : 8;
+	uint16_t left : 8;
+} __attribute__((packed));
+static_assert(sizeof(win_horz) == sizeof(uint16_t));
+
+struct win_vert : public overlay<win_vert, uint16_t> {
+	uint16_t bottom : 8;
+	uint16_t top : 8;
+} __attribute__((packed));
+static_assert(sizeof(win_vert) == sizeof(uint16_t));
+
+struct win_in : public overlay<win_in, uint16_t> {
+	uint16_t win0_bg0 : 1;
+	uint16_t win0_bg1 : 1;
+	uint16_t win0_bg2 : 1;
+	uint16_t win0_bg3 : 1;
+	uint16_t win0_obj : 1;
+	uint16_t win0_colorEffect : 1;
+	uint16_t _ : 2;
+
+	uint16_t win1_bg0 : 1;
+	uint16_t win1_bg1 : 1;
+	uint16_t win1_bg2 : 1;
+	uint16_t win1_bg3 : 1;
+	uint16_t win1_obj : 1;
+	uint16_t win1_colorEffect : 1;
+	uint16_t __ : 2;
+} __attribute__((packed));
+static_assert(sizeof(win_in) == sizeof(uint16_t));
+
+struct win_out_obj : public overlay<win_out_obj, uint16_t> {
+	uint16_t out_bg0 : 1;
+	uint16_t out_bg1 : 1;
+	uint16_t out_bg2 : 1;
+	uint16_t out_bg3 : 1;
+	uint16_t out_obj : 1;
+	uint16_t out_colorEffect : 1;
+	uint16_t _ : 2;
+
+	uint16_t obj_bg0 : 1;
+	uint16_t obj_bg1 : 1;
+	uint16_t obj_bg2 : 1;
+	uint16_t obj_bg3 : 1;
+	uint16_t obj_obj : 1;
+	uint16_t obj_colorEffect : 1;
+	uint16_t __ : 2;
+} __attribute__((packed));
+static_assert(sizeof(win_out_obj) == sizeof(uint16_t));
 
 struct dma_control : public overlay<dma_control, uint32_t> {
 	uint32_t count : 16;

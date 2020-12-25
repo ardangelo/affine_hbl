@@ -26,6 +26,7 @@ namespace iwram
 
 volatile uint32_t vblankCount = 0;
 vram::affine::param affineParams[161];
+vram::win_horz win0Horzs[161];
 
 IWRAM_CODE
 void isr()
@@ -72,35 +73,6 @@ void Game::Render()
 	cam.a_y = bsp::coord_fp{30};
 	cam.a_z = bsp::coord_fp{-20};
 
-	auto const M7_D = fp0{128};
-
-#if 0
-	auto const phi = 0.0;
-	auto const cos_phi = trig_fp{::cos(phi)};
-	auto const sin_phi = trig_fp{::sin(phi)};
-
-	for (int i = 0; i < sys::screenHeight; i++) {
-		auto const lam = scale_fp{scale_fp{80} / fp0{i}};
-		auto const lam_cos_phi = scale_fp{lam * cos_phi};
-		auto const lam_sin_phi = scale_fp{lam * sin_phi};
-
-		m_affineParams[i].P[0] = P_fp{lam_cos_phi}.to_rep();
-		m_affineParams[i].P[1] = 0;
-		m_affineParams[i].P[2] = P_fp{lam_sin_phi}.to_rep();
-		m_affineParams[i].P[3] = 0;
-
-		m_affineParams[i].dx[0] = dx_fp
-			{ dx_fp{camera.a_x}
-			- (fp0{120} * dx_fp{lam_cos_phi})
-			+ dx_fp{M7_D * lam_sin_phi}
-		}.to_rep();
-		m_affineParams[i].dx[1] = dx_fp
-			{ dx_fp{camera.a_y}
-			- (fp0{120} * dx_fp{lam_sin_phi})
-			- dx_fp{M7_D * lam_cos_phi}
-		}.to_rep();
-	}
-#else
 	using Map = bsp::ExampleMap;
 	static auto sortedSectors = bsp::sort_sectors_from<Map>(cam.a_y, cam.a_z);
 	static auto renderer = bsp::Renderer<sys::screenHeight>{};
@@ -124,6 +96,29 @@ void Game::Render()
 			);
 	}
 
+	for (int i = 0; i < sys::screenHeight; i++) {
+		m_affineParams[i].P[0] = 1 << 8;
+		m_affineParams[i].P[1] = 0;
+		m_affineParams[i].P[2] = 0;
+		m_affineParams[i].P[3] = 1 << 8;
+
+		m_affineParams[i].dx[0] = 0;
+		m_affineParams[i].dx[1] = i << 8;
+	}
+
+	for (auto&& drawrange : renderer) {
+		auto const [h_1, h_2] = drawrange.range;
+		auto const drawsegPtr = drawrange.drawseg;
+
+		for (auto i = h_1; i <= h_2; i++) {
+			auto const lambda = drawsegPtr->dlam_dh * (i - h_1) + drawsegPtr->lam_1;
+			auto const line_width = (int)(bsp::m7::D * lambda);
+
+			m_win0Horzs[i].left  = 100 - (line_width / 2);
+			m_win0Horzs[i].right = 100 + (line_width / 2) + 1;
+		}
+	}
+
 	{ using DrawImpl = SDL;
 		auto minimap = Minimap<Map, 400, 400, 3>{};
 		minimap.render(cam.a_x, cam.a_y, cam.a_z, cam.theta, renderer);
@@ -136,8 +131,6 @@ void Game::Render()
 		}
 		getchar();
 	}
-
-#endif
 
 #if 0
 	volatile int x = 100000;

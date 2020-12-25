@@ -18,14 +18,21 @@ struct GBA
 {
 static inline constexpr auto screenHeight = 160;
 
-static inline constexpr auto dispControl  = reg::read_write<uint16_t, 0x04000000>{};
-static inline constexpr auto dispStat     = reg::read_write<uint16_t, 0x04000004>{};
+static inline constexpr auto dispControl  = reg::read_write_overlay<vram::disp_control, 0x04000000>{};
+static inline constexpr auto dispStat     = reg::read_write_overlay<vram::disp_status, 0x04000004>{};
 
 static inline constexpr auto bg2Control = reg::read_write_overlay<vram::bg_control, uint16_t, 0x0400000c>{};
 
 static inline constexpr auto bg2aff = vram::memmap<vram::affine::param, 0x04000020>{};
 static inline constexpr auto bg2P   = vram::memmap<vram::affine::P,     0x04000020>{};
 static inline constexpr auto bg2dx  = vram::memmap<vram::affine::dx,    0x04000028>{};
+
+static inline constexpr auto win0Horz = reg::write_only_overlay<vram::win_horz, 0x4000040>{};
+static inline constexpr auto win1Horz = reg::write_only_overlay<vram::win_horz, 0x4000042>{};
+static inline constexpr auto win0Vert = reg::write_only_overlay<vram::win_vert, 0x4000044>{};
+static inline constexpr auto win1Vert = reg::write_only_overlay<vram::win_vert, 0x4000046>{};
+static inline constexpr auto winIn = reg::read_write_overlay<vram::win_in, 0x4000048>{};
+static inline constexpr auto winOutObj = reg::read_write_overlay<vram::win_out_obj, 0x400004A>{};
 
 static inline constexpr auto dma3Source  = reg::write_only<void const*, 0x040000D4>{};
 static inline constexpr auto dma3Dest    = reg::write_only<void*, 0x040000D8>{};

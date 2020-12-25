@@ -51,14 +51,21 @@ public: // static members
 	static inline constexpr auto screenWidth  = 240;
 	static inline constexpr auto screenHeight = 160;
 
-	static inline auto dispControl = uint16_t{};
-	static inline auto dispStat = uint16_t{};
+	static inline auto dispControl = vram::disp_control{};
+	static inline auto dispStat = vram::disp_status{};
 
 	static inline auto bg2Control = vram::bg_control{};
 
 	static inline auto  bg2aff = vram::affine::param::storage{};
 	static inline auto& bg2P   = bg2aff.P;
 	static inline auto& bg2dx  = bg2aff.dx;
+
+	static inline auto win0Horz = vram::win_horz{};
+	static inline auto win1Horz = vram::win_horz{};
+	static inline auto win0Vert = vram::win_vert{};
+	static inline auto win1Vert = vram::win_vert{};
+	static inline auto winIn = vram::win_in{};
+	static inline auto winOutObj = vram::win_out_obj{};
 
 	static inline auto  dma3 = DMA{};
 	static inline auto& dma3Dest    = dma3.dest;
@@ -140,10 +147,7 @@ void PC<DrawImpl>::runRender()
 		return 64;
 	};
 
-	auto const sbb = bg2Control.screenBlockBase;
-	auto const cbb = bg2Control.charBlockBase;
-
-	auto const getColorIdx = [&](int colPxScreen, int rowPxScreen) {
+	auto const getBgColorIdx = [&](vram::bg_control const& bgControl, int colPxScreen, int rowPxScreen) {
 		auto const applyAffineTxX = [](auto const& P, auto const& dx, int h, int colPx, int rowPx) {
 			auto const colPxP = (P[0] * colPx + P[1] * (rowPx - 0) + dx[0]) >> 8;
 			return colPxP;
@@ -154,8 +158,11 @@ void PC<DrawImpl>::runRender()
 			return rowPxP;
 		};
 
-		auto const mapWidth = getMapWidth(dispControl, (vram::bg_control::MapSize)bg2Control.mapSize);
-		auto const mapHeight = getMapHeight(dispControl, (vram::bg_control::MapSize)bg2Control.mapSize);
+		auto const sbb = bgControl.screenBlockBase;
+		auto const cbb = bgControl.charBlockBase;
+
+		auto const mapWidth = getMapWidth(dispControl, (vram::bg_control::MapSize)bgControl.mapSize);
+		auto const mapHeight = getMapHeight(dispControl, (vram::bg_control::MapSize)bgControl.mapSize);
 
 		auto const mod = [](auto a, auto b) {
 			auto const c = a % b; return (c < 0) ? c + b : c;
@@ -166,8 +173,6 @@ void PC<DrawImpl>::runRender()
 
 		auto const colPx = mod(applyAffineTxX(bg2P, bg2dx, rowPxScreen, colPxIn, rowPxIn), 8 * mapWidth);
 		auto const rowPx = mod(applyAffineTxY(bg2P, bg2dx, rowPxScreen, colPxIn, rowPxIn), 8 * mapHeight);
-
-		// fprintf(stderr, "(%3d, %3d) -> (%3d, %3d)\n", colPxIn, rowPxIn, colPx, rowPx);
 
 		auto const colTile     = colPx / 8;
 		auto const colTileOffs = colPx % 8;
@@ -190,15 +195,61 @@ void PC<DrawImpl>::runRender()
 
 		for (int colPx = 0; colPx < screenWidth; colPx++) {
 
-			auto const colorIdx = getColorIdx(colPx, rowPx);
-			auto const color = (colorIdx > 0)
-				? palBank[colorIdx]
-				: 0;
-			auto const r = (color >>  0) & 0x1f;
-			auto const g = (color >>  5) & 0x1f;
-			auto const b = (color >> 10) & 0x1f;
+			auto const win_enabled = dispControl.win0Enabled || dispControl.win1Enabled;
+			auto const render_in_win0 = dispControl.win0Enabled
+				&& (win0Horz.left <= colPx) && (colPx < win0Horz.right)
+				&& (win0Vert.top  <= rowPx) && (rowPx < win0Vert.bottom);
+			auto const render_in_win1 = dispControl.win1Enabled
+				&& (win0Horz.left <= colPx) && (colPx < win0Horz.right)
+				&& (win0Vert.top  <= rowPx) && (rowPx < win0Vert.bottom);
+			auto const render_in_win = render_in_win0 || render_in_win1;
 
-			DrawImpl::drawPx(colPx, rowPx, r, g, b);
+			// Select BG control sources based on enable / window / priority
+			auto const [bg_controls, bg_controls_end] = [win_enabled, render_in_win]() {
+
+				// Build background priority list
+				auto bg_controls = std::array<vram::bg_control, 4>{};
+				size_t next_bg_control = 0;
+				for (uint16_t priority = 0; priority < 4; priority++) {
+
+					// Background 2
+					auto const bg2_in_win = (render_in_win && (winIn.win0_bg2 || winIn.win1_bg2))
+						|| (!render_in_win && winOutObj.out_bg2);
+					if (dispControl.bg2Enabled
+					 && (!win_enabled || (win_enabled && bg2_in_win))
+					 && (bg2Control.priority == priority)) {
+						bg_controls[++next_bg_control] = bg2Control;
+					}
+
+					if (dispControl.bg0Enabled || dispControl.bg1Enabled
+					 || dispControl.bg3Enabled || dispControl.objEnabled
+					 || dispControl.mode != vram::disp_control::VideoMode::Aff2) {
+					 	// Not implemented
+						assert(false);
+					}
+				}
+
+				return std::make_tuple(bg_controls, next_bg_control);
+			}();
+
+			auto const drawColor = [colPx, rowPx](uint16_t color) {
+				auto const r = (color >>  0) & 0x1f;
+				auto const g = (color >>  5) & 0x1f;
+				auto const b = (color >> 10) & 0x1f;
+
+				DrawImpl::drawPx(colPx, rowPx, r, g, b);
+			};
+
+			// Draw default background color
+			drawColor(0);
+
+			// Render each BG in reverse priority order
+			for (size_t i = 1; i <= bg_controls_end; i++) {
+				auto const& bgControl = bg_controls[bg_controls_end - i];
+				if (auto const colorIdx = getBgColorIdx(bgControl, colPx, rowPx)) {
+					drawColor(palBank[colorIdx]);
+				}
+			}
 		}
 
 		runHblank();

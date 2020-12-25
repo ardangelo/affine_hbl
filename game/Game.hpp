@@ -47,6 +47,7 @@ public: // types
 public: // members
 	circular_queue<event::type, 16> m_eventQueue;
 	std::array<vram::affine::param, sys::screenHeight> m_affineParams;
+	std::array<vram::win_horz, sys::screenHeight> m_win0Horzs;
 
 	InputDelayBuffer m_worldCmdQueue;
 	World m_world;

@@ -21,6 +21,7 @@ using angle_fp = float;
 using screen_fp = float;
 using h_fp = int;
 using scale_fp = float;
+using dscale_fp = float;
 
 namespace m7
 {
@@ -51,6 +52,15 @@ static constexpr auto
 safe_atan2(coord_fp y, coord_fp z)
 {
 	return angle_fp{(float)::atan2(y, z)};
+}
+
+static constexpr auto
+safe_div_cos(angle_fp alpha)
+{
+	auto const cos_alpha = cos(alpha);
+	return (cos_alpha)
+		? (dscale_fp)(1 / cos_alpha)
+		: std::numeric_limits<dscale_fp>::max();
 }
 
 static constexpr auto pi = angle_fp{safe_atan2(0,-1)};
@@ -98,6 +108,12 @@ viewangletoy(angle_fp alpha)
 	else if (alpha > 0) { alpha = std::min(alpha, ytoviewangle(m7::T)); }
 	auto const result = coord_fp{tan(alpha) * m7::D};
 	return std::clamp(result, m7::B, m7::T);
+}
+
+static constexpr auto
+ytodistance(screen_fp y)
+{
+	return (coord_fp)::sqrt(m7::D * m7::D + y * y);
 }
 
 struct Vertex
@@ -321,8 +337,8 @@ struct Range
 
 struct Drawseg
 {
-	scale_fp lam_1, lam_2;
-	coord_fp tx_1, tx_2;
+	scale_fp lam_1;
+	dscale_fp dlam_dh;
 	Linedef const* linedef;
 };
 
@@ -378,38 +394,39 @@ public: // interface
 		return false;
 	}
 
-	constexpr auto calculateDrawseg(coord_fp a_y, coord_fp a_z, screen_fp h_1, screen_fp h_2, angle_fp theta, Linedef const* linedef) const
+	constexpr auto calculateDrawseg(coord_fp a_y, coord_fp a_z, angle_fp theta, screen_fp h_1, screen_fp h_2, Linedef const* linedef) const
 	{
-		auto const v1_cam_dist = point_distance(linedef->v1.y - a_y, linedef->v1.z - a_z);
+		auto const [normal_angle, normal_dist] = [](coord_fp a_y, coord_fp a_z, Linedef const* linedef) {
 
-#if 0
-		// One-sided linedef has right side
-		// Normal should originate from right side
-		// Slope is from v1 to v2, subtract pi / 2 (not add)
-		auto const normal_angle = recenter(linedef->slope - pi / 2);
+			auto const normal_angle = recenter(linedef->slope + pi / 2);
 
-		auto const v1_cam_world_angle = recenter(safe_atan2(linedef->v1.y - a_y, linedef->v1.z - a_z));
-		auto const v2_cam_world_angle = recenter(safe_atan2(linedef->v2.y - a_y, linedef->v2.z - a_z));
+			auto const v1_cam_world_angle = recenter(safe_atan2(linedef->v1.y - a_y, linedef->v1.z - a_z));
 
-		auto const linedef_v1_world_angle = v1_cam_world_angle - linedef->slope;
+			auto const linedef_v1_world_angle = v1_cam_world_angle - linedef->slope;
 
-		auto const normal_dist = coord_fp{sin(linedef_v1_world_angle) * v1_cam_dist};
+			auto const v1_cam_dist = point_distance(linedef->v1.y - a_y, linedef->v1.z - a_z);
 
-		fprintf(stderr, "v1_cam_world_angle: %.2f normal dist %.2f -> %d\n", float{v1_cam_world_angle}, float{normal_dist});
-#else
-		auto const lam_1 = v1_cam_dist / m7::D;
+			auto const normal_dist = abs(coord_fp{bsp::sin(linedef_v1_world_angle) * v1_cam_dist});
 
-		auto const v2_cam_dist = point_distance(linedef->v2.y - a_y, linedef->v2.z - a_z);
-		auto const lam_2 = v2_cam_dist / m7::D;
+			return std::make_tuple(normal_angle, normal_dist);
+		}(a_y, a_z, linedef);
 
-		fprintf(stderr, "lam_1: %.02f lam_2: %.02f\n", lam_1, lam_2);
-#endif
+		auto const lambda_h = [](angle_fp normal_angle, coord_fp normal_dist, angle_fp theta, int h) {
+			auto const y = (screen_fp)(h - 80);
+			auto const skew = normal_angle - (theta + ytoviewangle(y));
+			auto const dist = abs(normal_dist * safe_div_cos(skew));
+
+			return (dist > 0)
+				? ytodistance(y) / dist
+				: std::numeric_limits<scale_fp>::max();
+		};
+
+		auto const lam_1 = lambda_h(normal_angle, normal_dist, theta, h_1);
+		auto const lam_2 = lambda_h(normal_angle, normal_dist, theta, h_2);
 
 		return Drawseg
-			{ .lam_1 = lam_1
-			, .lam_2 = lam_2
-			, .tx_1 = {}
-			, .tx_2 = {}
+			{ .lam_1   = lam_1
+			, .dlam_dh = (lam_2 - lam_1) / (h_2 - h_1)
 			, .linedef = linedef
 		};
 	}

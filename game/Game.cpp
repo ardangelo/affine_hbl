@@ -11,6 +11,8 @@ namespace iwram
 
 	extern
 	vram::affine::param affineParams[sys::screenHeight + 1];
+	extern
+	vram::win_horz win0Horzs[sys::screenHeight + 1];
 
 	IWRAM_CODE extern
 	void isr();
@@ -83,8 +85,14 @@ Game::Game()
 	, m_world{}
 	, m_menu{}
 {
-	sys::dispControl = 0x402;
-	sys::dispStat = 0x8;
+	sys::dispControl = vram::disp_control
+		{ .mode = vram::disp_control::VideoMode::Aff2
+		, .bg2Enabled = 1
+		, .win0Enabled = 1
+	};
+	sys::dispStat = vram::disp_status
+		{ .vblankIrqEnabled = 1
+	};
 
 	auto constexpr charBlockBase = 0;
 	auto constexpr screenBlockBase = 8;
@@ -100,6 +108,11 @@ Game::Game()
 	};
 
 	sys::bg2Control |= vram::bg_control{ .affineWrapEnabled = true };
+
+	sys::winIn = vram::win_in { .win0_bg2 = 1 };
+	sys::winOutObj = vram::win_out_obj{};
+	sys::win0Vert.top = 0;
+	sys::win0Vert.bottom = sys::screenHeight;
 
 	sys::palBank[1] = res::Red;
 	sys::palBank[2] = res::Blue;
@@ -136,6 +149,8 @@ void Game::FlipAffineBuffer() const
 
 	for (int i = 0; i < sys::screenHeight; i++) {
 		irq::iwram::affineParams[i] = m_affineParams[i];
+		irq::iwram::win0Horzs[i] = m_win0Horzs[i];
 	}
 	irq::iwram::affineParams[sys::screenHeight] = m_affineParams[0];
+	irq::iwram::win0Horzs[sys::screenHeight] = m_win0Horzs[0];
 }
