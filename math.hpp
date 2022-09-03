@@ -1,113 +1,119 @@
 #pragma once
 
+#define _USE_MATH_DEFINES
+#include <cmath>
 #include <cstdint>
-#include <type_traits>
+
 #include <limits>
 
-#include <array>
+using Color = uint16_t;
 
-namespace math {
+// Coordinates
+using coord_fp = float;
 
-namespace {
-	struct FromRaw {};
-}
+// Angles
+using angle_fp = float;
 
-template <std::size_t N, typename Rep>
-struct fixed_point {
-	Rep x;
+// Screen height
+using h_fp = int32_t;
 
-	constexpr explicit fixed_point(Rep const x_, FromRaw) : x{x_} {
-		static_assert(N <= std::numeric_limits<Rep>::digits, "too many fractional bits for representation type");
-	}
+// Scale factor
+using scale_fp = float;
 
-	template<class Num, typename = typename std::enable_if<std::is_arithmetic<Num>::value>::type>
-	constexpr fixed_point(Num const n_) : fixed_point{static_cast<Rep>(n_ * (1 << N)), FromRaw{}} {}
+// Scale factor step
+using dscale_fp = float;
 
-	constexpr fixed_point() : fixed_point{Rep{}} {}
+// Texture coordinate
+using tex_fp = int32_t;
 
-	static constexpr auto max() {
-		return fixed_point{std::numeric_limits<Rep>::max(), FromRaw{}};
-	}
-	static constexpr auto unit() {
-		return fixed_point{0x1, FromRaw{}};
-	}
+struct Line
+{
+	float y1;
+	float dy_dx;
 
-	constexpr auto to_rep() const {
-		return x;
-	}
-	constexpr explicit operator Rep() const {
-		return to_rep();
-	}
+	constexpr Line() : y1{}, dy_dx{} {}
 
-	constexpr explicit operator double() const {
-		return static_cast<double>(x) / (1 << N);
-	}
+	constexpr Line(float y1_, float dy_dx_)
+		: y1{y1_}
+		, dy_dx{dy_dx_}
+	{}
 
-	template <std::size_t M, typename RepP>
-	constexpr explicit operator fixed_point<M, RepP>() const {
-		if constexpr (M > N) {
-			return fixed_point<M, RepP>{static_cast<RepP>(x << (M - N)), FromRaw{}};
-		} else {
-			return fixed_point<M, RepP>{static_cast<RepP>(x >> (N - M)), FromRaw{}};
-		}
-	}
-
-	constexpr bool operator< (fixed_point const rhs) const {
-		return x < rhs.x;
-	}
-
-	constexpr bool operator> (fixed_point const rhs) const {
-		return x > rhs.x;
-	}
-
-	constexpr bool operator== (fixed_point const rhs) const {
-		return x == rhs.x;
-	}
-
-	constexpr bool operator<= (fixed_point const rhs) const {
-		return (x < rhs.x) || (x == rhs.x);
-	}
-
-	template <std::size_t M, typename RepP>
-	constexpr auto& operator= (fixed_point<M, RepP> const rhs) {
-		x = fixed_point{rhs}.x;
-		return *this;
-	}
-
-	constexpr auto operator- () const {
-		return fixed_point{-x, FromRaw{}};
-	}
-
-	constexpr auto operator+ (fixed_point const rhs) const {
-		return fixed_point{x + rhs.x, FromRaw{}};
-	}
-
-	constexpr auto& operator+= (fixed_point const rhs) {
-		x += rhs.x;
-		return *this;
-	}
-
-	constexpr auto& operator-= (fixed_point const rhs) {
-		x -= rhs.x;
-		return *this;
-	}
-
-	constexpr auto operator- (fixed_point const rhs) const {
-		return fixed_point{x - rhs.x, FromRaw{}};
-	}
-
-	template <std::size_t M>
-	constexpr auto operator* (fixed_point<M, Rep> const rhs) const {
-		return fixed_point<N + M, Rep>{x * rhs.x, FromRaw{}};
-	}
-
-	template <std::size_t M>
-	constexpr auto operator/ (fixed_point<M, Rep> const rhs) const {
-		if (rhs.x == 0) {
-			return fixed_point<N - M, Rep>::max();
-		}
-		return fixed_point<N - M, Rep>{x / rhs.x, FromRaw{}};
-	}
+	constexpr float at_dx(float dx) const { return dy_dx * dx + y1; }
 };
 
+struct Angle
+{
+	uint16_t a;
+
+	static constexpr uint16_t from_float(float f) {
+		while (f >= 2 * M_PI) { f -= 2 * M_PI; }
+		while (f < 0) { f += 2 * M_PI; }
+		return round(float(0x10000) * (f / (2 * M_PI)));
+	}
+
+	constexpr float to_float() const {
+		return float(a) / float(0x10000) * 2 * M_PI;
+	}
+
+	constexpr Angle() : a{0x0} {}
+
+	constexpr explicit Angle(float f)
+		: a{from_float(f)}
+	{}
+
+	struct Raw{};
+	constexpr explicit Angle(Raw, uint16_t a_)
+		: a{a_}
+	{}
+
+	constexpr auto& operator= (float f)
+	{
+		a = from_float(f);
+		return *this;
+	}
+
+	constexpr auto& operator+= (Angle rhs) {
+		a = (uint16_t)(a + rhs.a);
+		return *this;
+	}
+
+	constexpr auto operator+ (Angle rhs) const { return Angle{ Raw{}, (uint16_t)(a + rhs.a) }; }
+	constexpr auto operator- (Angle rhs) const { return Angle{ Raw{}, (uint16_t)(a - rhs.a) }; }
+	constexpr auto operator< (Angle rhs) const { return a < rhs.a; }
+	constexpr auto operator> (Angle rhs) const { return a > rhs.a; }
+	constexpr auto operator== (Angle rhs) const { return a == rhs.a; }
+};
+
+static constexpr auto pi2 = Angle{float(M_PI / 2)};
+static constexpr auto pi = Angle{float(M_PI)};
+static constexpr auto threepi2 = Angle{float(3 * M_PI / 2)};
+
+static constexpr Angle safe_atan2(float y, float x)
+{
+	if (x == 0) {
+		return (y > 0) ? pi2 : threepi2;
+	}
+	return Angle{(float)atan2(y, x)};
+}
+
+static constexpr float _sin(Angle a)
+{
+	return ::sin(a.to_float());
+}
+
+static constexpr float _cos(Angle a)
+{
+	return ::cos(a.to_float());
+}
+
+static constexpr float _tan(Angle a)
+{
+	return ::tan(a.to_float());
+}
+
+static constexpr float div_cos(float f, Angle a)
+{
+	return (a == pi2)
+		? std::numeric_limits<float>::max()
+		: f / _cos(a);
 }

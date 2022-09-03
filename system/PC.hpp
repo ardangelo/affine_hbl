@@ -141,22 +141,23 @@ void PC<DrawImpl>::DMA::runTransfer()
 template <typename DrawImpl>
 void PC<DrawImpl>::runRender()
 {
-	auto const getMapHeight = [](uint16_t dispControl, vram::bg_control::MapSize const mapSize) {
-		return 64;
-	};
-
-	auto const getMapWidth = [](uint16_t dispControl, vram::bg_control::MapSize const mapSize) {
-		return 64;
-	};
-
 	auto const getBgColorIdx = [&](vram::bg_control const& bgControl, int colPxScreen, int rowPxScreen) {
+
+		auto const getMapHeight = [](uint16_t dispControl, vram::bg_control::MapSize const mapSize) {
+			return 64;
+		};
+
+		auto const getMapWidth = [](uint16_t dispControl, vram::bg_control::MapSize const mapSize) {
+			return 64;
+		};
+
 		auto const applyAffineTxX = [](auto const& P, auto const& dx, int h, int colPx, int rowPx) {
 			auto const colPxP = (P[0] * colPx + P[1] * (rowPx - 0) + dx[0]) >> 8;
 			return colPxP;
 		};
 		auto const applyAffineTxY = [](auto const& P, auto const& dx, int h, int colPx, int rowPx) {
-			// TODO: determine if the scanline offset should be performed implicitly in the simulated hblank interrupt
-			auto const rowPxP = (P[2] * colPx + P[3] * (rowPx - h) + dx[1]) >> 8;
+			// Scanline offset is performed implicitly in the simulated hblank interrupt, run it all the time here
+			auto const rowPxP = (P[2] * colPx + P[3] * rowPx + dx[1]) >> 8;
 			return rowPxP;
 		};
 
@@ -220,7 +221,7 @@ void PC<DrawImpl>::runRender()
 					if (dispControl.bg2Enabled
 					 && (!win_enabled || (win_enabled && bg2_in_win))
 					 && (bg2Control.priority == priority)) {
-						bg_controls[++next_bg_control] = bg2Control;
+						bg_controls[next_bg_control++] = bg2Control;
 					}
 
 					if (dispControl.bg0Enabled || dispControl.bg1Enabled
@@ -246,8 +247,8 @@ void PC<DrawImpl>::runRender()
 			drawColor(0);
 
 			// Render each BG in reverse priority order
-			for (size_t i = 1; i <= bg_controls_end; i++) {
-				auto const& bgControl = bg_controls[bg_controls_end - i];
+			for (size_t i = 0; i < bg_controls_end; i++) {
+				auto const& bgControl = bg_controls[bg_controls_end - (i + 1)];
 				if (auto const colorIdx = getBgColorIdx(bgControl, colPx, rowPx)) {
 					drawColor(palBank[colorIdx]);
 				}

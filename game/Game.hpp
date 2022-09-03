@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 
 #include "vram.hpp"
 #include "resources.hpp"
@@ -12,6 +13,7 @@ using sys = GBA;
 #define dbgprintf(...)
 
 #elif defined(__sdl)
+#include <cstdio>
 #include "system/SDL.hpp"
 using sys = SDL;
 
@@ -19,6 +21,7 @@ using sys = SDL;
 #define dbgprintf fprintf
 
 #elif defined(__bmp)
+#include <cstdio>
 #include "system/BMP.hpp"
 using sys = BMP;
 

@@ -4,8 +4,8 @@
 
 void World::Camera::Think(Cmd const& cmd)
 {
-	a_x += cmd.da_x;
-	a_y += cmd.da_y;
+	x += cmd.dcx;
+	y += cmd.dcy;
 }
 
 void World::Camera::Tick(Cmd const& cmd)
@@ -17,22 +17,22 @@ void World::Camera::Tick(Cmd const& cmd)
 
 World::Cmd World::BuildCmd() const
 {
-	auto constexpr speed = bsp::coord_fp{0x1};
+	auto constexpr speed = coord_fp{0x1};
 
 	auto cmd = Cmd{};
 
 	using Ty = event::Key::Type;
 	if (m_keydown[Ty::Right]) {
-		cmd.da_x += speed;
+		cmd.dcx += speed;
 	}
 	if (m_keydown[Ty::Left]) {
-		cmd.da_x -= speed;
+		cmd.dcx -= speed;
 	}
 	if (m_keydown[Ty::Up]) {
-		cmd.da_y -= speed;
+		cmd.dcy -= speed;
 	}
 	if (m_keydown[Ty::Down]) {
-		cmd.da_y += speed;
+		cmd.dcy += speed;
 	}
 
 	return cmd;

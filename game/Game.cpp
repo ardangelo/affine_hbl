@@ -134,6 +134,19 @@ Game::Game()
 	sys::screenBlocks[screenBlockBase][0] =
 		vram::screen_entry{4, 0, 0, 0};
 
+	for (int row = 0; row < 20; row++) {
+		sys::screenBlocks[screenBlockBase][row * 16 +  0]
+			= vram::screen_entry{3, 0, 0, 0};
+		sys::screenBlocks[screenBlockBase][row * 16 +  7]
+			= vram::screen_entry{0, 3, 0, 0};
+	}
+	for (int col = 0; col < 10; col++) {
+		sys::screenBlocks[screenBlockBase][ 0 * 16 + col]
+			= vram::screen_entry{3, 3, 3, 3};
+		sys::screenBlocks[screenBlockBase][19 * 16 + col]
+			= vram::screen_entry{3, 3, 3, 3};
+	}
+
 	irq::iwram::install();
 }
 

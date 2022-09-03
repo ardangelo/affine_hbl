@@ -10,7 +10,7 @@ class World
 public: // types
 	struct Cmd
 	{
-		bsp::coord_fp da_x, da_y;
+		coord_fp dcx, dcy;
 	};
 
 	enum class Mode : uint32_t
@@ -21,15 +21,15 @@ public: // types
 	struct Camera
 	{
 	public: // members
-		bsp::coord_fp a_x, a_y, a_z;
-		bsp::angle_fp theta;
+		coord_fp x, y, z;
+		angle_fp theta;
 
 	public: // interface
 		constexpr Camera()
-			: a_x{0}
-			, a_y{0}
-			, a_z{0}
-			, theta{3.04159}
+			: x{0}
+			, y{0}
+			, z{0}
+			, theta{0}
 		{}
 
 		void Think(Cmd const& cmd);
