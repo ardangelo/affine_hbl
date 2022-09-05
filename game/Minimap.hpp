@@ -7,10 +7,10 @@
 #include <tuple>
 #include <algorithm>
 
-#include "Projector.hpp"
-
 #include "math.hpp"
 #include "vram.hpp"
+
+#include "Projector.hpp"
 
 static constexpr auto D = float{120};
 
@@ -24,7 +24,7 @@ private: // types
 public: // members
 	static constexpr auto R = int{width / 2};
 	static constexpr auto T = int{height / 2};
-	unsigned char buf[height + 1][width + 1][bytes_per_pixel];
+	std::array<std::array<std::array<unsigned char, bytes_per_pixel>, width + 1>, height + 1> buf;
 
 private: // internal interface
 	void plotPt(co x, co y, int r, int g, int b)
@@ -82,10 +82,11 @@ private: // internal interface
 	};
 
 public: // interface
-	template <int RenderHeight>
-	void render(coord_fp const cx, coord_fp const cy,
-		coord_fp const cz, Angle const theta)
+	void renderReset(coord_fp const cx, coord_fp const cy,
+		coord_fp const cz, angle_fp const theta)
 	{
+		buf = {};
+
 		auto const& cam_sector = bsp::sector_for<Map>(cx, cy);
 
 		for (int y = -T; y <= T; y++) {
@@ -110,55 +111,53 @@ public: // interface
 			plotPt(v.x, v.y, 0xff, 0, 0xff);
 		}
 
-		auto const so_y = cy + _sin(theta) * D;
-		auto const so_x = cx + _cos(theta) * D;
-		auto const sx_y = so_y + _sin(theta + pi2) * 80;
-		auto const sx_x = so_x + _cos(theta + pi2) * 80;
+		auto const so_y = cy + ::sin(theta) * D;
+		auto const so_x = cx + ::cos(theta) * D;
+		auto const sx_y = so_y + ::sin(theta + M_PI / 2) * 80;
+		auto const sx_x = so_x + ::cos(theta + M_PI / 2) * 80;
 		plotLine(cx, cy, so_x, so_y, 0x7f, 0x7f, 0x7f);
 		plotLine(so_x, so_y, sx_x, sx_y, 0x7f, 0x7f, 0x7f);
 		plotLine(cx, cy, sx_x, sx_y, 0x3f, 0x3f, 0x3f);
 
-		auto const ray1 = theta + h_to_angle(D, 160);
-		auto const cast1_y = cy + _sin(ray1) * 1000;
-		auto const cast1_x = cx + _cos(ray1) * 1000;
+		auto const ray1 = theta + ::atan2(-80.0, D);
+		auto const cast1_y = cy + ::sin(ray1) * 1000;
+		auto const cast1_x = cx + ::cos(ray1) * 1000;
 		plotLine(cx, cy, cast1_x, cast1_y, 0x00, 0x7f, 0x00);
 
-		auto const ray2 = theta + h_to_angle(D, 0);
-		auto const cast2_y = cy + _sin(ray2) * 1000;
-		auto const cast2_x = cx + _cos(ray2) * 1000;
+		auto const ray2 = theta + ::atan2(80.0, D);
+		auto const cast2_y = cy + ::sin(ray2) * 1000;
+		auto const cast2_x = cx + ::cos(ray2) * 1000;
 		plotLine(cx, cy, cast2_x, cast2_y, 0x00, 0x7f, 0x00);
+	}
+
+	void render(Drawseg const& ds, int32_t h1, int32_t h2)
+	{
+		auto const linedefPtr = ds.linedef;
+
+		plotLine(linedefPtr->v1.x, linedefPtr->v1.y,
+			linedefPtr->v2.x, linedefPtr->v2.y,
+			0xff, 0xff, 0xff);
+
+		auto const [bg_r, bg_b, bg_g] = std::make_tuple(0x3f, 0x3f, 0x3f);
 #if 0
-		fprintf(stderr, "rendering drawranges:\n");
-		for (auto&& drawrange : renderer) {
-			assert(drawrange.drawseg != nullptr);
-			fprintf(stderr, "(%d, %d)\n", drawrange.range.top, drawrange.range.bottom);
+		for (auto i = h1; i <= h2; i++) {
 
-			auto const [h_1, h_2] = drawrange.range;
-			auto const drawsegPtr = drawrange.drawseg;
-			auto const linedefPtr = drawsegPtr->linedef;
+			auto scale = ds.h_by_scale.at_dx(i - h1);
+			auto const line_width = (int)(D * scale);
 
-			plotLine(linedefPtr->v1.y, linedefPtr->v1.x, linedefPtr->v2.y, linedefPtr->v2.x, 0xff, 0xff, 0xff);
+			auto const [r, g, b] = rgb15(linedefPtr->front->color);
 
-			auto const [bg_r, bg_b, bg_g] = std::make_tuple(0x3f, 0x3f, 0x3f);
+			auto const x_1 = 100 - (line_width / 2);
+			auto const x_2 = 100 + (line_width / 2) + 1;
 
-			for (auto i = h_1; i <= h_2; i++) {
-				auto const scale = drawsegPtr->dscale_dh * (i - h_1) + drawsegPtr->scale_1;
-				auto const line_width = (int)(bsp::m7::D * scale);
+			auto const row = 160 - (i + 1);
+			plotLine(x_1, row, x_2, row,
+				std::min(0xff, (int)(8 * r * scale)),
+				std::min(0xff, (int)(8 * g * scale)),
+				std::min(0xff, (int)(8 * b * scale)));
 
-				auto const [r, g, b] = rgb15(linedefPtr->front->color);
-
-				auto const x_1 = 100 - (line_width / 2);
-				auto const x_2 = 100 + (line_width / 2) + 1;
-
-				auto const row = 160 - (i + 1);
-				plotLine(row, x_1, row, x_2,
-					std::min(0xff, (int)(8 * r * scale)),
-					std::min(0xff, (int)(8 * g * scale)),
-					std::min(0xff, (int)(8 * b * scale)));
-
-				plotLine(row, 0, row, x_1 - 1, bg_r, bg_b, bg_g);
-				plotLine(row, x_2 + 1, row, 200, bg_r, bg_b, bg_g);
-			}
+			plotLine(0, row, x_1 - 1, row, bg_r, bg_b, bg_g);
+			plotLine(x_2 + 1, row, 200, x_2, bg_r, bg_b, bg_g);
 		}
 #endif
 	}

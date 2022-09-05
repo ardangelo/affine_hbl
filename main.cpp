@@ -16,6 +16,8 @@ main
 		game.Simulate();
 		game.Render();
 		game.FlipAffineBuffer();
+
+		dbgprintf(stdout, "\n");
 	}
 
 	return 0;

@@ -77,7 +77,8 @@ struct Sidedef
 
 struct Node
 {
-	Vertex v1, v2;
+	Vertex const& v1;
+	Vertex const& v2;
 	Sector const* frontSector;
 	Sector const* backSector;
 	int frontNodeIdx;
@@ -88,66 +89,73 @@ struct ExampleMap
 {
 
 static constexpr auto sectors = std::array<Sector, 3>
-	{ Sector{0x001F // Blue / right of triangle
+	{ Sector{0x001F // Blue / left of triangle
 		, 0, 1, 2, 3, 4, 5, 6, -1}
-	, Sector{0x7C00 // Red / left above triangle
+	, Sector{0x7C00 // Red / right below triangle
 		, 7, 8, 9, 10, -1}
-	, Sector{0x03E0 // Green / left below triangle
+	, Sector{0x03E0 // Green / right above triangle
 		, 11, 12, -1}
 };
 
 static constexpr auto vertices = std::array<Vertex, 10>
 	// surrounding box
-	{ Vertex{ 200,0}, Vertex{  0,  200}, Vertex{-200,0}, Vertex{0, -200}
-	, Vertex{  40, -140}, Vertex{-40, -140}, Vertex{   0, -180} // isoceles triangle
-	, Vertex{  60, -140}, Vertex{-60, -140} // split on straight triangle base
-	, Vertex{  10, -190} // split on lower triangle leg
+	{ Vertex{200,  0}, Vertex{  0, 200}, Vertex{-200, 0}, Vertex{0, -200}
+	, Vertex{140, 40}, Vertex{140, -40}, Vertex{ 180, 0} // isoceles triangle
+	, Vertex{140, 60}, Vertex{140, -60} // split on straight triangle base
+	, Vertex{190, 10} // split on lower triangle leg
 };
 
 static constexpr auto sidedefs = std::array<Sidedef, 16>
-	{ Sidedef{sectors[0]}
-	, Sidedef{sectors[0]}
-	, Sidedef{sectors[0]}
-	, Sidedef{sectors[0]}
-	, Sidedef{sectors[0]}
-	, Sidedef{sectors[0]}
-	, Sidedef{sectors[0]}
+	// Sidedefs for sector 0. idx 0
+	{ Sidedef{sectors[0]} // 2 1
+	, Sidedef{sectors[0]} // 1 7
+	, Sidedef{sectors[0]} // 7 4
+	, Sidedef{sectors[0]} // 4 5
+	, Sidedef{sectors[0]} // 5 8
+	, Sidedef{sectors[0]} // 8 3
+	, Sidedef{sectors[0]} // 3 2
 
-	, Sidedef{sectors[1]}
-	, Sidedef{sectors[1]}
-	, Sidedef{sectors[1]}
-	, Sidedef{sectors[1]}
-	, Sidedef{sectors[1]}
+	// Sidedefs for sector 0. idx 7
+	, Sidedef{sectors[1]} // 5 6
+	, Sidedef{sectors[1]} // 6 9
+	, Sidedef{sectors[1]} // 9 0
+	, Sidedef{sectors[1]} // 0 8
+	, Sidedef{sectors[1]} // 8 5
 
-	, Sidedef{sectors[2]}
-	, Sidedef{sectors[2]}
-	, Sidedef{sectors[2]}
-	, Sidedef{sectors[2]}
+	// Sidedefs for sector 0. idx 12
+	, Sidedef{sectors[2]} // 4 7
+	, Sidedef{sectors[2]} // 7 9
+	, Sidedef{sectors[2]} // 9 6
+	, Sidedef{sectors[2]} // 6 4
 };
 
 static constexpr auto linedefs = std::array<Linedef, 13>
-	{ Linedef{vertices[0], vertices[1], -100,100, 0,0, &sidedefs[0], nullptr} // 0
-	, Linedef{vertices[1], vertices[2], -100,100, 0,0, &sidedefs[1], nullptr}
-	, Linedef{vertices[2], vertices[8], -100,100, 0,0, &sidedefs[2], nullptr}
-	, Linedef{vertices[8], vertices[5], -100,100, 0,0, &sidedefs[3], &sidedefs[7]}
-	, Linedef{vertices[5], vertices[4], -100,100, 0,0, &sidedefs[4], nullptr}
-	, Linedef{vertices[4], vertices[7], -100,100, 0,0, &sidedefs[5], &sidedefs[14]}
-	, Linedef{vertices[7], vertices[0], -100,100, 0,0, &sidedefs[6], nullptr}
+	// Linedef idx 0
+	{ Linedef{vertices[2], vertices[1], -100,100, 0,0, &sidedefs[0], nullptr}
+	, Linedef{vertices[1], vertices[7], -100,100, 0,0, &sidedefs[1], nullptr}
+	, Linedef{vertices[7], vertices[4], -100,100, 0,0, &sidedefs[2], &sidedefs[12]}
+	, Linedef{vertices[4], vertices[5], -100,100, 0,0, &sidedefs[3], nullptr}
+	, Linedef{vertices[5], vertices[8], -100,100, 0,0, &sidedefs[4], &sidedefs[11]}
+	, Linedef{vertices[8], vertices[3], -100,100, 0,0, &sidedefs[5], nullptr}
+	, Linedef{vertices[3], vertices[2], -100,100, 0,0, &sidedefs[6], nullptr}
 
-	// Sec 0 -> Sec 1 via 5 -> 8
-	, Linedef{vertices[8], vertices[3], -100,100, 0,0, &sidedefs[ 8], nullptr} // 7
-	, Linedef{vertices[3], vertices[9], -100,100, 0,0, &sidedefs[ 9], nullptr}
-	, Linedef{vertices[9], vertices[6], -100,100, 0,0, &sidedefs[10], &sidedefs[12]}
-	, Linedef{vertices[6], vertices[5], -100,100, 0,0, &sidedefs[11], nullptr}
+	// Linedef idx 7
+	, Linedef{vertices[5], vertices[6], -100,100, 0,0, &sidedefs[7], nullptr}
+	, Linedef{vertices[6], vertices[9], -100,100, 0,0, &sidedefs[8], &sidedefs[14]}
+	, Linedef{vertices[9], vertices[0], -100,100, 0,0, &sidedefs[9], nullptr}
+	, Linedef{vertices[0], vertices[8], -100,100, 0,0, &sidedefs[10], nullptr}
+	// Sec 0 -> Sec 1 via vertices 5 -> 8
 
-	// Sec 1 -> Sec 2 via 6 -> 9
-	, Linedef{vertices[9], vertices[7], -100,100, 0,0, &sidedefs[13], nullptr} // 11
-	, Linedef{vertices[4], vertices[6], -100,100, 0,0, &sidedefs[15], nullptr}
+	// Linedef idx 11
+	// Sec 0 -> Sec 2 via vertices 4 -> 7
+	, Linedef{vertices[7], vertices[9], -100,100, 0,0, &sidedefs[13], nullptr}
+	// Sec 1 -> Sec 2 via vertices 6 -> 9
+	, Linedef{vertices[6], vertices[4], -100,100, 0,0, &sidedefs[15], nullptr}
 };
 
 static constexpr auto nodes = std::array<Node, 2>
-	{ Node{vertices[5], vertices[4], &sectors[0], nullptr, -1,  1}
-	, Node{vertices[6], vertices[5], &sectors[1], &sectors[2], -1, -1}
+	{ Node{vertices[7], vertices[8], &sectors[0], nullptr, -1,  1}
+	, Node{vertices[6], vertices[9], &sectors[1], &sectors[2], -1, -1}
 };
 
 };
@@ -164,7 +172,7 @@ on_right_side(coord_fp x, coord_fp y,
 
 	// <v1_x, v1_y, 0> x <v2_x, v2_y, 0> = <0, 0, z>
 	// z-component of this cross-product
-	auto const cross_product_z = coord_fp{d_x * d_y} - coord_fp{t_x * t_y};
+	auto const cross_product_z = coord_fp{t_x * t_y} - coord_fp{d_x * d_y};
 
 	return cross_product_z > 0;
 }
@@ -177,7 +185,8 @@ sort_sectors_from_cursor(coord_fp x, coord_fp y,
 {
 	while (result_cursor < NumSectors) {
 		auto const& node = nodes[node_cursor];
-		auto const on_front_side = bsp::on_right_side(x, y, node.v1.x, node.v1.y, node.v2.x, node.v2.y);
+		auto const on_front_side = bsp::on_right_side(x, y,
+			node.v1.x, node.v1.y, node.v2.x, node.v2.y);
 
 		if (on_front_side) {
 			if (node.frontSector != nullptr) {

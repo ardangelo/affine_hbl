@@ -55,12 +55,12 @@ void install()
 } // namespace irq
 
 Game *game = nullptr;
+static auto minimap = Minimap<bsp::ExampleMap, 400, 400, 3>{};
 
 IWRAM_CODE
 void Game::Render()
 {
 	auto& cam = m_world.m_camera;
-	cam.theta = 4.71;
 	cam.theta += angle_fp{0.1};
 	cam.x = coord_fp{0};
 	cam.z = coord_fp{0};
@@ -69,8 +69,6 @@ void Game::Render()
 	static auto sortedSectors = bsp::sort_sectors_from<Map>(cam.x, cam.y);
 	static auto occArray = Occluder::make_Array<H>();
 	static auto occluder = Occluder{occArray.data(), H};
-	static auto drawsegs = std::array<Drawseg, 128>();
-	static auto num_drawsegs = ssize_t{0};
 
 	static auto last_x = std::numeric_limits<coord_fp>::min();
 	static auto last_y = std::numeric_limits<coord_fp>::min();
@@ -89,6 +87,7 @@ void Game::Render()
 	if (true || moved || rotated) {
 
 		occluder.reset();
+		minimap.renderReset(cam.x, cam.y, cam.z, cam.theta);
 
 		game = this;
 		auto render = [](void* raw, int32_t h1, int32_t h2) {
@@ -102,7 +101,7 @@ void Game::Render()
 			auto z1 = float(linedef->z1) - cz;
 			auto z2 = float(linedef->z2) - cz;
 
-			fprintf(stderr, "render (%d, %d) -> (%d, %d) from %d to %d\n",
+			fprintf(stderr, "render (%.0f, %.0f) -> (%.0f, %.0f) from %d to %d\n",
 				v1.x, v1.y, v2.x, v2.y, h1, h2);
 
 			for (auto h = h1; h <= h2; h++) {
@@ -142,35 +141,39 @@ void Game::Render()
 
 				game->m_win0Horzs[h].left  = 0;
 				game->m_win0Horzs[h].right = 240;
-
+#if 0
 				fprintf(stderr, "h %3d: ty %3d scale %.06f. x1 %3d x2 %3d, dxx %3d, "
 		"tx1 %3d tx2 %3d dtx %.03f\n",
 					h, (int)ty, scale, x1, x2, dxx, tx1_calc, tx2_calc, dtx);
+#endif
 			}
+
+			minimap.render(*ds, h1, h2);
 		};
 
 		for (auto&& sector : sortedSectors) {
 			for (auto&& segId : sector->segIds) {
-				if (segId < 0) { break; }
+				if (segId < 0) { fprintf(stderr, "sector segments ended\n"); }
+				if (occluder.filled()) { fprintf(stderr, "occluder filled\n"); }
+				if ((segId < 0) || occluder.filled()) { break; }
 				auto linedef = &bsp::ExampleMap::linedefs[segId];
-				auto drawseg = Drawseg{linedef, 120, cam.x,
+				if (linedef->front && linedef->back) {
+					continue;
+				}
+				auto drawseg = Drawseg{linedef, D, cam.x,
 					cam.y, cam.z, Angle{cam.theta}};
 				if (drawseg.visible) {
 					occluder.insert(render, (void*)&drawseg, drawseg.h1,
 						drawseg.h2);
 				}
 			}
+			if (occluder.filled()) { break; }
 		}
-	}
-
-	{ using DrawImpl = SDL;
-		auto minimap = Minimap<Map, 400, 400, 3>{};
-		minimap.render<H>(cam.x, cam.y, cam.z, Angle{cam.theta});
 
 		for (int rowPx = 0; rowPx < 400; rowPx++) {
 			for (int colPx = 0; colPx < 400; colPx++) {
 				auto const& pix = minimap.buf[rowPx][colPx];
-				DrawImpl::drawPx(sys::screenWidth + colPx, rowPx, pix[2] / 8, pix[1] / 8, pix[0] / 8);
+				SDL::drawPx(sys::screenWidth + colPx, rowPx, pix[2] / 8, pix[1] / 8, pix[0] / 8);
 			}
 		}
 		static int track = 0;

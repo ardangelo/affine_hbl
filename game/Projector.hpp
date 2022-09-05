@@ -82,6 +82,7 @@ fprintf(stderr, "normal angle 0x%04x is not visible, culled\n", normal_angle);
 			return;
 		}
 
+fprintf(stderr, "PI/2 0x%04x PI 0x%04x 3PI/2 0x%04x\n", pi2, pi, threepi2);
 fprintf(stderr, "Relative to camera (%.02f, %.02f) angle 0x%04x, seg points are "
 "(%.02f, %.02f) -> (%.02f, %.02f) and normal angle 0x%04x\n",
 cx, cy, theta, v1x, v1y, v2x, v2y, normal_angle);
@@ -182,98 +183,3 @@ skew1, skew2, ray1_length, ray2_length, scale1, scale2, h1, h2, dscale_dh);
 		visible = true;
 	}
 };
-
-#if 0
-#include <iostream>
-#include <array>
-#include <map>
-#include <set>
-#include <initializer_list>
-
-auto D = float{240};
-auto cx = float{0.0};
-auto cy = float{0.0};
-auto cz = float{0.0};
-auto theta = Angle{0.0};
-
-int main(int argc, char** argv)
-{
-
-auto render = [](void* raw, int32_t h1, int32_t h2) {
-	auto ds = (Drawseg*)raw;
-	auto seg = &segs[ds->seg];
-
-	auto v1 = verts[seg->v1];
-	auto v2 = verts[seg->v1];
-
-	auto z1 = float(seg->z1) - cz;
-	auto z2 = float(seg->z2) - cz;
-
-	fprintf(stderr, "render (%d, %d) -> (%d, %d) from %d to %d\n",
-		v1.x, v1.y, v2.x, v2.y, h1, h2);
-
-	for (auto h = h1; h <= h2; h += 10) {
-
-		auto dh = float(h - ds->h1);
-		auto scale = ds->h_by_scale.at_dx(dh);
-		auto invscale = ds->h_by_invscale.at_dx(dh);
-		auto ty = ds->h_by_ty.at_dx(dh);
-		auto dtx = ds->h_by_dtx.at_dx(dh);
-
-		// Find screen column for z-span
-		auto x1 = int32_t(ceil(W/2 + z1 * invscale));
-		auto x2 = int32_t(floor(W/2 + z2 * invscale)) - 1;
-
-		// Find adjusted texture x-coordinate
-		auto tx1 = float(seg->tx1) + dtx;
-
-		// Calculate affine parameters
-		auto Pa = ((z2 - z1) - 1.0 - dtx) / float(x2 - x1);
-		auto dxx = int32_t(tx1 - Pa * float(x1));
-		auto dxy = int32_t(round(ty - h));
-
-		// Clip x1, x2
-		x1 = std::max(int32_t{0}, x1);
-		x2 = std::min(W - 1, x2);
-
-		auto tx1_calc = int32_t(dxx + Pa * x1);
-		auto tx2_calc = int32_t(dxx + Pa * x2);
-
-		fprintf(stderr, "h %3d: ty %3d scale %.06f. x1 %3d x2 %3d, dxx %3d, "
-"tx1 %3d tx2 %3d dtx %.03f\n",
-			h, (int)ty, scale, x1, x2, dxx, tx1_calc, tx2_calc, dtx);
-	}
-	fprintf(stderr, "\n");
-};
-
-{
-auto occArray = Occluder::make_Array<H>();
-auto occ = Occluder{occArray.data(), H};
-
-for (auto i = 0; i < 1; i++) {
-	auto ds = Drawseg{i, D, cx, cy, cz, theta};
-	if (ds.visible) {
-		occ.insert(render, (void*)&ds, ds.h1, ds.h2);
-	}
-	fprintf(stderr, "\n");
-}
-}
-cz += float{10};
-
-{
-auto occArray = Occluder::make_Array<H>();
-auto occ = Occluder{occArray.data(), H};
-
-for (auto i = 0; i < 1; i++) {
-	auto ds = Drawseg{i, D, cx, cy, cz, theta};
-	if (ds.visible) {
-		occ.insert(render, (void*)&ds, ds.h1, ds.h2);
-	}
-	fprintf(stderr, "\n");
-}
-}
-
-return 0;
-
-}
-#endif

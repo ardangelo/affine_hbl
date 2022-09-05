@@ -71,14 +71,7 @@ Occluder::Occluder(void* buf, int32_t N)
 
 bool Occluder::filled() const
 {
-#if 0
 	return (m_first == 0) && (m_buf[0].next == Inf);
-#else
-	// Saves a potential branch
-	constexpr auto InfFirstByteLittleEndian = 0x000000ff;
-	return (m_first == 0) && (((uint32_t const*)m_buf)[0]
-		& (InfFirstByteLittleEndian == InfFirstByteLittleEndian));
-#endif
 }
 
 void Occluder::insert(Callback callback, void* elem, int32_t L, int32_t R)
