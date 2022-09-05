@@ -1,22 +1,17 @@
 #pragma once
 
-#include <cmath>
-
-#include <array>
-#include <limits>
-#include <tuple>
 #include <algorithm>
 
 #include "math.hpp"
 #include "vram.hpp"
 
-#include "system/System.hpp"
-
 #include "BSP.hpp"
 
 static constexpr auto D = float{120};
 
-template <typename Map, int height, int width, size_t bytes_per_pixel>
+static constexpr auto bytes_per_pixel = size_t{3};
+
+template <int height, int width>
 struct Minimap
 {
 public: // members
@@ -85,25 +80,35 @@ private: // internal interface
 public: // interface
 
 	// Draw sectors, linedefs, and camera screen & field of view
-	void renderReset(coord_fp cx, coord_fp cy,
+	void renderReset(size_t num_sectors,
+		ArrayPtr<bsp::Node const> const& nodes,
+		ArrayPtr<bsp::Linedef const> const& linedefs,
+		coord_fp cx, coord_fp cy,
 		coord_fp cz, Angle theta)
 	{
 		buf = {};
 
+		// Sector sort storage
+		bsp::Sector const* _sorted_sectors[num_sectors];
+		auto sortedSectors = ArrayPtr<bsp::Sector const*>{_sorted_sectors,
+			num_sectors};
+
 		// Sort sectors from camera
-		auto const& cam_sector = bsp::sector_for<Map>(cx, cy);
+		bsp::sort_sectors_from(sortedSectors.begin(), nodes, cx, cy);
+		auto camSector = sortedSectors[0];
 
 		// Draw sectors by their color
 		for (int y = -T; y <= T; y++) {
 			for (int x = -R; x <= R; x++) {
 
 				// Find sector for this coordinate
-				auto const& sector = bsp::sector_for<Map>(x, y);
+				bsp::sort_sectors_from(sortedSectors.begin(), nodes, x, y);
+				auto sector = sortedSectors[0];
 
 				// Color camera's sector brighter
-				auto const bright = (sector.color == cam_sector.color)
+				auto const bright = (sector->color == camSector->color)
 					? 4 : 1;
-				auto const [r, g, b] = rgb15(sector.color);
+				auto const [r, g, b] = rgb15(sector->color);
 
 				// Plot coordinate
 				plotPt(x, y, r * bright, g * bright, b * bright);
@@ -114,16 +119,16 @@ public: // interface
 		plotPt(cx, cy, 0xff, 0xff, 0xff);
 
 		// Draw one-sided linedefs in yellow, two-sided in red
-		for (auto&& ld : Map::linedefs) {
-			auto const [r, g, b] = (ld.back != nullptr)
-				? std::make_tuple(0x7f, 0x00, 0x00)
-				: std::make_tuple(0x7f, 0x7f, 0x00);
-			plotLine(ld.v1.x, ld.v1.y, ld.v2.x, ld.v2.y, r, g, b);
-		}
+		for (auto&& sector : sortedSectors) {
 
-		// Plot linedef vertices in purpel
-		for (auto&& v : Map::vertices) {
-			plotPt(v.x, v.y, 0xff, 0, 0xff);
+			for (auto&& linedefId : sector->linedefIds) {
+				auto const& ld = linedefs[linedefId];
+
+				auto const [r, g, b] = (ld.back != nullptr)
+					? std::make_tuple(0x7f, 0x00, 0x00)
+					: std::make_tuple(0x7f, 0x7f, 0x00);
+				plotLine(ld.v1.x, ld.v1.y, ld.v2.x, ld.v2.y, r, g, b);
+			}
 		}
 
 		// Draw x, y axes of screen plane

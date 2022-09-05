@@ -117,4 +117,3 @@ constexpr float safe_div_cos(float f, Angle a)
 		? std::numeric_limits<float>::max()
 		: f / a.cos();
 }
-

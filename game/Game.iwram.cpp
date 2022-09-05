@@ -4,6 +4,10 @@
 #include "Projector.hpp"
 #include "Minimap.hpp"
 
+#include "ExampleMap.hpp"
+
+using Map = ExampleMap;
+
 static constexpr auto vblankEnabledMask = vram::interrupt_mask
 	{ .vblank = 1
 };
@@ -56,7 +60,7 @@ void install()
 } // namespace irq
 
 Game *game = nullptr;
-static auto minimap = Minimap<bsp::ExampleMap, 400, 400, 3>{};
+static auto minimap = Minimap<400, 400>{};
 
 IWRAM_CODE
 void Game::Render()
@@ -66,8 +70,10 @@ void Game::Render()
 	cam.x = coord_fp{0};
 	cam.z = coord_fp{0};
 
-	using Map = bsp::ExampleMap;
-	static auto sortedSectors = bsp::sort_sectors_from<Map>(cam.x, cam.y);
+	static bsp::Sector const* _sorted_sectors[Map::sectors.size()];
+	static auto sortedSectors = ArrayPtr<bsp::Sector const*>{_sorted_sectors,
+		Map::sectors.size()};
+
 	static auto occArray = Occluder::make_Array<H>();
 	static auto occluder = Occluder{occArray.data(), H};
 
@@ -78,7 +84,7 @@ void Game::Render()
 	auto const moved = (last_x != cam.x) || (last_y != cam.y);
 	auto const rotated = (last_theta != cam.theta);
 	if (moved) {
-		sortedSectors = bsp::sort_sectors_from<Map>(cam.x, cam.y);
+		bsp::sort_sectors_from(sortedSectors.begin(), Map::nodes, cam.x, cam.y);
 		last_x = cam.x;
 		last_y = cam.y;
 	}
@@ -88,11 +94,12 @@ void Game::Render()
 	if (moved || rotated) {
 
 		occluder.reset();
-		minimap.renderReset(cam.x, cam.y, cam.z, cam.theta);
+		minimap.renderReset(Map::sectors.size(), Map::nodes, Map::linedefs,
+			cam.x, cam.y, cam.z, cam.theta);
 
 		game = this;
 		auto render = [](void* raw, int32_t h1, int32_t h2) {
-			auto ds = (Drawseg*)raw;
+			auto ds = (ProjectedLinedef*)raw;
 			auto linedef = ds->linedef;
 
 			auto v1 = linedef->v1;
@@ -105,6 +112,10 @@ void Game::Render()
 			dbgprintf(stdout,
 				"Render linedef (%.0f, %.0f) -> (%.0f, %.0f) from %d to %d\n\n",
 				v1.x, v1.y, v2.x, v2.y, h1, h2);
+
+			// Only supporting rendering single-sided linedefs for now
+			assert(linedef->front && !linedef->back);
+			auto sidedef = linedef->front;
 
 			for (auto h = h1; h <= h2; h++) {
 
@@ -119,7 +130,7 @@ void Game::Render()
 				auto x2 = int32_t(floor(W/2 + z2 * invscale)) - 1;
 
 				// Find adjusted texture x-coordinate
-				auto tx1 = float(linedef->tx1) + dtx;
+				auto tx1 = float(sidedef->tx1) + dtx;
 
 				// Calculate affine parameters
 				auto Pa = ((z2 - z1) - 1.0 - dtx) / float(x2 - x1);
@@ -148,20 +159,17 @@ void Game::Render()
 		// Draw sectors by order of distance to camera
 		for (auto&& sector : sortedSectors) {
 
-			// Attempt to draw each linedef in sector
-			for (auto&& segId : sector->segIds) {
-				if ((segId < 0) || occluder.filled()) { break; }
-
-				// Get linedef for this ID
-				auto linedef = &bsp::ExampleMap::linedefs[segId];
+			// Attempt to render each linedef in sector
+			for (auto&& linedefId : sector->linedefIds) {
+				auto const& linedef = Map::linedefs[linedefId];
 
 				// Don't render double-sided linedefs
-				if (linedef->front && linedef->back) {
+				if (linedef.front && linedef.back) {
 					continue;
 				}
 
 				// Calculate render information for this linedef
-				auto drawseg = Drawseg{linedef, D, cam.x,
+				auto drawseg = ProjectedLinedef{&linedef, D, cam.x,
 					cam.y, cam.z, Angle{cam.theta}};
 
 				// If it's visible, draw its rows based on occlusion information
@@ -169,9 +177,12 @@ void Game::Render()
 					occluder.insert(render, (void*)&drawseg, drawseg.h1,
 						drawseg.h2);
 				}
+
+				// If all rows on screen have been filled, exit sector draw
+				if (occluder.filled()) { break; }
 			}
 
-			// If all rows on screen have been filled, exit sector draw
+			// If all rows on screen have been filled, exit map draw
 			if (occluder.filled()) { break; }
 		}
 
