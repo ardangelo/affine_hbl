@@ -10,24 +10,22 @@
 #include "math.hpp"
 #include "vram.hpp"
 
-#include "Projector.hpp"
+#include "system/System.hpp"
+
+#include "BSP.hpp"
 
 static constexpr auto D = float{120};
 
 template <typename Map, int height, int width, size_t bytes_per_pixel>
 struct Minimap
 {
-private: // types
-	using co = coord_fp;
-	using ag = angle_fp;
-
 public: // members
 	static constexpr auto R = int{width / 2};
 	static constexpr auto T = int{height / 2};
 	std::array<std::array<std::array<unsigned char, bytes_per_pixel>, width + 1>, height + 1> buf;
 
 private: // internal interface
-	void plotPt(co x, co y, int r, int g, int b)
+	void plotPt(coord_fp x, coord_fp y, int r, int g, int b)
 	{
 		if ((abs(y) > T) || (abs(x) > R)) { return; }
 		auto const row = std::clamp(int(y) + T, 0, height);
@@ -37,7 +35,9 @@ private: // internal interface
 		buf[height - row][col][0] = b;
 	};
 
-	void plotLine(co v1_x, co v1_y, co v2_x, co v2_y, int r, int g, int b)
+	void plotLine(coord_fp v1_x, coord_fp v1_y,
+		coord_fp v2_x, coord_fp v2_y,
+		int r, int g, int b)
 	{
 		auto const dx = v2_x - v1_x;
 		auto const dy = v2_y - v1_y;
@@ -65,10 +65,11 @@ private: // internal interface
 		}
 	};
 
-	void plotPolar(co v_x, co v_y, co mag, ag angle, int r, int g, int b)
+	void plotPolar(coord_fp v_x, coord_fp v_y, coord_fp mag,
+		Angle a, int r, int g, int b)
 	{
-		auto const d_y = (co)(::sin(angle) * mag);
-		auto const d_x = (co)(::cos(angle) * mag);
+		auto const d_y = coord_fp(a.sin() * mag);
+		auto const d_x = coord_fp(a.cos() * mag);
 		plotLine(v_x, v_y, v_x + d_x, v_y + d_y, r, g, b);
 	}
 
@@ -82,83 +83,76 @@ private: // internal interface
 	};
 
 public: // interface
-	void renderReset(coord_fp const cx, coord_fp const cy,
-		coord_fp const cz, angle_fp const theta)
+
+	// Draw sectors, linedefs, and camera screen & field of view
+	void renderReset(coord_fp cx, coord_fp cy,
+		coord_fp cz, Angle theta)
 	{
 		buf = {};
 
+		// Sort sectors from camera
 		auto const& cam_sector = bsp::sector_for<Map>(cx, cy);
 
+		// Draw sectors by their color
 		for (int y = -T; y <= T; y++) {
 			for (int x = -R; x <= R; x++) {
+
+				// Find sector for this coordinate
 				auto const& sector = bsp::sector_for<Map>(x, y);
+
+				// Color camera's sector brighter
 				auto const bright = (sector.color == cam_sector.color)
 					? 4 : 1;
 				auto const [r, g, b] = rgb15(sector.color);
+
+				// Plot coordinate
 				plotPt(x, y, r * bright, g * bright, b * bright);
 			}
 		}
 
+		// Plot camera's origin
 		plotPt(cx, cy, 0xff, 0xff, 0xff);
 
+		// Draw one-sided linedefs in yellow, two-sided in red
 		for (auto&& ld : Map::linedefs) {
 			auto const [r, g, b] = (ld.back != nullptr)
 				? std::make_tuple(0x7f, 0x00, 0x00)
 				: std::make_tuple(0x7f, 0x7f, 0x00);
 			plotLine(ld.v1.x, ld.v1.y, ld.v2.x, ld.v2.y, r, g, b);
 		}
+
+		// Plot linedef vertices in purpel
 		for (auto&& v : Map::vertices) {
 			plotPt(v.x, v.y, 0xff, 0, 0xff);
 		}
 
-		auto const so_y = cy + ::sin(theta) * D;
-		auto const so_x = cx + ::cos(theta) * D;
-		auto const sx_y = so_y + ::sin(theta + M_PI / 2) * 80;
-		auto const sx_x = so_x + ::cos(theta + M_PI / 2) * 80;
+		// Draw x, y axes of screen plane
+		auto const so_y = cy + theta.sin() * D;
+		auto const so_x = cx + theta.cos() * D;
+		auto const sx_y = so_y + (theta + pi2).sin() * 80;
+		auto const sx_x = so_x + (theta + pi2).cos() * 80;
 		plotLine(cx, cy, so_x, so_y, 0x7f, 0x7f, 0x7f);
 		plotLine(so_x, so_y, sx_x, sx_y, 0x7f, 0x7f, 0x7f);
 		plotLine(cx, cy, sx_x, sx_y, 0x3f, 0x3f, 0x3f);
 
-		auto const ray1 = theta + ::atan2(-80.0, D);
-		auto const cast1_y = cy + ::sin(ray1) * 1000;
-		auto const cast1_x = cx + ::cos(ray1) * 1000;
+		// Draw bottom of field of view
+		auto const ray1 = theta + safe_atan2(-80.0, D);
+		auto const cast1_y = cy + ray1.sin() * 1000;
+		auto const cast1_x = cx + ray1.cos() * 1000;
 		plotLine(cx, cy, cast1_x, cast1_y, 0x00, 0x7f, 0x00);
 
-		auto const ray2 = theta + ::atan2(80.0, D);
-		auto const cast2_y = cy + ::sin(ray2) * 1000;
-		auto const cast2_x = cx + ::cos(ray2) * 1000;
+		// Draw top of field of view
+		auto const ray2 = theta + safe_atan2(80.0, D);
+		auto const cast2_y = cy + ray2.sin() * 1000;
+		auto const cast2_x = cx + ray2.cos() * 1000;
 		plotLine(cx, cy, cast2_x, cast2_y, 0x00, 0x7f, 0x00);
 	}
 
-	void render(Drawseg const& ds, int32_t h1, int32_t h2)
+	// Highlight this linedef on minimap in white
+	void highlight(bsp::Linedef const& linedef, int32_t h1, int32_t h2)
 	{
-		auto const linedefPtr = ds.linedef;
-
-		plotLine(linedefPtr->v1.x, linedefPtr->v1.y,
-			linedefPtr->v2.x, linedefPtr->v2.y,
+		plotLine(linedef.v1.x, linedef.v1.y,
+			linedef.v2.x, linedef.v2.y,
 			0xff, 0xff, 0xff);
-
-		auto const [bg_r, bg_b, bg_g] = std::make_tuple(0x3f, 0x3f, 0x3f);
-#if 0
-		for (auto i = h1; i <= h2; i++) {
-
-			auto scale = ds.h_by_scale.at_dx(i - h1);
-			auto const line_width = (int)(D * scale);
-
-			auto const [r, g, b] = rgb15(linedefPtr->front->color);
-
-			auto const x_1 = 100 - (line_width / 2);
-			auto const x_2 = 100 + (line_width / 2) + 1;
-
-			auto const row = 160 - (i + 1);
-			plotLine(x_1, row, x_2, row,
-				std::min(0xff, (int)(8 * r * scale)),
-				std::min(0xff, (int)(8 * g * scale)),
-				std::min(0xff, (int)(8 * b * scale)));
-
-			plotLine(0, row, x_1 - 1, row, bg_r, bg_b, bg_g);
-			plotLine(x_2 + 1, row, 200, x_2, bg_r, bg_b, bg_g);
-		}
-#endif
 	}
 };

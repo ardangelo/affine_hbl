@@ -22,7 +22,7 @@ public: // types
 	{
 	public: // members
 		coord_fp x, y, z;
-		angle_fp theta;
+		Angle theta;
 
 	public: // interface
 		constexpr Camera()

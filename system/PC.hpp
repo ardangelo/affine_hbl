@@ -6,9 +6,6 @@
 #include "vram.hpp"
 #include "event.hpp"
 
-#include "game/BSP.hpp"
-#include "game/Minimap.hpp"
-
 template <typename DrawImpl_>
 class PC
 {

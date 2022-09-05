@@ -2,6 +2,7 @@
 
 #include "Occluder.hpp"
 #include "Projector.hpp"
+#include "Minimap.hpp"
 
 static constexpr auto vblankEnabledMask = vram::interrupt_mask
 	{ .vblank = 1
@@ -25,30 +26,30 @@ vram::win_horz win0Horzs[161];
 IWRAM_CODE
 void isr()
 {
-	if (auto const vblankMask = sys::irqsRaised & vblankEnabledMask) {
+	if (auto const vblankMask = Sys::irqsRaised & vblankEnabledMask) {
 		vblankCount++;
 
-		sys::irqsRaised     = vblankMask;
-		sys::biosIrqsRaised = vblankMask;
+		Sys::irqsRaised     = vblankMask;
+		Sys::biosIrqsRaised = vblankMask;
 
-	} else if (auto const hblankMask = sys::irqsRaised & hblankEnabledMask) {
-		sys::bg2aff = affineParams[sys::vcount];
-		sys::win0Horz = win0Horzs[sys::vcount];
+	} else if (auto const hblankMask = Sys::irqsRaised & hblankEnabledMask) {
+		Sys::bg2aff = affineParams[Sys::vcount];
+		Sys::win0Horz = win0Horzs[Sys::vcount];
 
-		sys::irqsRaised     = hblankMask;
-		sys::biosIrqsRaised = hblankMask;
+		Sys::irqsRaised     = hblankMask;
+		Sys::biosIrqsRaised = hblankMask;
 	}
 }
 
 IWRAM_CODE
 void install()
 {
-	sys::irqServiceRoutine = isr;
-	sys::irqsEnabled = vram::interrupt_mask
+	Sys::irqServiceRoutine = isr;
+	Sys::irqsEnabled = vram::interrupt_mask
 		{ .vblank = 1
 		, .hblank = 1
 	};
-	sys::irqsEnabledFlag = interruptsEnabled;
+	Sys::irqsEnabledFlag = interruptsEnabled;
 }
 
 } // namespace iwram
@@ -61,7 +62,7 @@ IWRAM_CODE
 void Game::Render()
 {
 	auto& cam = m_world.m_camera;
-	cam.theta += angle_fp{0.1};
+	cam.theta += Angle{0.1};
 	cam.x = coord_fp{0};
 	cam.z = coord_fp{0};
 
@@ -72,7 +73,7 @@ void Game::Render()
 
 	static auto last_x = std::numeric_limits<coord_fp>::min();
 	static auto last_y = std::numeric_limits<coord_fp>::min();
-	static auto last_theta = std::numeric_limits<angle_fp>::min();
+	static auto last_theta = Angle{};
 
 	auto const moved = (last_x != cam.x) || (last_y != cam.y);
 	auto const rotated = (last_theta != cam.theta);
@@ -84,7 +85,7 @@ void Game::Render()
 	if (rotated) {
 		last_theta = cam.theta;
 	}
-	if (true || moved || rotated) {
+	if (moved || rotated) {
 
 		occluder.reset();
 		minimap.renderReset(cam.x, cam.y, cam.z, cam.theta);
@@ -101,7 +102,8 @@ void Game::Render()
 			auto z1 = float(linedef->z1) - cz;
 			auto z2 = float(linedef->z2) - cz;
 
-			fprintf(stderr, "render (%.0f, %.0f) -> (%.0f, %.0f) from %d to %d\n",
+			dbgprintf(stdout,
+				"Render linedef (%.0f, %.0f) -> (%.0f, %.0f) from %d to %d\n\n",
 				v1.x, v1.y, v2.x, v2.y, h1, h2);
 
 			for (auto h = h1; h <= h2; h++) {
@@ -128,9 +130,6 @@ void Game::Render()
 				x1 = std::max(int32_t{0}, x1);
 				x2 = std::min(W - 1, x2);
 
-				auto tx1_calc = int32_t(dxx + Pa * x1);
-				auto tx2_calc = int32_t(dxx + Pa * x2);
-
 				game->m_affineParams[h].P[0] = int32_t(Pa * 256);
 				game->m_affineParams[h].P[1] = 0;
 				game->m_affineParams[h].P[2] = 0;
@@ -139,43 +138,52 @@ void Game::Render()
 				game->m_affineParams[h].dx[0] = dxx * 256;
 				game->m_affineParams[h].dx[1] = dxy * 256;
 
-				game->m_win0Horzs[h].left  = 0;
-				game->m_win0Horzs[h].right = 240;
-#if 0
-				fprintf(stderr, "h %3d: ty %3d scale %.06f. x1 %3d x2 %3d, dxx %3d, "
-		"tx1 %3d tx2 %3d dtx %.03f\n",
-					h, (int)ty, scale, x1, x2, dxx, tx1_calc, tx2_calc, dtx);
-#endif
+				game->m_win0Horzs[h].left  = x1;
+				game->m_win0Horzs[h].right = x2;
 			}
 
-			minimap.render(*ds, h1, h2);
+			minimap.highlight(*ds->linedef, h1, h2);
 		};
 
+		// Draw sectors by order of distance to camera
 		for (auto&& sector : sortedSectors) {
+
+			// Attempt to draw each linedef in sector
 			for (auto&& segId : sector->segIds) {
-				if (segId < 0) { fprintf(stderr, "sector segments ended\n"); }
-				if (occluder.filled()) { fprintf(stderr, "occluder filled\n"); }
 				if ((segId < 0) || occluder.filled()) { break; }
+
+				// Get linedef for this ID
 				auto linedef = &bsp::ExampleMap::linedefs[segId];
+
+				// Don't render double-sided linedefs
 				if (linedef->front && linedef->back) {
 					continue;
 				}
+
+				// Calculate render information for this linedef
 				auto drawseg = Drawseg{linedef, D, cam.x,
 					cam.y, cam.z, Angle{cam.theta}};
+
+				// If it's visible, draw its rows based on occlusion information
 				if (drawseg.visible) {
 					occluder.insert(render, (void*)&drawseg, drawseg.h1,
 						drawseg.h2);
 				}
 			}
+
+			// If all rows on screen have been filled, exit sector draw
 			if (occluder.filled()) { break; }
 		}
 
+		// Copy minimap to screen
 		for (int rowPx = 0; rowPx < 400; rowPx++) {
 			for (int colPx = 0; colPx < 400; colPx++) {
 				auto const& pix = minimap.buf[rowPx][colPx];
-				SDL::drawPx(sys::screenWidth + colPx, rowPx, pix[2] / 8, pix[1] / 8, pix[0] / 8);
+				SDL::drawPx(Sys::screenWidth + colPx, rowPx, pix[2] / 8, pix[1] / 8, pix[0] / 8);
 			}
 		}
+
+		// Wait for keypress before advancing frame
 		static int track = 0;
 		if (++track > 3) {
 			getchar();
