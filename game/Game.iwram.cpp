@@ -49,25 +49,16 @@ struct _interrupt_mask {
 IWRAM_CODE
 void isr()
 {
-	auto _irqsRaised = *reinterpret_cast<uint16_t volatile*>(0x04000202);
-	auto irqsRaised = *(_interrupt_mask const*)&_irqsRaised;
+	auto irqsHandled = Sys::irqsEnabled & Sys::irqsRaised;
 
-	if (!(irqsRaised.vblank) && !(irqsRaised.vblank)) {
-
-		*reinterpret_cast<uint16_t volatile*>(0x04000202) = _irqsRaised;
-		*reinterpret_cast<uint16_t volatile*>(0x03fffff8) = _irqsRaised;
-
-		return;
-	}
-
-	if (irqsRaised.vblank) {
+	if (irqsHandled.vblank) {
 		vblankCount++;
 
 		Sys::irqsRaised = vblankEnabledMask;
 		Sys::biosIrqsRaised |= vblankEnabledMask;
 	}
 
-	if (irqsRaised.hblank) {
+	if (irqsHandled.hblank) {
 		auto vcount = uint16_t{Sys::vcount};
 #if 0
 		Sys::bg2Pa = affineP[vcount][0];

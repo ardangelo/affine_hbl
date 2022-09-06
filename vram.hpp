@@ -8,35 +8,6 @@
 namespace vram
 {
 
-template <typename T, typename Base>
-struct overlay {
-
-	constexpr operator Base() const {
-		return *(Base const*)this;
-	}
-
-	void operator= (Base const& t) {
-		*(Base*)this = t;
-	}
-
-	void operator|= (Base const& t) {
-		*(Base*)this |= t;
-	}
-
-	constexpr T operator& (Base const& t) const {
-		auto result = *(Base const*)this & t;
-		return *(T*)(&result);
-	}
-
-	constexpr T* operator-> () {
-		return (T*)this;
-	}
-
-	constexpr T const* operator-> () const {
-		return (T const*)this;
-	}
-};
-
 template <typename Base, size_t address>
 struct memmap {
 	static inline auto begin() {
@@ -48,7 +19,7 @@ struct memmap {
 	}
 };
 
-struct disp_control : public overlay<disp_control, uint16_t> {
+struct disp_control {
 	enum VideoMode : uint16_t
 		{ Reg4     = 0 // Reg: 0 1 2 3, Aff:
 		, Reg2Aff1 = 1 // Reg: 0 1      Aff: 2
@@ -79,7 +50,7 @@ struct disp_control : public overlay<disp_control, uint16_t> {
 } __attribute__((packed));
 static_assert(sizeof(disp_control) == sizeof(uint16_t));
 
-struct disp_status : public overlay<disp_status, uint16_t> {
+struct disp_status {
 	uint16_t vblankFlag : 1;
 	uint16_t hblankFlag : 1;
 	uint16_t vcountFlag : 1;
@@ -95,7 +66,7 @@ struct disp_status : public overlay<disp_status, uint16_t> {
 } __attribute__((packed));
 static_assert(sizeof(disp_status) == sizeof(uint16_t));
 
-struct bg_control : public overlay<bg_control, uint16_t> {
+struct bg_control {
 	uint16_t priority : 2;
 	uint16_t charBlockBase : 2;
 
@@ -130,19 +101,19 @@ struct bg_control : public overlay<bg_control, uint16_t> {
 } __attribute__((packed));
 static_assert(sizeof(bg_control) == sizeof(uint16_t));
 
-struct win_horz : public overlay<win_horz, uint16_t> {
+struct win_horz {
 	uint16_t right : 8;
 	uint16_t left : 8;
 } __attribute__((packed));
 static_assert(sizeof(win_horz) == sizeof(uint16_t));
 
-struct win_vert : public overlay<win_vert, uint16_t> {
+struct win_vert {
 	uint16_t bottom : 8;
 	uint16_t top : 8;
 } __attribute__((packed));
 static_assert(sizeof(win_vert) == sizeof(uint16_t));
 
-struct win_in : public overlay<win_in, uint16_t> {
+struct win_in {
 	uint16_t win0_bg0 : 1;
 	uint16_t win0_bg1 : 1;
 	uint16_t win0_bg2 : 1;
@@ -161,7 +132,7 @@ struct win_in : public overlay<win_in, uint16_t> {
 } __attribute__((packed));
 static_assert(sizeof(win_in) == sizeof(uint16_t));
 
-struct win_out_obj : public overlay<win_out_obj, uint16_t> {
+struct win_out_obj {
 	uint16_t out_bg0 : 1;
 	uint16_t out_bg1 : 1;
 	uint16_t out_bg2 : 1;
@@ -180,7 +151,7 @@ struct win_out_obj : public overlay<win_out_obj, uint16_t> {
 } __attribute__((packed));
 static_assert(sizeof(win_out_obj) == sizeof(uint16_t));
 
-struct dma_control : public overlay<dma_control, uint32_t> {
+struct dma_control {
 	uint32_t count : 16;
 
 	uint32_t _ : 5;
@@ -293,7 +264,7 @@ struct pal_bank {
 	using storage = std::array<element, 0x100>;
 };
 
-struct interrupt_mask : public overlay<interrupt_mask, uint16_t> {
+struct interrupt_mask {
 	uint16_t vblank : 1;
 	uint16_t hblank : 1;
 	uint16_t vcount : 1;
@@ -311,7 +282,7 @@ struct interrupt_mask : public overlay<interrupt_mask, uint16_t> {
 	uint16_t _ : 2;
 } __attribute__((packed));
 
-struct interrupt_master : public overlay<interrupt_master, uint32_t> {
+struct interrupt_master {
 	uint32_t enabled : 1;
 	uint32_t _ : 31;
 } __attribute__((packed));

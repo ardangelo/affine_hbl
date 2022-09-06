@@ -9,6 +9,8 @@ namespace reg
 template <typename T, typename Base, size_t address>
 class read_write
 {
+	static_assert(sizeof(Base) == sizeof(T));
+
 public:
 	constexpr T Get() const {
 		return *reinterpret_cast<T volatile*>(address);
@@ -86,31 +88,3 @@ public:
 };
 
 } // namespace reg
-
-template <typename Applier, typename Value>
-struct io_val
-{
-	Value value;
-
-	template <typename T>
-	auto& operator= (T const raw) {
-		value = raw;
-		Applier::apply(value);
-		return *this;
-	}
-
-	template <typename T>
-	auto& operator|= (T const raw) {
-		value = value | raw;
-		Applier::apply(value);
-		return *this;
-	}
-
-	auto& Get() {
-		return value;
-	}
-
-	auto const& Get() const {
-		return value;
-	}
-};

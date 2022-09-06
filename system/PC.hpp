@@ -6,6 +6,82 @@
 #include "vram.hpp"
 #include "event.hpp"
 
+template <typename T, typename Base>
+class overlay
+{
+	static_assert(sizeof(Base) == sizeof(T));
+
+	T storage;
+
+public:
+	T Get() const {
+		return storage;
+	}
+
+	void Set(T const& val) {
+		storage = val;
+	}
+
+	constexpr explicit operator Base() const {
+		return Get();
+	}
+
+	auto& operator=(T const& val) {
+		Set(val);
+		return *this;
+	}
+
+	auto& operator|= (T const& val) {
+		*reinterpret_cast<Base*>(&storage)
+			|= *reinterpret_cast<Base const*>(&val);
+		return *this;
+	}
+
+	constexpr T operator& (T const& val) const {
+		auto result = *reinterpret_cast<Base const*>(&storage);
+		result &= *reinterpret_cast<Base const*>(&val);
+		return *reinterpret_cast<T*>(&result);
+	}
+
+	constexpr T operator& (overlay<T, Base> const& rhs) const {
+		auto result = *reinterpret_cast<Base const*>(&storage);
+		result &= *reinterpret_cast<Base const*>(&rhs.storage);
+		return *reinterpret_cast<T*>(&result);
+	}
+
+	constexpr T* operator-> () {
+		return &storage;
+	}
+};
+
+template <typename Applier, typename Value>
+struct io_val
+{
+	Value value;
+
+	template <typename T>
+	auto& operator= (T const raw) {
+		value = raw;
+		Applier::apply(value);
+		return *this;
+	}
+
+	template <typename T>
+	auto& operator|= (T const raw) {
+		value = value | raw;
+		Applier::apply(value);
+		return *this;
+	}
+
+	auto& Get() {
+		return value;
+	}
+
+	auto const& Get() const {
+		return value;
+	}
+};
+
 template <typename DrawImpl_>
 class PC
 {
@@ -48,40 +124,63 @@ public: // static members
 	static inline constexpr auto screenWidth  = 240;
 	static inline constexpr auto screenHeight = 160;
 
-	static inline auto dispControl = vram::disp_control{};
-	static inline auto dispStat = vram::disp_status{};
+	static inline auto dispControl
+		= overlay<vram::disp_control, uint16_t>{};
+
+	static inline auto dispStat
+		= overlay<vram::disp_status, uint16_t>{};
 
 	static inline auto vcount = uint16_t{};
 
-	static inline auto bg2Control = vram::bg_control{};
+	static inline auto bg2Control
+		= overlay<vram::bg_control, uint16_t>{};
 
-	static inline auto bg2Pa = vram::affine::P_elem{};
-	static inline auto bg2Pb = vram::affine::P_elem{};
-	static inline auto bg2Pc = vram::affine::P_elem{};
-	static inline auto bg2Pd = vram::affine::P_elem{};
-	static inline auto bg2dxx = vram::affine::dx_elem{};
-	static inline auto bg2dxy = vram::affine::dx_elem{};
+	static inline auto bg2Pa
+		= overlay<vram::affine::P_elem, int16_t>{};
+	static inline auto bg2Pb
+		= overlay<vram::affine::P_elem, int16_t>{};
+	static inline auto bg2Pc
+		= overlay<vram::affine::P_elem, int16_t>{};
+	static inline auto bg2Pd
+		= overlay<vram::affine::P_elem, int16_t>{};
 
-	static inline auto win0Horz = vram::win_horz{};
-	static inline auto win1Horz = vram::win_horz{};
-	static inline auto win0Vert = vram::win_vert{};
-	static inline auto win1Vert = vram::win_vert{};
-	static inline auto winIn = vram::win_in{};
-	static inline auto winOutObj = vram::win_out_obj{};
+	static inline auto bg2dxx
+		= overlay<vram::affine::dx_elem, int32_t>{};
+	static inline auto bg2dxy
+		= overlay<vram::affine::dx_elem, int32_t>{};
+
+	static inline auto win0Horz
+		= overlay<vram::win_horz, uint16_t>{};
+	static inline auto win1Horz
+		= overlay<vram::win_horz, uint16_t>{};
+	static inline auto win0Vert
+		= overlay<vram::win_vert, uint16_t>{};
+	static inline auto win1Vert
+		= overlay<vram::win_vert, uint16_t>{};
+
+	static inline auto winIn
+		= overlay<vram::win_in, uint16_t>{};
+	static inline auto winOutObj
+		= overlay<vram::win_out_obj, uint16_t>{};
 
 	static inline auto  dma3 = DMA{};
 	static inline auto& dma3Dest    = dma3.dest;
 	static inline auto& dma3Source  = dma3.source;
 	static inline auto& dma3Control = dma3.control;
 
-	static inline auto biosIrqsRaised    = vram::interrupt_mask{};
 	static inline auto irqServiceRoutine = (void(*)(void)){nullptr};
-	static inline auto irqsEnabled       = vram::interrupt_mask{};
-	static inline auto irqsRaised        = vram::interrupt_mask{};
-	static inline auto irqsEnabledFlag   = vram::interrupt_master{};
+
+	static inline auto biosIrqsRaised
+		= overlay<vram::interrupt_mask, uint16_t>{};
+
+	static inline auto irqsEnabled
+		= overlay<vram::interrupt_mask, uint16_t>{};
+	static inline auto irqsRaised
+		= overlay<vram::interrupt_mask, uint16_t>{};
+	static inline auto irqsEnabledFlag
+		= overlay<vram::interrupt_master, uint32_t>{};
 
 	static inline auto palBank = vram::pal_bank::storage{};
-
 	static inline auto screenBlocks = vram::screen_blocks::storage{};
 	static inline auto charBlocks   = vram::char_blocks::storage{};
 
@@ -143,23 +242,25 @@ void PC<DrawImpl>::runRender()
 {
 	auto const getBgColorIdx = [&](vram::bg_control const& bgControl, int colPxScreen, int rowPxScreen) {
 
-		auto const getMapHeight = [](uint16_t dispControl, vram::bg_control::MapSize const mapSize) {
+		auto const getMapHeight = [](auto const& dispControl, vram::bg_control::MapSize const mapSize) {
 			return 64;
 		};
 
-		auto const getMapWidth = [](uint16_t dispControl, vram::bg_control::MapSize const mapSize) {
+		auto const getMapWidth = [](auto const& dispControl, vram::bg_control::MapSize const mapSize) {
 			return 64;
 		};
 
 		auto const applyAffineTxX = [](auto const& Pa, auto const& Pb,
 			auto const& dxx, int h, int colPx, int rowPx) {
-			auto const colPxP = (Pa * colPx + Pb * (rowPx - 0) + dxx) >> 8;
+			auto const colPxP = (Pa.Get() * colPx
+				+ Pb.Get() * (rowPx - 0) + dxx.Get()) >> 8;
 			return colPxP;
 		};
 		auto const applyAffineTxY = [](auto const& Pc, auto const& Pd,
 			auto const& dxy, int h, int colPx, int rowPx) {
 			// Scanline offset is performed implicitly in the simulated hblank interrupt, run it all the time here
-			auto const rowPxP = (Pc * colPx + Pd * rowPx + dxy) >> 8;
+			auto const rowPxP = (Pc.Get() * colPx
+					+ Pd.Get() * rowPx + dxy.Get()) >> 8;
 			return rowPxP;
 		};
 
@@ -202,13 +303,13 @@ void PC<DrawImpl>::runRender()
 
 		for (int colPx = 0; colPx < screenWidth; colPx++) {
 
-			auto const win_enabled = dispControl.win0Enabled || dispControl.win1Enabled;
-			auto const render_in_win0 = dispControl.win0Enabled
-				&& (win0Horz.left <= colPx) && (colPx < win0Horz.right)
-				&& (win0Vert.top  <= rowPx) && (rowPx < win0Vert.bottom);
-			auto const render_in_win1 = dispControl.win1Enabled
-				&& (win0Horz.left <= colPx) && (colPx < win0Horz.right)
-				&& (win0Vert.top  <= rowPx) && (rowPx < win0Vert.bottom);
+			auto const win_enabled = dispControl->win0Enabled || dispControl->win1Enabled;
+			auto const render_in_win0 = dispControl->win0Enabled
+				&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
+				&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
+			auto const render_in_win1 = dispControl->win1Enabled
+				&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
+				&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
 			auto const render_in_win = render_in_win0 || render_in_win1;
 
 			// Select BG control sources based on enable / window / priority
@@ -220,17 +321,18 @@ void PC<DrawImpl>::runRender()
 				for (uint16_t priority = 0; priority < 4; priority++) {
 
 					// Background 2
-					auto const bg2_in_win = (render_in_win && (winIn.win0_bg2 || winIn.win1_bg2))
-						|| (!render_in_win && winOutObj.out_bg2);
-					if (dispControl.bg2Enabled
+					auto const bg2_in_win
+						= (render_in_win && (winIn->win0_bg2 || winIn->win1_bg2))
+						|| (!render_in_win && winOutObj->out_bg2);
+					if (dispControl->bg2Enabled
 					 && (!win_enabled || (win_enabled && bg2_in_win))
-					 && (bg2Control.priority == priority)) {
-						bg_controls[next_bg_control++] = bg2Control;
+					 && (bg2Control->priority == priority)) {
+						bg_controls[next_bg_control++] = bg2Control.Get();
 					}
 
-					if (dispControl.bg0Enabled || dispControl.bg1Enabled
-					 || dispControl.bg3Enabled || dispControl.objEnabled
-					 || dispControl.mode != vram::disp_control::VideoMode::Aff2) {
+					if (dispControl->bg0Enabled || dispControl->bg1Enabled
+					 || dispControl->bg3Enabled || dispControl->objEnabled
+					 || dispControl->mode != vram::disp_control::VideoMode::Aff2) {
 					 	// Not implemented
 						assert(false);
 					}
@@ -269,12 +371,8 @@ template <typename DrawImpl>
 void PC<DrawImpl>::runHblank()
 {
 	// TODO: should hblank DMA run before or after user interrupt?
-	static constexpr auto hblankEnabledDmaMask = vram::dma_control
-		{ .timing = vram::dma_control::Timing::Hblank
-		, .enabled = true
-	};
-
-	if (dma3.control.Get() & hblankEnabledDmaMask) {
+	if ((dma3.control.Get().timing == vram::dma_control::Timing::Hblank)
+	 && (dma3.control.Get().enabled)) {
 		dma3.runTransfer();
 	}
 
@@ -283,9 +381,8 @@ void PC<DrawImpl>::runHblank()
 		dma3.control.Get().enabled = false;
 	}
 
-	constexpr auto hblankInterruptMask = vram::interrupt_mask{ .hblank = 1 };
-	if (irqsEnabledFlag) {
-		if (irqsEnabled & hblankInterruptMask) {
+	if (irqsEnabledFlag->enabled) {
+		if (irqsEnabled->hblank) {
 			irqsRaised->hblank = 1;
 			irqServiceRoutine();
 			biosIrqsRaised->hblank = 0;
@@ -299,9 +396,8 @@ void PC<DrawImpl>::runHblank()
 template <typename DrawImpl>
 void PC<DrawImpl>::runVblank()
 {
-	static constexpr auto vblankInterruptMask = vram::interrupt_mask{ .vblank = 1 };
-	if (irqsEnabledFlag) {
-		if (irqsEnabled & vblankInterruptMask) {
+	if (irqsEnabledFlag->enabled) {
+		if (irqsEnabled->vblank) {
 			irqsRaised->vblank = 1;
 			irqServiceRoutine();
 			biosIrqsRaised->vblank = 0;
