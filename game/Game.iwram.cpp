@@ -24,9 +24,9 @@ namespace iwram
 {
 
 volatile uint32_t vblankCount = 0;
-std::array<vram::affine::P, Sys::screenHeight + 1> affineP;
-std::array<vram::affine::dx, Sys::screenHeight + 1> affinedx;
-std::array<vram::win_horz, Sys::screenHeight + 1> win0Horzs;
+std::array<vram::affine::P, Sys::screenHeight> affineP;
+std::array<vram::affine::dx, Sys::screenHeight> affinedx;
+std::array<vram::win_horz, Sys::screenHeight> win0Horzs;
 
 IWRAM_CODE
 void isr()
@@ -41,13 +41,18 @@ void isr()
 	if (irqsHandled.hblank) {
 		auto vcount = Sys::vcount.Get();
 		if (vcount < Sys::screenHeight) {
-			Sys::bg2Pa = affineP[vcount][0];
-			Sys::bg2Pb = affineP[vcount][1];
-			Sys::bg2Pc = affineP[vcount][2];
-			Sys::bg2Pd = affineP[vcount][4];
-			Sys::bg2dxx = affinedx[vcount][0];
-			Sys::bg2dxy = affinedx[vcount][1];
-			Sys::win0Horz = win0Horzs[vcount];
+
+			// Vcount contains the last scanline that was drawn
+			// Set the parameters for the next scanline now
+			auto h = (vcount == (Sys::screenHeight - 1)) ? 0 : (vcount + 1);
+
+			Sys::bg2Pa = affineP[h][0];
+			Sys::bg2Pb = affineP[h][1];
+			Sys::bg2Pc = affineP[h][2];
+			Sys::bg2Pd = affineP[h][3];
+			Sys::bg2dxx = affinedx[h][0];
+			Sys::bg2dxy = affinedx[h][1];
+			Sys::win0Horz = win0Horzs[h];
 		}
 	}
 
@@ -231,7 +236,7 @@ void Game::Render()
 		m_affinedx[h][1] = h << 8;
 
 		m_win0Horzs[h].left  = 0;
-		m_win0Horzs[h].right = h;
+		m_win0Horzs[h].right = 240 - h;
 	}
 
 #endif
@@ -250,8 +255,4 @@ void Game::FlipAffineBuffer() const
 	irq::iwram::affineP = m_affineP;
 	irq::iwram::affinedx = m_affinedx;
 	irq::iwram::win0Horzs = m_win0Horzs;
-
-	irq::iwram::affineP[Sys::screenHeight] = m_affineP[0];
-	irq::iwram::affinedx[Sys::screenHeight] = m_affinedx[0];
-	irq::iwram::win0Horzs[Sys::screenHeight] = m_win0Horzs[0];
 }

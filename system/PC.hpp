@@ -62,14 +62,14 @@ struct io_val
 	template <typename T>
 	auto& operator= (T const raw) {
 		value = raw;
-		Applier::apply(value);
+		value = Applier::apply(value);
 		return *this;
 	}
 
 	template <typename T>
 	auto& operator|= (T const raw) {
 		value = value | raw;
-		Applier::apply(value);
+		value = Applier::apply(value);
 		return *this;
 	}
 
@@ -101,7 +101,9 @@ public: // types
 			using io_base = io_val<Control, vram::dma_control>;
 			using io_base::operator=;
 			using io_base::operator|=;
-			static inline void apply(vram::dma_control const raw) {}
+			static inline auto apply(vram::dma_control const raw) {
+				return raw;
+			}
 		} control;
 
 	public: // interface
@@ -109,6 +111,9 @@ public: // types
 	};
 
 private: // helpers
+
+	// Track Hblank status
+	static inline auto inHblank = false;
 
 	// Called by PC::VBlankIntrWait implementation
 	static void runVblank();
@@ -130,7 +135,7 @@ public: // static members
 	static inline auto dispStat
 		= overlay<vram::disp_status, uint16_t>{};
 
-	static inline auto vcount = uint16_t{};
+	static inline auto vcount = overlay<uint16_t, uint16_t>{};
 
 	static inline auto bg2Control
 		= overlay<vram::bg_control, uint16_t>{};
@@ -146,8 +151,23 @@ public: // static members
 
 	static inline auto bg2dxx
 		= overlay<vram::affine::dx_elem, int32_t>{};
+
+#if 0
+	struct BgDxyUpdater {
+		static auto apply(vram::affine::dx_elem dxy) {
+			if (inHblank) {
+				dxy = dxy - (vcount.Get() << 8);
+				fprintf(stderr, "adjusting dxy to %d\n", dxy >> 8);
+			}
+			return dxy;
+		}
+	};
+	static inline auto bg2dxy
+		= io_val<BgDxyUpdater, vram::affine::dx_elem>{};
+#else
 	static inline auto bg2dxy
 		= overlay<vram::affine::dx_elem, int32_t>{};
+#endif
 
 	static inline auto win0Horz
 		= overlay<vram::win_horz, uint16_t>{};
@@ -251,16 +271,23 @@ void PC<DrawImpl>::runRender()
 		};
 
 		auto const applyAffineTxX = [](auto const& Pa, auto const& Pb,
-			auto const& dxx, int h, int colPx, int rowPx) {
+			auto const& dxx, int colPx, int rowPx) {
+
+			// May not be the correct behavior, though the wording of the
+			// spec implies that writing to dxy in Hblank only adjust dxy
 			auto const colPxP = (Pa.Get() * colPx
-				+ Pb.Get() * (rowPx - 0) + dxx.Get()) >> 8;
+				+ Pb.Get() * rowPx + dxx.Get()) >> 8;
+
 			return colPxP;
 		};
 		auto const applyAffineTxY = [](auto const& Pc, auto const& Pd,
-			auto const& dxy, int h, int colPx, int rowPx) {
-			// Scanline offset is performed implicitly in the simulated hblank interrupt, run it all the time here
+			auto const& dxy, int colPx, int rowPx) {
+
+			// Assume that dxy was updated during Hblank and adjust
+			// its offset
 			auto const rowPxP = (Pc.Get() * colPx
-					+ Pd.Get() * rowPx + dxy.Get()) >> 8;
+					+ Pd.Get() * (rowPx - vcount.Get()) + dxy.Get()) >> 8;
+
 			return rowPxP;
 		};
 
@@ -278,9 +305,9 @@ void PC<DrawImpl>::runRender()
 		auto const rowPxIn = mod(rowPxScreen, 8 * mapHeight);
 
 		auto const colPx = mod(applyAffineTxX(bg2Pa, bg2Pb, bg2dxx,
-			rowPxScreen, colPxIn, rowPxIn), 8 * mapWidth);
+			colPxIn, rowPxIn), 8 * mapWidth);
 		auto const rowPx = mod(applyAffineTxY(bg2Pc, bg2Pd, bg2dxy,
-			rowPxScreen, colPxIn, rowPxIn), 8 * mapHeight);
+			colPxIn, rowPxIn), 8 * mapHeight);
 
 		auto const colTile     = colPx / 8;
 		auto const colTileOffs = colPx % 8;
@@ -370,6 +397,8 @@ void PC<DrawImpl>::runRender()
 template <typename DrawImpl>
 void PC<DrawImpl>::runHblank()
 {
+	inHblank = true;
+
 	// TODO: should hblank DMA run before or after user interrupt?
 	if ((dma3.control.Get().timing == vram::dma_control::Timing::Hblank)
 	 && (dma3.control.Get().enabled)) {
@@ -384,13 +413,17 @@ void PC<DrawImpl>::runHblank()
 	if (irqsEnabledFlag->enabled) {
 		if (irqsEnabled->hblank) {
 			irqsRaised->hblank = 1;
+
 			irqServiceRoutine();
+
 			biosIrqsRaised->hblank = 0;
 			irqsRaised->hblank = 0;
 		}
 	}
 
-	vcount++;
+	vcount = vcount.Get() + 1;
+
+	inHblank = false;
 }
 
 template <typename DrawImpl>
