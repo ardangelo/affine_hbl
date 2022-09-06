@@ -16,40 +16,68 @@
 
 struct GBA
 {
+static inline constexpr auto screenWidth  = 240;
 static inline constexpr auto screenHeight = 160;
 
-static inline constexpr auto dispControl  = reg::read_write_overlay<vram::disp_control, 0x04000000>{};
-static inline constexpr auto dispStat     = reg::read_write_overlay<vram::disp_status, 0x04000004>{};
+static inline constexpr auto dispControl = reg::read_write<vram::disp_control, uint16_t, 0x04000000>{};
+static inline constexpr auto dispStat = reg::read_write<vram::disp_status, uint16_t, 0x04000004>{};
 
-static inline constexpr auto vcount = reg::read_only<uint16_t, 0x0400006>{};
+static inline constexpr auto vcount
+	= reg::read_only<uint16_t, uint16_t, 0x0400006>{};
 
-static inline constexpr auto bg2Control = reg::read_write_overlay<vram::bg_control, uint16_t, 0x0400000c>{};
+static inline constexpr auto bg2Control
+	= reg::read_write<vram::bg_control, uint16_t, 0x0400000c>{};
 
-static inline constexpr auto bg2aff = vram::memmap<vram::affine::param, 0x04000020>{};
-static inline constexpr auto bg2P   = vram::memmap<vram::affine::P,     0x04000020>{};
-static inline constexpr auto bg2dx  = vram::memmap<vram::affine::dx,    0x04000028>{};
+static inline constexpr auto bg2Pa
+	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000020>{};
+static inline constexpr auto bg2Pb
+	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000022>{};
+static inline constexpr auto bg2Pc
+	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000024>{};
+static inline constexpr auto bg2Pd
+	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000026>{};
+static inline constexpr auto bg2dxx
+	= reg::write_only<vram::affine::dx_elem, int32_t, 0x04000028>{};
+static inline constexpr auto bg2dxy
+	= reg::write_only<vram::affine::dx_elem, int32_t, 0x0400002c>{};
 
-static inline constexpr auto win0Horz = reg::write_only_overlay<vram::win_horz, 0x4000040>{};
-static inline constexpr auto win1Horz = reg::write_only_overlay<vram::win_horz, 0x4000042>{};
-static inline constexpr auto win0Vert = reg::write_only_overlay<vram::win_vert, 0x4000044>{};
-static inline constexpr auto win1Vert = reg::write_only_overlay<vram::win_vert, 0x4000046>{};
-static inline constexpr auto winIn = reg::read_write_overlay<vram::win_in, 0x4000048>{};
-static inline constexpr auto winOutObj = reg::read_write_overlay<vram::win_out_obj, 0x400004A>{};
+static inline constexpr auto win0Horz
+	= reg::write_only<vram::win_horz, uint16_t, 0x4000040>{};
+static inline constexpr auto win1Horz
+	= reg::write_only<vram::win_horz, uint16_t, 0x4000042>{};
+static inline constexpr auto win0Vert
+	= reg::write_only<vram::win_vert, uint16_t, 0x4000044>{};
+static inline constexpr auto win1Vert
+	= reg::write_only<vram::win_vert, uint16_t, 0x4000046>{};
+static inline constexpr auto winIn
+	= reg::read_write<vram::win_in, uint16_t, 0x4000048>{};
+static inline constexpr auto winOutObj
+	= reg::read_write<vram::win_out_obj, uint16_t, 0x400004A>{};
 
-static inline constexpr auto dma3Source  = reg::write_only<void const*, 0x040000D4>{};
-static inline constexpr auto dma3Dest    = reg::write_only<void*, 0x040000D8>{};
-static inline constexpr auto dma3Control = reg::write_only<uint32_t, 0x040000DC>{};
+static inline constexpr auto dma3Source
+	= reg::write_only<void const*, uint32_t, 0x040000D4>{};
+static inline constexpr auto dma3Dest
+	= reg::write_only<void*, uint32_t, 0x040000D8>{};
+static inline constexpr auto dma3Control
+	= reg::write_only<uint32_t, uint32_t, 0x040000DC>{};
 
-static inline constexpr auto biosIrqsRaised    = reg::read_write_overlay<vram::interrupt_mask, uint16_t, 0x03fffff8>{};
-static inline constexpr auto irqServiceRoutine = reg::write_only<void(*)(void), 0x03fffffc>{};
-static inline constexpr auto irqsEnabled       = reg::read_write_overlay<vram::interrupt_mask, uint16_t, 0x04000200>{};
-static inline constexpr auto irqsRaised        = reg::read_write_overlay<vram::interrupt_mask, uint16_t, 0x04000202>{};
-static inline constexpr auto irqsEnabledFlag   = reg::read_write_overlay<vram::interrupt_master, uint32_t, 0x04000208>{};
+static inline constexpr auto biosIrqsRaised
+	= reg::read_write<vram::interrupt_mask, uint16_t, 0x03fffff8>{};
+static inline constexpr auto irqServiceRoutine
+	= reg::write_only<void(*)(void), uint32_t, 0x03fffffc>{};
+static inline constexpr auto irqsEnabled
+	= reg::read_write<vram::interrupt_mask, uint16_t, 0x04000200>{};
+static inline constexpr auto irqsRaised
+	= reg::read_write<vram::interrupt_mask, uint16_t, 0x04000202>{};
+static inline constexpr auto irqsEnabledFlag
+	= reg::read_write<vram::interrupt_master, uint32_t, 0x04000208>{};
 
 static inline constexpr auto palBank = vram::memmap<vram::pal_bank, 0x05000000>{};
 
-static inline constexpr auto screenBlocks = vram::memmap<vram::screen_blocks, 0x06000000>{};
-static inline constexpr auto charBlocks   = vram::memmap<vram::char_blocks,   0x06000000>{};
+static inline constexpr auto screenBlocks
+	= vram::memmap<vram::screen_blocks, 0x06000000>{};
+static inline constexpr auto charBlocks
+	= vram::memmap<vram::char_blocks,   0x06000000>{};
 
 static inline void VBlankIntrWait()
 {

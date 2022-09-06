@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 #include <array>
 
 namespace vram
@@ -7,6 +10,7 @@ namespace vram
 
 template <typename T, typename Base>
 struct overlay {
+
 	constexpr operator Base() const {
 		return *(Base const*)this;
 	}
@@ -33,10 +37,10 @@ struct overlay {
 	}
 };
 
-template <typename Base, size_t address_>
+template <typename Base, size_t address>
 struct memmap {
 	static inline auto begin() {
-		return reinterpret_cast<typename Base::element volatile*>(address_);
+		return reinterpret_cast<typename Base::element volatile*>(address);
 	}
 
 	constexpr auto& operator[] (size_t i) const {
@@ -268,34 +272,11 @@ struct char_blocks {
 
 struct affine {
 
-struct P_ {
-	using element = uint16_t;
-	using storage = std::array<element, 4>;
-};
+using P_elem = int16_t;
+using dx_elem = int32_t;
 
-struct dx_ {
-	using element = uint32_t;
-	using storage = std::array<element, 2>;
-};
-
-struct param_ {
-	P_::storage  P;
-	dx_::storage dx;
-
-	inline auto begin() const {
-		return P.begin();
-	}
-
-};
-static_assert(sizeof(param_) == 16);
-
-struct param : public param_ {
-	using element = param_;
-	using storage = element;
-};
-
-using P = P_;
-using dx = dx_;
+using P = std::array<vram::affine::P_elem, 4>;
+using dx = std::array<vram::affine::dx_elem, 2>;
 
 };
 

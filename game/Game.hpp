@@ -1,7 +1,6 @@
 #pragma once
 
-#include <cmath>
-#include <cstdint>
+#include <array>
 
 #include "vram.hpp"
 #include "resources.hpp"
@@ -27,12 +26,14 @@ public: // types
 
 public: // members
 	circular_queue<event::type, 16> m_eventQueue;
-	std::array<vram::affine::param, Sys::screenHeight> m_affineParams;
-	std::array<vram::win_horz, Sys::screenHeight> m_win0Horzs;
-
 	InputDelayBuffer m_worldCmdQueue;
 	World m_world;
 	Menu m_menu;
+
+	// Calculated during render and copied to IWRAM in FlipAffineBuffer
+	std::array<vram::affine::P, Sys::screenHeight + 1> m_affineP;
+	std::array<vram::affine::dx, Sys::screenHeight + 1> m_affinedx;
+	std::array<vram::win_horz, Sys::screenHeight + 1> m_win0Horzs;
 
 private: // helpers
 	// 1. Try to collect input commands to simulate

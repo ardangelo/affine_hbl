@@ -6,103 +6,81 @@
 namespace reg
 {
 
-template <typename T, size_t address_>
+template <typename T, typename Base, size_t address>
 class read_write
 {
-private:
-	static volatile inline T& ref = *reinterpret_cast<T*>(address_);
-
 public:
-	constexpr static T* address = address_;
-
-	constexpr static auto& Get() {
-		return ref;
+	constexpr T Get() const {
+		return *reinterpret_cast<T volatile*>(address);
 	}
 
-	constexpr static void Set(T const& val) {
-		ref = val;
+	constexpr void Set(T const& val) const {
+		*reinterpret_cast<Base volatile*>(address)
+			= *reinterpret_cast<Base const*>(&val);
 	}
 
-	template <typename U>
-	constexpr operator U() const {
-		return U{ref};
+	constexpr explicit operator Base() const {
+		return Get();
 	}
 
 	constexpr auto& operator=(T const& val) const {
-		ref = val;
+		Set(val);
 		return *this;
 	}
 
-	constexpr auto& operator |= (T const& val) const {
-		ref |= val;
+	constexpr auto& operator|= (T const& val) const {
+		auto new_val = *reinterpret_cast<Base volatile*>(address);
+		new_val |= *reinterpret_cast<Base const*>(&val);
+		*reinterpret_cast<Base volatile*>(address) = new_val;
 		return *this;
 	}
-};
 
-template <typename T, typename Base, size_t address_>
-class read_write_overlay
-{
-public:
-	constexpr operator Base() const {
-		return *(Base const*)address_;
+	constexpr T operator& (T const& val) const {
+		auto result = *reinterpret_cast<Base volatile*>(address);
+		result &= *reinterpret_cast<Base const*>(&val);
+		return *reinterpret_cast<T*>(&result);
 	}
 
-	void operator= (T const& val) const {
-		*(Base volatile*)address_ = *(Base const*)&val;
+	template <size_t rhs_address>
+	constexpr T operator& (read_write<T, Base, rhs_address> const& rhs) const {
+		auto result = *reinterpret_cast<Base volatile*>(address);
+		result &= *reinterpret_cast<Base volatile*>(rhs_address);
+		return *reinterpret_cast<T*>(&result);
 	}
 
-	void operator= (Base const& val) const {
-		*(Base volatile*)address_ = val;
-	}
-
-	void operator|= (T const& val) const {
-		*(Base volatile*)address_ |= *(Base const*)&val;
-	}
-
-	T operator& (T const& rhs) const {
-		auto result = *(Base volatile*)address_ & *(Base const*)&rhs;
-		return *(T*)(&result);
-	}
-
-	T volatile* operator -> () const {
-		return (T volatile*)address_;
+	constexpr T volatile* operator-> () const {
+		return Get();
 	}
 };
 
-template <typename T, size_t address_>
+template <typename T, typename Base, size_t address>
 class read_only
 {
-private:
-	static volatile inline T& ref = *reinterpret_cast<T*>(address_);
-
 public:
-	constexpr static T const* address = address_;
-
 	constexpr static auto& Get() {
-		return ref;
+		return *reinterpret_cast<T volatile*>(address);
 	}
 
-	template <typename U>
-	constexpr operator U() const {
-		return U{ref};
+	constexpr explicit operator Base() const {
+		return Get();
+	}
+
+	constexpr T volatile* operator-> () const {
+		return Get();
 	}
 };
 
-template <typename T, size_t address_>
+template <typename T, typename Base, size_t address>
 class write_only
 {
-private:
-	static volatile inline T& ref = *reinterpret_cast<T*>(address_);
-
 public:
-	constexpr static T* address = address_;
-
 	constexpr static void Set(T const& val) {
-		ref = val;
+		*reinterpret_cast<Base volatile*>(address)
+			= *reinterpret_cast<Base const*>(&val);
 	}
 
 	constexpr auto& operator=(T const& val) const {
-		ref = val;
+		Set(val);
 		return *this;
 	}
 };

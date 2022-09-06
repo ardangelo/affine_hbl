@@ -55,9 +55,12 @@ public: // static members
 
 	static inline auto bg2Control = vram::bg_control{};
 
-	static inline auto  bg2aff = vram::affine::param::storage{};
-	static inline auto& bg2P   = bg2aff.P;
-	static inline auto& bg2dx  = bg2aff.dx;
+	static inline auto bg2Pa = vram::affine::P_elem{};
+	static inline auto bg2Pb = vram::affine::P_elem{};
+	static inline auto bg2Pc = vram::affine::P_elem{};
+	static inline auto bg2Pd = vram::affine::P_elem{};
+	static inline auto bg2dxx = vram::affine::dx_elem{};
+	static inline auto bg2dxy = vram::affine::dx_elem{};
 
 	static inline auto win0Horz = vram::win_horz{};
 	static inline auto win1Horz = vram::win_horz{};
@@ -148,13 +151,15 @@ void PC<DrawImpl>::runRender()
 			return 64;
 		};
 
-		auto const applyAffineTxX = [](auto const& P, auto const& dx, int h, int colPx, int rowPx) {
-			auto const colPxP = (P[0] * colPx + P[1] * (rowPx - 0) + dx[0]) >> 8;
+		auto const applyAffineTxX = [](auto const& Pa, auto const& Pb,
+			auto const& dxx, int h, int colPx, int rowPx) {
+			auto const colPxP = (Pa * colPx + Pb * (rowPx - 0) + dxx) >> 8;
 			return colPxP;
 		};
-		auto const applyAffineTxY = [](auto const& P, auto const& dx, int h, int colPx, int rowPx) {
+		auto const applyAffineTxY = [](auto const& Pc, auto const& Pd,
+			auto const& dxy, int h, int colPx, int rowPx) {
 			// Scanline offset is performed implicitly in the simulated hblank interrupt, run it all the time here
-			auto const rowPxP = (P[2] * colPx + P[3] * rowPx + dx[1]) >> 8;
+			auto const rowPxP = (Pc * colPx + Pd * rowPx + dxy) >> 8;
 			return rowPxP;
 		};
 
@@ -171,8 +176,10 @@ void PC<DrawImpl>::runRender()
 		auto const colPxIn = mod(colPxScreen, 8 * mapWidth);
 		auto const rowPxIn = mod(rowPxScreen, 8 * mapHeight);
 
-		auto const colPx = mod(applyAffineTxX(bg2P, bg2dx, rowPxScreen, colPxIn, rowPxIn), 8 * mapWidth);
-		auto const rowPx = mod(applyAffineTxY(bg2P, bg2dx, rowPxScreen, colPxIn, rowPxIn), 8 * mapHeight);
+		auto const colPx = mod(applyAffineTxX(bg2Pa, bg2Pb, bg2dxx,
+			rowPxScreen, colPxIn, rowPxIn), 8 * mapWidth);
+		auto const rowPx = mod(applyAffineTxY(bg2Pc, bg2Pd, bg2dxy,
+			rowPxScreen, colPxIn, rowPxIn), 8 * mapHeight);
 
 		auto const colTile     = colPx / 8;
 		auto const colTileOffs = colPx % 8;

@@ -46,8 +46,9 @@ GBA_LDFLAGS	 = $(TONC_LIBS) $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map
 # SDL flags
 
 SDL_CC = g++
-SDL_CXXFLAGS = $(shell $(PACKAGES)/bin/sdl2-config --cflags) -D__sdl
-SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs)
+SDL_CXXFLAGS = $(shell $(PACKAGES)/bin/sdl2-config --cflags) -D__sdl \
+	-fsanitize=address
+SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 #SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -mconsole
 
 # BMP flags
@@ -67,11 +68,11 @@ GAME_HEADERS = \
 	game/Menu.hpp \
 	game/BSP.hpp \
 	game/Occluder.hpp \
-	game/Projector.hpp \
-	game/Minimap.hpp
+	game/Projector.hpp
 
 GBA_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/GBA.hpp
-SDL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/PC.hpp system/SDL.hpp
+SDL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/PC.hpp system/SDL.hpp \
+	game/Minimap.hpp
 BMP_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/PC.hpp system/BMP.hpp
 
 # Game objects
@@ -86,7 +87,7 @@ GAME_OBJS = \
 	game/Projector.iwram.@.o
 
 GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(GAME_OBJS))
-SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(GAME_OBJS))
+SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(GAME_OBJS)) game/Minimap.sdl.o
 BMP_OBJS = $(patsubst %.@.o,%.bmp.o,$(GAME_OBJS))
 
 # GBA targets

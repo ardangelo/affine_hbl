@@ -6,6 +6,10 @@
 
 #include <limits>
 
+#ifndef M_PI
+static constexpr auto M_PI = ::acos(-1);
+#endif
+
 using Color = uint16_t;
 
 // Coordinates

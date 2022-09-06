@@ -24,24 +24,74 @@ namespace iwram
 {
 
 volatile uint32_t vblankCount = 0;
-vram::affine::param affineParams[161];
-vram::win_horz win0Horzs[161];
+std::array<vram::affine::P, Sys::screenHeight + 1> affineP;
+std::array<vram::affine::dx, Sys::screenHeight + 1> affinedx;
+std::array<vram::win_horz, Sys::screenHeight + 1> win0Horzs;
+
+struct _interrupt_mask {
+	uint16_t vblank : 1;
+	uint16_t hblank : 1;
+	uint16_t vcount : 1;
+	uint16_t timer0 : 1;
+	uint16_t timer1 : 1;
+	uint16_t timer2 : 1;
+	uint16_t timer3 : 1;
+	uint16_t serialComm : 1;
+	uint16_t dma0 : 1;
+	uint16_t dma1 : 1;
+	uint16_t dma2 : 1;
+	uint16_t dma3 : 1;
+	uint16_t keypad : 1;
+	uint16_t gamePak : 1;
+	uint16_t _ : 2;
+} __attribute__((packed));
 
 IWRAM_CODE
 void isr()
 {
-	if (auto const vblankMask = Sys::irqsRaised & vblankEnabledMask) {
+	auto _irqsRaised = *reinterpret_cast<uint16_t volatile*>(0x04000202);
+	auto irqsRaised = *(_interrupt_mask const*)&_irqsRaised;
+
+	if (!(irqsRaised.vblank) && !(irqsRaised.vblank)) {
+
+		*reinterpret_cast<uint16_t volatile*>(0x04000202) = _irqsRaised;
+		*reinterpret_cast<uint16_t volatile*>(0x03fffff8) = _irqsRaised;
+
+		return;
+	}
+
+	if (irqsRaised.vblank) {
 		vblankCount++;
 
-		Sys::irqsRaised     = vblankMask;
-		Sys::biosIrqsRaised = vblankMask;
+		Sys::irqsRaised = vblankEnabledMask;
+		Sys::biosIrqsRaised |= vblankEnabledMask;
+	}
 
-	} else if (auto const hblankMask = Sys::irqsRaised & hblankEnabledMask) {
-		Sys::bg2aff = affineParams[Sys::vcount];
-		Sys::win0Horz = win0Horzs[Sys::vcount];
+	if (irqsRaised.hblank) {
+		auto vcount = uint16_t{Sys::vcount};
+#if 0
+		Sys::bg2Pa = affineP[vcount][0];
+		Sys::bg2Pb = affineP[vcount][1];
+		Sys::bg2Pc = affineP[vcount][2];
+		Sys::bg2Pd = affineP[vcount][3];
+		Sys::bg2dxx = affinedx[vcount][0];
+		Sys::bg2dxy = affinedx[vcount][1];
+		Sys::win0Horz = win0Horzs[vcount];
+#else
+		if ((0 <= vcount) && (vcount < Sys::screenHeight)) {
+			Sys::bg2Pa = 128;
+			Sys::bg2Pb = 0;
+			Sys::bg2Pc = 0;
+			Sys::bg2Pd = 128;
+			Sys::bg2dxx = vcount;
+			Sys::bg2dxy = 0;
 
-		Sys::irqsRaised     = hblankMask;
-		Sys::biosIrqsRaised = hblankMask;
+			Sys::win0Horz = { .right = Sys::screenWidth, .left = uint8_t(vcount) };
+		}
+#endif
+
+		Sys::irqsRaised = hblankEnabledMask;
+		Sys::biosIrqsRaised |= hblankEnabledMask;
 	}
 }
 
@@ -60,7 +110,10 @@ void install()
 } // namespace irq
 
 Game *game = nullptr;
-static auto minimap = Minimap<400, 400>{};
+
+#ifdef __sdl
+static auto minimap = Minimap{400, 400};
+#endif
 
 IWRAM_CODE
 void Game::Render()
@@ -94,8 +147,10 @@ void Game::Render()
 	if (moved || rotated) {
 
 		occluder.reset();
-		minimap.renderReset(Map::sectors.size(), Map::nodes, Map::linedefs,
+#ifdef __sdl
+		minimap.renderReset(Map::sectors, Map::nodes, Map::linedefs,
 			cam.x, cam.y, cam.z, cam.theta);
+#endif
 
 		game = this;
 		auto render = [](void* raw, int32_t h1, int32_t h2) {
@@ -114,7 +169,7 @@ void Game::Render()
 				v1.x, v1.y, v2.x, v2.y, h1, h2);
 
 			// Only supporting rendering single-sided linedefs for now
-			assert(linedef->front && !linedef->back);
+			dbgassert(linedef->front && !linedef->back);
 			auto sidedef = linedef->front;
 
 			for (auto h = h1; h <= h2; h++) {
@@ -141,19 +196,21 @@ void Game::Render()
 				x1 = std::max(int32_t{0}, x1);
 				x2 = std::min(W - 1, x2);
 
-				game->m_affineParams[h].P[0] = int32_t(Pa * 256);
-				game->m_affineParams[h].P[1] = 0;
-				game->m_affineParams[h].P[2] = 0;
-				game->m_affineParams[h].P[3] = 0;
+				game->m_affineP[h][0] = int32_t(Pa * 256);
+				game->m_affineP[h][1] = 0;
+				game->m_affineP[h][2] = 0;
+				game->m_affineP[h][3] = 0;
 
-				game->m_affineParams[h].dx[0] = dxx * 256;
-				game->m_affineParams[h].dx[1] = dxy * 256;
+				game->m_affinedx[h][0] = dxx * 256;
+				game->m_affinedx[h][1] = dxy * 256;
 
 				game->m_win0Horzs[h].left  = x1;
 				game->m_win0Horzs[h].right = x2;
 			}
 
+#ifdef __sdl
 			minimap.highlight(*ds->linedef, h1, h2);
+#endif
 		};
 
 		// Draw sectors by order of distance to camera
@@ -186,11 +243,13 @@ void Game::Render()
 			if (occluder.filled()) { break; }
 		}
 
+#ifdef __sdl
 		// Copy minimap to screen
-		for (int rowPx = 0; rowPx < 400; rowPx++) {
-			for (int colPx = 0; colPx < 400; colPx++) {
-				auto const& pix = minimap.buf[rowPx][colPx];
-				SDL::drawPx(Sys::screenWidth + colPx, rowPx, pix[2] / 8, pix[1] / 8, pix[0] / 8);
+		for (int x = 0; x < 400; x++) {
+			for (int y = 0; y < 400; y++) {
+				auto const& pix = minimap.at(x, y);
+				SDL::drawPx(Sys::screenWidth + x, 400 - y,
+					pix[2] / 8, pix[1] / 8, pix[0] / 8);
 			}
 		}
 
@@ -199,6 +258,7 @@ void Game::Render()
 		if (++track > 3) {
 			getchar();
 		}
+#endif
 	}
 
 #if 0

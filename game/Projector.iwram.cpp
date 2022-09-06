@@ -96,7 +96,7 @@ ProjectedLinedef::ProjectedLinedef(bsp::Linedef const* linedef_,
 	auto ty_normal = float{};
 	{
 		// Only supporting rendering single-sided linedefs for now
-		assert(linedef->front && !linedef->back);
+		dbgassert(linedef->front && !linedef->back);
 		auto sidedef = linedef->front;
 
 		// Angle from v1 to normal

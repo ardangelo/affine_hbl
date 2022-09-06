@@ -6,6 +6,7 @@
 
 static constexpr auto H = int32_t{160};
 static constexpr auto W = int32_t{240};
+static constexpr auto D = int32_t{120};
 
 struct ProjectedLinedef
 {

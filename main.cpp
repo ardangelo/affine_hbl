@@ -14,7 +14,7 @@ main
 		dbgprintf(stdout, "time: %u\n", game.GetTime());
 
 		game.Simulate();
-		game.Render();
+		//game.Render();
 		game.FlipAffineBuffer();
 
 		dbgprintf(stdout, "\n");

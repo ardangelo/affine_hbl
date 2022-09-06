@@ -1,3 +1,5 @@
+#include <cstring>
+
 #include "Game.hpp"
 
 // Global IRQ implementation
@@ -6,19 +8,17 @@ namespace irq
 
 namespace iwram
 {
-	extern
-	volatile uint32_t vblankCount;
+	extern volatile uint32_t vblankCount;
 
-	extern
-	vram::affine::param affineParams[Sys::screenHeight + 1];
-	extern
-	vram::win_horz win0Horzs[Sys::screenHeight + 1];
+	// Copied during IWRAM HBlank handler
+	// Buffered by storage in Game object to prevent tearing
+	extern std::array<vram::affine::P, Sys::screenHeight + 1> affineP;
+	extern std::array<vram::affine::dx, Sys::screenHeight + 1> affinedx;
+	extern std::array<vram::win_horz, Sys::screenHeight + 1> win0Horzs;
 
-	IWRAM_CODE extern
-	void isr();
+	IWRAM_CODE extern void isr();
 
-	IWRAM_CODE extern
-	void install();
+	IWRAM_CODE extern void install();
 } // namespace iwram
 
 auto getVblankCount() { return iwram::vblankCount; }
@@ -90,8 +90,10 @@ Game::Game()
 		, .bg2Enabled = 1
 		, .win0Enabled = 1
 	};
+
 	Sys::dispStat = vram::disp_status
 		{ .vblankIrqEnabled = 1
+		, .hblankIrqEnabled = 1
 	};
 
 	auto constexpr charBlockBase = 0;
@@ -107,12 +109,11 @@ Game::Game()
 		, .mapSize = vram::bg_control::MapSize::Aff64x64
 	};
 
-	Sys::bg2Control |= vram::bg_control{ .affineWrapEnabled = true };
+	Sys::bg2Control |= vram::bg_control{ .affineWrapEnabled = false };
 
 	Sys::winIn = vram::win_in { .win0_bg2 = 1 };
-	Sys::winOutObj = vram::win_out_obj{};
-	Sys::win0Vert.top = 0;
-	Sys::win0Vert.bottom = Sys::screenHeight;
+	Sys::winOutObj = vram::win_out_obj { .out_bg0 = 1 };
+	Sys::win0Vert = vram::win_vert{ .bottom = Sys::screenHeight, .top = 0 };
 
 	Sys::palBank[1] = res::Red;
 	Sys::palBank[2] = res::Blue;
@@ -147,6 +148,14 @@ Game::Game()
 			= vram::screen_entry{3, 3, 3, 3};
 	}
 
+	Sys::bg2Pa = 512;
+	Sys::bg2Pb = 0;
+	Sys::bg2Pc = 0;
+	Sys::bg2Pd = 512;
+	Sys::bg2dxx = 0;
+	Sys::bg2dxy = 0;
+	Sys::win0Horz = { .right = Sys::screenWidth, .left = 0 };
+
 	irq::iwram::install();
 }
 
@@ -160,10 +169,11 @@ void Game::FlipAffineBuffer() const
 {
 	Sys::VBlankIntrWait();
 
-	for (int i = 0; i < Sys::screenHeight; i++) {
-		irq::iwram::affineParams[i] = m_affineParams[i];
-		irq::iwram::win0Horzs[i] = m_win0Horzs[i];
-	}
-	irq::iwram::affineParams[Sys::screenHeight] = m_affineParams[0];
+	irq::iwram::affineP = m_affineP;
+	irq::iwram::affinedx = m_affinedx;
+	irq::iwram::win0Horzs = m_win0Horzs;
+
+	irq::iwram::affineP[Sys::screenHeight] = m_affineP[0];
+	irq::iwram::affinedx[Sys::screenHeight] = m_affinedx[0];
 	irq::iwram::win0Horzs[Sys::screenHeight] = m_win0Horzs[0];
 }
