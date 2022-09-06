@@ -13,8 +13,8 @@ main
 	while (true) {
 		dbgprintf(stdout, "time: %u\n", game.GetTime());
 
-		game.Simulate();
-		//game.Render();
+		//game.Simulate();
+		game.Render();
 		game.FlipAffineBuffer();
 
 		dbgprintf(stdout, "\n");

@@ -148,14 +148,6 @@ Game::Game()
 			= vram::screen_entry{3, 3, 3, 3};
 	}
 
-	Sys::bg2Pa = 512;
-	Sys::bg2Pb = 0;
-	Sys::bg2Pc = 0;
-	Sys::bg2Pd = 512;
-	Sys::bg2dxx = 0;
-	Sys::bg2dxy = 0;
-	Sys::win0Horz = { .right = Sys::screenWidth, .left = 0 };
-
 	irq::iwram::install();
 }
 
@@ -165,15 +157,3 @@ void Game::Simulate()
 	drainCmds();
 }
 
-void Game::FlipAffineBuffer() const
-{
-	Sys::VBlankIntrWait();
-
-	irq::iwram::affineP = m_affineP;
-	irq::iwram::affinedx = m_affinedx;
-	irq::iwram::win0Horzs = m_win0Horzs;
-
-	irq::iwram::affineP[Sys::screenHeight] = m_affineP[0];
-	irq::iwram::affinedx[Sys::screenHeight] = m_affinedx[0];
-	irq::iwram::win0Horzs[Sys::screenHeight] = m_win0Horzs[0];
-}

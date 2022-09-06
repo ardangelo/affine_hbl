@@ -28,62 +28,30 @@ std::array<vram::affine::P, Sys::screenHeight + 1> affineP;
 std::array<vram::affine::dx, Sys::screenHeight + 1> affinedx;
 std::array<vram::win_horz, Sys::screenHeight + 1> win0Horzs;
 
-struct _interrupt_mask {
-	uint16_t vblank : 1;
-	uint16_t hblank : 1;
-	uint16_t vcount : 1;
-	uint16_t timer0 : 1;
-	uint16_t timer1 : 1;
-	uint16_t timer2 : 1;
-	uint16_t timer3 : 1;
-	uint16_t serialComm : 1;
-	uint16_t dma0 : 1;
-	uint16_t dma1 : 1;
-	uint16_t dma2 : 1;
-	uint16_t dma3 : 1;
-	uint16_t keypad : 1;
-	uint16_t gamePak : 1;
-	uint16_t _ : 2;
-} __attribute__((packed));
-
 IWRAM_CODE
 void isr()
 {
-	auto irqsHandled = Sys::irqsEnabled & Sys::irqsRaised;
+	auto irqsHandled = Sys::irqsRaised & Sys::irqsEnabled;
+	Sys::biosIrqsRaised |= irqsHandled;
 
 	if (irqsHandled.vblank) {
 		vblankCount++;
-
-		Sys::irqsRaised = vblankEnabledMask;
-		Sys::biosIrqsRaised |= vblankEnabledMask;
 	}
 
 	if (irqsHandled.hblank) {
-		auto vcount = uint16_t{Sys::vcount};
-#if 0
-		Sys::bg2Pa = affineP[vcount][0];
-		Sys::bg2Pb = affineP[vcount][1];
-		Sys::bg2Pc = affineP[vcount][2];
-		Sys::bg2Pd = affineP[vcount][3];
-		Sys::bg2dxx = affinedx[vcount][0];
-		Sys::bg2dxy = affinedx[vcount][1];
-		Sys::win0Horz = win0Horzs[vcount];
-#else
-		if ((0 <= vcount) && (vcount < Sys::screenHeight)) {
-			Sys::bg2Pa = 128;
-			Sys::bg2Pb = 0;
-			Sys::bg2Pc = 0;
-			Sys::bg2Pd = 128;
-			Sys::bg2dxx = vcount;
-			Sys::bg2dxy = 0;
-
-			Sys::win0Horz = { .right = Sys::screenWidth, .left = uint8_t(vcount) };
+		auto vcount = Sys::vcount.Get();
+		if (vcount < Sys::screenHeight) {
+			Sys::bg2Pa = affineP[vcount][0];
+			Sys::bg2Pb = affineP[vcount][1];
+			Sys::bg2Pc = affineP[vcount][2];
+			Sys::bg2Pd = affineP[vcount][4];
+			Sys::bg2dxx = affinedx[vcount][0];
+			Sys::bg2dxy = affinedx[vcount][1];
+			Sys::win0Horz = win0Horzs[vcount];
 		}
-#endif
-
-		Sys::irqsRaised = hblankEnabledMask;
-		Sys::biosIrqsRaised |= hblankEnabledMask;
 	}
+
+	Sys::irqsRaised = irqsHandled;
 }
 
 IWRAM_CODE
@@ -100,8 +68,6 @@ void install()
 } // namespace iwram
 } // namespace irq
 
-Game *game = nullptr;
-
 #ifdef __sdl
 static auto minimap = Minimap{400, 400};
 #endif
@@ -109,6 +75,7 @@ static auto minimap = Minimap{400, 400};
 IWRAM_CODE
 void Game::Render()
 {
+#if 0
 	auto& cam = m_world.m_camera;
 	cam.theta += Angle{0.1};
 	cam.x = coord_fp{0};
@@ -252,8 +219,39 @@ void Game::Render()
 #endif
 	}
 
+#else
+	for (int32_t h = 0; h < 160; h++) {
+		auto scale = uint16_t(128 + (h << 7) / 160);
+		m_affineP[h][0] = scale;
+		m_affineP[h][1] = 0;
+		m_affineP[h][2] = 0;
+		m_affineP[h][3] = scale;
+
+		m_affinedx[h][0] = 0;
+		m_affinedx[h][1] = h << 8;
+
+		m_win0Horzs[h].left  = 0;
+		m_win0Horzs[h].right = h;
+	}
+
+#endif
+
 #if 0
 	volatile int x = 100000;
 	while (x--);
 #endif
+}
+
+IWRAM_CODE
+void Game::FlipAffineBuffer() const
+{
+	Sys::VBlankIntrWait();
+
+	irq::iwram::affineP = m_affineP;
+	irq::iwram::affinedx = m_affinedx;
+	irq::iwram::win0Horzs = m_win0Horzs;
+
+	irq::iwram::affineP[Sys::screenHeight] = m_affineP[0];
+	irq::iwram::affinedx[Sys::screenHeight] = m_affinedx[0];
+	irq::iwram::win0Horzs[Sys::screenHeight] = m_win0Horzs[0];
 }

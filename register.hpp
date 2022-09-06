@@ -58,13 +58,11 @@ public:
 template <typename T, typename Base, size_t address>
 class read_only
 {
-public:
-	constexpr static auto& Get() {
-		return *reinterpret_cast<T volatile*>(address);
-	}
+	static_assert(sizeof(Base) == sizeof(T));
 
-	constexpr explicit operator Base() const {
-		return Get();
+public:
+	constexpr T Get() const {
+		return *reinterpret_cast<T volatile*>(address);
 	}
 
 	constexpr T volatile* operator-> () const {
@@ -75,8 +73,10 @@ public:
 template <typename T, typename Base, size_t address>
 class write_only
 {
+	static_assert(sizeof(Base) == sizeof(T));
+
 public:
-	constexpr static void Set(T const& val) {
+	constexpr void Set(T const& val) const {
 		*reinterpret_cast<Base volatile*>(address)
 			= *reinterpret_cast<Base const*>(&val);
 	}

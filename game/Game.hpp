@@ -53,5 +53,5 @@ public: // interface
 	IWRAM_CODE void Render();
 
 	// Copy affine buffers to system video memory
-	void FlipAffineBuffer() const;
+	IWRAM_CODE void FlipAffineBuffer() const;
 };

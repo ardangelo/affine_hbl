@@ -23,7 +23,7 @@ static inline constexpr auto dispControl = reg::read_write<vram::disp_control, u
 static inline constexpr auto dispStat = reg::read_write<vram::disp_status, uint16_t, 0x04000004>{};
 
 static inline constexpr auto vcount
-	= reg::read_only<uint16_t, uint16_t, 0x0400006>{};
+	= reg::read_only<uint16_t, uint16_t, 0x04000006>{};
 
 static inline constexpr auto bg2Control
 	= reg::read_write<vram::bg_control, uint16_t, 0x0400000c>{};
