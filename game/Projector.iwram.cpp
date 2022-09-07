@@ -12,11 +12,6 @@ static constexpr int32_t angle_to_h(float D, Angle a)
 	return h;
 }
 
-static constexpr Angle h_to_angle(float D, int32_t h)
-{
-	return safe_atan2((H / 2) - h, D);
-}
-
 static constexpr float distance_to_screen(float D, int32_t h)
 {
 	return safe_div_cos(D, h_to_angle(D, h));
@@ -32,10 +27,10 @@ constexpr ProjectedLinedef::ProjectedLinedef()
 	, visible{false}
 	, h1{}
 	, h2{}
-	, h_by_scale{}
 	, h_by_invscale{}
-	, h_by_ty{}
-	, h_by_dtx{}
+	, normal_angle{}
+	, normal_length{}
+	, ty_normal{}
 {}
 
 ProjectedLinedef::ProjectedLinedef(bsp::Linedef const* linedef_,
@@ -44,10 +39,10 @@ ProjectedLinedef::ProjectedLinedef(bsp::Linedef const* linedef_,
 	, visible{false}
 	, h1{}
 	, h2{}
-	, h_by_scale{}
 	, h_by_invscale{}
-	, h_by_ty{}
-	, h_by_dtx{}
+	, normal_angle{}
+	, normal_length{}
+	, ty_normal{}
 {
 	// Adjust points and angles so that (cx, cy, cz) is at origin and
 	// theta is at zero angle
@@ -62,8 +57,7 @@ ProjectedLinedef::ProjectedLinedef(bsp::Linedef const* linedef_,
 	// away from camera and towards linedef.
 	// After this point, "normal" will refer to this adjusted normal
 	// from camera to linedef
-	auto normal_angle = linedef->normal_angle - theta;
-	normal_angle += pi;
+	normal_angle = linedef->normal_angle - theta + pi;
 
 	dbgprintf(stdout,
 		"Relative to camera at (%.02f, %.02f) angle 0x%04x, linedef\n"
@@ -92,8 +86,6 @@ ProjectedLinedef::ProjectedLinedef(bsp::Linedef const* linedef_,
 
 	// Calculate length of normal from camera to seg
 	// and texture y-intersection point of normal
-	auto normal_length = float{};
-	auto ty_normal = float{};
 	{
 		// Only supporting rendering single-sided linedefs for now
 		dbgassert(linedef->front && !linedef->back);
@@ -158,42 +150,31 @@ ProjectedLinedef::ProjectedLinedef(bsp::Linedef const* linedef_,
 	auto ray1_length = safe_div_cos(normal_length, skew1);
 	auto ray2_length = safe_div_cos(normal_length, skew2);
 
-	// Find scale factors
-	auto scale1 = ray1_length / distance_to_screen(D, h1);
+	// Find inverse scale factors
+	auto invscale1 = (ray1_length != 0)
+		? distance_to_screen(D, h1) / ray1_length
+		: std::numeric_limits<float>::max();
 
 	// Distance to screen is relative to top of scanline
 	// (exclusive of the height of scanline h)
 	// scale at end of seg must calculate to the bottom of scanline h2
 	// (top of scanline h2 + 1)
-	auto scale2 = ray2_length / distance_to_screen(D, h2 + 1);
-
-	// Calculate scale line
-	auto dscale_dh = (scale2 - scale1) / (h2 - h1);
-	h_by_scale = Line{scale1, dscale_dh};
+	auto invscale2 = (ray2_length != 0)
+		? distance_to_screen(D, h2 + 1) / ray2_length
+		: std::numeric_limits<float>::max();;
 
 	// Calculate inverse scale line
-	auto invscale1 = float(1) / scale1;
-	auto invscale2 = float(1) / scale2;
-	auto dinvscale_dh = (invscale2 - invscale1) / (h2 - h1);;
+	auto dinvscale_dh = (invscale2 - invscale1) / (h2 - h1);
 	h_by_invscale = Line{invscale1, dinvscale_dh};
 
 	dbgprintf(stdout,
 		"Scanline 1: %3d had skew angle 0x%04x, ray length %.02f,"
-		"and scale factor %.06f\n"
+		"inv. scale factor %.06f\n"
 		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
-		"and scale factor %.06f\n",
-		h1, skew1.to_uint16_t(), ray1_length, scale1,
-		h2, skew2.to_uint16_t(), ray2_length, scale2);
+		"inv. scale factor %.06f\n",
+		h1, skew1.to_uint16_t(), ray1_length, invscale1,
+		h2, skew2.to_uint16_t(), ray2_length, invscale2);
 
-	// Subpixel screen columns at scanlines
-	auto x1f_h1 = float(W/2) + z1 / scale1;
-	auto x1f_h2 = float(W/2) + z1 / scale2;
-
-	// Calculate texture x-coordinate offset at scanlines
-	auto dtx1 = scale1 * float(ceil(x1f_h1) - x1f_h1);
-	auto dtx2 = scale2 * float(ceil(x1f_h2) - x1f_h2);
-	auto ddtx_dh = (dtx2 - dtx1) / (h2 - h1);
-	h_by_dtx = Line{dtx1, ddtx_dh};
 
 	visible = true;
 }

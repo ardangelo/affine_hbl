@@ -73,6 +73,7 @@ void install()
 } // namespace iwram
 } // namespace irq
 
+Game* game = nullptr;
 #ifdef __sdl
 static auto minimap = Minimap{400, 400};
 #endif
@@ -80,7 +81,6 @@ static auto minimap = Minimap{400, 400};
 IWRAM_CODE
 void Game::Render()
 {
-#if 0
 	auto& cam = m_world.m_camera;
 	cam.theta += Angle{0.1};
 	cam.x = coord_fp{0};
@@ -127,45 +127,58 @@ void Game::Render()
 			auto z1 = float(linedef->z1) - cz;
 			auto z2 = float(linedef->z2) - cz;
 
-			dbgprintf(stdout,
-				"Render linedef (%.0f, %.0f) -> (%.0f, %.0f) from %d to %d\n\n",
-				v1.x, v1.y, v2.x, v2.y, h1, h2);
-
 			// Only supporting rendering single-sided linedefs for now
 			dbgassert(linedef->front && !linedef->back);
 			auto sidedef = linedef->front;
 
+			// Calculate texture x-span (inclusive)
+			auto tx1 = sidedef->tx1;
+			auto tx2 = floor(sidedef->tx1 + (z2 - z1) - 1);
+
+			dbgprintf(stdout,
+				"Render linedef (%.0f, %.0f) -> (%.0f, %.0f) from %d to %d\n\n",
+				v1.x, v1.y, v2.x, v2.y, h1, h2);
+
 			for (auto h = h1; h <= h2; h++) {
 
 				auto dh = float(h - ds->h1);
-				auto scale = ds->h_by_scale.at_dx(dh);
 				auto invscale = ds->h_by_invscale.at_dx(dh);
-				auto ty = ds->h_by_ty.at_dx(dh);
-				auto dtx = ds->h_by_dtx.at_dx(dh);
 
 				// Find screen column for z-span
 				auto x1 = int32_t(ceil(W/2 + z1 * invscale));
 				auto x2 = int32_t(floor(W/2 + z2 * invscale)) - 1;
 
-				// Find adjusted texture x-coordinate
-				auto tx1 = float(sidedef->tx1) + dtx;
+				// Find dxx and Pa such that
+				// tx1 = dxx + Pa * x1
+				// tx2 = dxx + Pa * x2
+				auto Pa = (tx2 - tx1) / (x2 - x1);
+				auto dxx = (tx1 * x2 - tx2 * x1) / (x2 - x1);
 
-				// Calculate affine parameters
-				auto Pa = ((z2 - z1) - 1.0 - dtx) / float(x2 - x1);
-				auto dxx = int32_t(tx1 - Pa * float(x1));
-				auto dxy = int32_t(round(ty - h));
+				// Adjust dxx so that rounding down in final affine calculation
+				// is equivalent to rounding here
+				dxx += 0.5;
 
-				// Clip x1, x2
+				// Calculate texture y-coordinate
+				// Right triange with base normal_length and height skew_ty
+				// Hyp. is ray through h intersecting texture at ty
+				auto skew = ds->normal_angle - h_to_angle(D, h);
+				auto skew_ty = skew.tan() * ds->normal_length;
+				auto ty = round(ds->ty_normal + skew_ty);
+
+				// Texture y-offset is equal to ty
+				auto dxy = ty;
+
+				// Clip x1, x2 to screen edges
 				x1 = std::max(int32_t{0}, x1);
-				x2 = std::min(W - 1, x2);
+				x2 = std::min(int32_t{W - 1}, x2);
 
 				game->m_affineP[h][0] = int32_t(Pa * 256);
 				game->m_affineP[h][1] = 0;
 				game->m_affineP[h][2] = 0;
 				game->m_affineP[h][3] = 0;
 
-				game->m_affinedx[h][0] = dxx * 256;
-				game->m_affinedx[h][1] = dxy * 256;
+				game->m_affinedx[h][0] = int32_t(dxx * 256);
+				game->m_affinedx[h][1] = int32_t(dxy * 256);
 
 				game->m_win0Horzs[h].left  = x1;
 				game->m_win0Horzs[h].right = x2;
@@ -223,23 +236,6 @@ void Game::Render()
 		}
 #endif
 	}
-
-#else
-	for (int32_t h = 0; h < 160; h++) {
-		auto scale = uint16_t(128 + (h << 7) / 160);
-		m_affineP[h][0] = scale;
-		m_affineP[h][1] = 0;
-		m_affineP[h][2] = 0;
-		m_affineP[h][3] = scale;
-
-		m_affinedx[h][0] = 0;
-		m_affinedx[h][1] = h << 8;
-
-		m_win0Horzs[h].left  = 0;
-		m_win0Horzs[h].right = 240 - h;
-	}
-
-#endif
 
 #if 0
 	volatile int x = 100000;
