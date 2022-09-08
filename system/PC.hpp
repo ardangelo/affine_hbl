@@ -183,6 +183,13 @@ public: // static members
 	static inline auto winOutObj
 		= overlay<vram::win_out_obj, uint16_t>{};
 
+	static inline auto blendControl
+		= overlay<vram::blend_control, uint16_t>{};
+	static inline auto blendAlpha
+		= overlay<vram::blend_alpha, uint16_t>{};
+	static inline auto blendFade
+		= overlay<uint16_t, uint16_t>{};
+
 	static inline auto  dma3 = DMA{};
 	static inline auto& dma3Dest    = dma3.dest;
 	static inline auto& dma3Source  = dma3.source;

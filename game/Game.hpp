@@ -34,6 +34,7 @@ public: // members
 	std::array<vram::affine::P, Sys::screenHeight> m_affineP;
 	std::array<vram::affine::dx, Sys::screenHeight> m_affinedx;
 	std::array<vram::win_horz, Sys::screenHeight> m_win0Horzs;
+	std::array<uint16_t, Sys::screenHeight> m_blendFade;
 
 private: // helpers
 	// 1. Try to collect input commands to simulate

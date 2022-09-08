@@ -1,5 +1,7 @@
 #include <cstring>
 
+#include <type_traits>
+
 #include "Game.hpp"
 
 // Global IRQ implementation
@@ -103,7 +105,7 @@ Game::Game()
 		{ .priority = 0
 		, .charBlockBase = charBlockBase
 		, .mosaicEnabled = false
-		, .palMode = vram::bg_control::PalMode::Bits8
+		, .palMode = vram::bg_control::PalMode::Bits4
 		, .screenBlockBase = screenBlockBase
 		, .affineWrapEnabled = false
 		, .mapSize = vram::bg_control::MapSize::Aff64x64
@@ -111,20 +113,18 @@ Game::Game()
 
 	Sys::bg2Control |= vram::bg_control{ .affineWrapEnabled = false };
 
-	Sys::winIn = vram::win_in { .win0_bg2 = 1 };
-	Sys::winOutObj = vram::win_out_obj { .out_bg0 = 1 };
+	Sys::winIn = vram::win_in { .win0_bg2 = 1, .win0_colorEffect = 1 };
+	Sys::winOutObj = vram::win_out_obj {};
 	Sys::win0Vert = vram::win_vert{ .bottom = Sys::screenHeight, .top = 0 };
+	Sys::blendControl = vram::blend_control{ .top_bg2 = 1,
+		.mode = vram::blend_control::Mode::Black };
 
-	Sys::palBank[1] = res::Red;
-	Sys::palBank[2] = res::Blue;
-	Sys::palBank[3] = res::Green;
-	Sys::palBank[4] = res::Grey;
+	for (size_t i = 0; i < res::diminished_palette.size(); i++) {
+		Sys::palBank[i + 1] = res::diminished_palette[i];
+	}
 
-	Sys::charBlocks[0][0] = res::tiles[0];
-	Sys::charBlocks[0][1] = res::tiles[1];
-	Sys::charBlocks[0][2] = res::tiles[2];
-	Sys::charBlocks[0][3] = res::tiles[3];
-	Sys::charBlocks[0][4] = res::tiles[4];
+	memcpy((void*)&Sys::charBlocks[0], (void const*)res::tiles.begin(),
+		res::tiles.size() * sizeof(res::tiles[0]));
 
 	for (uint8_t quadrant = 0; quadrant < 4; quadrant++) {
 		for (uint32_t screenEntryIdx = 0; screenEntryIdx < 0x100; screenEntryIdx++) {

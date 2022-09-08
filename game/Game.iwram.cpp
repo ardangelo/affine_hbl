@@ -27,6 +27,7 @@ volatile uint32_t vblankCount = 0;
 std::array<vram::affine::P, Sys::screenHeight> affineP;
 std::array<vram::affine::dx, Sys::screenHeight> affinedx;
 std::array<vram::win_horz, Sys::screenHeight> win0Horzs;
+std::array<uint16_t, Sys::screenHeight> blendFade;
 
 IWRAM_CODE
 void isr()
@@ -53,6 +54,7 @@ void isr()
 			Sys::bg2dxx = affinedx[h][0];
 			Sys::bg2dxy = affinedx[h][1];
 			Sys::win0Horz = win0Horzs[h];
+			Sys::blendFade  = blendFade[h];
 		}
 	}
 
@@ -182,6 +184,8 @@ void Game::Render()
 
 				game->m_win0Horzs[h].left  = x1;
 				game->m_win0Horzs[h].right = x2;
+
+				game->m_blendFade[h] = 16 - uint16_t(invscale * 16);
 			}
 
 #ifdef __sdl
@@ -251,4 +255,5 @@ void Game::FlipAffineBuffer() const
 	irq::iwram::affineP = m_affineP;
 	irq::iwram::affinedx = m_affinedx;
 	irq::iwram::win0Horzs = m_win0Horzs;
+	irq::iwram::blendFade = m_blendFade;
 }

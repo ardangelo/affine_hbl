@@ -151,6 +151,39 @@ struct win_out_obj {
 } __attribute__((packed));
 static_assert(sizeof(win_out_obj) == sizeof(uint16_t));
 
+struct blend_control {
+	uint16_t top_bg0 : 1;
+	uint16_t top_bg1 : 1;
+	uint16_t top_bg2 : 1;
+	uint16_t top_bg3 : 1;
+	uint16_t top_obj : 1;
+	uint16_t top_backdrop : 1; // Color 0
+
+	enum Mode : uint16_t
+		{ Off = 0
+		, Alpha = 1
+		, White = 2
+		, Black = 3
+	};
+	uint16_t mode : 2;
+
+	uint16_t bot_bg0 : 1;
+	uint16_t bot_bg1 : 1;
+	uint16_t bot_bg2 : 1;
+	uint16_t bot_bg3 : 1;
+	uint16_t bot_obj : 1;
+	uint16_t bot_backdrop : 1; // Color 0
+} __attribute__((packed));
+static_assert(sizeof(blend_control) == sizeof(uint16_t));
+
+struct blend_alpha {
+	uint16_t topWeight : 5;
+	uint16_t _ : 3;
+	uint16_t bottomWeight : 5;
+	uint16_t __ : 3;
+} __attribute__((packed));
+static_assert(sizeof(blend_alpha) == sizeof(uint16_t));
+
 struct dma_control {
 	uint32_t count : 16;
 

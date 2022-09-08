@@ -54,6 +54,13 @@ static inline constexpr auto winIn
 static inline constexpr auto winOutObj
 	= reg::read_write<vram::win_out_obj, uint16_t, 0x400004A>{};
 
+static inline constexpr auto blendControl
+	= reg::write_only<vram::blend_control, uint16_t, 0x4000050>{};
+static inline constexpr auto blendAlpha
+	= reg::write_only<vram::blend_alpha, uint16_t, 0x4000052>{};
+static inline constexpr auto blendFade
+	= reg::write_only<uint16_t, uint16_t, 0x4000054>{};
+
 static inline constexpr auto dma3Source
 	= reg::write_only<void const*, uint32_t, 0x040000D4>{};
 static inline constexpr auto dma3Dest
