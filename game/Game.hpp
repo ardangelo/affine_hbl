@@ -31,10 +31,15 @@ public: // members
 	Menu m_menu;
 
 	// Calculated during render and copied to IWRAM in FlipAffineBuffer
-	std::array<vram::affine::P, Sys::screenHeight> m_affineP;
-	std::array<vram::affine::dx, Sys::screenHeight> m_affinedx;
-	std::array<vram::win_horz, Sys::screenHeight> m_win0Horzs;
-	std::array<uint16_t, Sys::screenHeight> m_blendFade;
+	struct RenderParams {
+		vram::win_horz win0Horz;
+		vram::affine::P_elem Pa;
+		vram::affine::dx dx;
+		uint16_t blendFade : 5;
+		uint32_t _ : 27;
+	} __attribute__((packed, aligned(4)));
+	static_assert(sizeof(RenderParams) == 16);
+	std::array<RenderParams, Sys::screenHeight> m_renderParams;
 
 private: // helpers
 	// 1. Try to collect input commands to simulate

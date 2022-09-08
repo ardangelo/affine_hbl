@@ -24,10 +24,7 @@ namespace iwram
 {
 
 volatile uint32_t vblankCount = 0;
-std::array<vram::affine::P, Sys::screenHeight> affineP;
-std::array<vram::affine::dx, Sys::screenHeight> affinedx;
-std::array<vram::win_horz, Sys::screenHeight> win0Horzs;
-std::array<uint16_t, Sys::screenHeight> blendFade;
+std::array<Game::RenderParams, Sys::screenHeight> renderParams;
 
 IWRAM_CODE
 void isr()
@@ -47,14 +44,11 @@ void isr()
 			// Set the parameters for the next scanline now
 			auto h = (vcount == (Sys::screenHeight - 1)) ? 0 : (vcount + 1);
 
-			Sys::bg2Pa = affineP[h][0];
-			Sys::bg2Pb = affineP[h][1];
-			Sys::bg2Pc = affineP[h][2];
-			Sys::bg2Pd = affineP[h][3];
-			Sys::bg2dxx = affinedx[h][0];
-			Sys::bg2dxy = affinedx[h][1];
-			Sys::win0Horz = win0Horzs[h];
-			Sys::blendFade  = blendFade[h];
+			Sys::bg2Pa = renderParams[h].Pa;
+			Sys::bg2dxx = renderParams[h].dx[0];
+			Sys::bg2dxy = renderParams[h].dx[1];
+			Sys::win0Horz = renderParams[h].win0Horz;
+			Sys::blendFade = renderParams[h].blendFade;
 		}
 	}
 
@@ -75,7 +69,7 @@ void install()
 } // namespace iwram
 } // namespace irq
 
-Game* game = nullptr;
+Game* active_game = nullptr;
 #ifdef __sdl
 static auto minimap = Minimap{400, 400};
 #endif
@@ -117,7 +111,7 @@ void Game::Render()
 			cam.x, cam.y, cam.z, cam.theta);
 #endif
 
-		game = this;
+		active_game = this;
 		auto render = [](void* raw, int32_t h1, int32_t h2) {
 			auto ds = (ProjectedLinedef*)raw;
 			auto linedef = ds->linedef;
@@ -174,18 +168,14 @@ void Game::Render()
 				x1 = std::max(int32_t{0}, x1);
 				x2 = std::min(int32_t{W - 1}, x2);
 
-				game->m_affineP[h][0] = int32_t(Pa * 256);
-				game->m_affineP[h][1] = 0;
-				game->m_affineP[h][2] = 0;
-				game->m_affineP[h][3] = 0;
+				active_game->m_renderParams[h].Pa = int16_t(Pa * 256);
+				active_game->m_renderParams[h].dx[0] = int32_t(dxx * 256);
+				active_game->m_renderParams[h].dx[1] = int32_t(dxy * 256);
 
-				game->m_affinedx[h][0] = int32_t(dxx * 256);
-				game->m_affinedx[h][1] = int32_t(dxy * 256);
-
-				game->m_win0Horzs[h].left  = x1;
-				game->m_win0Horzs[h].right = x2;
-
-				game->m_blendFade[h] = 16 - uint16_t(invscale * 16);
+				active_game->m_renderParams[h].win0Horz =
+					{ .right = uint16_t(x2)
+					, .left  = uint16_t(x1)};
+				active_game->m_renderParams[h].blendFade = 17 - uint16_t(invscale * 17);
 			}
 
 #ifdef __sdl
@@ -252,8 +242,5 @@ void Game::FlipAffineBuffer() const
 {
 	Sys::VBlankIntrWait();
 
-	irq::iwram::affineP = m_affineP;
-	irq::iwram::affinedx = m_affinedx;
-	irq::iwram::win0Horzs = m_win0Horzs;
-	irq::iwram::blendFade = m_blendFade;
+	irq::iwram::renderParams = m_renderParams;
 }

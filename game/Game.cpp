@@ -119,6 +119,10 @@ Game::Game()
 	Sys::blendControl = vram::blend_control{ .top_bg2 = 1,
 		.mode = vram::blend_control::Mode::Black };
 
+	Sys::bg2Pb = 0;
+	Sys::bg2Pc = 0;
+	Sys::bg2Pd = 0;
+
 	for (size_t i = 0; i < res::diminished_palette.size(); i++) {
 		Sys::palBank[i + 1] = res::diminished_palette[i];
 	}

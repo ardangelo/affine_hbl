@@ -8,6 +8,7 @@
 using Sys = GBA;
 
 #define IWRAM_CODE __attribute__((section(".iwram"), long_call))
+#define IWRAM_DATA __attribute__((section(".iwram")))
 #define dbgprintf(...)
 #define dbgassert(...)
 
@@ -19,6 +20,7 @@ using Sys = GBA;
 using Sys = SDL;
 
 #define IWRAM_CODE
+#define IWRAM_DATA
 #define dbgprintf fprintf
 #define dbgassert assert
 
@@ -30,6 +32,7 @@ using Sys = SDL;
 using Sys = BMP;
 
 #define IWRAM_CODE
+#define IWRAM_DATA
 #define dbgprintf fprintf
 #define dbgassert assert
 

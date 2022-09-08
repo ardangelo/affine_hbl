@@ -1,5 +1,7 @@
 #include "game/Game.hpp"
 
+IWRAM_DATA Game game{};
+
 int
 #ifdef _WIN32
 WinMain
@@ -8,8 +10,6 @@ main
 #endif
 (int argc, char const* argv[])
 {
-	auto game = Game{};
-
 	while (true) {
 		dbgprintf(stdout, "time: %u\n", game.GetTime());
 
