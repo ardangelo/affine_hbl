@@ -68,6 +68,23 @@ static inline constexpr auto dma3Dest
 static inline constexpr auto dma3Control
 	= reg::write_only<uint32_t, uint32_t, 0x040000DC>{};
 
+static inline constexpr auto timer0Data
+	= reg::read_write<uint16_t, uint16_t, 0x4000100>{};
+static inline constexpr auto timer0Control
+	= reg::read_write<vram::timer_control, uint16_t, 0x4000102>{};
+static inline constexpr auto timer1Data
+	= reg::read_write<uint16_t, uint16_t, 0x4000104>{};
+static inline constexpr auto timer1Control
+	= reg::read_write<vram::timer_control, uint16_t, 0x4000106>{};
+	static inline constexpr auto timer2Data
+	= reg::read_write<uint16_t, uint16_t, 0x4000108>{};
+static inline constexpr auto timer2Control
+	= reg::read_write<vram::timer_control, uint16_t, 0x400010A>{};
+	static inline constexpr auto timer3Data
+	= reg::read_write<uint16_t, uint16_t, 0x400010C>{};
+static inline constexpr auto timer3Control
+	= reg::read_write<vram::timer_control, uint16_t, 0x400010E>{};
+
 static inline constexpr auto biosIrqsRaised
 	= reg::read_write<vram::interrupt_mask, uint16_t, 0x03fffff8>{};
 static inline constexpr auto irqServiceRoutine
@@ -91,15 +108,10 @@ static inline void VBlankIntrWait()
 	swi_call(0x05);
 }
 
-static inline constexpr void PumpEvents(event::queue_type& queue)
+static inline constexpr void PumpEvents(event::Queue& queue)
 {
-	queue.push_back(event::Key
-		{ .type  = event::Key::Type::Right
-		, .state = event::Key::State::On
-	});
-	queue.push_back(event::Key
-		{ .type  = event::Key::Type::Down
-		, .state = event::Key::State::On
+	queue.push_back(event::KeyState
+		{ .up = 1
 	});
 }
 

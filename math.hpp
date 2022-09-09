@@ -89,6 +89,10 @@ public: // interface
 		a = (uint16_t)(a + rhs.a);
 		return *this;
 	}
+	constexpr auto& operator-= (Angle rhs) {
+		a = (uint16_t)(a - rhs.a);
+		return *this;
+	}
 
 	constexpr auto operator+ (Angle rhs) const
 	{

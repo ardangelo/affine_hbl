@@ -51,7 +51,7 @@ public:
 	}
 
 	constexpr T volatile* operator-> () const {
-		return Get();
+		return reinterpret_cast<T volatile*>(address);
 	}
 };
 

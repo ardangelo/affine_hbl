@@ -29,6 +29,7 @@ struct circular_queue {
 
 	constexpr circular_queue() : begin{0}, end{0} {}
 
+	constexpr void reset() { begin = 0; end = 0; }
 	constexpr bool empty() const { return end == begin; }
 	constexpr bool full()  const { return (end - begin) == N; }
 
@@ -45,23 +46,18 @@ struct circular_queue {
 };
 
 namespace event {
-	struct Key {
-		enum Type : uint32_t
-			{ Pause = 0
-			, Right
-			, Left
-			, Up
-			, Down
-		};
-		enum State : bool
-			{ On  = 1
-			, Off = 0
-		};
 
-		Type type;
-		State state;
-	};
+struct KeyState {
+	uint32_t pause : 1;
+	uint32_t right : 1;
+	uint32_t left : 1;
+	uint32_t up : 1;
+	uint32_t down : 1;
+	uint32_t _ : 27;
+} __attribute__((packed));
+static_assert(sizeof(KeyState) == 4);
 
-	using type = std::variant<Key>;
-	using queue_type = circular_queue<type, 16>;
-};
+using All = std::variant<event::KeyState>;
+using Queue = circular_queue<All, 16>;
+
+} // namespace event

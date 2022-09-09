@@ -297,6 +297,22 @@ struct pal_bank {
 	using storage = std::array<element, 0x100>;
 };
 
+struct timer_control {
+	enum Freq : uint16_t
+		{ One = 0
+		, SixtyFour = 1
+		, TwoFiftySix = 2
+		, TenTwentyFour = 3
+	};
+	uint16_t freq : 2;
+	uint16_t cascade : 1;
+	uint16_t _ : 3;
+	uint16_t raiseIrq : 1;
+	uint16_t enabled : 1;
+	uint16_t __ : 8;
+} __attribute__((packed));
+static_assert(sizeof(timer_control) == 2);
+
 struct interrupt_mask {
 	uint16_t vblank : 1;
 	uint16_t hblank : 1;
@@ -314,10 +330,12 @@ struct interrupt_mask {
 	uint16_t gamePak : 1;
 	uint16_t _ : 2;
 } __attribute__((packed));
+static_assert(sizeof(interrupt_mask) == 2);
 
 struct interrupt_master {
 	uint32_t enabled : 1;
 	uint32_t _ : 31;
 } __attribute__((packed));
+static_assert(sizeof(interrupt_master) == 4);
 
 } // namespace vram

@@ -22,7 +22,7 @@ public: // types
 
 		LibSDLState()
 		{
-			SDL_Init(SDL_INIT_VIDEO);
+			SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER);
 
 			{ SDL_Renderer *rawRenderer = nullptr;
 			  SDL_Window   *rawWindow   = nullptr;
@@ -51,7 +51,7 @@ public: // DrawImpl interface
 	static void waitNextFrame()
 	{}
 
-	static void pumpEvents(event::queue_type& queue)
+	static void pumpEvents(event::Queue& queue)
 	{
 		SDL_Event event;
 
@@ -61,16 +61,10 @@ public: // DrawImpl interface
 		if (event.type == SDL_QUIT) {
 			exit(0);
 		}
-/*
-		queue.push_back(event::Key
-			{ .type  = event::Key::Type::Right
-			, .state = event::Key::State::On
+
+		queue.push_back(event::KeyState
+			{ .up = 1
 		});
-		queue.push_back(event::Key
-			{ .type  = event::Key::Type::Down
-			, .state = event::Key::State::On
-		});
-*/
 	}
 
 	static void drawPx(int colPx, int rowPx, int r, int g, int b)

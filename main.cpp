@@ -11,9 +11,7 @@ main
 (int argc, char const* argv[])
 {
 	while (true) {
-		dbgprintf(stdout, "time: %u\n", game.GetTime());
-
-		//game.Simulate();
+		game.Simulate();
 		game.Render();
 		game.FlipAffineBuffer();
 

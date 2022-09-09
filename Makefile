@@ -25,7 +25,8 @@ endif
 all: $(TARGETS)
 
 # General C++, LD flags
-CXXFLAGS = -I. -std=c++17 -g -O2 -Wall -ffast-math -fconcepts -fno-exceptions -fno-non-call-exceptions -fno-strict-aliasing -fno-rtti -Winvalid-pch
+CXXFLAGS = -I. -std=c++17 -g -O2 -Wall -ffast-math -fconcepts \
+	-fno-strict-aliasing -Winvalid-pch
 LDFLAGS  = $(CXXFLAGS)
 
 # GBA flags
@@ -40,7 +41,8 @@ GBA_IARCH = -mthumb-interwork -marm -mlong-calls
 
 GBA_CC       = arm-none-eabi-g++
 GBA_ASFLAGS  = -mthumb-interwork
-GBA_CXXFLAGS = $(TONC_CFLAGS) -mcpu=arm7tdmi -mtune=arm7tdmi -D__gba
+GBA_CXXFLAGS = $(TONC_CFLAGS) -mcpu=arm7tdmi -mtune=arm7tdmi -D__gba \
+	-fno-exceptions -fno-non-call-exceptions -fno-rtti
 GBA_LDFLAGS	 = $(TONC_LIBS) $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map
 
 # SDL flags
@@ -80,7 +82,7 @@ BMP_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/PC.hpp system/BMP.hpp
 GAME_OBJS = \
 	main.@.o \
 	game/Game.@.o game/Game.iwram.@.o \
-	game/World.@.o \
+	game/World.@.o game/World.iwram.@.o \
 	game/Menu.@.o \
 	game/BSP.iwram.@.o \
 	game/Occluder.iwram.@.o \

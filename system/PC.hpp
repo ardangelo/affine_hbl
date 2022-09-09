@@ -1,6 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <thread>
+#include <chrono>
+#include <stdexcept>
 
 #include "register.hpp"
 #include "vram.hpp"
@@ -110,6 +113,177 @@ public: // types
 		void runTransfer();
 	};
 
+	class Timers
+	{
+	private: // members
+		std::array<vram::timer_control::Freq, 4> m_freqs;
+		std::array<bool, 4> m_cascades;
+		std::array<bool, 4> m_raiseIrqs;
+		std::array<bool, 4> m_enabled;
+		std::array<uint16_t, 4> m_initials;
+		std::array<uint16_t, 4> m_counts;
+
+		std::array<std::thread, 4> m_threads;
+
+	private: // callbacks
+
+		constexpr static int freq_to_period_ns(
+			vram::timer_control::Freq const& freq) {
+			if (freq == vram::timer_control::Freq::One) {
+				return 60; // 59.59
+			} else if (freq == vram::timer_control::Freq::SixtyFour) {
+				return 3815;
+			} else if (freq == vram::timer_control::Freq::TwoFiftySix) {
+				return 15259;
+			} else { // TenTwentyFour
+				return 61035;
+			}
+		}
+
+		void checkAndRunOverflow(size_t timer_number) {
+			if (m_counts[timer_number] == std::numeric_limits<uint16_t>::max()) {
+				if (m_raiseIrqs[timer_number]) {
+					/* not supported */
+				}
+
+				if ((timer_number < 3) && m_cascades[timer_number + 1]) {
+					m_counts[timer_number + 1]++;
+				}
+
+				m_counts[timer_number] = m_initials[timer_number];
+			}
+		}
+
+		void timerThread(size_t timer_number) {
+
+			auto last_update = std::chrono::high_resolution_clock::now();
+
+			// Can timer frequency be updated while it's running?
+			auto period_ns = freq_to_period_ns(m_freqs[timer_number]);
+
+			while (true) {
+				if (!m_enabled[timer_number]) {
+					return;
+				}
+
+				if (!m_cascades[timer_number]) {
+
+					auto now = std::chrono::high_resolution_clock::now();
+					auto remaining_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now - last_update).count();
+
+					while (remaining_ns > period_ns) {
+						remaining_ns -= period_ns;
+
+						m_counts[timer_number]++;
+
+						checkAndRunOverflow(timer_number);
+					}
+
+					last_update = now - std::chrono::nanoseconds(remaining_ns);
+
+				} else {
+					checkAndRunOverflow(timer_number);
+				}
+			}
+		}
+
+	public: // interface
+		constexpr Timers() : m_freqs{}, m_cascades{}, m_raiseIrqs{}, m_enabled{},
+			m_initials{}, m_counts{}, m_threads{} {}
+
+		auto setInitial(size_t timer_number, uint16_t initial) {
+			m_initials[timer_number] = initial;
+		}
+
+		auto getCount(size_t timer_number) const {
+			return m_counts[timer_number];
+		}
+
+		void setFreq(size_t timer_number, vram::timer_control::Freq const& freq) {
+			m_freqs[timer_number] = freq;
+		}
+
+		void setCascade(size_t timer_number, bool value) {
+			m_cascades[timer_number] = value;
+		}
+
+		void setIrq(size_t timer_number, bool value) {
+			if (value) {
+				throw std::runtime_error("timer IRQ not supported");
+			}
+		}
+
+		void start(size_t timer_number) {
+			if (!m_enabled[timer_number]) {
+				m_counts[timer_number] = m_initials[timer_number];
+				m_enabled[timer_number] = true;
+				m_threads[timer_number] = std::thread(&Timers::timerThread,
+					this, timer_number);
+			}
+		}
+
+		void stop(size_t timer_number) {
+			if (m_enabled[timer_number]) {
+				m_enabled[timer_number] = false;
+				m_threads[timer_number].join();
+			}
+		}
+
+		~Timers() {
+			for (size_t i = 0; i < 4; i++) {
+				m_enabled[i] = false;
+				m_threads[i].join();
+			}
+		}
+	};
+
+	class TimerData
+	{
+	private: // members
+		Timers& m_timers;
+		size_t m_timer_number;
+
+	public: // interface
+		TimerData(Timers& timers, size_t timer_number)
+			: m_timers{timers}, m_timer_number{timer_number} {}
+
+			auto& operator= (uint16_t data) {
+				m_timers.setInitial(m_timer_number, data);
+				return *this;
+			}
+
+			uint16_t Get() const {
+				return m_timers.getCount(m_timer_number);
+			}
+	};
+
+	class TimerControl
+	{
+	private: // members
+		Timers& m_timers;
+		size_t m_timer_number;
+
+	public: // interface
+		TimerControl(Timers& timers, size_t timer_number)
+			: m_timers{timers}, m_timer_number{timer_number} {}
+
+		auto& operator= (vram::timer_control const& control) {
+
+			m_timers.setFreq(m_timer_number,
+				vram::timer_control::Freq(control.freq));
+			m_timers.setCascade(m_timer_number, control.cascade);
+			m_timers.setIrq(m_timer_number, control.raiseIrq);
+
+			if (control.enabled) {
+				m_timers.start(m_timer_number);
+			} else {
+				m_timers.stop(m_timer_number);
+			}
+
+			return *this;
+		}
+	};
+
 private: // helpers
 
 	// Track Hblank status
@@ -152,22 +326,8 @@ public: // static members
 	static inline auto bg2dxx
 		= overlay<vram::affine::dx_elem, int32_t>{};
 
-#if 0
-	struct BgDxyUpdater {
-		static auto apply(vram::affine::dx_elem dxy) {
-			if (inHblank) {
-				dxy = dxy - (vcount.Get() << 8);
-				fprintf(stderr, "adjusting dxy to %d\n", dxy >> 8);
-			}
-			return dxy;
-		}
-	};
-	static inline auto bg2dxy
-		= io_val<BgDxyUpdater, vram::affine::dx_elem>{};
-#else
 	static inline auto bg2dxy
 		= overlay<vram::affine::dx_elem, int32_t>{};
-#endif
 
 	static inline auto win0Horz
 		= overlay<vram::win_horz, uint16_t>{};
@@ -195,6 +355,16 @@ public: // static members
 	static inline auto& dma3Source  = dma3.source;
 	static inline auto& dma3Control = dma3.control;
 
+	static inline auto timers = Timers{};
+	static inline auto timer0Data = TimerData{timers, 0};
+	static inline auto timer0Control = TimerControl{timers, 0};
+	static inline auto timer1Data = TimerData{timers, 1};
+	static inline auto timer1Control = TimerControl{timers, 1};
+	static inline auto timer2Data = TimerData{timers, 2};
+	static inline auto timer2Control = TimerControl{timers, 2};
+	static inline auto timer3Data = TimerData{timers, 3};
+	static inline auto timer3Control = TimerControl{timers, 3};
+
 	static inline auto irqServiceRoutine = (void(*)(void)){nullptr};
 
 	static inline auto biosIrqsRaised
@@ -220,7 +390,7 @@ public: // sys interface
 		DrawImpl::waitNextFrame();
 	}
 
-	static void PumpEvents(event::queue_type& queue)
+	static void PumpEvents(event::Queue& queue)
 	{
 		DrawImpl::pumpEvents(queue);
 	}
