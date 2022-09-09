@@ -2,7 +2,7 @@
 
 // struct Menu
 
-bool Menu::Respond(event::Key key)
+bool Menu::Respond(event::KeyState const& key)
 {
 	return false;
 }
@@ -10,7 +10,7 @@ bool Menu::Respond(event::Key key)
 
 void Menu::Tick()
 {
-	if (active) {
+	if (m_active) {
 
 	}
 }

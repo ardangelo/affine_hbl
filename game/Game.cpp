@@ -4,28 +4,7 @@
 
 #include "Game.hpp"
 
-// Global IRQ implementation
-namespace irq
-{
-
-namespace iwram
-{
-	extern volatile uint32_t vblankCount;
-
-	// Copied during IWRAM HBlank handler
-	// Buffered by storage in Game object to prevent tearing
-	extern std::array<vram::affine::P, Sys::screenHeight + 1> affineP;
-	extern std::array<vram::affine::dx, Sys::screenHeight + 1> affinedx;
-	extern std::array<vram::win_horz, Sys::screenHeight + 1> win0Horzs;
-
-	IWRAM_CODE extern void isr();
-
-	IWRAM_CODE extern void install();
-} // namespace iwram
-
-auto getVblankCount() { return iwram::vblankCount; }
-
-} // namespace irq
+#include "resources.hpp"
 
 template <typename T>
 struct Responder
@@ -40,52 +19,43 @@ struct Responder
 
 // struct Game
 
-void Game::tryFillCmds()
+void Game::pumpAndRespondEvents()
 {
-	auto const [lastInputTime, inputTime] = m_worldCmdQueue.NextInputTimeFrame();
+	// Queue to fill on each game tic
+	auto eventQueue = event::Queue{};
 
-	for (auto tic = lastInputTime; tic < inputTime; tic++) {
-		// Fill events
-		Sys::PumpEvents(m_eventQueue);
+	// Fill events
+	Sys::PumpEvents(eventQueue);
 
-		// Drain events
-		while (!m_eventQueue.empty()) {
-			auto const ev = m_eventQueue.pop_front();
+	// Drain events
+	while (!eventQueue.empty()) {
+		auto const ev = eventQueue.pop_front();
 
-			if (std::visit(Responder{m_menu}, ev)) {
-				continue;
-			}
-			std::visit(Responder{m_world}, ev);
+		if (std::visit(Responder{m_menu}, ev)) {
+			continue;
 		}
 
-		if (m_worldCmdQueue.full()) {
-			break;
-		} else {
-			m_worldCmdQueue.push_back(m_world.BuildCmd());
-		}
+		std::visit(Responder{m_world}, ev);
 	}
 }
 
-void Game::drainCmds()
+void Game::runTickers()
 {
-	while (!m_worldCmdQueue.empty()) {
-		m_menu.Tick();
-
-		auto const cmd = m_worldCmdQueue.pop_front();
-		m_world.Tick(cmd);
-	}
+	m_menu.Tick();
+	m_world.Tick();
 }
 
 uint32_t Game::GetTime()
 {
-	return irq::getVblankCount() / 2;
+	return m_ticTimer.GetTime();
 }
 
 Game::Game()
-	: m_eventQueue{}
-	, m_worldCmdQueue{}
-	, m_world{}
+	: m_ticTimer{}
+	, m_last_tic_simulated{0}
+
 	, m_menu{}
+	, m_world{}
 {
 	Sys::dispControl = vram::disp_control
 		{ .mode = vram::disp_control::VideoMode::Aff2
@@ -152,12 +122,24 @@ Game::Game()
 			= vram::screen_entry{3, 3, 3, 3};
 	}
 
-	irq::iwram::install();
+	isr::install();
 }
 
 void Game::Simulate()
 {
-	tryFillCmds();
-	drainCmds();
+	auto current_tic = m_ticTimer.GetTime();
+
+	if (m_last_tic_simulated < current_tic) {
+		dbgprintf(stderr, "Simulating %u tics\n",
+			current_tic - m_last_tic_simulated);
+	}
+
+	for (uint32_t tic = m_last_tic_simulated + 1; tic <= current_tic; tic++) {
+		pumpAndRespondEvents();
+	}
+
+	runTickers();
+
+	m_last_tic_simulated = current_tic;
 }
 

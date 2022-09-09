@@ -3,54 +3,92 @@
 #include <array>
 
 #include "vram.hpp"
-#include "resources.hpp"
-#include "math.hpp"
 
 #include "system/System.hpp"
+
+#include "Projector.hpp"
 #include "World.hpp"
 #include "Menu.hpp"
+
+// Global data and functions available to IRQ service routine
+namespace isr
+{
+	// Copied during IWRAM HBlank handler
+	// Buffered by storage in Game object to prevent tearing
+	extern std::array<RenderParams, Sys::screenHeight> renderParams;
+
+	IWRAM_CODE extern void isr();
+
+	IWRAM_CODE extern void install();
+} // namespace iwram
+
+class TicTimer
+{
+private: // members
+	// Previous tic count at the last time GetTime was called
+	uint32_t m_last_tics;
+
+	// Previous value of tic timer at the last time GetTime was called
+	uint16_t m_last_timer_count;
+
+public: // interface
+	TicTimer()
+		: m_last_tics{0}
+		, m_last_timer_count{0}
+	{
+		Sys::timer3Data = 0x0;
+		Sys::timer3Control = vram::timer_control
+			{ .cascade = true
+			, .enabled = true
+		};
+
+		// Count every 2 frames
+		Sys::timer2Data = -550;
+		Sys::timer2Control = vram::timer_control
+			{ .freq = vram::timer_control::Freq::TenTwentyFour
+			, .enabled = true
+		};
+	}
+
+	uint32_t GetTime() {
+		// Maximum of 0xffff backed-up tics between GetTime calls
+		auto timer_count = Sys::timer3Data.Get();
+		auto elapsed_tics = uint16_t(timer_count - m_last_timer_count);
+		m_last_timer_count = timer_count;
+		m_last_tics += elapsed_tics;
+		return m_last_tics;
+	}
+};
+
 
 class Game
 {
 public: // types
-	static constexpr auto BackupTics = 16;
-	struct InputDelayBuffer : public circular_queue<World::Cmd, BackupTics>
-	{
-		uint32_t inputTime = 0;
-		auto NextInputTimeFrame() {
-			auto const lastInputTime = inputTime;
-			inputTime = GetTime();
-			return std::make_pair(lastInputTime, inputTime);
-		}
-	};
 
 public: // members
-	circular_queue<event::type, 16> m_eventQueue;
-	InputDelayBuffer m_worldCmdQueue;
-	World m_world;
-	Menu m_menu;
+	TicTimer m_ticTimer;
+	uint32_t m_last_tic_simulated;
 
-	// Calculated during render and copied to IWRAM in FlipAffineBuffer
-	struct RenderParams {
-		vram::win_horz win0Horz;
-		vram::affine::P_elem Pa;
-		vram::affine::dx dx;
-		uint16_t blendFade : 5;
-		uint32_t _ : 27;
-	} __attribute__((packed, aligned(4)));
-	static_assert(sizeof(RenderParams) == 16);
-	std::array<RenderParams, Sys::screenHeight> m_renderParams;
+	// Calculated during render and copied to interrupt handler target
+	// in FlipAffineBuffer
+	RenderBuffer m_renderParams;
+
+	Menu m_menu;
+	World m_world;
 
 private: // helpers
-	// 1. Try to collect input commands to simulate
-	void tryFillCmds();
-	// 2. Simulate world state from available input commands
-	void drainCmds();
+	// 1. Collect input events and distribute to Responders
+	void pumpAndRespondEvents();
+
+	// 2. Allow all Tickers to simulate state
+	void runTickers();
 
 public: // interface
-	static uint32_t GetTime();
 
 	Game();
+
+	// Get current game time
+	uint32_t GetTime();
 
 	// Collect and simulate input commands
 	void Simulate();

@@ -1,21 +1,24 @@
 #pragma once
 
+#include "System/system.hpp"
+
 #include "math.hpp"
 #include "event.hpp"
 
-#include "BSP.hpp"
+#include "Projector.hpp"
 
 class World
 {
 public: // types
-	struct Cmd
-	{
-		coord_fp dcx, dcy;
-	};
-
 	enum class Mode : uint32_t
 	{
 		InGame
+	};
+
+	struct Cmd
+	{
+		coord_fp dcx, dcy, dcz;
+		Angle dtheta;
 	};
 
 	struct Camera
@@ -32,34 +35,35 @@ public: // types
 			, theta{0}
 		{}
 
-		void Think(Cmd const& cmd);
-
 	public: // ticker
 		void Tick(Cmd const& cmd);
 	};
 
 private: // members
-	bool m_keydown[5];
 	Mode m_mode;
+
+	// Built up over the course of Respond calls and applied during Tick
+	Cmd m_incompleteCmd;
 
 public: // tickers
 	Camera m_camera;
 
 public: // interface
 	constexpr World()
-		: m_keydown{}
-		, m_mode{Mode::InGame}
+		: m_mode{Mode::InGame}
+		, m_incompleteCmd{}
 		, m_camera{}
 	{}
 
-	Cmd BuildCmd() const;
+	// Render map into affine buffers
+	IWRAM_CODE void Render(RenderBuffer& renderParams);
 
 public: // responder
-	bool Respond(event::Key key);
+	bool Respond(event::KeyState const& key);
 
 	template <typename Any>
 	bool Respond(Any&&) { return false; }
 
 public: // ticker
-	void Tick(Cmd const& cmd);
+	void Tick();
 };

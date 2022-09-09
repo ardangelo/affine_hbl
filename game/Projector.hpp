@@ -1,12 +1,26 @@
 #pragma once
 
 #include "math.hpp"
+#include "vram.hpp"
+
+#include "system/System.hpp"
 
 #include "BSP.hpp"
 
 static constexpr auto H = int32_t{160};
 static constexpr auto W = int32_t{240};
 static constexpr auto D = int32_t{120};
+
+struct RenderParams {
+	vram::win_horz win0Horz;
+	vram::affine::P_elem Pa;
+	vram::affine::dx dx;
+	uint16_t blendFade : 5;
+	uint32_t _ : 27;
+} __attribute__((packed, aligned(4)));
+static_assert(sizeof(RenderParams) == 16);
+
+using RenderBuffer = std::array<RenderParams, Sys::screenHeight>;
 
 static constexpr Angle h_to_angle(float D, int32_t h)
 {
