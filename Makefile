@@ -31,9 +31,6 @@ LDFLAGS  = $(CXXFLAGS)
 
 # GBA flags
 
-TONC_CFLAGS = -Iinclude
-TONC_LIBS   = -Llib -ltonc
-
 GBA_SPECS = -specs=gba_mb.specs
 
 GBA_RARCH = -mthumb-interwork -mthumb
@@ -91,7 +88,7 @@ SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(GAME_OBJS)) system/SDL.sdl.o \
 	$(GBA_CC) $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
 
 %.gba.o : %.cpp $(GBA_HEADERS)
-	$(GBA_CC) $(CXXFLAGS) $(GBA_CXXFLAGS) -flto $(GBA_RARCH) -c $< -o $@
+	$(GBA_CC) $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c $< -o $@
 
 # link objects into an elf
 $(ROMNAME).elf : $(GBA_OBJS)
