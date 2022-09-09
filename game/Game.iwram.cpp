@@ -50,6 +50,16 @@ void install()
 
 } // namespace irq
 
+uint32_t TicTimer::GetTime()
+{
+	// Maximum of 0xffff backed-up tics between GetTime calls
+	auto timer_count = Sys::timer3Data.Get();
+	auto elapsed_tics = uint16_t(timer_count - m_last_timer_count);
+	m_last_timer_count = timer_count;
+	m_last_tics += elapsed_tics;
+	return m_last_tics;
+}
+
 // Render game (menu, world) state into affine buffers
 IWRAM_CODE
 void Game::Render()

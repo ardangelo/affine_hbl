@@ -22,7 +22,7 @@ public: // types
 
 		LibSDLState()
 		{
-			SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER);
+			SDL_Init(SDL_INIT_VIDEO);
 
 			{ SDL_Renderer *rawRenderer = nullptr;
 			  SDL_Window   *rawWindow   = nullptr;

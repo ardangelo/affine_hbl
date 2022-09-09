@@ -1,7 +1,5 @@
 #pragma once
 
-#include "System/system.hpp"
-
 #include "math.hpp"
 #include "event.hpp"
 
@@ -49,11 +47,7 @@ public: // tickers
 	Camera m_camera;
 
 public: // interface
-	constexpr World()
-		: m_mode{Mode::InGame}
-		, m_incompleteCmd{}
-		, m_camera{}
-	{}
+	World();
 
 	// Render map into affine buffers
 	IWRAM_CODE void Render(RenderBuffer& renderParams);

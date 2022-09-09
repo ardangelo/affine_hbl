@@ -240,44 +240,46 @@ public: // types
 	class TimerData
 	{
 	private: // members
-		Timers& m_timers;
+		Timers* m_timers;
 		size_t m_timer_number;
 
 	public: // interface
-		TimerData(Timers& timers, size_t timer_number)
-			: m_timers{timers}, m_timer_number{timer_number} {}
+		TimerData(Timers* timers, size_t timer_number)
+			: m_timers{timers}, m_timer_number{timer_number}
+		{}
 
 			auto& operator= (uint16_t data) {
-				m_timers.setInitial(m_timer_number, data);
+				m_timers->setInitial(m_timer_number, data);
 				return *this;
 			}
 
 			uint16_t Get() const {
-				return m_timers.getCount(m_timer_number);
+				return m_timers->getCount(m_timer_number);
 			}
 	};
 
 	class TimerControl
 	{
 	private: // members
-		Timers& m_timers;
+		Timers* m_timers;
 		size_t m_timer_number;
 
 	public: // interface
-		TimerControl(Timers& timers, size_t timer_number)
-			: m_timers{timers}, m_timer_number{timer_number} {}
+		TimerControl(Timers* timers, size_t timer_number)
+			: m_timers{timers}, m_timer_number{timer_number}
+		{}
 
 		auto& operator= (vram::timer_control const& control) {
 
-			m_timers.setFreq(m_timer_number,
+			m_timers->setFreq(m_timer_number,
 				vram::timer_control::Freq(control.freq));
-			m_timers.setCascade(m_timer_number, control.cascade);
-			m_timers.setIrq(m_timer_number, control.raiseIrq);
+			m_timers->setCascade(m_timer_number, control.cascade);
+			m_timers->setIrq(m_timer_number, control.raiseIrq);
 
 			if (control.enabled) {
-				m_timers.start(m_timer_number);
+				m_timers->start(m_timer_number);
 			} else {
-				m_timers.stop(m_timer_number);
+				m_timers->stop(m_timer_number);
 			}
 
 			return *this;
@@ -356,14 +358,14 @@ public: // static members
 	static inline auto& dma3Control = dma3.control;
 
 	static inline auto timers = Timers{};
-	static inline auto timer0Data = TimerData{timers, 0};
-	static inline auto timer0Control = TimerControl{timers, 0};
-	static inline auto timer1Data = TimerData{timers, 1};
-	static inline auto timer1Control = TimerControl{timers, 1};
-	static inline auto timer2Data = TimerData{timers, 2};
-	static inline auto timer2Control = TimerControl{timers, 2};
-	static inline auto timer3Data = TimerData{timers, 3};
-	static inline auto timer3Control = TimerControl{timers, 3};
+	static inline auto timer0Data = TimerData{&timers, 0};
+	static inline auto timer0Control = TimerControl{&timers, 0};
+	static inline auto timer1Data = TimerData{&timers, 1};
+	static inline auto timer1Control = TimerControl{&timers, 1};
+	static inline auto timer2Data = TimerData{&timers, 2};
+	static inline auto timer2Control = TimerControl{&timers, 2};
+	static inline auto timer3Data = TimerData{&timers, 3};
+	static inline auto timer3Control = TimerControl{&timers, 3};
 
 	static inline auto irqServiceRoutine = (void(*)(void)){nullptr};
 

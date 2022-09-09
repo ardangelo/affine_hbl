@@ -1,10 +1,6 @@
-#include <cstring>
-
-#include <type_traits>
+#include "system/System.hpp"
 
 #include "Game.hpp"
-
-#include "resources.hpp"
 
 template <typename T>
 struct Responder
@@ -16,6 +12,26 @@ struct Responder
 		return target.Respond(std::forward<Arg>(var));
 	}
 };
+
+// struct TicTimer
+
+TicTimer::TicTimer()
+	: m_last_tics{0}
+	, m_last_timer_count{0}
+{
+	Sys::timer3Data = 0x0;
+	Sys::timer3Control = vram::timer_control
+		{ .cascade = true
+		, .enabled = true
+	};
+
+	// Count every 2 frames
+	Sys::timer2Data = -550;
+	Sys::timer2Control = vram::timer_control
+		{ .freq = vram::timer_control::Freq::TenTwentyFour
+		, .enabled = true
+	};
+}
 
 // struct Game
 
@@ -57,71 +73,30 @@ Game::Game()
 	, m_menu{}
 	, m_world{}
 {
+	// Set up display control for render
 	Sys::dispControl = vram::disp_control
 		{ .mode = vram::disp_control::VideoMode::Aff2
 		, .bg2Enabled = 1
 		, .win0Enabled = 1
 	};
 
-	Sys::dispStat = vram::disp_status
-		{ .vblankIrqEnabled = 1
-		, .hblankIrqEnabled = 1
-	};
-
-	auto constexpr charBlockBase = 0;
-	auto constexpr screenBlockBase = 8;
-
-	Sys::bg2Control = vram::bg_control
-		{ .priority = 0
-		, .charBlockBase = charBlockBase
-		, .mosaicEnabled = false
-		, .palMode = vram::bg_control::PalMode::Bits4
-		, .screenBlockBase = screenBlockBase
-		, .affineWrapEnabled = false
-		, .mapSize = vram::bg_control::MapSize::Aff64x64
-	};
-
-	Sys::bg2Control |= vram::bg_control{ .affineWrapEnabled = false };
-
+	// Set up window control for render
 	Sys::winIn = vram::win_in { .win0_bg2 = 1, .win0_colorEffect = 1 };
 	Sys::winOutObj = vram::win_out_obj {};
 	Sys::win0Vert = vram::win_vert{ .bottom = Sys::screenHeight, .top = 0 };
 	Sys::blendControl = vram::blend_control{ .top_bg2 = 1,
 		.mode = vram::blend_control::Mode::Black };
 
+	// Clear unused affine controls for render
 	Sys::bg2Pb = 0;
 	Sys::bg2Pc = 0;
 	Sys::bg2Pd = 0;
 
-	for (size_t i = 0; i < res::diminished_palette.size(); i++) {
-		Sys::palBank[i + 1] = res::diminished_palette[i];
-	}
-
-	memcpy((void*)&Sys::charBlocks[0], (void const*)res::tiles.begin(),
-		res::tiles.size() * sizeof(res::tiles[0]));
-
-	for (uint8_t quadrant = 0; quadrant < 4; quadrant++) {
-		for (uint32_t screenEntryIdx = 0; screenEntryIdx < 0x100; screenEntryIdx++) {
-			Sys::screenBlocks[screenBlockBase][(quadrant * 0x100) + screenEntryIdx] =
-				vram::screen_entry{quadrant, quadrant, quadrant, quadrant};
-		}
-	}
-	Sys::screenBlocks[screenBlockBase][0] =
-		vram::screen_entry{4, 0, 0, 0};
-
-	for (int row = 0; row < 20; row++) {
-		Sys::screenBlocks[screenBlockBase][row * 16 +  0]
-			= vram::screen_entry{3, 0, 0, 0};
-		Sys::screenBlocks[screenBlockBase][row * 16 +  7]
-			= vram::screen_entry{0, 3, 0, 0};
-	}
-	for (int col = 0; col < 10; col++) {
-		Sys::screenBlocks[screenBlockBase][ 0 * 16 + col]
-			= vram::screen_entry{3, 3, 3, 3};
-		Sys::screenBlocks[screenBlockBase][19 * 16 + col]
-			= vram::screen_entry{3, 3, 3, 3};
-	}
-
+	// Set up interrupt servicing
+	Sys::dispStat = vram::disp_status
+		{ .vblankIrqEnabled = 1
+		, .hblankIrqEnabled = 1
+	};
 	isr::install();
 }
 
