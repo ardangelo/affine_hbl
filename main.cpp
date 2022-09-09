@@ -1,5 +1,6 @@
 #include "game/Game.hpp"
 
+Sys sys{};
 IWRAM_DATA Game game{};
 
 int

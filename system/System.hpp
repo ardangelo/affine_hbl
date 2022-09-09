@@ -14,6 +14,7 @@ using Sys = GBA;
 
 #elif defined(__sdl)
 #include <cstdio>
+#include <cassert>
 
 #include "system/SDL.hpp"
 
@@ -24,16 +25,6 @@ using Sys = SDL;
 #define dbgprintf fprintf
 #define dbgassert assert
 
-#elif defined(__bmp)
-#include <cstdio>
-
-#include "system/BMP.hpp"
-
-using Sys = BMP;
-
-#define IWRAM_CODE
-#define IWRAM_DATA
-#define dbgprintf fprintf
-#define dbgassert assert
-
 #endif
+
+extern Sys sys;

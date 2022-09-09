@@ -19,15 +19,15 @@ TicTimer::TicTimer()
 	: m_last_tics{0}
 	, m_last_timer_count{0}
 {
-	Sys::timer3Data = 0x0;
-	Sys::timer3Control = vram::timer_control
+	sys.timer3Data = 0x0;
+	sys.timer3Control = vram::timer_control
 		{ .cascade = true
 		, .enabled = true
 	};
 
 	// Count every 2 frames
-	Sys::timer2Data = -550;
-	Sys::timer2Control = vram::timer_control
+	sys.timer2Data = -550;
+	sys.timer2Control = vram::timer_control
 		{ .freq = vram::timer_control::Freq::TenTwentyFour
 		, .enabled = true
 	};
@@ -41,7 +41,7 @@ void Game::pumpAndRespondEvents()
 	auto eventQueue = event::Queue{};
 
 	// Fill events
-	Sys::PumpEvents(eventQueue);
+	sys.PumpEvents(eventQueue);
 
 	// Drain events
 	while (!eventQueue.empty()) {
@@ -74,26 +74,26 @@ Game::Game()
 	, m_world{}
 {
 	// Set up display control for render
-	Sys::dispControl = vram::disp_control
+	sys.dispControl = vram::disp_control
 		{ .mode = vram::disp_control::VideoMode::Aff2
 		, .bg2Enabled = 1
 		, .win0Enabled = 1
 	};
 
 	// Set up window control for render
-	Sys::winIn = vram::win_in { .win0_bg2 = 1, .win0_colorEffect = 1 };
-	Sys::winOutObj = vram::win_out_obj {};
-	Sys::win0Vert = vram::win_vert{ .bottom = Sys::screenHeight, .top = 0 };
-	Sys::blendControl = vram::blend_control{ .top_bg2 = 1,
+	sys.winIn = vram::win_in { .win0_bg2 = 1, .win0_colorEffect = 1 };
+	sys.winOutObj = vram::win_out_obj {};
+	sys.win0Vert = vram::win_vert{ .bottom = Sys::screenHeight, .top = 0 };
+	sys.blendControl = vram::blend_control{ .top_bg2 = 1,
 		.mode = vram::blend_control::Mode::Black };
 
 	// Clear unused affine controls for render
-	Sys::bg2Pb = 0;
-	Sys::bg2Pc = 0;
-	Sys::bg2Pd = 0;
+	sys.bg2Pb = 0;
+	sys.bg2Pc = 0;
+	sys.bg2Pd = 0;
 
 	// Set up interrupt servicing
-	Sys::dispStat = vram::disp_status
+	sys.dispStat = vram::disp_status
 		{ .vblankIrqEnabled = 1
 		, .hblankIrqEnabled = 1
 	};

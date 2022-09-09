@@ -313,6 +313,8 @@ struct timer_control {
 } __attribute__((packed));
 static_assert(sizeof(timer_control) == 2);
 
+using ISR = void(*)(void);
+
 struct interrupt_mask {
 	uint16_t vblank : 1;
 	uint16_t hblank : 1;

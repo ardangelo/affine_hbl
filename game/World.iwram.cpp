@@ -201,7 +201,7 @@ void World::Render(RenderBuffer& renderParams)
 		for (int x = 0; x < 400; x++) {
 			for (int y = 0; y < 400; y++) {
 				auto const& pix = minimap.at(x, y);
-				SDL::drawPx(Sys::screenWidth + x, 400 - y,
+				sys.DrawPx(sys.screenWidth + x, 400 - y,
 					pix[2] / 8, pix[1] / 8, pix[0] / 8);
 			}
 		}

@@ -116,3 +116,4 @@ static inline constexpr void PumpEvents(event::Queue& queue)
 }
 
 }; // struct GBA
+static_assert(sizeof(GBA) == 1);

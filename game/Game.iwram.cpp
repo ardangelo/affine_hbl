@@ -15,37 +15,37 @@ std::array<RenderParams, Sys::screenHeight> renderParams;
 IWRAM_CODE
 void isr()
 {
-	auto irqsHandled = Sys::irqsRaised & Sys::irqsEnabled;
-	Sys::biosIrqsRaised |= irqsHandled;
+	auto irqsHandled = sys.irqsRaised & sys.irqsEnabled;
+	sys.biosIrqsRaised |= irqsHandled;
 
 	if (irqsHandled.hblank) {
-		auto vcount = Sys::vcount.Get();
+		auto vcount = sys.vcount.Get();
 		if (vcount < Sys::screenHeight) {
 
 			// Vcount contains the last scanline that was drawn
 			// Set the parameters for the next scanline now
 			auto h = (vcount == (Sys::screenHeight - 1)) ? 0 : (vcount + 1);
 
-			Sys::bg2Pa = renderParams[h].Pa;
-			Sys::bg2dxx = renderParams[h].dx[0];
-			Sys::bg2dxy = renderParams[h].dx[1];
-			Sys::win0Horz = renderParams[h].win0Horz;
-			Sys::blendFade = renderParams[h].blendFade;
+			sys.bg2Pa = renderParams[h].Pa;
+			sys.bg2dxx = renderParams[h].dx[0];
+			sys.bg2dxy = renderParams[h].dx[1];
+			sys.win0Horz = renderParams[h].win0Horz;
+			sys.blendFade = renderParams[h].blendFade;
 		}
 	}
 
-	Sys::irqsRaised = irqsHandled;
+	sys.irqsRaised = irqsHandled;
 }
 
 IWRAM_CODE
 void install()
 {
-	Sys::irqServiceRoutine = isr;
-	Sys::irqsEnabled = vram::interrupt_mask
+	sys.irqServiceRoutine = isr;
+	sys.irqsEnabled = vram::interrupt_mask
 		{ .vblank = 1
 		, .hblank = 1
 	};
-	Sys::irqsEnabledFlag = interruptsEnabled;
+	sys.irqsEnabledFlag = interruptsEnabled;
 }
 
 } // namespace irq
@@ -53,7 +53,7 @@ void install()
 uint32_t TicTimer::GetTime()
 {
 	// Maximum of 0xffff backed-up tics between GetTime calls
-	auto timer_count = Sys::timer3Data.Get();
+	auto timer_count = sys.timer3Data.Get();
 	auto elapsed_tics = uint16_t(timer_count - m_last_timer_count);
 	m_last_timer_count = timer_count;
 	m_last_tics += elapsed_tics;
@@ -70,7 +70,7 @@ void Game::Render()
 IWRAM_CODE
 void Game::FlipAffineBuffer() const
 {
-	Sys::VBlankIntrWait();
+	sys.VBlankIntrWait();
 
 	isr::renderParams = m_renderParams;
 }
