@@ -9,11 +9,11 @@
 #include "resources.hpp"
 
 World::Camera::Camera()
-	: D{120.0}
-	, x{std::numeric_limits<coord_fp>::max()}
-	, y{std::numeric_limits<coord_fp>::max()}
-	, z{std::numeric_limits<coord_fp>::max()}
-	, theta{std::numeric_limits<Angle>::max()}
+	: D{120}
+	, x{coord_fp::max}
+	, y{coord_fp::max}
+	, z{coord_fp::max}
+	, theta{}
 {}
 
 World::World()

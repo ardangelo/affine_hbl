@@ -53,10 +53,10 @@ void World::Camera::Tick(Cmd const& cmd)
 bool World::Respond(event::KeyState const& keyState)
 {
 	if (keyState.right) {
-		m_incompleteCmd.dcx += coord_fp{1.0};
+		m_incompleteCmd.dcx += coord_fp{1};
 	}
 	if (keyState.left) {
-		m_incompleteCmd.dcx -= coord_fp{1.0};
+		m_incompleteCmd.dcx -= coord_fp{1};
 	}
 	if (keyState.up) {
 		m_incompleteCmd.dtheta += Angle{0.01};
@@ -262,19 +262,19 @@ struct Drawseg
 	float normal_length; // Length of normal to linedef
 	float ty_normal; // Normal texture y-intersection
 
-	bool project(float D, float cx, float cy, Angle theta);
-	void calculateYScale(float D);
-	RenderParams calculateXScale(float D, float cz, uint32_t h);
+	bool project(coord_fp D, coord_fp cx, coord_fp cy, Angle theta);
+	void calculateYScale(coord_fp D);
+	RenderParams calculateXScale(coord_fp D, coord_fp cz, uint32_t h);
 };
 
-bool Drawseg::project(float D, float cx, float cy, Angle theta)
+bool Drawseg::project(coord_fp D, coord_fp cx, coord_fp cy, Angle theta)
 {
 	// Adjust points and angles so that (cx, cy, cz) is at origin and
 	// theta is at zero angle
-	auto v1x = float(linedef->v1.x) - cx;
-	auto v1y = float(linedef->v1.y) - cy;
-	auto v2x = float(linedef->v2.x) - cx;
-	auto v2y = float(linedef->v2.y) - cy;
+	auto v1x = (linedef->v1.x - cx).to_float();
+	auto v1y = (linedef->v1.y - cy).to_float();
+	auto v2x = (linedef->v2.x - cx).to_float();
+	auto v2y = (linedef->v2.y - cy).to_float();
 
 	// Normal angle is stored oriented away from linedef, orient here
 	// away from camera and towards linedef.
@@ -285,9 +285,9 @@ bool Drawseg::project(float D, float cx, float cy, Angle theta)
 	dbgprintf(stdout,
 		"Relative to camera at (%.02f, %.02f) angle 0x%04x, linedef\n"
 		"  vertices are (%.02f, %.02f) -> (%.02f, %.02f) normal angle 0x%04x\n",
-		cx, cy, theta.to_uint16_t(),
+		cx.to_float(), cy.to_float(), theta.as_uint16_t(),
 		v1x, v1y, v2x, v2y,
-		normal_angle.to_uint16_t());
+		normal_angle.as_uint16_t());
 
 	// If normal is pointing towards from camera, linedef back is showing
 	if ((normal_angle > pi2) && (normal_angle < threepi2)) {
@@ -304,7 +304,7 @@ bool Drawseg::project(float D, float cx, float cy, Angle theta)
 
 	dbgprintf(stdout,
 		"Vertex 1 angle: 0x%04x. Vertex 2 angle: 0x%04x\n",
-		angle1.to_uint16_t(), angle2.to_uint16_t());
+		angle1.as_uint16_t(), angle2.as_uint16_t());
 
 	// Calculate length of normal from camera to seg
 	// and texture y-intersection point of normal
@@ -330,13 +330,13 @@ bool Drawseg::project(float D, float cx, float cy, Angle theta)
 			"Angle v1->norm 0x%04x, distance cam->v1 %.02f, normal length\n"
 			"  (distance cam->linedef) %.02f, v1 at texture %3d\n"
 			"  normal->texture y-int %.02f\n",
-			angle1.to_uint16_t(), dist1, normal_length,
+			angle1.as_uint16_t(), dist1, normal_length,
 			sidedef->ty1, ty_normal);
 	}
 
 	// Calculate FOV from D and H
-	auto fov_top = safe_atan2((H / 2), D);
-	auto fov_bottom = safe_atan2(-(H / 2), D);
+	auto fov_top = safe_atan2((H / 2), D.to_float());
+	auto fov_bottom = safe_atan2(-(H / 2), D.to_float());
 
 	// Clip angles to FOV
 	auto clip_fov = [](Angle fov_top, Angle fov_bottom, Angle a) {
@@ -347,12 +347,12 @@ bool Drawseg::project(float D, float cx, float cy, Angle theta)
 
 	dbgprintf(stdout,
 		"Clipped to FOV, vertex 1 angle: 0x%04x vertex 2 angle 0x%04x\n",
-		angle1.to_uint16_t(), angle2.to_uint16_t());
+		angle1.as_uint16_t(), angle2.as_uint16_t());
 
 	// Find scanline intersection of rays from camera to vertices
 	// angle_to_h is inclusive of bottom scanline, exclude it
-	h1 = angle_to_h(D, angle1);
-	h2 = angle_to_h(D, angle2) - 1;
+	h1 = angle_to_h(D.to_float(), angle1);
+	h2 = angle_to_h(D.to_float(), angle2) - 1;
 
 	if (h1 > h2) {
 		dbgprintf(stdout,
@@ -365,7 +365,7 @@ bool Drawseg::project(float D, float cx, float cy, Angle theta)
 	return true;
 }
 
-void Drawseg::calculateYScale(float D)
+void Drawseg::calculateYScale(coord_fp D)
 {
 	// Find skew angles from rays to normal
 	auto skew1 = normal_angle - angle1;
@@ -378,7 +378,7 @@ void Drawseg::calculateYScale(float D)
 
 	// Find inverse scale factors
 	auto invscale1 = (ray1_length != 0)
-		? distance_to_screen(D, h1) / ray1_length
+		? distance_to_screen(D.to_float(), h1) / ray1_length
 		: std::numeric_limits<float>::max();
 
 	// Distance to screen is relative to top of scanline
@@ -386,7 +386,7 @@ void Drawseg::calculateYScale(float D)
 	// scale at end of seg must calculate to the bottom of scanline h2
 	// (top of scanline h2 + 1)
 	auto invscale2 = (ray2_length != 0)
-		? distance_to_screen(D, h2 + 1) / ray2_length
+		? distance_to_screen(D.to_float(), h2 + 1) / ray2_length
 		: std::numeric_limits<float>::max();;
 
 	// Calculate inverse scale line
@@ -398,14 +398,14 @@ void Drawseg::calculateYScale(float D)
 		"inv. scale factor %.06f\n"
 		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
 		"inv. scale factor %.06f\n",
-		h1, skew1.to_uint16_t(), ray1_length, invscale1,
-		h2, skew2.to_uint16_t(), ray2_length, invscale2);
+		h1, skew1.as_uint16_t(), ray1_length, invscale1,
+		h2, skew2.as_uint16_t(), ray2_length, invscale2);
 }
 
-RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
+RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
 {
-	auto z1 = float(linedef->z1) - cz;
-	auto z2 = float(linedef->z2) - cz;
+	auto z1 = (linedef->z1 - cz).to_float();
+	auto z2 = (linedef->z2 - cz).to_float();
 
 	// Only supporting rendering single-sided linedefs for now
 	dbgassert(linedef->front && !linedef->back);
@@ -427,7 +427,7 @@ RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
 	// tx1 = dxx + Pa * sc1
 	// tx2 = dxx + Pa * sc2
 	auto dsc = sc2 - sc1;
-	auto Pa = (tx2 - tx1) / dsc.to_float();
+	auto Pa = Fp<8>{tx2 - tx1} / dsc;
 	auto dxx = (tx1 * sc2.to_float() - tx2 * sc1.to_float()) / dsc.to_float();
 
 	// Adjust dxx so that rounding down in final affine calculation
@@ -437,7 +437,7 @@ RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
 	// Calculate texture y-coordinate
 	// Right triange with base normal_length and height skew_ty
 	// Hyp. is ray through h intersecting texture at ty
-	auto skew = normal_angle - h_to_angle(D, h);
+	auto skew = normal_angle - h_to_angle(D.to_float(), h);
 	auto skew_ty = skew.tan() * normal_length;
 	auto ty = round(ty_normal + skew_ty);
 
@@ -450,14 +450,16 @@ RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
 
 	// Calculate diminished lighting
 	auto blendFade = (invscale < 1)
-		? 17 - uint16_t(invscale * 17)
+		? 17 - (invscale * 17)
 		: 0;
 
 	return RenderParams
-		{ .win0Horz = {sc2.to_uint8_t(), sc1.to_uint8_t()}
-		, .Pa = int16_t(Pa * 256)
+		{ .win0Horz =
+			{ sc2.shift_to<0>().as<uint8_t>()
+			, sc1.shift_to<0>().as<uint8_t>()}
+		, .Pa = Pa.shift_to<8>().as<int16_t>()
 		, .dx = {int32_t(dxx * 256), int32_t(dxy * 256)}
-		, .blendFade = uint16_t(blendFade)
+		, .blendFade = uint16_t(0)
 	};
 }
 

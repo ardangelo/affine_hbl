@@ -10,6 +10,10 @@
 static constexpr auto M_PI = ::acos(-1);
 #endif
 
+namespace {
+struct Raw{};
+}
+
 // Fixed-point with N fractional bits
 template <size_t N>
 struct Fp
@@ -17,42 +21,51 @@ struct Fp
 	int32_t x;
 
 #ifdef ENABLE_FLOAT
-	static constexpr int32_t from_float(float f) { return f * (1 << N); }
+	static constexpr Fp from_float(float f) {
+		return Fp{Raw{}, int32_t(f * (1 << N))};
+	}
 	constexpr float to_float() const {
 		return float(x) / (1 << N);
 	}
 #endif
 
-	struct Raw{};
 	constexpr explicit Fp(Raw, int32_t x_) : x{x_} {}
+	constexpr Fp(int32_t x_) : x{x_ * (1 << N)} {}
 
 public: // interface
+	static constexpr auto max = Fp{Raw{}, std::numeric_limits<int32_t>::max()};
+
 	constexpr Fp() : x{0x0} {}
 
-#ifdef ENABLE_FLOAT
-	constexpr explicit Fp(float f) : x{from_float(f)} {}
-#endif
-
-	constexpr int32_t to_int32_t() const {
-		return int32_t(x >> N);
+	template <typename T>
+	constexpr T as() const {
+		return T(x);
 	}
 
-	constexpr int16_t to_int16_t() const {
-		return int16_t(x >> N);
+	template <size_t M>
+	constexpr auto shift_to() const {
+		if constexpr (N == M) { return Fp{Raw{}, x}; }
+
+		return Fp<M>{Raw{}, (N <= M)
+			? (x << (M - N))
+			: (x >> (N - M))
+		};
 	}
 
-	constexpr uint8_t to_uint8_t() const {
-		return uint8_t(x >> N);
+	constexpr auto operator< (int32_t rhs) const { return x < (rhs << N); }
+	constexpr auto operator> (int32_t rhs) const { return x > (rhs << N); }
+	constexpr auto operator== (int32_t rhs) const { return x == (rhs << N); }
+	constexpr auto operator!= (int32_t rhs) const { return x != (rhs << N); }
+
+	constexpr auto& operator= (int32_t rhs) {
+		x = rhs << N;
+		return *this;
 	}
 
 	constexpr auto operator< (Fp rhs) const { return x < rhs.x; }
 	constexpr auto operator> (Fp rhs) const { return x > rhs.x; }
 	constexpr auto operator== (Fp rhs) const { return x == rhs.x; }
-
-	constexpr auto& operator= (Fp rhs) {
-		x = rhs.x;
-		return *this;
-	}
+	constexpr auto operator!= (Fp rhs) const { return x != rhs.x; }
 
 	constexpr auto operator+ (Fp rhs) const {
 		return Fp{Raw{}, x + rhs.x};
@@ -62,13 +75,13 @@ public: // interface
 	}
 
 	template <size_t M>
-	constexpr auto operator* (Fp rhs) const {
+	constexpr auto operator* (Fp<M> rhs) const {
 		static_assert(N + M <= 32, "Multiply overflow");
 		return Fp<N + M>{Raw{}, x * rhs.x};
 	}
 
 	template <size_t M>
-	constexpr auto operator/ (Fp rhs) const {
+	constexpr auto operator/ (Fp<M> rhs) const {
 		static_assert(N >= M, "Division underflow");
 		return Fp<N - M>{Raw{}, (rhs.x)
 			? (x / rhs.x)
@@ -76,20 +89,26 @@ public: // interface
 		};
 	}
 
-	template <size_t M>
-	constexpr auto shift_to() const {
-		return Fp<M>{Raw{}, (N <= M)
-			? (x << (M - N))
-			: (x >> (N - M))
-		};
+	constexpr auto& operator= (Fp rhs) {
+		x = rhs.x;
+		return *this;
+	}
+
+	constexpr auto& operator+= (Fp rhs) {
+		x += rhs.x;
+		return *this;
+	}
+	constexpr auto& operator-= (Fp rhs) {
+		x -= rhs.x;
+		return *this;
 	}
 };
 
 // Coordinates
-using coord_fp = float;
+using coord_fp = Fp<8>;
 
 // Screen height
-using h_fp = int32_t;
+using h_fp = Fp<0>;
 
 // Scale factor
 using scale_fp = float;
@@ -98,7 +117,7 @@ using scale_fp = float;
 using dscale_fp = float;
 
 // Texture coordinate
-using tex_fp = int32_t;
+using tex_fp = Fp<0>;
 
 struct Line
 {
@@ -123,7 +142,6 @@ private: // members
 private: // internal helpers
 
 	// Construct angle from uint16_t
-	struct Raw{};
 	constexpr explicit Angle(Raw, uint16_t a_)
 		: a{a_}
 	{}
@@ -142,11 +160,10 @@ private: // internal helpers
 	}
 
 public: // interface
-
 	constexpr Angle() : a{0x0} {}
 	constexpr explicit Angle(float f) : a{from_float(f)} {}
 
-	constexpr uint16_t to_uint16_t() const { return a; }
+	constexpr uint16_t as_uint16_t() const { return a; }
 
 	constexpr float sin() const { return ::sin(to_float()); }
 	constexpr float cos() const { return ::cos(to_float()); }

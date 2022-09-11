@@ -4,11 +4,14 @@
 
 static constexpr auto bytes_per_pixel = size_t{3};
 
-void Minimap::plotPoint(coord_fp x, coord_fp y,
+void Minimap::plotPoint(coord_fp xfp, coord_fp yfp,
 	int r, int g, int b)
 {
 	auto T = m_height / 2;
 	auto R = m_width / 2;
+
+	auto x = xfp.to_float();
+	auto y = yfp.to_float();
 
 	if ((abs(y) > T) || (abs(x) > R)) { return; }
 	auto const row = std::clamp(int(y) + T, 0, m_height);
@@ -18,10 +21,15 @@ void Minimap::plotPoint(coord_fp x, coord_fp y,
 	at(col, row)[0] = b;
 }
 
-void Minimap::plotLine(coord_fp v1_x, coord_fp v1_y,
-	coord_fp v2_x, coord_fp v2_y,
+void Minimap::plotLine(coord_fp v1_xfp, coord_fp v1_yfp,
+	coord_fp v2_xfp, coord_fp v2_yfp,
 	int r, int g, int b)
 {
+	auto v1_x = v1_xfp.to_float();
+	auto v1_y = v1_yfp.to_float();
+	auto v2_x = v2_xfp.to_float();
+	auto v2_y = v2_yfp.to_float();
+
 	auto const dx = v2_x - v1_x;
 	auto const dy = v2_y - v1_y;
 	if (dx == 0) {
@@ -123,8 +131,8 @@ void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 	}
 
 	// Draw x, y axes of screen plane
-	auto const so_y = cy + theta.sin() * D;
-	auto const so_x = cx + theta.cos() * D;
+	auto const so_y = cy + theta.sin() * D.to_float();
+	auto const so_x = cx + theta.cos() * D.to_float();
 	auto const sx_y = so_y + (theta + pi2).sin() * 80;
 	auto const sx_x = so_x + (theta + pi2).cos() * 80;
 	plotLine(cx, cy, so_x, so_y, 0x7f, 0x7f, 0x7f);
@@ -132,13 +140,13 @@ void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 	plotLine(cx, cy, sx_x, sx_y, 0x3f, 0x3f, 0x3f);
 
 	// Draw bottom of field of view
-	auto const ray1 = theta + safe_atan2(-80.0, D);
+	auto const ray1 = theta + safe_atan2(-80.0, D.to_float());
 	auto const cast1_y = cy + ray1.sin() * 1000;
 	auto const cast1_x = cx + ray1.cos() * 1000;
 	plotLine(cx, cy, cast1_x, cast1_y, 0x00, 0x7f, 0x00);
 
 	// Draw top of field of view
-	auto const ray2 = theta + safe_atan2(80.0, D);
+	auto const ray2 = theta + safe_atan2(80.0, D.to_float());
 	auto const cast2_y = cy + ray2.sin() * 1000;
 	auto const cast2_x = cx + ray2.cos() * 1000;
 	plotLine(cx, cy, cast2_x, cast2_y, 0x00, 0x7f, 0x00);

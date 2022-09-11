@@ -1,7 +1,7 @@
 #pragma once
 
 // GBA defines
-#if defined(__gba)
+#if defined(SYS_GBA)
 
 #include "system/GBA.hpp"
 
@@ -12,7 +12,7 @@ using Sys = GBA;
 #define dbgprintf(...)
 #define dbgassert(...)
 
-#elif defined(__sdl)
+#elif defined(SYS_SDL)
 #include <cstdio>
 #include <cassert>
 

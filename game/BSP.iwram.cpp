@@ -14,7 +14,7 @@ on_right_side(coord_fp x, coord_fp y,
 
 	// <v1_x, v1_y, 0> x <v2_x, v2_y, 0> = <0, 0, z>
 	// z-component of this cross-product
-	auto const cross_product_z = coord_fp{t_x * t_y} - coord_fp{d_x * d_y};
+	auto const cross_product_z = (t_x * t_y) - (d_x * d_y);
 
 	return cross_product_z > 0;
 }
