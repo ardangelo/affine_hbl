@@ -16,11 +16,11 @@ struct Raw{};
 }
 
 // Fixed-point with N fractional bits
-template <size_t N_>
-struct Fp
+template <typename T, size_t N_>
+struct _Fp
 {
 	static constexpr auto N = N_;
-	int32_t x;
+	T x;
 
 #ifdef ENABLE_FLOAT
 	constexpr float to_float() const {
@@ -28,34 +28,37 @@ struct Fp
 	}
 #endif
 
-	constexpr explicit Fp(Raw, int32_t x_) : x{x_} {}
+	constexpr explicit _Fp(Raw, T x_) : x{x_} {}
 
-	template <typename T,
-		typename = typename std::enable_if<std::is_arithmetic<T>::value, T>::type>
-	constexpr Fp(T x_) : x{int32_t(x_ * (1 << N))} {}
+	template <typename From,
+		typename = typename
+			std::enable_if<std::is_arithmetic<From>::value, From>::type>
+	constexpr _Fp(From x_) : x{T(x_ * (1 << N))} {}
 
 public: // interface
-	static constexpr auto max = Fp{Raw{}, std::numeric_limits<int32_t>::max()};
+	static constexpr auto max = _Fp{Raw{}, std::numeric_limits<T>::max()};
 
-	constexpr Fp() : x{0x0} {}
+	constexpr _Fp() : x{0x0} {}
 
-	template <typename T>
-	constexpr T as() const {
-		return T(x);
+	template <typename To>
+	constexpr To as() const {
+		return To(x);
 	}
 
 	template <size_t M>
 	constexpr auto shift_to() const {
-		if constexpr (N == M) { return Fp{Raw{}, x}; }
+		if constexpr (N == M) { return _Fp{Raw{}, x}; }
 
-		return Fp<M>{Raw{}, (N <= M)
+		return _Fp<T, M>{Raw{}, (N <= M)
 			? (x << (M - N))
 			: (x >> (N - M))
 		};
 	}
 
-	constexpr auto floor() const { return Fp<0>{Raw{}, x >> N}; }
-	constexpr auto ceil() const { return Fp<0>{Raw{}, (x + (1 << N) - 1) >> N}; }
+	constexpr auto floor() const { return _Fp<T, 0>{Raw{}, x >> N}; }
+	constexpr auto ceil() const {
+		return _Fp<T, 0>{Raw{}, (x + (1 << N) - 1) >> N};
+	}
 
 	constexpr auto operator< (int32_t rhs) const { return x < (rhs << N); }
 	constexpr auto operator> (int32_t rhs) const { return x > (rhs << N); }
@@ -67,47 +70,53 @@ public: // interface
 		return *this;
 	}
 
-	constexpr auto operator< (Fp rhs) const { return x < rhs.x; }
-	constexpr auto operator> (Fp rhs) const { return x > rhs.x; }
-	constexpr auto operator== (Fp rhs) const { return x == rhs.x; }
-	constexpr auto operator!= (Fp rhs) const { return x != rhs.x; }
+	constexpr auto operator< (_Fp rhs) const { return x < rhs.x; }
+	constexpr auto operator> (_Fp rhs) const { return x > rhs.x; }
+	constexpr auto operator== (_Fp rhs) const { return x == rhs.x; }
+	constexpr auto operator!= (_Fp rhs) const { return x != rhs.x; }
 
-	constexpr auto operator+ (Fp rhs) const {
-		return Fp{Raw{}, x + rhs.x};
+	constexpr auto operator+ (_Fp rhs) const {
+		return _Fp{Raw{}, x + rhs.x};
 	}
-	constexpr auto operator- (Fp rhs) const {
-		return Fp{Raw{}, x - rhs.x};
+	constexpr auto operator- (_Fp rhs) const {
+		return _Fp{Raw{}, x - rhs.x};
 	}
 
 	template <size_t M>
-	constexpr auto operator* (Fp<M> rhs) const {
+	constexpr auto operator* (_Fp<T, M> rhs) const {
 		static_assert(N + M <= 32, "Multiply overflow");
-		return Fp<N + M>{Raw{}, x * rhs.x};
+		return _Fp<T, N + M>{Raw{}, x * rhs.x};
 	}
 
 	template <size_t M>
-	constexpr auto operator/ (Fp<M> rhs) const {
+	constexpr auto operator/ (_Fp<T, M> rhs) const {
 		static_assert(N >= M, "Division underflow");
-		return Fp<N - M>{Raw{}, (rhs.x)
+		return _Fp<T, N - M>{Raw{}, (rhs.x)
 			? (x / rhs.x)
-			: (std::numeric_limits<int32_t>::max())
+			: (std::numeric_limits<T>::max())
 		};
 	}
 
-	constexpr auto& operator= (Fp rhs) {
+	constexpr auto& operator= (_Fp rhs) {
 		x = rhs.x;
 		return *this;
 	}
 
-	constexpr auto& operator+= (Fp rhs) {
+	constexpr auto& operator+= (_Fp rhs) {
 		x += rhs.x;
 		return *this;
 	}
-	constexpr auto& operator-= (Fp rhs) {
+	constexpr auto& operator-= (_Fp rhs) {
 		x -= rhs.x;
 		return *this;
 	}
 };
+
+template <size_t N>
+using Fp = _Fp<int32_t, N>;
+
+template <size_t N>
+using Fpu = _Fp<uint32_t, N>;
 
 // Fixed-point defines
 using coord_fp = Fp<8>;
