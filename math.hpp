@@ -38,6 +38,7 @@ struct _Fp
 
 public: // interface
 	static constexpr auto max = _Fp{Raw{}, std::numeric_limits<T>::max()};
+	static constexpr auto min = _Fp{Raw{}, std::numeric_limits<T>::min()};
 
 	constexpr _Fp() : x{0x0} {}
 
@@ -187,13 +188,18 @@ public: // interface
 		return *this;
 	}
 
+	constexpr auto operator- () const
+	{
+		return Angle{Raw{}, (uint16_t)(-a) };
+	}
+
 	constexpr auto operator+ (Angle rhs) const
 	{
-		return Angle{ Raw{}, (uint16_t)(a + rhs.a) };
+		return Angle{Raw{}, (uint16_t)(a + rhs.a) };
 	}
 	constexpr auto operator- (Angle rhs) const
 	{
-		return Angle{ Raw{}, (uint16_t)(a - rhs.a) };
+		return Angle{Raw{}, (uint16_t)(a - rhs.a) };
 	}
 	constexpr auto operator<  (Angle rhs) const { return a < rhs.a;  }
 	constexpr auto operator>  (Angle rhs) const { return a > rhs.a;  }

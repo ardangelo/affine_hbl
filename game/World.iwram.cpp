@@ -13,7 +13,6 @@ using Map = ExampleMap;
 static constexpr auto H = int32_t{Sys::screenHeight};
 static constexpr auto W = int32_t{Sys::screenWidth};
 
-
 // Trig lookup tables
 
 template <typename T, uint16_t Max>
@@ -41,14 +40,6 @@ static constexpr auto sin_lut = LUT<trig_fp, 0x4000>{
 	}
 };
 
-static constexpr auto tan_lut = LUT<trig_fp, 0x4000>{
-	[](uint16_t x) {
-		return (x == 0x4000)
-			? trig_fp::max
-			: trig_fp{tan(Angle::from_uint16_t(x).to_float())};
-	}
-};
-
 constexpr trig_fp lu_sin(Angle a)
 {
 	if (a < pi2) {
@@ -67,6 +58,14 @@ constexpr trig_fp lu_cos(Angle a)
 	return lu_sin(a + pi2);
 }
 
+static constexpr auto tan_lut = LUT<trig_fp, 0x4000>{
+	[](uint16_t x) {
+		return (x == 0x4000)
+			? trig_fp::max
+			: trig_fp{tan(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
 constexpr trig_fp lu_tan(Angle a)
 {
 	if (a < pi2) {
@@ -80,20 +79,52 @@ constexpr trig_fp lu_tan(Angle a)
 	}
 }
 
-template <size_t N, typename FixedPt>
+static constexpr auto inv_cos_lut = LUT<Fp<16>, 0x3fff>{
+	[](uint16_t x) {
+		return Fp<16>{1.0 / cos(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
+constexpr Fp<16> lu_inv_cos(Angle a)
+{
+	if (a < pi2) {
+		return inv_cos_lut.at(a.as_uint16_t());
+	} else if (a < pi) {
+		return -inv_cos_lut.at(0x8000 - a.as_uint16_t());
+	} else if (a < threepi2) {
+		return -inv_cos_lut.at(a.as_uint16_t() - 0x8000);
+	} else {
+		return inv_cos_lut.at(~a.as_uint16_t());
+	}
+}
+
+template <size_t CosAngleN, typename FixedPt>
 constexpr auto safe_div_cos(FixedPt f, Angle a)
 {
-	auto cos_a = lu_cos(a);
-	static_assert(FixedPt::N - decltype(cos_a)::N == N,
-		"Result does not have the desired fractional bits");
-	return (a == pi2)
-		? decltype(f / cos_a)::max
-		: f / cos_a;
+	constexpr auto ResultN = FixedPt::N + CosAngleN;
+
+	if (a == pi2) {
+		return Fp<ResultN>::max;
+	} else if (a == threepi2) {
+		return Fp<ResultN>::min;
+	}
+
+	return f * lu_inv_cos(a).shift_to<CosAngleN>();
 }
+
+static constexpr auto h_to_angle_lut = LUT<Angle, Sys::screenHeight / 2>{
+	[](uint16_t h) {
+		return safe_atan2((H / 2) - h, 120);
+	}
+};
 
 static constexpr Angle h_to_angle(D_fp D, h_fp h)
 {
-	return safe_atan2((H / 2) - h.to_float(), D.to_float());
+	if (h < Sys::screenHeight / 2) {
+		return h_to_angle_lut.at(h.as<uint16_t>());
+	} else {
+		return -h_to_angle_lut.at(Sys::screenHeight - h.as<uint16_t>());
+	}
 }
 
 static constexpr h_fp angle_to_h(D_fp D, Angle a)
@@ -109,7 +140,7 @@ static constexpr h_fp angle_to_h(D_fp D, Angle a)
 // Distance to screen will be at maximum sqrt(H^2 + D^2)
 static constexpr Fp<16> distance_to_screen(D_fp D, h_fp h)
 {
-	return safe_div_cos<16>(D.shift_to<24>(), h_to_angle(D, h));
+	return safe_div_cos<16>(D, h_to_angle(D, h));
 }
 
 static constexpr coord_fp point_distance_from_origin(coord_fp x, coord_fp y)
@@ -453,8 +484,8 @@ void Drawseg::calculateYScale(D_fp D)
 
 	// Find length of rays from camera to vertices
 	// cos skew = normal_length / ray_length
-	auto ray1_length = safe_div_cos<7>(normal_length.shift_to<15>(), skew1);
-	auto ray2_length = safe_div_cos<7>(normal_length.shift_to<15>(), skew2);
+	auto ray1_length = safe_div_cos<8>(normal_length, skew1).shift_to<7>();
+	auto ray2_length = safe_div_cos<8>(normal_length, skew2).shift_to<7>();
 
 	// Find inverse scale factors
 	// .23 leaves 8 whole bits for distance to screen
@@ -661,9 +692,13 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 	}
 
 	// X-scale sidedefs to calculate new affine parameters
+	auto last_h1 = size_t{};
 	for (size_t h1 = 0; h1 < Sys::screenHeight; /* updated in loop */) {
 		auto& drawseg = drawsegs[drawsegIndexRanges[h1].idx];
 		auto next_h1 = drawsegIndexRanges[h1].next;
+		if (next_h1 == 0) {
+			sys.dma3Source = (void*)m_camera.theta.as_uint16_t(); while(1);
+		}
 
 		for (uint32_t h = h1; h < next_h1; h++) {
 			renderParams[h] = drawseg.calculateXScale(m_camera.D, m_camera.z, h);
@@ -673,6 +708,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 		minimap.highlight(*drawseg.linedef);
 #endif
 
+		last_h1 = h1;
 		h1 = next_h1;
 	}
 

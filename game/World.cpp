@@ -70,5 +70,5 @@ World::World()
 	m_camera.x = 0;
 	m_camera.y = 0;
 	m_camera.z = 0;
-	m_camera.theta = Angle::from_uint16_t(0);
+	m_camera.theta = Angle::from_uint16_t(0x750);
 }
