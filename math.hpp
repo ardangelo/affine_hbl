@@ -119,7 +119,15 @@ template <size_t N>
 using Fpu = _Fp<uint32_t, N>;
 
 // Fixed-point defines
+
+// System
+using P_fp = Fp<8>;
+using dx_fp = Fp<8>;
+
+// World
 using coord_fp = Fp<8>;
+using h_fp = Fp<0>;
+using D_fp = Fp<0>;
 
 struct Angle
 {

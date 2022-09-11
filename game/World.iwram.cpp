@@ -10,20 +10,17 @@
 
 using Map = ExampleMap;
 
-static constexpr auto H = int32_t{160};
-static constexpr auto W = int32_t{240};
+static constexpr auto H = int32_t{Sys::screenHeight};
+static constexpr auto W = int32_t{Sys::screenWidth};
 
-using P_fp = Fp<8>;
-using dx_fp = Fp<8>;
-
-static constexpr Angle h_to_angle(float D, int32_t h)
+static constexpr Angle h_to_angle(D_fp D, h_fp h)
 {
-	return safe_atan2((H / 2) - h, D);
+	return safe_atan2((H / 2) - h.to_float(), D.to_float());
 }
 
-static constexpr int32_t angle_to_h(float D, Angle a)
+static constexpr h_fp angle_to_h(D_fp D, Angle a)
 {
-	auto h = (H / 2) - int32_t(round(D * a.tan()));
+	auto h = (H / 2) - int32_t(round(D.to_float() * a.tan()));
 
 	if (h > H) { return H; }
 	if (h < 0) { return 0; }
@@ -31,14 +28,14 @@ static constexpr int32_t angle_to_h(float D, Angle a)
 	return h;
 }
 
-static constexpr float distance_to_screen(float D, int32_t h)
+static constexpr float distance_to_screen(D_fp D, h_fp h)
 {
-	return safe_div_cos(D, h_to_angle(D, h));
+	return safe_div_cos(D.to_float(), h_to_angle(D, h));
 }
 
-static constexpr float point_distance_from_origin(float x, float y)
+static constexpr coord_fp point_distance_from_origin(coord_fp x, coord_fp y)
 {
-	return sqrt(x * x + y * y);
+	return sqrt(x.to_float() * x.to_float() + y.to_float() * y.to_float());
 }
 
 // struct Camera
@@ -257,27 +254,27 @@ struct Drawseg
 
 	// Calculated in project
 	Angle angle1, angle2; // Angles of v1, v2
-	int32_t h1, h2; // Scanline start / end in [0, H - 1]
+	h_fp h1, h2; // Scanline start / end in [0, H - 1]
 
 	// Calculated in calculateYscale
 	Fp<16> invscale1, dinvscale_dh; // Ratio of screen dist. to tex dist.
 	Angle normal_angle; // Normal angle originating at camera
-	float normal_length; // Length of normal to linedef
-	float ty_normal; // Normal texture y-intersection
+	coord_fp normal_length; // Length of normal to linedef
+	coord_fp ty_normal; // Normal texture y-intersection
 
-	bool project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta);
-	void calculateYScale(Fp<0> D);
-	RenderParams calculateXScale(Fp<0> D, coord_fp cz, uint32_t h);
+	bool project(D_fp D, coord_fp cx, coord_fp cy, Angle theta);
+	void calculateYScale(D_fp D);
+	RenderParams calculateXScale(D_fp D, coord_fp cz, h_fp h);
 };
 
-bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
+bool Drawseg::project(D_fp D, coord_fp cx, coord_fp cy, Angle theta)
 {
 	// Adjust points and angles so that (cx, cy, cz) is at origin and
 	// theta is at zero angle
-	auto v1x = (linedef->v1.x - cx).to_float();
-	auto v1y = (linedef->v1.y - cy).to_float();
-	auto v2x = (linedef->v2.x - cx).to_float();
-	auto v2y = (linedef->v2.y - cy).to_float();
+	auto v1x = linedef->v1.x - cx;
+	auto v1y = linedef->v1.y - cy;
+	auto v2x = linedef->v2.x - cx;
+	auto v2y = linedef->v2.y - cy;
 
 	// Normal angle is stored oriented away from linedef, orient here
 	// away from camera and towards linedef.
@@ -289,7 +286,7 @@ bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
 		"Relative to camera at (%.02f, %.02f) angle 0x%04x, linedef\n"
 		"  vertices are (%.02f, %.02f) -> (%.02f, %.02f) normal angle 0x%04x\n",
 		cx.to_float(), cy.to_float(), theta.as_uint16_t(),
-		v1x, v1y, v2x, v2y,
+		v1x.to_float(), v1y.to_float(), v2x.to_float(), v2y.to_float(),
 		normal_angle.as_uint16_t());
 
 	// If normal is pointing towards from camera, linedef back is showing
@@ -302,8 +299,8 @@ bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
 	}
 
 	// Angle from vertices to 0
-	angle1 = safe_atan2(v1y, v1x) - theta;
-	angle2 = safe_atan2(v2y, v2x) - theta;
+	angle1 = safe_atan2(v1y.to_float(), v1x.to_float()) - theta;
+	angle2 = safe_atan2(v2y.to_float(), v2x.to_float()) - theta;
 
 	dbgprintf(stdout,
 		"Vertex 1 angle: 0x%04x. Vertex 2 angle: 0x%04x\n",
@@ -323,18 +320,19 @@ bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
 		auto dist1 = point_distance_from_origin(v1x, v1y);
 
 		// cos angle1_normal = normal_length / dist1
-		normal_length = angle1_normal.cos() * dist1;
+		normal_length = (Fp<8>{angle1_normal.cos()} * dist1).shift_to<8>();
 
 		// Find y-intersection of normal with texture
-		auto ty_v1_to_normal = angle1_normal.tan() * normal_length;
-		ty_normal = float(sidedef->ty1) + ty_v1_to_normal;
+		auto ty_v1_to_normal = Fp<8>{angle1_normal.tan()}
+			* normal_length.shift_to<8>();
+		ty_normal = Fp<8>{sidedef->ty1} + ty_v1_to_normal.shift_to<8>();
 
 		dbgprintf(stdout,
 			"Angle v1->norm 0x%04x, distance cam->v1 %.02f, normal length\n"
 			"  (distance cam->linedef) %.02f, v1 at texture %3d\n"
 			"  normal->texture y-int %.02f\n",
-			angle1.as_uint16_t(), dist1, normal_length,
-			sidedef->ty1, ty_normal);
+			angle1.as_uint16_t(), dist1.to_float(), normal_length.to_float(),
+			sidedef->ty1, ty_normal.to_float());
 	}
 
 	// Calculate FOV from D and H
@@ -354,13 +352,13 @@ bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
 
 	// Find scanline intersection of rays from camera to vertices
 	// angle_to_h is inclusive of bottom scanline, exclude it
-	h1 = angle_to_h(D.to_float(), angle1);
-	h2 = angle_to_h(D.to_float(), angle2) - 1;
+	h1 = angle_to_h(D, angle1);
+	h2 = angle_to_h(D, angle2) - 1;
 
 	if (h1 > h2) {
 		dbgprintf(stdout,
 			"Scanlines %d - %d have negative span, culled\n",
-			h1, h2);
+			h1.as<int32_t>(), h2.as<int32_t>());
 
 		return false;
 	}
@@ -368,7 +366,7 @@ bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
 	return true;
 }
 
-void Drawseg::calculateYScale(Fp<0> D)
+void Drawseg::calculateYScale(D_fp D)
 {
 	// Find skew angles from rays to normal
 	auto skew1 = normal_angle - angle1;
@@ -376,14 +374,14 @@ void Drawseg::calculateYScale(Fp<0> D)
 
 	// Find length of rays from camera to vertices
 	// cos skew = normal_length / ray_length
-	auto ray1_length = Fp<7>{safe_div_cos(normal_length, skew1)};
-	auto ray2_length = Fp<7>{safe_div_cos(normal_length, skew2)};
+	auto ray1_length = Fp<7>{safe_div_cos(normal_length.to_float(), skew1)};
+	auto ray2_length = Fp<7>{safe_div_cos(normal_length.to_float(), skew2)};
 
 	// Find inverse scale factors
 	// .23 leaves 8 whole bits for distance to screen
 	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
 	invscale1 = (ray1_length != 0)
-		? Fp<23>{distance_to_screen(D.to_float(), h1)} / ray1_length
+		? Fp<23>{distance_to_screen(D, h1)} / ray1_length
 		: Fp<16>::max;
 
 	// Distance to screen is relative to top of scanline
@@ -393,7 +391,7 @@ void Drawseg::calculateYScale(Fp<0> D)
 	// .23 leaves 8 bits for distance to screen
 	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
 	auto invscale2 = (ray2_length != 0)
-		? Fp<23>{distance_to_screen(D.to_float(), h2 + 1)} / ray2_length
+		? Fp<23>{distance_to_screen(D, h2 + 1)} / ray2_length
 		: Fp<16>::max;
 
 	// Calculate inverse scale line
@@ -404,11 +402,13 @@ void Drawseg::calculateYScale(Fp<0> D)
 		"inv. scale factor %.06f\n"
 		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
 		"inv. scale factor %.06f\n",
-		h1, skew1.as_uint16_t(), ray1_length.to_float(), invscale1.to_float(),
-		h2, skew2.as_uint16_t(), ray2_length.to_float(), invscale2.to_float());
+		h1.as<int32_t>(), skew1.as_uint16_t(), ray1_length.to_float(),
+			invscale1.to_float(),
+		h2.as<int32_t>(), skew2.as_uint16_t(), ray2_length.to_float(),
+			invscale2.to_float());
 }
 
-RenderParams Drawseg::calculateXScale(Fp<0> D, coord_fp cz, uint32_t h)
+RenderParams Drawseg::calculateXScale(D_fp D, coord_fp cz, h_fp h)
 {
 	auto z1 = linedef->z1 - cz;
 	auto z2 = linedef->z2 - cz;
@@ -422,7 +422,7 @@ RenderParams Drawseg::calculateXScale(Fp<0> D, coord_fp cz, uint32_t h)
 	auto tx2 = Fp<0>{sidedef->tx1} + (z2 - z1).floor() - 1;
 
 	// Get inverse scale for this scanline
-	auto invscale = invscale1 + dinvscale_dh * Fp<0>{h - h1};
+	auto invscale = invscale1 + dinvscale_dh * (h - h1);
 
 	// Find screen column for z-span
 	// .24 leaves 7 whole bits for W/2 + z1 * invscale => sc1 <= 2^7 - 1
@@ -448,9 +448,9 @@ RenderParams Drawseg::calculateXScale(Fp<0> D, coord_fp cz, uint32_t h)
 	// Right triange with base normal_length and height skew_ty
 	// Hyp. is ray through h intersecting texture at ty
 	// Texture y-offset dxy is equal to ty
-	auto skew = normal_angle - h_to_angle(D.to_float(), h);
-	auto skew_ty = Fp<12>{skew.tan()} * Fp<4>{normal_length};
-	auto dxy = dx_fp{ty_normal} + skew_ty.shift_to<8>();
+	auto skew = normal_angle - h_to_angle(D, h);
+	auto skew_ty = Fp<8>{skew.tan()} * normal_length;
+	auto dxy = ty_normal + skew_ty.shift_to<8>();
 
 	// Adjust dxy so that rounding down in final affine calculation
 	// is equivalent to rounding here
@@ -562,7 +562,8 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 				}
 
 				// Occlude projected linedef
-				if (!occluder.insert(next_drawseg_index, drawseg.h1, drawseg.h2)) {
+				if (!occluder.insert(next_drawseg_index,
+					drawseg.h1.as<int32_t>(), drawseg.h2.as<int32_t>())) {
 					continue;
 				}
 
