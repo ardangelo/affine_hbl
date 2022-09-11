@@ -260,7 +260,7 @@ struct Drawseg
 	int32_t h1, h2; // Scanline start / end in [0, H - 1]
 
 	// Calculated in calculateYscale
-	Line h_by_invscale; // Ratio of screen dist. to tex dist.
+	Fp<16> invscale1, dinvscale_dh; // Ratio of screen dist. to tex dist.
 	Angle normal_angle; // Normal angle originating at camera
 	float normal_length; // Length of normal to linedef
 	float ty_normal; // Normal texture y-intersection
@@ -380,29 +380,28 @@ void Drawseg::calculateYScale(coord_fp D)
 	auto ray2_length = safe_div_cos(normal_length, skew2);
 
 	// Find inverse scale factors
-	auto invscale1 = (ray1_length != 0)
-		? distance_to_screen(D.to_float(), h1) / ray1_length
-		: std::numeric_limits<float>::max();
+	invscale1 = (ray1_length != 0)
+		? Fp<16>{distance_to_screen(D.to_float(), h1) / ray1_length}
+		: Fp<16>::max;
 
 	// Distance to screen is relative to top of scanline
 	// (exclusive of the height of scanline h)
 	// scale at end of seg must calculate to the bottom of scanline h2
 	// (top of scanline h2 + 1)
 	auto invscale2 = (ray2_length != 0)
-		? distance_to_screen(D.to_float(), h2 + 1) / ray2_length
-		: std::numeric_limits<float>::max();;
+		? Fp<16>{distance_to_screen(D.to_float(), h2 + 1) / ray2_length}
+		: Fp<16>::max;
 
 	// Calculate inverse scale line
-	auto dinvscale_dh = (invscale2 - invscale1) / (h2 - h1);
-	h_by_invscale = Line{invscale1, dinvscale_dh};
+	dinvscale_dh = (invscale2 - invscale1) / Fp<0>{h2 - h1};
 
 	dbgprintf(stdout,
 		"Scanline 1: %3d had skew angle 0x%04x, ray length %.02f,"
 		"inv. scale factor %.06f\n"
 		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
 		"inv. scale factor %.06f\n",
-		h1, skew1.as_uint16_t(), ray1_length, invscale1,
-		h2, skew2.as_uint16_t(), ray2_length, invscale2);
+		h1, skew1.as_uint16_t(), ray1_length, invscale1.to_float(),
+		h2, skew2.as_uint16_t(), ray2_length, invscale2.to_float());
 }
 
 RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
@@ -419,7 +418,7 @@ RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
 	auto tx2 = Fp<0>{sidedef->tx1} + (z2 - z1).floor() - 1;
 
 	// Get inverse scale for this scanline
-	auto invscale = Fp<16>{h_by_invscale.at_dx(h - h1)};
+	auto invscale = invscale1 + dinvscale_dh * Fp<0>{h - h1};
 
 	// Find screen column for z-span
 	// .24 leaves 8 bits for intermediate 0 <= sc1 < 256

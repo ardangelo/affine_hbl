@@ -112,21 +112,6 @@ public: // interface
 // Fixed-point defines
 using coord_fp = Fp<8>;
 
-struct Line
-{
-	float y1;
-	float dy_dx;
-
-	constexpr Line() : y1{}, dy_dx{} {}
-
-	constexpr Line(float y1_, float dy_dx_)
-		: y1{y1_}
-		, dy_dx{dy_dx_}
-	{}
-
-	constexpr float at_dx(float dx) const { return dy_dx * dx + y1; }
-};
-
 struct Angle
 {
 private: // members
