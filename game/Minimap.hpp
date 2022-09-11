@@ -24,11 +24,10 @@ public: // interface
 	void renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 		ArrayPtr<bsp::Node const> const& nodes,
 		ArrayPtr<bsp::Linedef const> const& linedefs,
-		coord_fp cx, coord_fp cy,
-		coord_fp cz, Angle theta);
+		coord_fp D, coord_fp cx, coord_fp cy, coord_fp cz, Angle theta);
 
 	// Highlight this linedef on minimap in white
-	void highlight(bsp::Linedef const& linedef, int32_t h1, int32_t h2);
+	void highlight(bsp::Linedef const& linedef);
 
 private: // helper functions
 	void plotPoint(coord_fp x, coord_fp y,

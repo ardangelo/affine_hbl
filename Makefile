@@ -59,9 +59,7 @@ GAME_HEADERS = \
 	game/Game.hpp \
 	game/World.hpp \
 	game/Menu.hpp \
-	game/BSP.hpp \
-	game/Occluder.hpp \
-	game/Projector.hpp
+	game/BSP.hpp
 
 GBA_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/GBA.hpp
 SDL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/SDL.hpp system/SDL.hpp \
@@ -74,9 +72,7 @@ GAME_OBJS = \
 	game/Game.@.o game/Game.iwram.@.o \
 	game/World.@.o game/World.iwram.@.o \
 	game/Menu.@.o \
-	game/BSP.iwram.@.o \
-	game/Occluder.iwram.@.o \
-	game/Projector.iwram.@.o
+	game/BSP.iwram.@.o
 
 GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(GAME_OBJS))
 SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(GAME_OBJS)) system/SDL.sdl.o \

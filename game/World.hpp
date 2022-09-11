@@ -1,9 +1,9 @@
 #pragma once
 
 #include "math.hpp"
-#include "event.hpp"
+#include "vram.hpp"
 
-#include "Projector.hpp"
+#include "system/System.hpp"
 
 class World
 {
@@ -22,16 +22,12 @@ public: // types
 	struct Camera
 	{
 	public: // members
+		coord_fp D;
 		coord_fp x, y, z;
 		Angle theta;
 
 	public: // interface
-		constexpr Camera()
-			: x{0}
-			, y{0}
-			, z{0}
-			, theta{0}
-		{}
+		Camera();
 
 	public: // ticker
 		void Tick(Cmd const& cmd);
@@ -50,7 +46,8 @@ public: // interface
 	World();
 
 	// Render map into affine buffers
-	IWRAM_CODE void Render(RenderBuffer& renderParams);
+	IWRAM_CODE bool Render(
+		std::array<RenderParams, Sys::screenHeight>& renderParams);
 
 public: // responder
 	bool Respond(event::KeyState const& key);

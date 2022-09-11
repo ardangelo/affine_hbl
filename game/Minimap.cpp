@@ -1,9 +1,5 @@
 #include <algorithm>
 
-//#include "vram.hpp"
-
-#include "Projector.hpp"
-
 #include "Minimap.hpp"
 
 static constexpr auto bytes_per_pixel = size_t{3};
@@ -78,8 +74,7 @@ unsigned char* Minimap::at(int x, int y)
 void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 	ArrayPtr<bsp::Node const> const& nodes,
 	ArrayPtr<bsp::Linedef const> const& linedefs,
-	coord_fp cx, coord_fp cy,
-	coord_fp cz, Angle theta)
+	coord_fp D, coord_fp cx, coord_fp cy, coord_fp cz, Angle theta)
 {
 	auto T = m_height / 2;
 	auto R = m_width / 2;
@@ -150,7 +145,7 @@ void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 }
 
 // Highlight this linedef on minimap in white
-void Minimap::highlight(bsp::Linedef const& linedef, int32_t h1, int32_t h2)
+void Minimap::highlight(bsp::Linedef const& linedef)
 {
 	plotLine(linedef.v1.x, linedef.v1.y,
 		linedef.v2.x, linedef.v2.y,

@@ -70,6 +70,9 @@ Game::Game()
 	: m_ticTimer{}
 	, m_last_tic_simulated{0}
 
+	, m_renderParams{}
+	, m_newFrame{false}
+
 	, m_menu{}
 	, m_world{}
 {

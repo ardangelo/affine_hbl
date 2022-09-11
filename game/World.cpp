@@ -1,10 +1,20 @@
 #include <cstring>
 
+#include <limits>
+
 #include "System/system.hpp"
 
 #include "World.hpp"
 
 #include "resources.hpp"
+
+World::Camera::Camera()
+	: D{120.0}
+	, x{std::numeric_limits<coord_fp>::max()}
+	, y{std::numeric_limits<coord_fp>::max()}
+	, z{std::numeric_limits<coord_fp>::max()}
+	, theta{std::numeric_limits<Angle>::max()}
+{}
 
 World::World()
 	: m_mode{Mode::InGame}
@@ -55,4 +65,10 @@ World::World()
 		sys.screenBlocks[screenBlockBase][19 * 16 + col]
 			= vram::screen_entry{3, 3, 3, 3};
 	}
+
+	// Set up camera for map
+	m_camera.x = 0;
+	m_camera.y = 0;
+	m_camera.z = 0;
+	m_camera.theta = 0;
 }

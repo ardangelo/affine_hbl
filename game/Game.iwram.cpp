@@ -64,13 +64,15 @@ uint32_t TicTimer::GetTime()
 IWRAM_CODE
 void Game::Render()
 {
-	m_world.Render(m_renderParams);
+	m_newFrame = m_world.Render(m_renderParams);
 }
 
 IWRAM_CODE
-void Game::FlipAffineBuffer() const
+void Game::FlipAffineBuffer()
 {
 	sys.VBlankIntrWait();
 
-	isr::renderParams = m_renderParams;
+	if (m_newFrame) {
+		isr::renderParams = m_renderParams;
+	}
 }

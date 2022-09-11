@@ -341,3 +341,12 @@ struct interrupt_master {
 static_assert(sizeof(interrupt_master) == 4);
 
 } // namespace vram
+
+struct RenderParams {
+	vram::win_horz win0Horz;
+	vram::affine::P_elem Pa;
+	vram::affine::dx dx;
+	uint16_t blendFade : 5;
+	uint32_t _ : 27;
+} __attribute__((packed, aligned(4)));
+static_assert(sizeof(RenderParams) == 16);

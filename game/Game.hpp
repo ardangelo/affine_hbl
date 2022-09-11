@@ -4,7 +4,6 @@
 
 #include "vram.hpp"
 
-#include "Projector.hpp"
 #include "World.hpp"
 #include "Menu.hpp"
 
@@ -34,6 +33,7 @@ public: // interface
 class Game
 {
 public: // types
+	using RenderBuffer = std::array<RenderParams, Sys::screenHeight>;
 
 public: // members
 	TicTimer m_ticTimer;
@@ -42,6 +42,9 @@ public: // members
 	// Calculated during render and copied to interrupt handler target
 	// in FlipAffineBuffer
 	RenderBuffer m_renderParams;
+
+	// If new render parameters are available for next Vblank
+	bool m_newFrame;
 
 	Menu m_menu;
 	World m_world;
@@ -67,5 +70,5 @@ public: // interface
 	IWRAM_CODE void Render();
 
 	// Copy affine buffers to system video memory
-	IWRAM_CODE void FlipAffineBuffer() const;
+	IWRAM_CODE void FlipAffineBuffer();
 };
