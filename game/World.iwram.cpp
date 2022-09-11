@@ -265,12 +265,12 @@ struct Drawseg
 	float normal_length; // Length of normal to linedef
 	float ty_normal; // Normal texture y-intersection
 
-	bool project(coord_fp D, coord_fp cx, coord_fp cy, Angle theta);
-	void calculateYScale(coord_fp D);
-	RenderParams calculateXScale(coord_fp D, coord_fp cz, uint32_t h);
+	bool project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta);
+	void calculateYScale(Fp<0> D);
+	RenderParams calculateXScale(Fp<0> D, coord_fp cz, uint32_t h);
 };
 
-bool Drawseg::project(coord_fp D, coord_fp cx, coord_fp cy, Angle theta)
+bool Drawseg::project(Fp<0> D, coord_fp cx, coord_fp cy, Angle theta)
 {
 	// Adjust points and angles so that (cx, cy, cz) is at origin and
 	// theta is at zero angle
@@ -368,7 +368,7 @@ bool Drawseg::project(coord_fp D, coord_fp cx, coord_fp cy, Angle theta)
 	return true;
 }
 
-void Drawseg::calculateYScale(coord_fp D)
+void Drawseg::calculateYScale(Fp<0> D)
 {
 	// Find skew angles from rays to normal
 	auto skew1 = normal_angle - angle1;
@@ -376,20 +376,24 @@ void Drawseg::calculateYScale(coord_fp D)
 
 	// Find length of rays from camera to vertices
 	// cos skew = normal_length / ray_length
-	auto ray1_length = safe_div_cos(normal_length, skew1);
-	auto ray2_length = safe_div_cos(normal_length, skew2);
+	auto ray1_length = Fp<7>{safe_div_cos(normal_length, skew1)};
+	auto ray2_length = Fp<7>{safe_div_cos(normal_length, skew2)};
 
 	// Find inverse scale factors
+	// .23 leaves 8 whole bits for distance to screen
+	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
 	invscale1 = (ray1_length != 0)
-		? Fp<16>{distance_to_screen(D.to_float(), h1) / ray1_length}
+		? Fp<23>{distance_to_screen(D.to_float(), h1)} / ray1_length
 		: Fp<16>::max;
 
 	// Distance to screen is relative to top of scanline
 	// (exclusive of the height of scanline h)
-	// scale at end of seg must calculate to the bottom of scanline h2
+	// Scale at end of seg must calculate to the bottom of scanline h2
 	// (top of scanline h2 + 1)
+	// .23 leaves 8 bits for distance to screen
+	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
 	auto invscale2 = (ray2_length != 0)
-		? Fp<16>{distance_to_screen(D.to_float(), h2 + 1) / ray2_length}
+		? Fp<23>{distance_to_screen(D.to_float(), h2 + 1)} / ray2_length
 		: Fp<16>::max;
 
 	// Calculate inverse scale line
@@ -400,11 +404,11 @@ void Drawseg::calculateYScale(coord_fp D)
 		"inv. scale factor %.06f\n"
 		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
 		"inv. scale factor %.06f\n",
-		h1, skew1.as_uint16_t(), ray1_length, invscale1.to_float(),
-		h2, skew2.as_uint16_t(), ray2_length, invscale2.to_float());
+		h1, skew1.as_uint16_t(), ray1_length.to_float(), invscale1.to_float(),
+		h2, skew2.as_uint16_t(), ray2_length.to_float(), invscale2.to_float());
 }
 
-RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
+RenderParams Drawseg::calculateXScale(Fp<0> D, coord_fp cz, uint32_t h)
 {
 	auto z1 = linedef->z1 - cz;
 	auto z2 = linedef->z2 - cz;
@@ -421,10 +425,10 @@ RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
 	auto invscale = invscale1 + dinvscale_dh * Fp<0>{h - h1};
 
 	// Find screen column for z-span
-	// .24 leaves 8 bits for intermediate 0 <= sc1 < 256
+	// .24 leaves 7 whole bits for W/2 + z1 * invscale => sc1 <= 2^7 - 1
 	auto sc1 = (Fp<24>{W/2}
 		+ z1 * invscale).ceil();
-	// .23 leaves 9 bits for intermediate 0 <= sc1 < 512
+	// .23 leaves 8 whole bits for W/2 + z2 * invscale => sc2 <= 2^8 - 1
 	auto sc2 = (Fp<23>{W/2}
 		+ z2 * invscale.shift_to<15>()).floor()
 		- Fp<0>{1};

@@ -82,7 +82,7 @@ unsigned char* Minimap::at(int x, int y)
 void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 	ArrayPtr<bsp::Node const> const& nodes,
 	ArrayPtr<bsp::Linedef const> const& linedefs,
-	coord_fp D, coord_fp cx, coord_fp cy, coord_fp cz, Angle theta)
+	Fp<0> D, coord_fp cx, coord_fp cy, coord_fp cz, Angle theta)
 {
 	auto T = m_height / 2;
 	auto R = m_width / 2;

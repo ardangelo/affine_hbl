@@ -24,7 +24,7 @@ public: // interface
 	void renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 		ArrayPtr<bsp::Node const> const& nodes,
 		ArrayPtr<bsp::Linedef const> const& linedefs,
-		coord_fp D, coord_fp cx, coord_fp cy, coord_fp cz, Angle theta);
+		Fp<0> D, coord_fp cx, coord_fp cy, coord_fp cz, Angle theta);
 
 	// Highlight this linedef on minimap in white
 	void highlight(bsp::Linedef const& linedef);

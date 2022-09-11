@@ -22,7 +22,7 @@ public: // types
 	struct Camera
 	{
 	public: // members
-		coord_fp D;
+		Fp<0> D;
 		coord_fp x, y, z;
 		Angle theta;
 
