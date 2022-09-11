@@ -6,6 +6,7 @@
 
 #include <type_traits>
 #include <limits>
+#include <array>
 
 #ifndef M_PI
 static constexpr auto M_PI = ::acos(-1);
@@ -78,6 +79,10 @@ public: // interface
 	constexpr auto operator== (_Fp rhs) const { return x == rhs.x; }
 	constexpr auto operator!= (_Fp rhs) const { return x != rhs.x; }
 
+	constexpr auto operator- () const {
+		return _Fp{Raw{}, -x};
+	}
+
 	constexpr auto operator+ (_Fp rhs) const {
 		return _Fp{Raw{}, x + rhs.x};
 	}
@@ -135,6 +140,8 @@ using coord_fp = Fp<8>;
 using h_fp = Fp<0>;
 using D_fp = Fp<0>;
 
+// Angle implementation
+
 struct Angle
 {
 private: // members
@@ -165,21 +172,6 @@ public: // interface
 	static constexpr Angle from_uint16_t(uint16_t a) { return Angle{Raw{}, a}; }
 	constexpr uint16_t as_uint16_t() const { return a; }
 
-	constexpr trig_fp cos() const
-	{
-		return ::cos(to_float());
-	}
-
-	constexpr trig_fp sin() const
-	{
-		return Angle{Raw{}, uint16_t(a + 0x4000)}.cos();
-	}
-
-	constexpr trig_fp tan() const
-	{
-		return trig_fp{::tan(to_float())};
-	}
-
 	constexpr auto& operator= (Angle rhs)
 	{
 		a = rhs.a;
@@ -205,6 +197,7 @@ public: // interface
 	}
 	constexpr auto operator<  (Angle rhs) const { return a < rhs.a;  }
 	constexpr auto operator>  (Angle rhs) const { return a > rhs.a;  }
+	constexpr auto operator<= (Angle rhs) const { return a <= rhs.a;  }
 	constexpr auto operator== (Angle rhs) const { return a == rhs.a; }
 	constexpr auto operator!= (Angle rhs) const { return a != rhs.a; }
 };
@@ -217,16 +210,4 @@ static constexpr Angle safe_atan2(float y, float x)
 {
 	if (x == 0) { return (y > 0) ? pi2 : threepi2; }
 	return Angle::from_float(float(atan2(y, x)));
-}
-
-
-template <size_t N, typename FixedPt>
-constexpr auto safe_div_cos(FixedPt f, Angle a)
-{
-	auto cos_a = a.cos();
-	static_assert(FixedPt::N - decltype(cos_a)::N == N,
-		"Result does not have the desired fractional bits");
-	return (a == pi2)
-		? decltype(f / cos_a)::max
-		: f / cos_a;
 }

@@ -13,6 +13,84 @@ using Map = ExampleMap;
 static constexpr auto H = int32_t{Sys::screenHeight};
 static constexpr auto W = int32_t{Sys::screenWidth};
 
+
+// Trig lookup tables
+
+template <typename T, uint16_t Max>
+struct LUT
+{
+	static constexpr auto max = Max;
+
+	std::array<T, Max + 1> vals;
+
+	template <typename Func>
+	constexpr LUT(Func&& func)
+		: vals{}
+	{
+		for (size_t i = 0; i <= Max; i++) {
+			vals[i] = func(uint16_t(i));
+		}
+	}
+
+	constexpr T at(uint16_t i) const { return vals[i]; }
+};
+
+static constexpr auto sin_lut = LUT<trig_fp, 0x4000>{
+	[](uint16_t x) {
+		return trig_fp{sin(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
+static constexpr auto tan_lut = LUT<trig_fp, 0x4000>{
+	[](uint16_t x) {
+		return (x == 0x4000)
+			? trig_fp::max
+			: trig_fp{tan(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
+constexpr trig_fp lu_sin(Angle a)
+{
+	if (a < pi2) {
+		return sin_lut.at(a.as_uint16_t());
+	} else if (a < pi) {
+		return sin_lut.at(0x8000 - a.as_uint16_t());
+	} else if (a < threepi2) {
+		return -sin_lut.at(a.as_uint16_t() - 0x8000);
+	} else {
+		return -sin_lut.at(~a.as_uint16_t());
+	}
+}
+
+constexpr trig_fp lu_cos(Angle a)
+{
+	return lu_sin(a + pi2);
+}
+
+constexpr trig_fp lu_tan(Angle a)
+{
+	if (a < pi2) {
+		return tan_lut.at(a.as_uint16_t());
+	} else if (a < pi) {
+		return -tan_lut.at(0x8000 - a.as_uint16_t());
+	} else if (a < threepi2) {
+		return tan_lut.at(a.as_uint16_t() - 0x8000);
+	} else {
+		return -tan_lut.at(~a.as_uint16_t());
+	}
+}
+
+template <size_t N, typename FixedPt>
+constexpr auto safe_div_cos(FixedPt f, Angle a)
+{
+	auto cos_a = lu_cos(a);
+	static_assert(FixedPt::N - decltype(cos_a)::N == N,
+		"Result does not have the desired fractional bits");
+	return (a == pi2)
+		? decltype(f / cos_a)::max
+		: f / cos_a;
+}
+
 static constexpr Angle h_to_angle(D_fp D, h_fp h)
 {
 	return safe_atan2((H / 2) - h.to_float(), D.to_float());
@@ -20,7 +98,7 @@ static constexpr Angle h_to_angle(D_fp D, h_fp h)
 
 static constexpr h_fp angle_to_h(D_fp D, Angle a)
 {
-	auto h = (Fp<8>{H / 2} - D * a.tan()).round();
+	auto h = (Fp<8>{H / 2} - D * lu_tan(a)).round();
 
 	if (h > H) { return H; }
 	if (h < 0) { return 0; }
@@ -321,10 +399,10 @@ bool Drawseg::project(D_fp D, coord_fp cx, coord_fp cy, Angle theta)
 		auto dist1 = point_distance_from_origin(v1x, v1y);
 
 		// cos angle1_normal = normal_length / dist1
-		normal_length = (Fp<8>{angle1_normal.cos()} * dist1).shift_to<8>();
+		normal_length = (lu_cos(angle1_normal) * dist1).shift_to<8>();
 
 		// Find y-intersection of normal with texture
-		auto ty_v1_to_normal = angle1_normal.tan()
+		auto ty_v1_to_normal = lu_tan(angle1_normal)
 			* normal_length.shift_to<8>();
 		ty_normal = Fp<8>{sidedef->ty1} + ty_v1_to_normal.shift_to<8>();
 
@@ -450,7 +528,7 @@ RenderParams Drawseg::calculateXScale(D_fp D, coord_fp cz, h_fp h)
 	// Hyp. is ray through h intersecting texture at ty
 	// Texture y-offset dxy is equal to ty
 	auto skew = normal_angle - h_to_angle(D, h);
-	auto skew_ty = skew.tan() * normal_length;
+	auto skew_ty = lu_tan(skew) * normal_length;
 	auto dxy = ty_normal + skew_ty.shift_to<8>();
 
 	// Adjust dxy so that rounding down in final affine calculation
