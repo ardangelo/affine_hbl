@@ -15,9 +15,10 @@ struct Raw{};
 }
 
 // Fixed-point with N fractional bits
-template <size_t N>
+template <size_t N_>
 struct Fp
 {
+	static constexpr auto N = N_;
 	int32_t x;
 
 #ifdef ENABLE_FLOAT
@@ -51,6 +52,9 @@ public: // interface
 			: (x >> (N - M))
 		};
 	}
+
+	constexpr auto floor() const { return Fp<0>{Raw{}, x >> N}; }
+	constexpr auto ceil() const { return Fp<0>{Raw{}, (x + (1 << N) - 1) >> N}; }
 
 	constexpr auto operator< (int32_t rhs) const { return x < (rhs << N); }
 	constexpr auto operator> (int32_t rhs) const { return x > (rhs << N); }
@@ -106,18 +110,6 @@ public: // interface
 
 // Coordinates
 using coord_fp = Fp<8>;
-
-// Screen height
-using h_fp = Fp<0>;
-
-// Scale factor
-using scale_fp = float;
-
-// Scale factor step
-using dscale_fp = float;
-
-// Texture coordinate
-using tex_fp = Fp<0>;
 
 struct Line
 {

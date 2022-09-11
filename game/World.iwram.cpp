@@ -13,6 +13,10 @@ using Map = ExampleMap;
 static constexpr auto H = int32_t{160};
 static constexpr auto W = int32_t{240};
 
+using P_fp = Fp<8>;
+using dx_fp = Fp<8>;
+static constexpr auto dx_half = dx_fp::from_float(0.5);
+
 static constexpr Angle h_to_angle(float D, int32_t h)
 {
 	return safe_atan2((H / 2) - h, D);
@@ -404,62 +408,78 @@ void Drawseg::calculateYScale(coord_fp D)
 
 RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
 {
-	auto z1 = (linedef->z1 - cz).to_float();
-	auto z2 = (linedef->z2 - cz).to_float();
+	auto z1 = linedef->z1 - cz;
+	auto z2 = linedef->z2 - cz;
 
 	// Only supporting rendering single-sided linedefs for now
 	dbgassert(linedef->front && !linedef->back);
 	auto sidedef = linedef->front;
 
 	// Calculate texture x-span (inclusive)
-	auto tx1 = sidedef->tx1;
-	auto tx2 = floor(sidedef->tx1 + (z2 - z1) - 1);
+	auto tx1 = Fp<0>::from_float(sidedef->tx1);
+	auto tx2 = Fp<0>::from_float(sidedef->tx1) + (z2 - z1).floor() - 1;
 
 	// Get inverse scale for this scanline
-	auto dh = float(h - h1);
-	auto invscale = h_by_invscale.at_dx(dh);
+	auto invscale = Fp<16>::from_float(h_by_invscale.at_dx(h - h1));
 
 	// Find screen column for z-span
-	auto sc1 = Fp<0>{ceil(W/2 + z1 * invscale)};
-	auto sc2 = Fp<0>{floor(W/2 + z2 * invscale) - 1};
+	// .24 leaves 8 bits for intermediate 0 <= sc1 < 256
+	auto sc1 = (Fp<24>{W/2}
+		+ z1 * invscale).ceil();
+	// .23 leaves 9 bits for intermediate 0 <= sc1 < 512
+	auto sc2 = (Fp<23>{W/2}
+		+ z2 * invscale.shift_to<15>()).floor()
+		- Fp<0>{1};
 
 	// Find dxx and Pa such that
 	// tx1 = dxx + Pa * sc1
 	// tx2 = dxx + Pa * sc2
 	auto dsc = sc2 - sc1;
-	auto Pa = Fp<8>{tx2 - tx1} / dsc;
-	auto dxx = (tx1 * sc2.to_float() - tx2 * sc1.to_float()) / dsc.to_float();
+	auto Pa = (tx2 - tx1).shift_to<8>() / dsc;
+	auto dxx = (tx1 * sc2 - tx2 * sc1).shift_to<8>() / dsc;
 
 	// Adjust dxx so that rounding down in final affine calculation
 	// is equivalent to rounding here
-	dxx += 0.5;
+	dxx += dx_half;
 
 	// Calculate texture y-coordinate
 	// Right triange with base normal_length and height skew_ty
 	// Hyp. is ray through h intersecting texture at ty
+	// Texture y-offset dxy is equal to ty
 	auto skew = normal_angle - h_to_angle(D.to_float(), h);
-	auto skew_ty = skew.tan() * normal_length;
-	auto ty = round(ty_normal + skew_ty);
+	auto skew_ty = Fp<12>::from_float(skew.tan())
+		* Fp<4>::from_float(normal_length);
+	auto dxy = dx_fp::from_float(ty_normal)
+		+ skew_ty.shift_to<8>();
 
-	// Texture y-offset is equal to ty
-	auto dxy = ty;
+	// Adjust dxy so that rounding down in final affine calculation
+	// is equivalent to rounding here
+	dxy += dx_half;
 
 	// Clip x1, x2 to screen edges
 	sc1 = std::max(Fp<0>{0}, sc1);
 	sc2 = std::min(Fp<0>{W - 1}, sc2);
 
 	// Calculate diminished lighting
-	auto blendFade = (invscale < 1)
-		? 17 - (invscale * 17)
-		: 0;
+	auto blendFade = (invscale < Fp<16>(1))
+		? Fp<0>(17) - (invscale * Fp<0>(17)).ceil()
+		: Fp<0>(0);
+
+#if 0
+	dbgprintf(stdout,
+		"Scanline %3d mapped to texture y-coordinate %3d\n",
+		h, int32_t(ty.to_float()));
+#endif
 
 	return RenderParams
 		{ .win0Horz =
 			{ sc2.shift_to<0>().as<uint8_t>()
 			, sc1.shift_to<0>().as<uint8_t>()}
 		, .Pa = Pa.shift_to<8>().as<int16_t>()
-		, .dx = {int32_t(dxx * 256), int32_t(dxy * 256)}
-		, .blendFade = uint16_t(0)
+		, .dx =
+			{ dxx.shift_to<8>().as<int32_t>()
+			, dxy.shift_to<8>().as<int32_t>()}
+		, .blendFade = blendFade.shift_to<0>().as<uint16_t>()
 	};
 }
 
