@@ -187,7 +187,6 @@ void World::Tick()
 		m_camera.Tick(cmd);
 	}
 }
-
 class Occluder
 {
 public: // types
@@ -321,7 +320,7 @@ bool Occluder::insert(uint8_t index, int32_t L, int32_t R)
 		return true;
 
 	// L left-extends cursor
-	} else if ((L + 1) < cursor) {
+	} else if (L < cursor) {
 
 		// Store new range and update previous cell
 		m_index_ranges[L] = IndexRange
@@ -696,9 +695,6 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 	for (size_t h1 = 0; h1 < Sys::screenHeight; /* updated in loop */) {
 		auto& drawseg = drawsegs[drawsegIndexRanges[h1].idx];
 		auto next_h1 = drawsegIndexRanges[h1].next;
-		if (next_h1 == 0) {
-			sys.dma3Source = (void*)m_camera.theta.as_uint16_t(); while(1);
-		}
 
 		for (uint32_t h = h1; h < next_h1; h++) {
 			renderParams[h] = drawseg.calculateXScale(m_camera.D, m_camera.z, h);
