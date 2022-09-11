@@ -2,7 +2,7 @@
 
 #include "World.hpp"
 
-#ifdef __sdl
+#ifdef SYS_SDL
 #include "Minimap.hpp"
 #endif
 
@@ -420,14 +420,15 @@ RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
 	auto invscale = h_by_invscale.at_dx(dh);
 
 	// Find screen column for z-span
-	auto x1 = int32_t(ceil(W/2 + z1 * invscale));
-	auto x2 = int32_t(floor(W/2 + z2 * invscale)) - 1;
+	auto sc1 = Fp<0>{ceil(W/2 + z1 * invscale)};
+	auto sc2 = Fp<0>{floor(W/2 + z2 * invscale) - 1};
 
 	// Find dxx and Pa such that
-	// tx1 = dxx + Pa * x1
-	// tx2 = dxx + Pa * x2
-	auto Pa = (tx2 - tx1) / (x2 - x1);
-	auto dxx = (tx1 * x2 - tx2 * x1) / (x2 - x1);
+	// tx1 = dxx + Pa * sc1
+	// tx2 = dxx + Pa * sc2
+	auto dsc = sc2 - sc1;
+	auto Pa = (tx2 - tx1) / dsc.to_float();
+	auto dxx = (tx1 * sc2.to_float() - tx2 * sc1.to_float()) / dsc.to_float();
 
 	// Adjust dxx so that rounding down in final affine calculation
 	// is equivalent to rounding here
@@ -444,8 +445,8 @@ RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
 	auto dxy = ty;
 
 	// Clip x1, x2 to screen edges
-	x1 = std::max(int32_t{0}, x1);
-	x2 = std::min(int32_t{W - 1}, x2);
+	sc1 = std::max(Fp<0>{0}, sc1);
+	sc2 = std::min(Fp<0>{W - 1}, sc2);
 
 	// Calculate diminished lighting
 	auto blendFade = (invscale < 1)
@@ -453,14 +454,14 @@ RenderParams Drawseg::calculateXScale(float D, float cz, uint32_t h)
 		: 0;
 
 	return RenderParams
-		{ .win0Horz = {uint8_t(x2), uint8_t(x1)}
+		{ .win0Horz = {sc2.to_uint8_t(), sc1.to_uint8_t()}
 		, .Pa = int16_t(Pa * 256)
 		, .dx = {int32_t(dxx * 256), int32_t(dxy * 256)}
 		, .blendFade = uint16_t(blendFade)
 	};
 }
 
-#ifdef __sdl
+#ifdef SYS_SDL
 static auto minimap = Minimap{400, 400};
 #endif
 
@@ -511,7 +512,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 		occluder.reset();
 		next_drawseg_index = 0;
 
-#ifdef __sdl
+#ifdef SYS_SDL
 		minimap.renderReset(Map::sectors, Map::nodes, Map::linedefs,
 			m_camera.D, m_camera.x, m_camera.y, m_camera.z, m_camera.theta);
 #endif
@@ -566,7 +567,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 			renderParams[h] = drawseg.calculateXScale(m_camera.D, m_camera.z, h);
 		}
 
-#ifdef __sdl
+#ifdef SYS_SDL
 		minimap.highlight(*drawseg.linedef);
 #endif
 
@@ -576,7 +577,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 	// Update last camera state
 	lastCamera = m_camera;
 
-#ifdef __sdl
+#ifdef SYS_SDL
 	// Copy minimap to screen
 	for (int x = 0; x < 400; x++) {
 		for (int y = 0; y < 400; y++) {

@@ -3,6 +3,7 @@
 #include <array>
 
 #include "math.hpp"
+#include "vram.hpp"
 
 template <typename T>
 struct ArrayPtr
@@ -76,7 +77,7 @@ struct Sector
 {
 	using id = ssize_t;
 
-	Color color;
+	vram::rgb15 color;
 	ArrayPtr<Linedef::id const> linedefIds;
 };
 

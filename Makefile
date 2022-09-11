@@ -38,21 +38,23 @@ GBA_IARCH = -mthumb-interwork -marm -mlong-calls
 
 GBA_CC       = arm-none-eabi-g++
 GBA_ASFLAGS  = -mthumb-interwork
-GBA_CXXFLAGS = $(TONC_CFLAGS) -mcpu=arm7tdmi -mtune=arm7tdmi -D__gba \
+GBA_CXXFLAGS = $(TONC_CFLAGS) -mcpu=arm7tdmi -mtune=arm7tdmi \
+	-DSYS_GBA -DENABLE_FLOAT \
 	-fno-exceptions -fno-non-call-exceptions -fno-rtti
 GBA_LDFLAGS	 = $(TONC_LIBS) $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map
 
 # SDL flags
 
 SDL_CC = g++
-SDL_CXXFLAGS = $(shell $(PACKAGES)/bin/sdl2-config --cflags) -D__sdl \
+SDL_CXXFLAGS = $(shell $(PACKAGES)/bin/sdl2-config --cflags) \
+	-DSYS_SDL -DENABLE_FLOAT \
 	-fsanitize=address
 SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 #SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -mconsole
 
 # Game sources
 
-SYS_HEADERS  = register.hpp vram.hpp event.hpp
+SYS_HEADERS  = register.hpp vram.hpp event.hpp math.hpp
 GAME_HEADERS = \
 	game/resources.hpp \
 	game/ExampleMap.hpp \

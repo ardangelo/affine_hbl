@@ -48,7 +48,7 @@ void Minimap::plotLine(coord_fp v1_x, coord_fp v1_y,
 	}
 }
 
-static auto rgb15(Color const rgb)
+static auto rgb15(vram::rgb15 const rgb)
 {
 	return std::make_tuple
 		( (rgb >> 10) & 0x1f

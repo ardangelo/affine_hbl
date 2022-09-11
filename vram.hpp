@@ -284,13 +284,13 @@ using dx = std::array<vram::affine::dx_elem, 2>;
 
 };
 
-struct rgb15 {
-	constexpr static uint16_t make(uint16_t r, uint16_t g, uint16_t b) {
-		return ((r & 0x1f) << (5 * 0))
-		     | ((g & 0x1f) << (5 * 1))
-		     | ((b & 0x1f) << (5 * 2));
-	}
-};
+using rgb15 = uint16_t;
+
+constexpr static rgb15 make_rgb15(uint16_t r, uint16_t g, uint16_t b) {
+	return ((r & 0x1f) << (5 * 0))
+	     | ((g & 0x1f) << (5 * 1))
+	     | ((b & 0x1f) << (5 * 2));
+}
 
 struct pal_bank {
 	using element = uint16_t;

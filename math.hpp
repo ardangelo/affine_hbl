@@ -10,7 +10,80 @@
 static constexpr auto M_PI = ::acos(-1);
 #endif
 
-using Color = uint16_t;
+// Fixed-point with N fractional bits
+template <size_t N>
+struct Fp
+{
+	int32_t x;
+
+#ifdef ENABLE_FLOAT
+	static constexpr int32_t from_float(float f) { return f * (1 << N); }
+	constexpr float to_float() const {
+		return float(x) / (1 << N);
+	}
+#endif
+
+	struct Raw{};
+	constexpr explicit Fp(Raw, int32_t x_) : x{x_} {}
+
+public: // interface
+	constexpr Fp() : x{0x0} {}
+
+#ifdef ENABLE_FLOAT
+	constexpr explicit Fp(float f) : x{from_float(f)} {}
+#endif
+
+	constexpr int32_t to_int32_t() const {
+		return int32_t(x >> N);
+	}
+
+	constexpr int16_t to_int16_t() const {
+		return int16_t(x >> N);
+	}
+
+	constexpr uint8_t to_uint8_t() const {
+		return uint8_t(x >> N);
+	}
+
+	constexpr auto operator< (Fp rhs) const { return x < rhs.x; }
+	constexpr auto operator> (Fp rhs) const { return x > rhs.x; }
+	constexpr auto operator== (Fp rhs) const { return x == rhs.x; }
+
+	constexpr auto& operator= (Fp rhs) {
+		x = rhs.x;
+		return *this;
+	}
+
+	constexpr auto operator+ (Fp rhs) const {
+		return Fp{Raw{}, x + rhs.x};
+	}
+	constexpr auto operator- (Fp rhs) const {
+		return Fp{Raw{}, x - rhs.x};
+	}
+
+	template <size_t M>
+	constexpr auto operator* (Fp rhs) const {
+		static_assert(N + M <= 32, "Multiply overflow");
+		return Fp<N + M>{Raw{}, x * rhs.x};
+	}
+
+	template <size_t M>
+	constexpr auto operator/ (Fp rhs) const {
+		static_assert(N >= M, "Division underflow");
+		return Fp<N - M>{Raw{}, (rhs.x)
+			? (x / rhs.x)
+			: (std::numeric_limits<int32_t>::max())
+		};
+	}
+
+	template <size_t M>
+	constexpr auto shift_to() const {
+		return Fp<M>{Raw{}, (N <= M)
+			? (x << (M - N))
+			: (x >> (N - M))
+		};
+	}
+};
 
 // Coordinates
 using coord_fp = float;

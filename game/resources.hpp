@@ -88,7 +88,7 @@ static inline constexpr auto generate_diminished_palette()
 			auto [r, g, b] = palette[color_idx];
 
 			result[palbank_idx + color_idx]
-				= vram::rgb15::make(
+				= vram::make_rgb15(
 					r - std::min(r, diminish),
 					g - std::min(g, diminish),
 					b - std::min(b, diminish));
