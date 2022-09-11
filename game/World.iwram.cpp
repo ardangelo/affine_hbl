@@ -20,7 +20,7 @@ static constexpr Angle h_to_angle(D_fp D, h_fp h)
 
 static constexpr h_fp angle_to_h(D_fp D, Angle a)
 {
-	auto h = (Fp<8>{H / 2} - D * Fp<8>{a.tan()}).round();
+	auto h = (Fp<8>{H / 2} - D * a.tan()).round();
 
 	if (h > H) { return H; }
 	if (h < 0) { return 0; }
@@ -60,10 +60,10 @@ bool World::Respond(event::KeyState const& keyState)
 		m_incompleteCmd.dcx -= coord_fp{1};
 	}
 	if (keyState.up) {
-		m_incompleteCmd.dtheta += Angle{0.01};
+		m_incompleteCmd.dtheta += Angle::from_uint16_t(0x68);
 	}
 	if (keyState.down) {
-		m_incompleteCmd.dtheta -= Angle{0.01};
+		m_incompleteCmd.dtheta -= Angle::from_uint16_t(0x68);
 	}
 
 	return true;
@@ -324,7 +324,7 @@ bool Drawseg::project(D_fp D, coord_fp cx, coord_fp cy, Angle theta)
 		normal_length = (Fp<8>{angle1_normal.cos()} * dist1).shift_to<8>();
 
 		// Find y-intersection of normal with texture
-		auto ty_v1_to_normal = Fp<8>{angle1_normal.tan()}
+		auto ty_v1_to_normal = angle1_normal.tan()
 			* normal_length.shift_to<8>();
 		ty_normal = Fp<8>{sidedef->ty1} + ty_v1_to_normal.shift_to<8>();
 
@@ -450,7 +450,7 @@ RenderParams Drawseg::calculateXScale(D_fp D, coord_fp cz, h_fp h)
 	// Hyp. is ray through h intersecting texture at ty
 	// Texture y-offset dxy is equal to ty
 	auto skew = normal_angle - h_to_angle(D, h);
-	auto skew_ty = Fp<8>{skew.tan()} * normal_length;
+	auto skew_ty = skew.tan() * normal_length;
 	auto dxy = ty_normal + skew_ty.shift_to<8>();
 
 	// Adjust dxy so that rounding down in final affine calculation

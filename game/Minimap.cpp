@@ -131,24 +131,24 @@ void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 	}
 
 	// Draw x, y axes of screen plane
-	auto const so_y = cy + theta.sin() * D.to_float();
-	auto const so_x = cx + theta.cos() * D.to_float();
-	auto const sx_y = so_y + (theta + pi2).sin() * 80;
-	auto const sx_x = so_x + (theta + pi2).cos() * 80;
+	auto const so_y = cy + theta.sin().to_float() * D.to_float();
+	auto const so_x = cx + theta.cos().to_float() * D.to_float();
+	auto const sx_y = so_y + (theta + pi2).sin().to_float() * 80;
+	auto const sx_x = so_x + (theta + pi2).cos().to_float() * 80;
 	plotLine(cx, cy, so_x, so_y, 0x7f, 0x7f, 0x7f);
 	plotLine(so_x, so_y, sx_x, sx_y, 0x7f, 0x7f, 0x7f);
 	plotLine(cx, cy, sx_x, sx_y, 0x3f, 0x3f, 0x3f);
 
 	// Draw bottom of field of view
 	auto const ray1 = theta + safe_atan2(-80.0, D.to_float());
-	auto const cast1_y = cy + ray1.sin() * 1000;
-	auto const cast1_x = cx + ray1.cos() * 1000;
+	auto const cast1_y = cy + ray1.sin().to_float() * 1000;
+	auto const cast1_x = cx + ray1.cos().to_float() * 1000;
 	plotLine(cx, cy, cast1_x, cast1_y, 0x00, 0x7f, 0x00);
 
 	// Draw top of field of view
 	auto const ray2 = theta + safe_atan2(80.0, D.to_float());
-	auto const cast2_y = cy + ray2.sin() * 1000;
-	auto const cast2_x = cx + ray2.cos() * 1000;
+	auto const cast2_y = cy + ray2.sin().to_float() * 1000;
+	auto const cast2_x = cx + ray2.cos().to_float() * 1000;
 	plotLine(cx, cy, cast2_x, cast2_y, 0x00, 0x7f, 0x00);
 }
 

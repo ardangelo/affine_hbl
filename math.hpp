@@ -59,6 +59,9 @@ public: // interface
 	constexpr auto ceil() const {
 		return _Fp<T, 0>{Raw{}, (x + (1 << N) - 1) >> N};
 	}
+	constexpr auto round() const {
+		return _Fp<T, 0>{Raw{}, (x + (1 << (N - 1))) >> N};
+	}
 
 	constexpr auto operator< (int32_t rhs) const { return x < (rhs << N); }
 	constexpr auto operator> (int32_t rhs) const { return x > (rhs << N); }
@@ -120,6 +123,9 @@ using Fpu = _Fp<uint32_t, N>;
 
 // Fixed-point defines
 
+// Math
+using trig_fp = Fp<8>;
+
 // System
 using P_fp = Fp<8>;
 using dx_fp = Fp<8>;
@@ -134,39 +140,49 @@ struct Angle
 private: // members
 	uint16_t a;
 
-private: // internal helpers
+private: // helpers
+	constexpr Angle(Raw, uint16_t a_) : a{a_} {}
 
-	// Construct angle from uint16_t
-	constexpr explicit Angle(Raw, uint16_t a_)
-		: a{a_}
-	{}
+public: // interface
 
+#ifdef ENABLE_FLOAT
 	// Convert float radians to uint16_t
-	static constexpr uint16_t from_float(float f)
+	static constexpr Angle from_float(float f)
 	{
 		while (f >= 2 * M_PI) { f -= 2 * M_PI; }
 		while (f < 0) { f += 2 * M_PI; }
-		return round(float(0x10000) * (f / (2 * M_PI)));
+		return Angle{Raw{}, uint16_t(round(float(0x10000) * (f / (2 * M_PI)))) };
 	}
 
 	constexpr float to_float() const
 	{
 		return float(a) / float(0x10000) * 2 * M_PI;
 	}
+#endif
 
-public: // interface
 	constexpr Angle() : a{0x0} {}
-	constexpr explicit Angle(float f) : a{from_float(f)} {}
 
+	static constexpr Angle from_uint16_t(uint16_t a) { return Angle{Raw{}, a}; }
 	constexpr uint16_t as_uint16_t() const { return a; }
 
-	constexpr float sin() const { return ::sin(to_float()); }
-	constexpr float cos() const { return ::cos(to_float()); }
-	constexpr float tan() const { return ::tan(to_float()); }
-
-	constexpr auto& operator= (float f)
+	constexpr trig_fp cos() const
 	{
-		a = from_float(f);
+		return ::cos(to_float());
+	}
+
+	constexpr trig_fp sin() const
+	{
+		return Angle{Raw{}, uint16_t(a + 0x4000)}.cos();
+	}
+
+	constexpr trig_fp tan() const
+	{
+		return trig_fp{::tan(to_float())};
+	}
+
+	constexpr auto& operator= (Angle rhs)
+	{
+		a = rhs.a;
 		return *this;
 	}
 
@@ -193,20 +209,24 @@ public: // interface
 	constexpr auto operator!= (Angle rhs) const { return a != rhs.a; }
 };
 
-inline static constexpr auto pi2 = Angle{float(M_PI / 2)};
-inline static constexpr auto pi = Angle{float(M_PI)};
-inline static constexpr auto threepi2 = Angle{float(3 * M_PI / 2)};
+inline static constexpr auto pi2 = Angle::from_uint16_t(0x4000);
+inline static constexpr auto pi = Angle::from_uint16_t(0x8000);
+inline static constexpr auto threepi2 = Angle::from_uint16_t(0xc000);
 
 static constexpr Angle safe_atan2(float y, float x)
 {
 	if (x == 0) { return (y > 0) ? pi2 : threepi2; }
-	return Angle{(float)atan2(y, x)};
+	return Angle::from_float(float(atan2(y, x)));
 }
 
 
-constexpr float safe_div_cos(float f, Angle a)
+template <size_t N, typename FixedPt>
+constexpr auto safe_div_cos(FixedPt f, Angle a)
 {
+	auto cos_a = a.cos();
+	static_assert(FixedPt::N - decltype(cos_a)::N == N,
+		"Result does not have the desired fractional bits");
 	return (a == pi2)
-		? std::numeric_limits<float>::max()
-		: f / a.cos();
+		? decltype(f / cos_a)::max
+		: f / cos_a;
 }
