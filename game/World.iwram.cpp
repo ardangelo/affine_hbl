@@ -20,7 +20,7 @@ static constexpr Angle h_to_angle(D_fp D, h_fp h)
 
 static constexpr h_fp angle_to_h(D_fp D, Angle a)
 {
-	auto h = (H / 2) - int32_t(round(D.to_float() * a.tan()));
+	auto h = (Fp<8>{H / 2} - D * Fp<8>{a.tan()}).round();
 
 	if (h > H) { return H; }
 	if (h < 0) { return 0; }
@@ -28,9 +28,10 @@ static constexpr h_fp angle_to_h(D_fp D, Angle a)
 	return h;
 }
 
-static constexpr float distance_to_screen(D_fp D, h_fp h)
+// Distance to screen will be at maximum sqrt(H^2 + D^2)
+static constexpr Fp<16> distance_to_screen(D_fp D, h_fp h)
 {
-	return safe_div_cos(D.to_float(), h_to_angle(D, h));
+	return safe_div_cos<16>(D.shift_to<24>(), h_to_angle(D, h));
 }
 
 static constexpr coord_fp point_distance_from_origin(coord_fp x, coord_fp y)
@@ -374,14 +375,14 @@ void Drawseg::calculateYScale(D_fp D)
 
 	// Find length of rays from camera to vertices
 	// cos skew = normal_length / ray_length
-	auto ray1_length = Fp<7>{safe_div_cos(normal_length.to_float(), skew1)};
-	auto ray2_length = Fp<7>{safe_div_cos(normal_length.to_float(), skew2)};
+	auto ray1_length = safe_div_cos<7>(normal_length.shift_to<15>(), skew1);
+	auto ray2_length = safe_div_cos<7>(normal_length.shift_to<15>(), skew2);
 
 	// Find inverse scale factors
 	// .23 leaves 8 whole bits for distance to screen
 	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
 	invscale1 = (ray1_length != 0)
-		? Fp<23>{distance_to_screen(D, h1)} / ray1_length
+		? distance_to_screen(D, h1).shift_to<23>() / ray1_length
 		: Fp<16>::max;
 
 	// Distance to screen is relative to top of scanline
@@ -391,7 +392,7 @@ void Drawseg::calculateYScale(D_fp D)
 	// .23 leaves 8 bits for distance to screen
 	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
 	auto invscale2 = (ray2_length != 0)
-		? Fp<23>{distance_to_screen(D, h2 + 1)} / ray2_length
+		? distance_to_screen(D, h2 + 1).shift_to<23>() / ray2_length
 		: Fp<16>::max;
 
 	// Calculate inverse scale line
