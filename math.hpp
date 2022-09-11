@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <type_traits>
 #include <limits>
 
 #ifndef M_PI
@@ -22,16 +23,16 @@ struct Fp
 	int32_t x;
 
 #ifdef ENABLE_FLOAT
-	static constexpr Fp from_float(float f) {
-		return Fp{Raw{}, int32_t(f * (1 << N))};
-	}
 	constexpr float to_float() const {
 		return float(x) / (1 << N);
 	}
 #endif
 
 	constexpr explicit Fp(Raw, int32_t x_) : x{x_} {}
-	constexpr Fp(int32_t x_) : x{x_ * (1 << N)} {}
+
+	template <typename T,
+		typename = typename std::enable_if<std::is_arithmetic<T>::value, T>::type>
+	constexpr Fp(T x_) : x{int32_t(x_ * (1 << N))} {}
 
 public: // interface
 	static constexpr auto max = Fp{Raw{}, std::numeric_limits<int32_t>::max()};
@@ -108,7 +109,7 @@ public: // interface
 	}
 };
 
-// Coordinates
+// Fixed-point defines
 using coord_fp = Fp<8>;
 
 struct Line

@@ -15,7 +15,6 @@ static constexpr auto W = int32_t{240};
 
 using P_fp = Fp<8>;
 using dx_fp = Fp<8>;
-static constexpr auto dx_half = dx_fp::from_float(0.5);
 
 static constexpr Angle h_to_angle(float D, int32_t h)
 {
@@ -416,11 +415,11 @@ RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
 	auto sidedef = linedef->front;
 
 	// Calculate texture x-span (inclusive)
-	auto tx1 = Fp<0>::from_float(sidedef->tx1);
-	auto tx2 = Fp<0>::from_float(sidedef->tx1) + (z2 - z1).floor() - 1;
+	auto tx1 = Fp<0>{sidedef->tx1};
+	auto tx2 = Fp<0>{sidedef->tx1} + (z2 - z1).floor() - 1;
 
 	// Get inverse scale for this scanline
-	auto invscale = Fp<16>::from_float(h_by_invscale.at_dx(h - h1));
+	auto invscale = Fp<16>{h_by_invscale.at_dx(h - h1)};
 
 	// Find screen column for z-span
 	// .24 leaves 8 bits for intermediate 0 <= sc1 < 256
@@ -440,21 +439,19 @@ RenderParams Drawseg::calculateXScale(coord_fp D, coord_fp cz, uint32_t h)
 
 	// Adjust dxx so that rounding down in final affine calculation
 	// is equivalent to rounding here
-	dxx += dx_half;
+	dxx += dx_fp{0.5};
 
 	// Calculate texture y-coordinate
 	// Right triange with base normal_length and height skew_ty
 	// Hyp. is ray through h intersecting texture at ty
 	// Texture y-offset dxy is equal to ty
 	auto skew = normal_angle - h_to_angle(D.to_float(), h);
-	auto skew_ty = Fp<12>::from_float(skew.tan())
-		* Fp<4>::from_float(normal_length);
-	auto dxy = dx_fp::from_float(ty_normal)
-		+ skew_ty.shift_to<8>();
+	auto skew_ty = Fp<12>{skew.tan()} * Fp<4>{normal_length};
+	auto dxy = dx_fp{ty_normal} + skew_ty.shift_to<8>();
 
 	// Adjust dxy so that rounding down in final affine calculation
 	// is equivalent to rounding here
-	dxy += dx_half;
+	dxy += dx_fp{0.5};
 
 	// Clip x1, x2 to screen edges
 	sc1 = std::max(Fp<0>{0}, sc1);
