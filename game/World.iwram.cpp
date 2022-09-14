@@ -15,6 +15,138 @@ using Map = ExampleMap;
 static constexpr auto H = int32_t{Sys::screenHeight};
 static constexpr auto W = int32_t{Sys::screenWidth};
 
+#if 1
+
+template <typename T, uint16_t Max>
+struct LUT0
+{
+	static constexpr auto max = Max;
+
+	std::array<T, Max + 1> vals;
+
+	template <typename Func>
+	constexpr LUT0(Func&& func)
+		: vals{}
+	{
+		for (size_t i = 0; i <= Max; i++) {
+			vals[i] = func(uint16_t(i));
+		}
+	}
+
+	constexpr T at(uint16_t i) const { return vals[i]; }
+};
+
+static constexpr auto sin_lut = LUT0<trig_fp, 0x4000>{
+	[](uint16_t x) {
+		return trig_fp{sin(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
+constexpr trig_fp lu_sin(Angle a)
+{
+	if (a < pi2) {
+		return sin_lut.at(a.as_uint16_t());
+	} else if (a < pi) {
+		return sin_lut.at(0x8000 - a.as_uint16_t());
+	} else if (a < threepi2) {
+		return -sin_lut.at(a.as_uint16_t() - 0x8000);
+	} else {
+		return -sin_lut.at(~a.as_uint16_t());
+	}
+}
+
+constexpr trig_fp lu_cos(Angle a)
+{
+	return lu_sin(a + pi2);
+}
+
+static constexpr auto tan_lut = LUT0<trig_fp, 0x4000>{
+	[](uint16_t x) {
+		return (x == 0x4000)
+			? trig_fp::max
+			: trig_fp{tan(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
+constexpr trig_fp lu_tan(Angle a)
+{
+	if (a < pi2) {
+		return tan_lut.at(a.as_uint16_t());
+	} else if (a < pi) {
+		return -tan_lut.at(0x8000 - a.as_uint16_t());
+	} else if (a < threepi2) {
+		return tan_lut.at(a.as_uint16_t() - 0x8000);
+	} else {
+		return -tan_lut.at(~a.as_uint16_t());
+	}
+}
+
+static constexpr auto inv_cos_lut = LUT0<Fp<16>, 0x3fff>{
+	[](uint16_t x) {
+		return Fp<16>{1.0 / cos(Angle::from_uint16_t(x).to_float())};
+	}
+};
+
+constexpr Fp<16> lu_inv_cos(Angle a)
+{
+	if (a < pi2) {
+		return inv_cos_lut.at(a.as_uint16_t());
+	} else if (a < pi) {
+		return -inv_cos_lut.at(0x8000 - a.as_uint16_t());
+	} else if (a < threepi2) {
+		return -inv_cos_lut.at(a.as_uint16_t() - 0x8000);
+	} else {
+		return inv_cos_lut.at(~a.as_uint16_t());
+	}
+}
+
+template <size_t CosAngleN, typename FixedPt>
+constexpr auto safe_div_cos(FixedPt f, Angle a)
+{
+	constexpr auto ResultN = FixedPt::N + CosAngleN;
+
+	if (a == pi2) {
+		return Fp<ResultN>::max;
+	} else if (a == threepi2) {
+		return Fp<ResultN>::min;
+	}
+
+	return f * lu_inv_cos(a).shift_to<CosAngleN>();
+}
+
+static constexpr auto h_to_angle_lut = LUT0<Angle, Sys::screenHeight / 2>{
+	[](uint16_t h) {
+		return safe_atan2((H / 2) - h, 120);
+	}
+};
+
+static constexpr Angle h_to_angle(D_fp D, h_fp h)
+{
+	if (h < Sys::screenHeight / 2) {
+		return h_to_angle_lut.at(h.as<uint16_t>());
+	} else {
+		return -h_to_angle_lut.at(Sys::screenHeight - h.as<uint16_t>());
+	}
+}
+
+static constexpr h_fp angle_to_h(D_fp D, Angle a)
+{
+	auto h = (Fp<8>{H / 2} - D * lu_tan(a)).round();
+
+	if (h > H) { return H; }
+	if (h < 0) { return 0; }
+
+	return h;
+}
+
+// Distance to screen will be at maximum sqrt(H^2 + D^2)
+static constexpr Fp<16> distance_to_screen(D_fp D, h_fp h)
+{
+	return safe_div_cos<16>(D, h_to_angle(D, h));
+}
+
+#else
+
 // Lookup tables
 
 struct GenHToAngle {
@@ -48,6 +180,7 @@ static Fp<16> distance_to_screen(int32_t const* inv_cos_values, D_fp D, h_fp h)
 {
 	return inv_cos(inv_cos_values, h_to_angle(D, h)) * D;
 }
+#endif
 
 static constexpr coord_fp point_distance_from_origin(coord_fp x, coord_fp y)
 {
@@ -338,11 +471,19 @@ bool Drawseg::project(uint8_t const* cos_values, uint8_t const* tan_values,
 		auto dist1 = point_distance_from_origin(v1x, v1y);
 
 		// cos angle1_normal = normal_length / dist1
+#if 0
 		normal_length = cos_mul(cos_values, angle1_normal, dist1).shift_to<8>();
+#else
+		normal_length = (lu_cos(angle1_normal) * dist1).shift_to<8>();
+#endif
 
 		// Find y-intersection of normal with texture
+#if 0
 		auto ty_v1_to_normal = tan_mul(tan_values, angle1_normal,
 			normal_length.shift_to<8>());
+#else
+		auto ty_v1_to_normal = lu_tan(angle1_normal) * normal_length.shift_to<8>();
+#endif
 		ty_normal = Fp<8>{sidedef->ty1} + ty_v1_to_normal.shift_to<8>();
 
 		dbgprintf(stdout,
@@ -370,8 +511,13 @@ bool Drawseg::project(uint8_t const* cos_values, uint8_t const* tan_values,
 
 	// Find scanline intersection of rays from camera to vertices
 	// angle_to_h is inclusive of bottom scanline, exclude it
+#if 0
 	h1 = angle_to_h(tan_values, D, angle1);
 	h2 = angle_to_h(tan_values, D, angle2) - 1;
+#else
+	h1 = angle_to_h(D, angle1);
+	h2 = angle_to_h(D, angle2) - 1;
+#endif
 
 	if (h1 > h2) {
 		dbgprintf(stdout,
@@ -392,16 +538,25 @@ void Drawseg::calculateYScale(int32_t const* inv_cos_values, D_fp D)
 
 	// Find length of rays from camera to vertices
 	// cos skew = normal_length / ray_length
+#if 0
 	auto ray1_length = (normal_length * inv_cos(inv_cos_values, skew1)
 		.shift_to<8>()).shift_to<7>();
 	auto ray2_length = (normal_length * inv_cos(inv_cos_values, skew2)
 		.shift_to<8>()).shift_to<7>();
+#else
+	auto ray1_length = safe_div_cos<8>(normal_length, skew1).shift_to<7>();
+	auto ray2_length = safe_div_cos<8>(normal_length, skew2).shift_to<7>();
+#endif
 
 	// Find inverse scale factors
 	// .23 leaves 8 whole bits for distance to screen
 	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
 	invscale1 = (ray1_length != 0)
+#if 0
 		? distance_to_screen(inv_cos_values, D, h1).shift_to<23>() / ray1_length
+#else
+		? distance_to_screen(D, h1).shift_to<23>() / ray1_length
+#endif
 		: Fp<16>::max;
 
 	// Distance to screen is relative to top of scanline
@@ -411,7 +566,11 @@ void Drawseg::calculateYScale(int32_t const* inv_cos_values, D_fp D)
 	// .23 leaves 8 bits for distance to screen
 	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
 	auto invscale2 = (ray2_length != 0)
+#if 0
 		? distance_to_screen(inv_cos_values, D, h2 + 1).shift_to<23>() / ray2_length
+#else
+		? distance_to_screen(D, h2 + 1).shift_to<23>() / ray2_length
+#endif
 		: Fp<16>::max;
 
 	// Calculate inverse scale line
@@ -470,7 +629,11 @@ RenderParams Drawseg::calculateXScale(uint8_t const* tan_values,
 	// Hyp. is ray through h intersecting texture at ty
 	// Texture y-offset dxy is equal to ty
 	auto skew = normal_angle - h_to_angle(D, h);
+#if 0
 	auto skew_ty = tan_mul(tan_values, skew, normal_length);
+#else
+	auto skew_ty = lu_tan(skew) * normal_length;
+#endif
 	auto dxy = ty_normal + skew_ty.shift_to<8>();
 
 	// Adjust dxy so that rounding down in final affine calculation
