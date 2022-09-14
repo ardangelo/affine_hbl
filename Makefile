@@ -52,6 +52,19 @@ SDL_CXXFLAGS = $(shell $(PACKAGES)/bin/sdl2-config --cflags) \
 SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 #SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -mconsole
 
+# Trig lookup tables
+
+TRIG_HEADERS = triglut/Triglut.hpp
+TRIG_OBJS = triglut/Triglut.iwram.@.o
+
+triglut/Triglut.hpp: triglut/gen.py triglut/Triglut.incl.hpp
+	cp triglut/Triglut.incl.hpp $@
+	python3 triglut/gen.py header >> $@
+
+triglut/Triglut.iwram.cpp: triglut/gen.py triglut/Triglut.incl.cpp triglut/Triglut.hpp
+	cp triglut/Triglut.incl.cpp $@
+	python3 triglut/gen.py source >> $@
+
 # Game sources
 
 SYS_HEADERS  = register.hpp vram.hpp event.hpp math.hpp
@@ -63,13 +76,14 @@ GAME_HEADERS = \
 	game/Menu.hpp \
 	game/BSP.hpp
 
-GBA_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/GBA.hpp
-SDL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS) system/SDL.hpp system/SDL.hpp \
-	game/Minimap.hpp
+GBA_HEADERS = $(TRIG_HEADERS) $(SYS_HEADERS) $(GAME_HEADERS) system/GBA.hpp
+SDL_HEADERS = $(TRIG_HEADERS) $(SYS_HEADERS) $(GAME_HEADERS) \
+	system/SDL.hpp system/SDL.hpp game/Minimap.hpp
 
 # Game objects
 
 GAME_OBJS = \
+	$(TRIG_OBJS) \
 	main.@.o \
 	game/Game.@.o game/Game.iwram.@.o \
 	game/World.@.o game/World.iwram.@.o \
@@ -107,5 +121,6 @@ $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 
 clean:
 	@rm -fv *.gba *.elf *.sav *.map
-	@rm -fv *.o game/*.o system/*.o
+	@rm -fv *.o triglut/Triglut.iwram.cpp triglut/Triglut.hpp triglut/*.o
+	@rm -fv game/*.o system/*.o
 	@rm -rfv *.exe *.dSYM

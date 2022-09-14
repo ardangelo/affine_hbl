@@ -42,6 +42,10 @@ public: // interface
 
 	constexpr _Fp() : x{0x0} {}
 
+	static constexpr _Fp from_int32_t(int32_t x) {
+		return _Fp{Raw{}, x};
+	}
+
 	template <typename To>
 	constexpr To as() const {
 		return To(x);

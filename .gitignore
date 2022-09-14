@@ -9,3 +9,6 @@
 *.gba
 
 *.o
+
+triglut/Triglut.iwram.cpp
+triglut/Triglut.hpp

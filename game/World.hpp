@@ -34,6 +34,13 @@ public: // types
 	};
 
 private: // members
+
+	// Lookup table values
+	uint8_t const* m_cosValues;
+	uint8_t const* m_tanValues;
+	uint16_t const* m_atanValues;
+	int32_t const* m_invCosValues;
+
 	Mode m_mode;
 
 	// Built up over the course of Respond calls and applied during Tick

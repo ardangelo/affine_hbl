@@ -3,10 +3,16 @@
 #include <limits>
 
 #include "System/system.hpp"
+#include "triglut/Triglut.hpp"
 
 #include "World.hpp"
 
 #include "resources.hpp"
+
+auto tanMulLut = TanMulLut{};
+auto cosMulLut = CosMulLut{};
+auto atanLut = AtanLut{};
+auto invCosLut = InvCosLut{};
 
 World::Camera::Camera()
 	: D{120}
@@ -17,10 +23,17 @@ World::Camera::Camera()
 {}
 
 World::World()
-	: m_mode{Mode::InGame}
+	: m_cosValues{tanMulLut.begin()}
+	, m_tanValues{cosMulLut.begin()}
+	, m_atanValues{atanLut.begin()}
+	, m_invCosValues{invCosLut.begin()}
+
+	, m_mode{Mode::InGame}
 	, m_incompleteCmd{}
 	, m_camera{}
 {
+	// Store generated lookup tables
+
 	// Set up background 2 for map
 	auto constexpr charBlockBase = 0;
 	auto constexpr screenBlockBase = 8;
