@@ -23,8 +23,8 @@ World::Camera::Camera()
 {}
 
 World::World()
-	: m_cosValues{tanMulLut.begin()}
-	, m_tanValues{cosMulLut.begin()}
+	: m_cosValues{cosMulLut.begin()}
+	, m_tanValues{tanMulLut.begin()}
 	, m_atanValues{atanLut.begin()}
 	, m_invCosValues{invCosLut.begin()}
 

@@ -15,7 +15,7 @@ using Map = ExampleMap;
 static constexpr auto H = int32_t{Sys::screenHeight};
 static constexpr auto W = int32_t{Sys::screenWidth};
 
-#if 1
+#if 0
 
 template <typename T, uint16_t Max>
 struct LUT0
@@ -471,14 +471,14 @@ bool Drawseg::project(uint8_t const* cos_values, uint8_t const* tan_values,
 		auto dist1 = point_distance_from_origin(v1x, v1y);
 
 		// cos angle1_normal = normal_length / dist1
-#if 0
+#if 1
 		normal_length = cos_mul(cos_values, angle1_normal, dist1).shift_to<8>();
 #else
 		normal_length = (lu_cos(angle1_normal) * dist1).shift_to<8>();
 #endif
 
 		// Find y-intersection of normal with texture
-#if 0
+#if 1
 		auto ty_v1_to_normal = tan_mul(tan_values, angle1_normal,
 			normal_length.shift_to<8>());
 #else
@@ -511,7 +511,7 @@ bool Drawseg::project(uint8_t const* cos_values, uint8_t const* tan_values,
 
 	// Find scanline intersection of rays from camera to vertices
 	// angle_to_h is inclusive of bottom scanline, exclude it
-#if 0
+#if 1
 	h1 = angle_to_h(tan_values, D, angle1);
 	h2 = angle_to_h(tan_values, D, angle2) - 1;
 #else
@@ -538,7 +538,7 @@ void Drawseg::calculateYScale(int32_t const* inv_cos_values, D_fp D)
 
 	// Find length of rays from camera to vertices
 	// cos skew = normal_length / ray_length
-#if 0
+#if 1
 	auto ray1_length = (normal_length * inv_cos(inv_cos_values, skew1)
 		.shift_to<8>()).shift_to<7>();
 	auto ray2_length = (normal_length * inv_cos(inv_cos_values, skew2)
@@ -552,7 +552,7 @@ void Drawseg::calculateYScale(int32_t const* inv_cos_values, D_fp D)
 	// .23 leaves 8 whole bits for distance to screen
 	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
 	invscale1 = (ray1_length != 0)
-#if 0
+#if 1
 		? distance_to_screen(inv_cos_values, D, h1).shift_to<23>() / ray1_length
 #else
 		? distance_to_screen(D, h1).shift_to<23>() / ray1_length
@@ -566,7 +566,7 @@ void Drawseg::calculateYScale(int32_t const* inv_cos_values, D_fp D)
 	// .23 leaves 8 bits for distance to screen
 	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
 	auto invscale2 = (ray2_length != 0)
-#if 0
+#if 1
 		? distance_to_screen(inv_cos_values, D, h2 + 1).shift_to<23>() / ray2_length
 #else
 		? distance_to_screen(D, h2 + 1).shift_to<23>() / ray2_length
@@ -629,7 +629,7 @@ RenderParams Drawseg::calculateXScale(uint8_t const* tan_values,
 	// Hyp. is ray through h intersecting texture at ty
 	// Texture y-offset dxy is equal to ty
 	auto skew = normal_angle - h_to_angle(D, h);
-#if 0
+#if 1
 	auto skew_ty = tan_mul(tan_values, skew, normal_length);
 #else
 	auto skew_ty = lu_tan(skew) * normal_length;
