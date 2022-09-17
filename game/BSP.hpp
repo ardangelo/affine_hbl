@@ -67,7 +67,7 @@ struct Linedef
 		auto const dy = v2.y - v1.y;
 
 		// Angle from 0 to seg
-		auto seg_angle = safe_atan2(dy.to_float(), dx.to_float());
+		auto seg_angle = Angle::from_float(atan2(dy.to_float(), dx.to_float()));
 
 		normal_angle = seg_angle - pi2;
 	}

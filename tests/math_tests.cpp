@@ -71,5 +71,40 @@ int main(int argc, char** argv)
 			RC_ASSERT(result == calculated);
 		});
 
+	rc::check("fast atan",
+		[]() {
+			auto u_raw = *rc::gen::inRange(uint32_t{0}, uint32_t{1 << 11} - 1);
+			auto u = Fpu<11>::from_uint32_t(u_raw);
+
+			static constexpr auto max_error = Angle::from_float(.0038);
+
+			auto result = fast_atan(u);
+			auto calculated = Angle::from_float(::atan(u.to_float()));
+			auto error = (result < calculated)
+				? (calculated - result)
+				: (result - calculated);
+			RC_ASSERT(error < max_error);
+		});
+
+	rc::check("fast atan2",
+		[]() {
+			auto x = coord_fp::from_int32_t(*rc::gen::arbitrary<int32_t>());
+			auto y = coord_fp::from_int32_t(*rc::gen::arbitrary<int32_t>());
+
+			auto result = fast_atan2(y, x);
+			auto calculated = float_atan2(y, x);
+			auto error = (result < calculated)
+				? (calculated - result)
+				: (result - calculated);
+
+			static constexpr auto max_error = Angle::from_float(.0038);
+
+			if (error > max_error) {
+				printf("x %.02f y %.02f, 0x%04x actual 0x%04x\n",
+					x.to_float(), y.to_float(),
+					result.as_uint16_t(), calculated.as_uint16_t());
+			}
+		});
+
 	return 0;
 }

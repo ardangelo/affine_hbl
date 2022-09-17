@@ -22,7 +22,7 @@ struct _Fp
 	template <typename From,
 		typename = typename
 			std::enable_if<std::is_arithmetic<From>::value, From>::type>
-	constexpr _Fp(From x_) : x{T(x_ * (1 << N))} {}
+	constexpr _Fp(From x_) : x{T(x_ * (1 << N) + 0.5)} {}
 
 public: // interface
 	static constexpr auto max = _Fp{Raw{}, std::numeric_limits<T>::max()};
@@ -31,6 +31,10 @@ public: // interface
 	constexpr _Fp() : x{0x0} {}
 
 	static constexpr _Fp from_int32_t(int32_t x) {
+		return _Fp{Raw{}, x};
+	}
+
+	static constexpr _Fp from_uint32_t(uint32_t x) {
 		return _Fp{Raw{}, x};
 	}
 
@@ -56,6 +60,11 @@ public: // interface
 	constexpr auto round() const {
 		return _Fp<T, 0>{Raw{}, (x + (1 << (N - 1))) >> N};
 	}
+	constexpr auto abs() const {
+		return _Fp<uint32_t, N>{Raw{}, (x > 0)
+			? uint32_t(x)
+			: uint32_t(-x)};
+	}
 
 	constexpr auto operator< (int32_t rhs) const { return x < (rhs << N); }
 	constexpr auto operator> (int32_t rhs) const { return x > (rhs << N); }
@@ -69,6 +78,8 @@ public: // interface
 
 	constexpr auto operator< (_Fp rhs) const { return x < rhs.x; }
 	constexpr auto operator> (_Fp rhs) const { return x > rhs.x; }
+	constexpr auto operator<= (_Fp rhs) const { return x <= rhs.x; }
+	constexpr auto operator>= (_Fp rhs) const { return x >= rhs.x; }
 	constexpr auto operator== (_Fp rhs) const { return x == rhs.x; }
 	constexpr auto operator!= (_Fp rhs) const { return x != rhs.x; }
 
@@ -93,7 +104,7 @@ public: // interface
 	constexpr auto operator/ (_Fp<T, M> rhs) const {
 		static_assert(N >= M, "Division underflow");
 		return _Fp<T, N - M>{Raw{}, (rhs.x)
-			? (x / rhs.x)
+			? sdiv(x, rhs.x)
 			: (std::numeric_limits<T>::max())
 		};
 	}

@@ -15,12 +15,27 @@ auto atanLut = AtanLut{};
 auto invCosLut = InvCosLut{};
 
 World::Camera::Camera()
-	: D{120}
+	: D{}
 	, x{coord_fp::max}
 	, y{coord_fp::max}
 	, z{coord_fp::max}
 	, theta{}
+	, fovTop{}
+	, fovBottom{}
 {}
+
+void World::Camera::setFov(D_fp D_)
+{
+	// Calculate FOV from D and H
+	D = D_;
+	fovTop = float_atan2((H / 2), D.shift_to<8>());
+	fovBottom = float_atan2(-(H / 2), D.shift_to<8>());
+}
+
+Angle World::Camera::clipFov(Angle a) const
+{
+	return (a > pi) ? std::max(a, fovBottom) : std::min(a, fovTop);
+}
 
 World::World()
 	: m_cosValues{cosMulLut.begin()}
@@ -84,4 +99,5 @@ World::World()
 	m_camera.y = 0;
 	m_camera.z = 0;
 	m_camera.theta = Angle::from_uint16_t(0x750);
+	m_camera.setFov(120);
 }

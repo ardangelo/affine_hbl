@@ -140,13 +140,13 @@ void Minimap::renderReset(ArrayPtr<bsp::Sector const> const& sectors,
 	plotLine(cx, cy, sx_x, sx_y, 0x3f, 0x3f, 0x3f);
 
 	// Draw bottom of field of view
-	auto const ray1 = theta + safe_atan2(-80.0, D.to_float());
+	auto const ray1 = theta + Angle::from_float(atan2(-80.0, D.to_float()));
 	auto const cast1_y = cy + sin(ray1.to_float()) * 1000;
 	auto const cast1_x = cx + cos(ray1.to_float()) * 1000;
 	plotLine(cx, cy, cast1_x, cast1_y, 0x00, 0x7f, 0x00);
 
 	// Draw top of field of view
-	auto const ray2 = theta + safe_atan2(80.0, D.to_float());
+	auto const ray2 = theta + Angle::from_float(atan2(80.0, D.to_float()));
 	auto const cast2_y = cy + sin(ray2.to_float()) * 1000;
 	auto const cast2_x = cx + cos(ray2.to_float()) * 1000;
 	plotLine(cx, cy, cast2_x, cast2_y, 0x00, 0x7f, 0x00);

@@ -5,6 +5,9 @@
 
 #include "system/System.hpp"
 
+static constexpr auto H = int32_t{Sys::screenHeight};
+static constexpr auto W = int32_t{Sys::screenWidth};
+
 class World
 {
 public: // types
@@ -25,9 +28,12 @@ public: // types
 		D_fp D;
 		coord_fp x, y, z;
 		Angle theta;
+		Angle fovTop, fovBottom;
 
 	public: // interface
 		Camera();
+		void setFov(D_fp D);
+		Angle clipFov(Angle a) const;
 
 	public: // ticker
 		void Tick(Cmd const& cmd);

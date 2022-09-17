@@ -40,7 +40,7 @@ GBA_CC       = arm-none-eabi-g++
 GBA_ASFLAGS  = -mthumb-interwork
 GBA_CXXFLAGS = $(TONC_CFLAGS) -mcpu=arm7tdmi -mtune=arm7tdmi \
 	-DSYS_GBA -DENABLE_FLOAT \
-	-fno-exceptions -fno-non-call-exceptions -fno-rtti
+	-fno-exceptions -fno-non-call-exceptions -fno-rtti -fno-threadsafe-statics
 GBA_LDFLAGS	 = $(TONC_LIBS) $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map
 
 # SDL flags
@@ -54,8 +54,8 @@ SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 
 # Math primitives
 
-MATH_HEADERS = math/math.hpp math/Fp.hpp math/Angle.hpp
-MATH_OBJS = math/division.@.o
+MATH_HEADERS = math/math.hpp math/Fp.hpp math/Angle.hpp math/trig.hpp
+MATH_OBJS = math/division.@.o math/trig.@.o
 
 # Trig lookup tables
 

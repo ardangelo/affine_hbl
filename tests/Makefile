@@ -27,9 +27,11 @@ rapidcheck.a: $(RAPIDCHECK_OBJS)
 
 # Build tests
 
-MATH_OBJS = $(SRC)/math/division.test.o
+MATH_HEADERS = $(SRC)/math/math.hpp $(SRC)/math/Fp.hpp $(SRC)/math/Angle.hpp \
+	$(SRC)/math/trig.hpp
+MATH_OBJS = $(SRC)/math/division.test.o $(SRC)/math/trig.test.o
 
-%.test.o: %.cpp
+%.test.o: %.cpp $(MATH_HEADERS)
 	$(CXX) $(CXXFLAGS) $(RAPIDCHECK_CFLAGS) -c $< -o $@
 
 math_tests.exe: math_tests.test.o rapidcheck.a $(MATH_OBJS)

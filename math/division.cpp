@@ -1,4 +1,4 @@
-#include "division.hpp"
+#include "math.hpp"
 
 template <size_t result_bits>
 uint32_t _udiv(uint32_t a, uint32_t b)
