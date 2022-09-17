@@ -22,6 +22,11 @@ ifneq (,$(wildcard $(PACKAGES)/bin/sdl2-config))
 	TARGETS += $(ROMNAME)-sdl.exe
 endif
 
+.PHONY: check clean
+
+check:
+	cd math && $(MAKE) check
+
 all: $(TARGETS)
 
 # General C++, LD flags
@@ -120,6 +125,7 @@ $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	$(SDL_CC) $(SDL_OBJS) $(LDFLAGS) $(SDL_LDFLAGS) -o $(ROMNAME)-sdl.exe
 
 clean:
+	cd math && $(MAKE) clean
 	@rm -fv *.gba *.elf *.sav *.map
 	@rm -fv *.o triglut/Triglut.iwram.cpp triglut/Triglut.hpp triglut/*.o
 	@rm -fv game/*.o system/*.o
