@@ -3,7 +3,7 @@
 
 #include <rapidcheck.h>
 
-#include "math.hpp"
+#include "math/math.hpp"
 
 int main(int argc, char** argv)
 {
