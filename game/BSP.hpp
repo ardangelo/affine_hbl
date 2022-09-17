@@ -2,7 +2,7 @@
 
 #include <array>
 
-#include "math.hpp"
+#include "math/math.hpp"
 #include "vram.hpp"
 
 template <typename T>

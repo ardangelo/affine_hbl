@@ -3,7 +3,7 @@
 
 #include <array>
 
-#include "math.hpp"
+#include "math/math.hpp"
 
 #define _USE_MATH_DEFINES
 #include <cmath>

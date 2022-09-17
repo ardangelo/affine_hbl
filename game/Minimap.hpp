@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "math.hpp"
+#include "math/math.hpp"
 
 #include "BSP.hpp"
 

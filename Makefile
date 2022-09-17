@@ -52,6 +52,11 @@ SDL_CXXFLAGS = $(shell $(PACKAGES)/bin/sdl2-config --cflags) \
 SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 #SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -mconsole
 
+# Math primitives
+
+MATH_HEADERS = math/math.hpp math/Fp.hpp math/Angle.hpp
+MATH_OBJS = math/division.@.o
+
 # Trig lookup tables
 
 TRIG_HEADERS = triglut/Triglut.hpp
@@ -67,7 +72,7 @@ triglut/Triglut.iwram.cpp: triglut/gen.py triglut/Triglut.incl.cpp triglut/Trigl
 
 # Game sources
 
-SYS_HEADERS  = register.hpp vram.hpp event.hpp math.hpp
+SYS_HEADERS  = register.hpp vram.hpp event.hpp $(MATH_HEADERS) $(TRIG_HEADERS)
 GAME_HEADERS = \
 	game/resources.hpp \
 	game/ExampleMap.hpp \
@@ -75,23 +80,25 @@ GAME_HEADERS = \
 	game/World.hpp \
 	game/Menu.hpp \
 	game/BSP.hpp
+ALL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS)
 
-GBA_HEADERS = $(TRIG_HEADERS) $(SYS_HEADERS) $(GAME_HEADERS) system/GBA.hpp
-SDL_HEADERS = $(TRIG_HEADERS) $(SYS_HEADERS) $(GAME_HEADERS) \
+GBA_HEADERS = $(ALL_HEADERS) system/GBA.hpp
+SDL_HEADERS = $(ALL_HEADERS) \
 	system/SDL.hpp system/SDL.hpp game/Minimap.hpp
 
 # Game objects
 
+SYS_OBJS = 	$(MATH_OBJS) $(TRIG_OBJS)
 GAME_OBJS = \
-	$(TRIG_OBJS) \
 	main.@.o \
 	game/Game.@.o game/Game.iwram.@.o \
 	game/World.@.o game/World.iwram.@.o \
 	game/Menu.@.o \
 	game/BSP.iwram.@.o
+ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS)
 
-GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(GAME_OBJS))
-SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(GAME_OBJS)) system/SDL.sdl.o \
+GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS))
+SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o \
 	game/Minimap.sdl.o
 
 # GBA targets

@@ -30,7 +30,7 @@ uint32_t _usqrt(uint32_t x)
 
 	do {
 		N--;
-		auto t = 2 * root + (1 << N);
+		auto t = uint32_t(2 * root + (1 << N));
 		if ((remainder >> N) >= t) {
 			remainder -= (t << N);
 			root += (1 << N);

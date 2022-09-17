@@ -3,7 +3,7 @@
 
 #include <array>
 
-#include "math.hpp"
+#include "math/math.hpp"
 
 #include "triglut/Triglut.hpp"
 
