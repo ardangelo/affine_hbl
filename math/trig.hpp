@@ -1,5 +1,10 @@
 #pragma once
 
+constexpr static auto bam_to_float(uint16_t a)
+{
+	return (float(a) / 0x10000) * 2 * M_PI;
+}
+
 #ifdef ENABLE_FLOAT
 static inline Angle float_atan2(coord_fp y, coord_fp x)
 {
@@ -8,59 +13,53 @@ static inline Angle float_atan2(coord_fp y, coord_fp x)
 }
 #endif
 
-// Input 0 <= u:0.11 < 1, output BAM 0.16
-static inline uint32_t fast_atanu(uint32_t u)
+Angle fast_atan2(coord_fp y, coord_fp x);
+
+static constexpr auto TrigLowerBits = 8;
+static constexpr auto TrigLowerMask = (1 << TrigLowerBits) - 1;
+
+struct SinCosLut
 {
-	static constexpr auto a = uint32_t(round(M_PI/4 * (1 << 21))); // 0.21
-	static constexpr auto b = uint32_t(round(  .273 * (1 << 10))); // 0.10
-	static constexpr auto rad_to_bam
-		= uint32_t(round(float(1 << 16) / (2 * M_PI))); // 0.16
-
-	auto t1 = a * u; // 0.21 * .11 = 0.32
-	auto t2 = b * u; // 0.10 * .11 = 0.21
-	auto t3 = t2 * ((1 << 11) - u); // 0.21 * 0.11 = .32
-	auto rad = (t1 + t3) >> 16; // 0.16
-	return (rad * rad_to_bam) >> 16; // 0.16
+// Input is BAM shifted right by TrigLowerBits
+// Output 0.16 fixed point
+struct GenSin {
+static constexpr uint16_t run(uint16_t a) {
+	return uint16_t(sin(bam_to_float(a << TrigLowerBits)) * (1 << 16) + 0.5);
 }
-
-static inline Angle fast_atan(Fpu<11> u)
-{
-	static constexpr auto a = Fpu<21>{M_PI/4};
-	static constexpr auto b = Fpu<10>{.273};
-	static constexpr auto rad_to_bam = Fpu<16>{1.0 / (2 * M_PI)};
-
-	auto t1 = a * u;
-	auto t2 = b * u;
-	auto t3 = t2 * (Fpu<11>{1} - u);
-	auto rad = (t1 + t3).shift_to<16>();
-	return Angle::from_uint16_t((rad * rad_to_bam).shift_to<16>().as<uint16_t>());
+};
+struct GenCos {
+static constexpr uint16_t run(uint16_t a) {
+	return uint16_t(cos(bam_to_float(a << TrigLowerBits)) * (1 << 16));
 }
-
-static inline Angle fast_atan2(coord_fp y, coord_fp x)
-{
-	if (x == 0) { return (y > 0) ? pi2 : threepi2; }
-
-	auto x_pos = (x > 0);
-	auto y_pos = (y > 0);
-	auto ux = x.abs();
-	auto uy = y.abs();
-	auto x_gte_y = (ux >= uy);
-
-	if (x_gte_y) {
-		auto slope = uy.shift_to<19>() / ux.shift_to<8>();
-		auto atan_slope = fast_atan(slope);
-			 if ( x_pos &&  y_pos) { return      atan_slope; }
-		else if (!x_pos &&  y_pos) { return pi - atan_slope; }
-		else if (!x_pos && !y_pos) { return pi + atan_slope; }
-		else if ( x_pos && !y_pos) { return    - atan_slope; }
-	} else {
-		auto slope = ux.shift_to<19>() / uy.shift_to<8>();
-		auto atan_slope = fast_atan(slope);
-			 if ( x_pos &&  y_pos) { return      pi2 - atan_slope; }
-		else if (!x_pos &&  y_pos) { return      pi2 + atan_slope; }
-		else if (!x_pos && !y_pos) { return threepi2 - atan_slope; }
-		else if ( x_pos && !y_pos) { return threepi2 + atan_slope; }
-	}
-
-	return {};
+};
+struct GenCombined {
+static constexpr uint16_t run(uint16_t a) {
+	auto rad = (float(a << TrigLowerBits) + 0.5) / 0x10000 * 2 * M_PI;
+	auto cos_rad = uint16_t(std::min(
+		round(cos(rad) * (1 << 16)),
+		(1 << 16) - 1));
+	auto sin_rad = uint16_t(std::min(
+		round(sin(rad) * (1 << 16)),
+		(1 << 16) - 1));
+	return uint32_t((cos_rad << 16) | sin_rad);
 }
+};
+using SinLut = LUT<GenSin, (0x3fff >> TrigLowerBits)>;
+using CosLut = LUT<GenCos, (0x3fff >> TrigLowerBits)>;
+using CombinedLut = LUT<GenCombined, (0x1fff >> TrigLowerBits)>;
+
+SinLut sinLut;
+CosLut cosLut;
+CombinedLut combinedLut;
+uint16_t const* sin_values;
+uint16_t const* cos_values;
+
+SinCosLut()
+	: sinLut{}, cosLut{}, combinedLut{}
+	, sin_values{sinLut.begin()}, cos_values{cosLut.begin()}
+{}
+};
+
+Fp<16> fp_sin(SinCosLut const& sinCosLut, Angle a);
+Fp<16> fp_cos(SinCosLut const& sinCosLut, Angle a);
+Fp<16> fp_tan(uint16_t const* tan_values, Angle a);

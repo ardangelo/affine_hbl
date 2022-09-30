@@ -29,7 +29,7 @@ rapidcheck.a: $(RAPIDCHECK_OBJS)
 
 MATH_HEADERS = $(SRC)/math/math.hpp $(SRC)/math/Fp.hpp $(SRC)/math/Angle.hpp \
 	$(SRC)/math/trig.hpp
-MATH_OBJS = $(SRC)/math/division.test.o $(SRC)/math/trig.test.o
+MATH_OBJS = $(SRC)/math/division.iwram.test.o $(SRC)/math/trig.iwram.test.o
 
 %.test.o: %.cpp $(MATH_HEADERS)
 	$(CXX) $(CXXFLAGS) $(RAPIDCHECK_CFLAGS) -c $< -o $@

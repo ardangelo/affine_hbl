@@ -6,8 +6,6 @@
 #include "Minimap.hpp"
 #endif
 
-#include "triglut/Triglut.hpp"
-
 #include "ExampleMap.hpp"
 
 using Map = ExampleMap;

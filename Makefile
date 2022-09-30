@@ -55,24 +55,11 @@ SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 # Math primitives
 
 MATH_HEADERS = math/math.hpp math/Fp.hpp math/Angle.hpp math/trig.hpp
-MATH_OBJS = math/division.@.o math/trig.@.o
-
-# Trig lookup tables
-
-TRIG_HEADERS = triglut/Triglut.hpp
-TRIG_OBJS = triglut/Triglut.iwram.@.o
-
-triglut/Triglut.hpp: triglut/gen.py triglut/Triglut.incl.hpp
-	cp triglut/Triglut.incl.hpp $@
-	python3 triglut/gen.py header >> $@
-
-triglut/Triglut.iwram.cpp: triglut/gen.py triglut/Triglut.incl.cpp triglut/Triglut.hpp
-	cp triglut/Triglut.incl.cpp $@
-	python3 triglut/gen.py source >> $@
+MATH_OBJS = math/division.iwram.@.o math/trig.iwram.@.o
 
 # Game sources
 
-SYS_HEADERS  = register.hpp vram.hpp event.hpp $(MATH_HEADERS) $(TRIG_HEADERS)
+SYS_HEADERS  = register.hpp vram.hpp event.hpp $(MATH_HEADERS)
 GAME_HEADERS = \
 	game/resources.hpp \
 	game/ExampleMap.hpp \
@@ -88,7 +75,7 @@ SDL_HEADERS = $(ALL_HEADERS) \
 
 # Game objects
 
-SYS_OBJS = 	$(MATH_OBJS) $(TRIG_OBJS)
+SYS_OBJS = 	$(MATH_OBJS)
 GAME_OBJS = \
 	main.@.o \
 	game/Game.@.o game/Game.iwram.@.o \
@@ -132,6 +119,5 @@ check:
 clean:
 	cd tests && $(MAKE) clean
 	@rm -fv *.gba *.elf *.sav *.map
-	@rm -fv *.o triglut/Triglut.iwram.cpp triglut/Triglut.hpp triglut/*.o
-	@rm -fv game/*.o system/*.o
+	@rm -fv *.o game/*.o system/*.o math/*.o
 	@rm -rfv *.exe *.dSYM

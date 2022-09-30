@@ -3,7 +3,6 @@
 #include <limits>
 
 #include "System/system.hpp"
-#include "triglut/Triglut.hpp"
 
 #include "World.hpp"
 

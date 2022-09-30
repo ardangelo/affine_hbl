@@ -71,21 +71,6 @@ int main(int argc, char** argv)
 			RC_ASSERT(result == calculated);
 		});
 
-	rc::check("fast atan",
-		[]() {
-			auto u_raw = *rc::gen::inRange(uint32_t{0}, uint32_t{1 << 11} - 1);
-			auto u = Fpu<11>::from_uint32_t(u_raw);
-
-			static constexpr auto max_error = Angle::from_float(.0038);
-
-			auto result = fast_atan(u);
-			auto calculated = Angle::from_float(::atan(u.to_float()));
-			auto error = (result < calculated)
-				? (calculated - result)
-				: (result - calculated);
-			RC_ASSERT(error < max_error);
-		});
-
 	rc::check("fast atan2",
 		[]() {
 			auto x = coord_fp::from_int32_t(*rc::gen::arbitrary<int32_t>());
@@ -104,6 +89,20 @@ int main(int argc, char** argv)
 					x.to_float(), y.to_float(),
 					result.as_uint16_t(), calculated.as_uint16_t());
 			}
+		});
+
+	rc::check("sine",
+		[]() {
+			auto sinCosLut = SinCosLut{};
+			auto a = Angle::from_uint16_t(*rc::gen::arbitrary<uint16_t>());
+
+			auto result = fp_sin(sinCosLut, a);
+			auto calculated = Fp<16>{sin(bam_to_float(a.as_uint16_t()))};
+
+			auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
+			printf("0x%04x %d actual %d\n", a.as_uint16_t(), result, calculated);
+
+			RC_ASSERT(error <= 1);
 		});
 
 	return 0;

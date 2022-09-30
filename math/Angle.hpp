@@ -74,6 +74,7 @@ public: // interface
 	constexpr auto operator!= (Angle rhs) const { return a != rhs.a; }
 };
 
+inline static constexpr auto pi4 = Angle::from_uint16_t(0x2000);
 inline static constexpr auto pi2 = Angle::from_uint16_t(0x4000);
 inline static constexpr auto pi = Angle::from_uint16_t(0x8000);
 inline static constexpr auto threepi2 = Angle::from_uint16_t(0xc000);
