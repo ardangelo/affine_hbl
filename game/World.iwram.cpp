@@ -12,6 +12,13 @@ using Map = ExampleMap;
 
 // Lookup tables
 
+namespace
+{
+	SinCosLut sinCosLut;
+} // namespace
+
+uint16_t const* iwram::sin_cos_values = sinCosLut.begin();
+
 struct GenHToAngle {
 static constexpr auto run(uint16_t h) {
 	return Angle::from_float(atan2((H / 2) - h, 120));

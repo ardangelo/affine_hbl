@@ -39,6 +39,8 @@ public: // interface
 	static constexpr Angle from_uint16_t(uint16_t a) { return Angle{Raw{}, a}; }
 	constexpr uint16_t as_uint16_t() const { return a; }
 
+	constexpr auto operator! () const { return a == 0; }
+
 	constexpr auto& operator= (Angle rhs)
 	{
 		a = rhs.a;

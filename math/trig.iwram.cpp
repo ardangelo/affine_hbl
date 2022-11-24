@@ -43,26 +43,23 @@ Angle fast_atan2(coord_fp y, coord_fp x)
 	return {};
 }
 
-// Output 0.32
-#if 0
-static uint32_t _sin(uint16_t const* sin_values, uint16_t const* cos_values, uint16_t a)
-{
-	auto sa = sin_values[a >> TrigLowerBits];
-	auto ca = cos_values[a >> TrigLowerBits];
-	auto n = a & TrigLowerMask;
-	auto nrad = n * uint32_t(round(2 * M_PI * (1 << 16)));
-	auto nrad2 = (nrad >> 16) * (nrad >> 16);
-	auto nrad3 = (nrad2 >> 16) * (nrad >> 16);
-	auto sinn = uint32_t(nrad - nrad3 / 6) >> 16;
-	auto cosn = uint32_t((1 << 31) - (nrad2 >> 1) / 2) >> 15;
+static uint32_t _cos(uint32_t const* values, uint16_t a);
+static uint32_t _sin(uint32_t const* values, uint16_t a);
 
-	return sa * cosn + ca * sinn;
-}
-#else
-static uint32_t _cos(uint16_t const* values, uint16_t a)
+// Output 0.32
+static uint32_t _cos(uint32_t const* values, uint16_t a)
 {
 	if (a >= 0x2000) {
 		return _sin(values, 0x4000 - a);
+	}
+
+	return {};
+}
+
+static uint32_t _sin(uint32_t const* values, uint16_t a)
+{
+	if (a >= 0x2000) {
+		return _cos(values, 0x4000 - a);
 	}
 
 	auto casa = values[a >> TrigLowerBits];
@@ -73,44 +70,40 @@ static uint32_t _cos(uint16_t const* values, uint16_t a)
 	auto nrad2 = (nrad >> 16) * (nrad >> 16);
 	auto nrad3 = (nrad2 >> 16) * (nrad >> 16);
 	auto sinn = uint32_t(nrad - nrad3 / 6) >> 16;
-	auto cosn = uint32_t((1 << 31) - (nrad2 >> 1) / 2) >> 15;
+	auto cosn = uint32_t(0xffffffff - nrad2 / 2) >> 16;
+
+	return sa * cosn + ca * sinn;
 }
 
-static uint32_t _sin(uint16_t const* values, uint16_t a)
+Fp<16> fp_sin(uint32_t const* cos_sin_values, Angle a)
 {
-	if (a >= 0x2000) {
-		return _cos(values, 0x4000 - a);
-	}
-}
+	if (!a) {
+		return Fp<16>::from_int32_t(0);
 
-#endif
-
-Fp<16> fp_sin(SinCosLut const& sinCosLut, Angle a)
-{
-	if (a < pi2) {
+	} else if (a < pi2) {
 		return Fp<16>::from_int32_t(
-			_sin(sinCosLut.sin_values, sinCosLut.cos_values, a.as_uint16_t()) >> 16);
+			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
 	} else if (a < pi) {
 		a = pi - a;
 		return Fp<16>::from_int32_t(
-			_sin(sinCosLut.sin_values, sinCosLut.cos_values, a.as_uint16_t()) >> 16);
+			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
 	} else if (a < threepi2) {
 		a = a - pi;
 		return -Fp<16>::from_int32_t(
-			_sin(sinCosLut.sin_values, sinCosLut.cos_values, a.as_uint16_t()) >> 16);
+			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
 	} else {
 		a = -a;
 		return -Fp<16>::from_int32_t(
-			_sin(sinCosLut.sin_values, sinCosLut.cos_values, a.as_uint16_t()) >> 16);
+			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
 	}
 }
 
-Fp<16> fp_cos(SinCosLut const& sinCosLut, Angle a)
+Fp<16> fp_cos(uint16_t const* cos_sin_values, Angle a)
 {
-
+	return {};
 }
 
 Fp<16> fp_tan(uint16_t const* tan_values, Angle a)
 {
-
+	return {};
 }

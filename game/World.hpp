@@ -8,6 +8,12 @@
 static constexpr auto H = int32_t{Sys::screenHeight};
 static constexpr auto W = int32_t{Sys::screenWidth};
 
+namespace iwram
+{
+	extern uint16_t const* sin_cos_values;
+
+} // namespace iwram
+
 class World
 {
 public: // types
@@ -42,10 +48,7 @@ public: // types
 private: // members
 
 	// Lookup table values
-	uint8_t const* m_cosValues;
-	uint8_t const* m_tanValues;
-	uint16_t const* m_atanValues;
-	int32_t const* m_invCosValues;
+	uint16_t const* m_sinCosValues;
 
 	Mode m_mode;
 

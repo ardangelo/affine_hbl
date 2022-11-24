@@ -8,11 +8,6 @@
 
 #include "resources.hpp"
 
-auto tanMulLut = TanMulLut{};
-auto cosMulLut = CosMulLut{};
-auto atanLut = AtanLut{};
-auto invCosLut = InvCosLut{};
-
 World::Camera::Camera()
 	: D{}
 	, x{coord_fp::max}
@@ -37,10 +32,7 @@ Angle World::Camera::clipFov(Angle a) const
 }
 
 World::World()
-	: m_cosValues{cosMulLut.begin()}
-	, m_tanValues{tanMulLut.begin()}
-	, m_atanValues{atanLut.begin()}
-	, m_invCosValues{invCosLut.begin()}
+	: m_sinCosValues{iwram::sin_cos_values}
 
 	, m_mode{Mode::InGame}
 	, m_incompleteCmd{}

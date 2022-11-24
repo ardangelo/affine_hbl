@@ -93,17 +93,32 @@ int main(int argc, char** argv)
 
 	rc::check("sine",
 		[]() {
-			auto sinCosLut = SinCosLut{};
+			auto cosSinLut = CosSinLut{};
+#if 0
 			auto a = Angle::from_uint16_t(*rc::gen::arbitrary<uint16_t>());
 
-			auto result = fp_sin(sinCosLut, a);
+			auto result = fp_sin(sinCosLut.begin(), a);
 			auto calculated = Fp<16>{sin(bam_to_float(a.as_uint16_t()))};
 
 			auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
-			printf("0x%04x %d actual %d\n", a.as_uint16_t(), result, calculated);
 
-			RC_ASSERT(error <= 1);
+			RC_ASSERT(error <= 2);
+#endif
 		});
+
+
+	auto cosSinLut = CosSinLut{};
+	for (uint16_t i = 0; i < 0x2000; i++) {
+		auto a = Angle::from_uint16_t(i);
+
+		auto result = fp_sin(cosSinLut.begin(), a);
+		auto calculated = Fp<16>{sin(bam_to_float(a.as_uint16_t()))};
+
+		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
+		if (error > 3) {
+			fprintf(stderr, "%d\n", i);
+		}
+	}
 
 	return 0;
 }
