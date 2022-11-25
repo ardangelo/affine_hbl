@@ -91,34 +91,39 @@ int main(int argc, char** argv)
 			}
 		});
 
-	rc::check("sine",
-		[]() {
-			auto cosSinLut = CosSinLut{};
-#if 0
-			auto a = Angle::from_uint16_t(*rc::gen::arbitrary<uint16_t>());
-
-			auto result = fp_sin(sinCosLut.begin(), a);
-			auto calculated = Fp<16>{sin(bam_to_float(a.as_uint16_t()))};
-
-			auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
-
-			RC_ASSERT(error <= 2);
-#endif
-		});
-
-
 	auto cosSinLut = CosSinLut{};
-	for (uint16_t i = 0; i < 0x2000; i++) {
+
+	fprintf(stderr, "- sine\n");
+	for (uint32_t i = 0; i < 0x10000; i++) {
 		auto a = Angle::from_uint16_t(i);
 
 		auto result = fp_sin(cosSinLut.begin(), a);
 		auto calculated = Fp<16>{sin(bam_to_float(a.as_uint16_t()))};
 
 		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
-		if (error > 3) {
-			fprintf(stderr, "%d\n", i);
+		if (error > 8) {
+			fprintf(stderr, "FAILED sine 0x%x: lut %d calc %d\n",
+				i, result.as<int32_t>(), calculated.as<int32_t>());
+			exit(-1);
 		}
 	}
+	fprintf(stderr, "OK, passed all tests\n");
+
+	fprintf(stderr, "- cosine\n");
+	for (uint32_t i = 0; i < 0x10000; i++) {
+		auto a = Angle::from_uint16_t(i);
+
+		auto result = fp_cos(cosSinLut.begin(), a);
+		auto calculated = Fp<16>{cos(bam_to_float(a.as_uint16_t()))};
+
+		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
+		if (error > 8) {
+			fprintf(stderr, "FAILED cosine 0x%x: lut %d calc %d\n",
+				i, result.as<int32_t>(), calculated.as<int32_t>());
+			exit(-1);
+		}
+	}
+	fprintf(stderr, "OK, passed all tests\n");
 
 	return 0;
 }

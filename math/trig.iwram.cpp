@@ -43,64 +43,99 @@ Angle fast_atan2(coord_fp y, coord_fp x)
 	return {};
 }
 
-static uint32_t _cos(uint32_t const* values, uint16_t a);
-static uint32_t _sin(uint32_t const* values, uint16_t a);
-
-// Output 0.32
-static uint32_t _cos(uint32_t const* values, uint16_t a)
+struct CosSinApprox
 {
-	if (a >= 0x2000) {
-		return _sin(values, 0x4000 - a);
-	}
+	uint32_t sin_a, cos_a;
+	uint32_t sin_n, cos_n;
+};
 
-	return {};
-}
-
-static uint32_t _sin(uint32_t const* values, uint16_t a)
+// Where x = a + n,
+// Look up sin / cos for coarse angle `a`
+// Estimate sin / cos for offset `n`
+static auto _cos_sin(uint32_t const* values, uint32_t x)
 {
-	if (a >= 0x2000) {
-		return _cos(values, 0x4000 - a);
-	}
+	// Look up packed .16, .16 for approximate angle (x >> TrigLowerBits)
+	auto cos_a_sin_a = values[x >> TrigLowerBits];
 
-	auto casa = values[a >> TrigLowerBits];
-	auto ca = int32_t(casa >> 16);
-	auto sa = int32_t(casa & 0xffff);
-	auto n = a & TrigLowerMask;
+	// Split packed into cos(a) / sin(a) values
+	auto cos_a = uint32_t(cos_a_sin_a >> 16);
+	auto sin_a = uint32_t(cos_a_sin_a & 0xffff);
+
+	// Get radians for offset n = a - (a >> TrigLowerBits)
+	auto n = x & TrigLowerMask;
 	auto nrad = n * uint32_t(round(2 * M_PI * (1 << 16)));
+
+	// Calculate n^2, n^3
 	auto nrad2 = (nrad >> 16) * (nrad >> 16);
 	auto nrad3 = (nrad2 >> 16) * (nrad >> 16);
-	auto sinn = uint32_t(nrad - nrad3 / 6) >> 16;
-	auto cosn = uint32_t(0xffffffff - nrad2 / 2) >> 16;
 
-	return sa * cosn + ca * sinn;
+	// Approximate sin(n) = n - n^3 / 6
+	auto sin_n = uint32_t(nrad - nrad3 / 6) >> 16;
+
+	// Approximate cos(n) = 1 - n^2 / 2
+	auto cos_n = uint32_t(0xffffffff - nrad2 / 2) >> 16;
+
+	return CosSinApprox
+		{ .sin_a = sin_a, .cos_a = cos_a
+		, .sin_n = sin_n, .cos_n = cos_n
+	};
+}
+
+// Output 0.32
+static uint32_t _cos(uint32_t const* values, uint32_t x)
+{
+	// cos(x) = cos(a) * cos(n) - sin(a) * sin(n)
+	// for x = a + n
+	auto&& [sin_a, cos_a, sin_n, cos_n] = _cos_sin(values, x);
+	return cos_a * cos_n - sin_a * sin_n;
+}
+
+static uint32_t _sin(uint32_t const* values, uint32_t x)
+{
+	// sin(x) = sin(a) * cos(n) + cos(a) * sin(n)
+	// for x = a + n
+	auto&& [sin_a, cos_a, sin_n, cos_n] = _cos_sin(values, x);
+	return sin_a * cos_n + cos_a * sin_n;
 }
 
 Fp<16> fp_sin(uint32_t const* cos_sin_values, Angle a)
 {
-	if (!a) {
-		return Fp<16>::from_int32_t(0);
+	auto x = uint32_t(a.as_uint16_t());
 
-	} else if (a < pi2) {
-		return Fp<16>::from_int32_t(
-			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
-	} else if (a < pi) {
-		a = pi - a;
-		return Fp<16>::from_int32_t(
-			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
-	} else if (a < threepi2) {
-		a = a - pi;
-		return -Fp<16>::from_int32_t(
-			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
-	} else {
-		a = -a;
-		return -Fp<16>::from_int32_t(
-			_sin(cos_sin_values, a.as_uint16_t()) >> 16);
-	}
+	// Reduce to [0, pi)
+	auto sign = (x < 0x8000) ? 1 : -1;
+	x &= 0x7fff;
+
+	// Reduce to [0, pi/2)
+	x = (x < 0x4000) ? x : 0x7fff - x;
+
+	// Reduce to [0, pi/4)
+	auto sin_x = (x < 0x2000)
+		? _sin(cos_sin_values, x)
+		: _cos(cos_sin_values, 0x3fff - x);
+
+	// Correct sign
+	return Fp<16>::from_int32_t(sign * int32_t(sin_x >> 16));
 }
 
-Fp<16> fp_cos(uint16_t const* cos_sin_values, Angle a)
+Fp<16> fp_cos(uint32_t const* cos_sin_values, Angle a)
 {
-	return {};
+	auto x = uint32_t(a.as_uint16_t());
+
+	// Reduce to [0, pi)
+	x = (x < 0x8000) ? x : 0xffff - x;
+
+	// Reduce to [0, pi/2)
+	auto sign = (x < 0x4000) ? 1 : -1;
+	x = (x < 0x4000) ? x : 0x7fff - x;
+
+	// Reduce to [0, pi/4)
+	auto cos_x = (x < 0x2000)
+		? _cos(cos_sin_values, x)
+		: _sin(cos_sin_values, 0x3fff - x);
+
+	// Correct sign
+	return Fp<16>::from_int32_t(sign * int32_t(cos_x >> 16));
 }
 
 Fp<16> fp_tan(uint16_t const* tan_values, Angle a)
