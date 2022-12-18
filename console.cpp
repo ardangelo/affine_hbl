@@ -1,19 +1,18 @@
-#define _GNU_SOURCE
-#include <stdlib.h>
-#include <stdio.h>
+#include <stdarg.h>
 
 #include <memory>
 
+#include "console.hpp"
+
 static void nocash_puts(char const* str)
 {
-	assert(strlen(str) <= 80);
-
 asm volatile(" \
 	.global nocash_buffer \n\t\
 	ldr r1, =nocash_buffer \n\t\
 	mov r2, #0 \n\t\
 .Lcopy_loop: \n\t\
-	ldrb r3, [r0, r2] \n\t\
+	ldr r3, %[str] \n\t\
+	ldrb r3, [r3, r2] \n\t\
 	strb r3, [r1, r2] \n\t\
 	cmp r3, #0 \n\t\
 	beq .Lcopy_done \n\t\
@@ -27,30 +26,27 @@ asm volatile(" \
 	.hword 0x0 \n\t\
 nocash_buffer: \n\t\
 	.space 82 \n\t\
-.Lmsg_end: \n\t\
-	bx lr");
+.Lmsg_end: \n\t"
+	:
+	: [str]"m" (str)
+	: "r1", "r2", "r3", "cc");
 }
 
-template <typename... Args>
-static auto format_str(char const* format, Args&&... args)
+void nocash_printf(char const* format, ...)
 {
-	auto result = std::unique_ptr<char, decltype(&::free)>{nullptr, ::free};
+	char buffer[81];
+	va_list args;
+	va_start(args, format);
+	vsnprintf(buffer, sizeof(buffer), format, args);
 
-	char *raw = nullptr;
-	if (::asprintf(&raw, format, std::forward<Args>(args)...) < 0) {
-		return result;
-	}
-	result = {raw, ::free};
-	return result;
+	nocash_puts(buffer);
+
+	va_end(args);
 }
 
-int main()
+void nocash_break(int condition)
 {
-	auto msg = format_str("hello %d\n", 3);
-
-	while (1) {
-		nocash_puts(msg.get());
+	if (condition) {
+asm volatile("mov r11, r11");
 	}
-
-	return 0;
 }

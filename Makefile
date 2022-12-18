@@ -84,7 +84,7 @@ GAME_OBJS = \
 	game/BSP.iwram.@.o
 ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS)
 
-GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS))
+GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) system/console.gba.o
 SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o \
 	game/Minimap.sdl.o
 
@@ -104,6 +104,12 @@ $(ROMNAME).elf : $(GBA_OBJS)
 $(ROMNAME).gba : $(ROMNAME).elf
 	arm-none-eabi-objcopy -v -O binary $(ROMNAME).elf $(ROMNAME).gba
 	gbafix $(ROMNAME).gba -t$(ROMNAME)
+
+console-test.gba : console-test.cpp console.gba.o
+	$(GBA_CC) $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c console-test.cpp -o console-test.o
+	$(GBA_CC) console-test.o console.gba.o $(LDFLAGS) $(GBA_LDFLAGS) -o console-test.elf
+	arm-none-eabi-objcopy -v -O binary console-test.elf console-test.gba
+	gbafix console-test.gba -tconsole-test
 
 # SDL targets
 
