@@ -65,13 +65,12 @@ GAME_HEADERS = \
 	game/ExampleMap.hpp \
 	game/Game.hpp \
 	game/World.hpp \
-	game/Menu.hpp \
-	game/BSP.hpp
+	game/Menu.hpp
 ALL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS)
 
 GBA_HEADERS = $(ALL_HEADERS) system/GBA.hpp
 SDL_HEADERS = $(ALL_HEADERS) \
-	system/SDL.hpp system/SDL.hpp game/Minimap.hpp
+	system/SDL.hpp system/SDL.hpp
 
 # Game objects
 
@@ -80,14 +79,12 @@ GAME_OBJS = \
 	main.@.o \
 	game/Game.@.o game/Game.iwram.@.o \
 	game/World.@.o game/World.iwram.@.o \
-	game/Menu.@.o \
-	game/BSP.iwram.@.o
+	game/Menu.@.o
 ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS)
 
 GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) system/console.gba.o \
 	math/trig.asm.gba.o
-SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o \
-	game/Minimap.sdl.o
+SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o
 
 # GBA targets
 

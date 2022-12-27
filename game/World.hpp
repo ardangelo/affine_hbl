@@ -19,7 +19,6 @@ public: // types
 	struct Cmd
 	{
 		coord_fp dcx, dcy, dcz;
-		Angle dtheta;
 	};
 
 	struct Camera
@@ -27,7 +26,6 @@ public: // types
 	public: // members
 		D_fp D;
 		coord_fp x, y, z;
-		Angle theta;
 		Angle fovTop, fovBottom;
 
 	public: // interface

@@ -2,57 +2,6 @@
 
 #include "World.hpp"
 
-#ifdef SYS_SDL
-#include "Minimap.hpp"
-#endif
-
-#include "ExampleMap.hpp"
-
-using Map = ExampleMap;
-
-// Lookup tables
-
-struct GenHToAngle {
-static constexpr auto run(uint16_t h) {
-	return Angle::from_float(atan2((H / 2) - h, 120));
-}};
-using HToAngleLut = LUT<GenHToAngle, Sys::screenHeight / 2>;
-
-namespace
-{
-	auto hToAngleLut = HToAngleLut{};
-} // namespace
-
-static constexpr Angle h_to_angle(D_fp D, h_fp h)
-{
-	if (h < Sys::screenHeight / 2) {
-		return hToAngleLut.at(h.as<uint16_t>());
-	} else {
-		return -hToAngleLut.at(Sys::screenHeight - h.as<uint16_t>());
-	}
-}
-
-static h_fp angle_to_h(D_fp D, Angle a)
-{
-	auto h = (Fp<16>{H / 2} - tan_approx_npi4_pi4(a) * D).round();
-
-	if (h > H) { return H; }
-	if (h < 0) { return 0; }
-
-	return h;
-}
-
-// Distance to screen will be at maximum sqrt(H^2 + D^2)
-static Fp<16> distance_to_screen(D_fp D, h_fp h)
-{
-	return sec_approx_npi4_pi4(h_to_angle(D, h)) * D;
-}
-
-static coord_fp point_distance_from_origin(coord_fp x, coord_fp y)
-{
-	return coord_fp::from_uint32_t(usqrt((x * x + y * y).as<uint32_t>()));
-}
-
 // struct Camera
 
 void World::Camera::Tick(Cmd const& cmd)
@@ -60,7 +9,6 @@ void World::Camera::Tick(Cmd const& cmd)
 	x += cmd.dcx;
 	y += cmd.dcy;
 	z += cmd.dcz;
-	theta += cmd.dtheta;
 }
 
 // struct World
@@ -68,16 +16,16 @@ void World::Camera::Tick(Cmd const& cmd)
 bool World::Respond(event::KeyState const& keyState)
 {
 	if (keyState.right) {
-		m_incompleteCmd.dcx += coord_fp{1};
+		m_incompleteCmd.dcz += coord_fp{1};
 	}
 	if (keyState.left) {
-		m_incompleteCmd.dcx -= coord_fp{1};
+		m_incompleteCmd.dcz -= coord_fp{1};
 	}
 	if (keyState.up) {
-		m_incompleteCmd.dtheta += Angle::from_uint16_t(0x68);
+		m_incompleteCmd.dcx += coord_fp{1};
 	}
 	if (keyState.down) {
-		m_incompleteCmd.dtheta -= Angle::from_uint16_t(0x68);
+		m_incompleteCmd.dcx -= coord_fp{1};
 	}
 
 	return true;
@@ -258,251 +206,9 @@ bool Occluder::insert(uint8_t index, int32_t L, int32_t R)
 	}
 }
 
-struct Drawseg
-{
-	bsp::Linedef const* linedef;
-
-	// Calculated in project
-	Angle angle1, angle2; // Angles of v1, v2
-	h_fp h1, h2; // Scanline start / end in [0, H - 1]
-
-	// Calculated in calculateYscale
-	Fp<16> invscale1, dinvscale_dh; // Ratio of screen dist. to tex dist.
-	Angle normal_angle; // Normal angle originating at camera
-	coord_fp normal_length; // Length of normal to linedef
-	coord_fp ty_normal; // Normal texture y-intersection
-
-	bool project(World::Camera const& cam);
-	void calculateYScale(World::Camera const& cam);
-	RenderParams calculateXScale(World::Camera const& cam, h_fp h);
-};
-
-bool Drawseg::project(World::Camera const& cam)
-{
-	// Adjust points and angles so that (cx, cy, cz) is at origin and
-	// theta is at zero angle
-	auto v1x = linedef->v1.x - cam.x;
-	auto v1y = linedef->v1.y - cam.y;
-	auto v2x = linedef->v2.x - cam.x;
-	auto v2y = linedef->v2.y - cam.y;
-
-	// Normal angle is stored oriented away from linedef, orient here
-	// away from camera and towards linedef.
-	// After this point, "normal" will refer to this adjusted normal
-	// from camera to linedef
-	normal_angle = linedef->normal_angle - cam.theta + pi;
-
-	printf(
-		"Relative to camera at (%.02f, %.02f) angle 0x%04x, linedef\n"
-		"  vertices are (%.02f, %.02f) -> (%.02f, %.02f) normal angle 0x%04x\n",
-		cam.x.to_float(), cam.y.to_float(), cam.theta.as_uint16_t(),
-		v1x.to_float(), v1y.to_float(), v2x.to_float(), v2y.to_float(),
-		normal_angle.as_uint16_t());
-
-	// If normal is pointing towards from camera, linedef back is showing
-	if ((normal_angle > pi2) && (normal_angle < threepi2)) {
-		printf(
-			"Linedef's normal angle faces camera (back is showing), "
-			"culled\n");
-
-		return false;
-	}
-
-	// Angle from vertices to 0
-	angle1 = cordic_atan2(v1x.shift_to<16>(), v1y.shift_to<16>()) - cam.theta;
-	angle2 = cordic_atan2(v2x.shift_to<16>(), v2y.shift_to<16>()) - cam.theta;
-
-	printf(
-		"Vertex 1 angle: 0x%04x. Vertex 2 angle: 0x%04x\n",
-		angle1.as_uint16_t(), angle2.as_uint16_t());
-
-	// Calculate length of normal from camera to seg
-	// and texture y-intersection point of normal
-	{
-		// Only supporting rendering single-sided linedefs for now
-		dbgassert(linedef->front && !linedef->back);
-		auto sidedef = linedef->front;
-
-		// Angle from v1 to normal
-		auto angle1_normal = angle1 - normal_angle;
-
-		// Distance from camera to v1
-		auto dist1 = point_distance_from_origin(v1x, v1y);
-
-		// cos angle1_normal = normal_length / dist1
-		normal_length = (Fp<8>{::cos(angle1_normal.to_float())} * dist1.shift_to<8>()).shift_to<8>();
-
-		// Find y-intersection of normal with texture
-		auto ty_v1_to_normal = tan_approx_npi4_pi4(angle1_normal) * normal_length;
-		ty_normal = Fp<8>{sidedef->ty1} + ty_v1_to_normal.shift_to<8>();
-
-		printf(
-			"Angle v1->norm 0x%04x, distance cam->v1 %.02f, normal length\n"
-			"  (distance cam->linedef) %.02f, v1 at texture %3d\n"
-			"  normal->texture y-int %.02f\n",
-			angle1.as_uint16_t(), dist1.to_float(), normal_length.to_float(),
-			sidedef->ty1, ty_normal.to_float());
-	}
-
-	// Clip angles to FOV
-	angle1 = cam.clipFov(angle1);
-	angle2 = cam.clipFov(angle2);
-
-	printf(
-		"Clipped to FOV, vertex 1 angle: 0x%04x vertex 2 angle 0x%04x\n",
-		angle1.as_uint16_t(), angle2.as_uint16_t());
-
-	// Find scanline intersection of rays from camera to vertices
-	// angle_to_h is inclusive of bottom scanline, exclude it
-	h1 = angle_to_h(cam.D, angle1);
-	h2 = angle_to_h(cam.D, angle2) - 1;
-
-	if (h1 > h2) {
-		printf(
-			"Scanlines %d - %d have negative span, culled\n",
-			h1.as<int32_t>(), h2.as<int32_t>());
-
-		return false;
-	}
-
-	return true;
-}
-
-void Drawseg::calculateYScale(World::Camera const& cam)
-{
-	// Find skew angles from rays to normal
-	auto skew1 = normal_angle - angle1;
-	auto skew2 = normal_angle - angle2;
-
-	// Find length of rays from camera to vertices
-	// cos skew = normal_length / ray_length
-	auto ray1_length = (normal_length * sec_approx_npi4_pi4(skew1).shift_to<8>()).shift_to<7>();
-	auto ray2_length = (normal_length * sec_approx_npi4_pi4(skew2).shift_to<8>()).shift_to<7>();
-
-	// Find inverse scale factors
-	// .23 leaves 8 whole bits for distance to screen
-	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
-	invscale1 = (ray1_length != 0)
-		? distance_to_screen(cam.D, h1).shift_to<23>()
-			/ ray1_length
-		: Fp<16>::max;
-
-	// Distance to screen is relative to top of scanline
-	// (exclusive of the height of scanline h)
-	// Scale at end of seg must calculate to the bottom of scanline h2
-	// (top of scanline h2 + 1)
-	// .23 leaves 8 bits for distance to screen
-	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
-	auto invscale2 = (ray2_length != 0)
-		? distance_to_screen(cam.D, h2 + 1).shift_to<23>()
-			/ ray2_length
-		: Fp<16>::max;
-
-	// Calculate inverse scale line
-	dinvscale_dh = (invscale2 - invscale1) / Fp<0>{h2 - h1};
-
-	printf(
-		"Scanline 1: %3d had skew angle 0x%04x, ray length %.02f,"
-		"inv. scale factor %.06f\n"
-		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
-		"inv. scale factor %.06f\n",
-		h1.as<int32_t>(), skew1.as_uint16_t(), ray1_length.to_float(),
-			invscale1.to_float(),
-		h2.as<int32_t>(), skew2.as_uint16_t(), ray2_length.to_float(),
-			invscale2.to_float());
-}
-
-RenderParams Drawseg::calculateXScale(World::Camera const& cam, h_fp h)
-{
-	auto z1 = linedef->z1 - cam.z;
-	auto z2 = linedef->z2 - cam.z;
-
-	// Only supporting rendering single-sided linedefs for now
-	dbgassert(linedef->front && !linedef->back);
-	auto sidedef = linedef->front;
-
-	// Calculate texture x-span (inclusive)
-	auto tx1 = Fp<0>{sidedef->tx1};
-	auto tx2 = Fp<0>{sidedef->tx1} + (z2 - z1).floor() - 1;
-
-	// Get inverse scale for this scanline
-	auto invscale = invscale1 + dinvscale_dh * (h - h1);
-
-	// Find screen column for z-span
-	// .24 leaves 7 whole bits for W/2 + z1 * invscale => sc1 <= 2^7 - 1
-	auto sc1 = (Fp<24>{W/2}
-		+ z1 * invscale).ceil();
-	// .23 leaves 8 whole bits for W/2 + z2 * invscale => sc2 <= 2^8 - 1
-	auto sc2 = (Fp<23>{W/2}
-		+ z2 * invscale.shift_to<15>()).floor()
-		- Fp<0>{1};
-
-	// Find dxx and Pa such that
-	// tx1 = dxx + Pa * sc1
-	// tx2 = dxx + Pa * sc2
-	auto dsc = sc2 - sc1;
-	auto Pa = (tx2 - tx1).shift_to<8>() / dsc;
-	auto dxx = (tx1 * sc2 - tx2 * sc1).shift_to<8>() / dsc;
-
-	// Adjust dxx so that rounding down in final affine calculation
-	// is equivalent to rounding here
-	dxx += dx_fp{0.5};
-
-	// Calculate texture y-coordinate
-	// Right triange with base normal_length and height skew_ty
-	// Hyp. is ray through h intersecting texture at ty
-	// Texture y-offset dxy is equal to ty
-	auto skew = normal_angle - h_to_angle(cam.D, h);
-	auto skew_ty = tan_approx_npi4_pi4(skew).shift_to<8>() * normal_length;
-	auto dxy = ty_normal + skew_ty.shift_to<8>();
-
-	// Adjust dxy so that rounding down in final affine calculation
-	// is equivalent to rounding here
-	dxy += dx_fp{0.5};
-
-	// Clip x1, x2 to screen edges
-	sc1 = std::max(Fp<0>{0}, sc1);
-	sc2 = std::min(Fp<0>{W - 1}, sc2);
-
-	// Calculate diminished lighting
-	auto blendFade = (invscale < Fp<16>(1))
-		? Fp<0>(17) - (invscale * Fp<0>(17)).ceil()
-		: Fp<0>(0);
-
-#if 0
-	printf(
-		"Scanline %3d mapped to texture y-coordinate %3d\n",
-		h, int32_t(ty.to_float()));
-#endif
-
-	return RenderParams
-		{ .win0Horz =
-			{ sc2.shift_to<0>().as<uint8_t>()
-			, sc1.shift_to<0>().as<uint8_t>()}
-		, .Pa = Pa.shift_to<8>().as<int16_t>()
-		, .dx =
-			{ dxx.shift_to<8>().as<int32_t>()
-			, dxy.shift_to<8>().as<int32_t>()}
-		, .blendFade = blendFade.shift_to<0>().as<uint16_t>()
-	};
-}
-
-#ifdef SYS_SDL
-static auto minimap = Minimap{400, 400};
-#endif
-
 IWRAM_CODE
 bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 {
-	// Sorted sector storage
-	static bsp::Sector const* _sorted_sectors[Map::sectors.size()];
-	static auto sortedSectors = ArrayPtr<bsp::Sector const*>{_sorted_sectors,
-		Map::sectors.size()};
-
-	// Drawseg storage
-	static Drawseg drawsegs[Sys::screenHeight];
-	static auto next_drawseg_index = size_t{};
-
 	// Occluder storage
 	static auto occluderStorage = Occluder::make_Storage<Sys::screenHeight>();
 	static auto drawsegIndexRanges
@@ -516,105 +222,36 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 	auto const moved_xy = (lastCamera.x != m_camera.x) 
 		|| (lastCamera.y != m_camera.y);
 	auto const moved_z = (lastCamera.z != m_camera.z);
-	auto const rotated = (lastCamera.D != m_camera.D)
-		|| (lastCamera.theta != m_camera.theta);
 
 	// If camera did not change, no re-rendering is required
-	if (!moved_xy && !moved_z && !rotated) {
+	if (!moved_xy && !moved_z) {
 		return false;
 	}
 
 	// Only X/Y-position change can result in new sector ordering
 	if (moved_xy) {
-		bsp::sort_sectors_from(sortedSectors.begin(), Map::nodes,
-			m_camera.x, m_camera.y);
+		// Find new sector
 	}
 
 	// Occlude, project, and y-scale linedefs
 	// Only x-scaling sidedefs is needed if only z-position changed
-	if (moved_xy || rotated) {
+	if (moved_xy) {
 
-		// Reset occlusion state and saved drawseg index
 		occluder.reset();
-		next_drawseg_index = 0;
-
-#ifdef SYS_SDL
-		minimap.renderReset(Map::sectors, Map::nodes, Map::linedefs,
-			m_camera.D, m_camera.x, m_camera.y, m_camera.z, m_camera.theta);
-#endif
-
-		// Draw sectors by order of distance to camera
-		for (auto&& sector : sortedSectors) {
-
-			// Attempt to render each linedef in sector
-			for (auto&& linedefId : sector->linedefIds) {
-				auto const& linedef = Map::linedefs[linedefId];
-
-				// Don't render double-sided linedefs
-				if (linedef.front && linedef.back) {
-					continue;
-				}
-
-				// Create drawseg for linedef
-				auto& drawseg = drawsegs[next_drawseg_index];
-				drawseg.linedef = &linedef;
-
-				// Project linedef onto screen
-				if (!drawseg.project(m_camera)) {
-					continue;
-				}
-
-				// Occlude projected linedef
-				if (!occluder.insert(next_drawseg_index,
-					drawseg.h1.as<int32_t>(), drawseg.h2.as<int32_t>())) {
-					continue;
-				}
-
-				drawseg.calculateYScale(m_camera);
-
-				// Preserve generated drawseg
-				next_drawseg_index++;
-
-				// If all rows on screen have been filled, exit sector draw
-				if (occluder.filled()) { break; }
+		if (occluder.insert(0, 0, 160)) {
+			for (uint32_t h = 0; h < 160; h++) {
+				renderParams[h] = RenderParams
+					{ .win0Horz = { .right = (uint16_t)h, .left = 0 }
+					, .Pa = 1 << 8
+					, .dx = {0, (uint16_t)h << 8}
+					, .blendFade = 5
+				};
 			}
-
-			// If all rows on screen have been filled, exit map draw
-			if (occluder.filled()) { break; }
 		}
-	}
-
-
-
-	// X-scale sidedefs to calculate new affine parameters
-	for (size_t h1 = 0; h1 < Sys::screenHeight; /* updated in loop */) {
-		auto& drawseg = drawsegs[drawsegIndexRanges[h1].idx];
-		auto next_h1 = drawsegIndexRanges[h1].next;
-
-		for (uint32_t h = h1; h < next_h1; h++) {
-			renderParams[h] = drawseg.calculateXScale(m_camera, h);
-		}
-
-#ifdef SYS_SDL
-		minimap.highlight(*drawseg.linedef);
-#endif
-		h1 = next_h1;
 	}
 
 	// Update last camera state
 	lastCamera = m_camera;
-
-#ifdef SYS_SDL
-	// Copy minimap to screen
-	for (int x = 0; x < 400; x++) {
-		for (int y = 0; y < 400; y++) {
-			auto const& pix = minimap.at(x, y);
-			sys.DrawPx(sys.screenWidth + x, 400 - y,
-			pix[2] / 8, pix[1] / 8, pix[0] / 8);
-		}
-	}
-#endif
-
 
 	return true;
 }

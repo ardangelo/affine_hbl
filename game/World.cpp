@@ -13,7 +13,6 @@ World::Camera::Camera()
 	, x{coord_fp::max}
 	, y{coord_fp::max}
 	, z{coord_fp::max}
-	, theta{}
 	, fovTop{}
 	, fovBottom{}
 {}
@@ -87,6 +86,5 @@ World::World()
 	m_camera.x = 0;
 	m_camera.y = 0;
 	m_camera.z = 0;
-	m_camera.theta = Angle::from_uint16_t(0x750);
 	m_camera.setFov(120);
 }
