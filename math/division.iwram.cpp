@@ -1,4 +1,5 @@
-#include "math.hpp"
+#include <cstdint>
+#include <cstddef>
 
 template <size_t result_bits>
 uint32_t _udiv(uint32_t a, uint32_t b)

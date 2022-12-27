@@ -125,5 +125,31 @@ int main(int argc, char** argv)
 	}
 	fprintf(stderr, "OK, passed all tests\n");
 
+	fprintf(stderr, "- tangent\n");
+	auto tanLut = TanLut{};
+	for (uint32_t i = 0; i < 0x10000; i += 0x100) {
+		auto a = Angle::from_uint16_t(i);
+
+		auto result = fp_tan(tanLut.begin(), a);
+		auto calculated = Fp<16>{tan(bam_to_float(a.as_uint16_t()))};
+		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
+
+		auto sign_mismatch =
+			((calculated > Fp<16>::max) && (result != Fp<16>::max))
+		 || ((calculated < Fp<16>::min) && (result != Fp<16>::min));
+
+		auto large_error =
+			(calculated <= Fp<16>::max)
+		 && (calculated >= Fp<16>::min)
+		 && (error > 1);
+
+		if (sign_mismatch || large_error) {
+			fprintf(stderr, "FAILED tangent 0x%x: lut %d calc %d max %d\n",
+				i, result.as<int32_t>(), calculated.as<int32_t>());
+			exit(-1);
+		}
+	}
+	fprintf(stderr, "OK, passed all tests\n");
+
 	return 0;
 }

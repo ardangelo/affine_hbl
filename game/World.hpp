@@ -8,12 +8,6 @@
 static constexpr auto H = int32_t{Sys::screenHeight};
 static constexpr auto W = int32_t{Sys::screenWidth};
 
-namespace iwram
-{
-	extern uint16_t const* sin_cos_values;
-
-} // namespace iwram
-
 class World
 {
 public: // types
@@ -46,10 +40,6 @@ public: // types
 	};
 
 private: // members
-
-	// Lookup table values
-	uint16_t const* m_sinCosValues;
-
 	Mode m_mode;
 
 	// Built up over the course of Respond calls and applied during Tick

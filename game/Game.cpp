@@ -108,7 +108,7 @@ void Game::Simulate()
 	auto current_tic = m_ticTimer.GetTime();
 
 	if (m_last_tic_simulated < current_tic) {
-		dbgprintf(stderr, "Simulating %u tics\n",
+		dbgprintf("Simulating %u tics\n",
 			current_tic - m_last_tic_simulated);
 	}
 

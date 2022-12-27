@@ -22,8 +22,8 @@ void World::Camera::setFov(D_fp D_)
 {
 	// Calculate FOV from D and H
 	D = D_;
-	fovTop = float_atan2((H / 2), D.shift_to<8>());
-	fovBottom = float_atan2(-(H / 2), D.shift_to<8>());
+	fovTop = cordic_atan2(D.shift_to<16>(), Fp<16>{H / 2});
+	fovBottom = cordic_atan2(D.shift_to<16>(), Fp<16>{-H / 2});
 }
 
 Angle World::Camera::clipFov(Angle a) const
@@ -32,9 +32,7 @@ Angle World::Camera::clipFov(Angle a) const
 }
 
 World::World()
-	: m_sinCosValues{iwram::sin_cos_values}
-
-	, m_mode{Mode::InGame}
+	: m_mode{Mode::InGame}
 	, m_incompleteCmd{}
 	, m_camera{}
 {

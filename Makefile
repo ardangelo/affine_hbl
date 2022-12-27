@@ -55,7 +55,7 @@ SDL_LDFLAGS  = $(shell $(PACKAGES)/bin/sdl2-config --libs) -fsanitize=address
 # Math primitives
 
 MATH_HEADERS = math/math.hpp math/Fp.hpp math/Angle.hpp math/trig.hpp
-MATH_OBJS = math/division.iwram.@.o math/trig.iwram.@.o
+MATH_OBJS = math/division.iwram.@.o
 
 # Game sources
 
@@ -84,11 +84,15 @@ GAME_OBJS = \
 	game/BSP.iwram.@.o
 ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS)
 
-GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) system/console.gba.o
+GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) system/console.gba.o \
+	math/trig.asm.gba.o
 SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o \
 	game/Minimap.sdl.o
 
 # GBA targets
+
+%.asm.gba.o : %.gba.s
+	$(GBA_CC) $(GBA_IARCH) -c $< -o $@
 
 %.iwram.gba.o : %.iwram.cpp $(GBA_HEADERS)
 	$(GBA_CC) $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
@@ -104,12 +108,6 @@ $(ROMNAME).elf : $(GBA_OBJS)
 $(ROMNAME).gba : $(ROMNAME).elf
 	arm-none-eabi-objcopy -v -O binary $(ROMNAME).elf $(ROMNAME).gba
 	gbafix $(ROMNAME).gba -t$(ROMNAME)
-
-console-test.gba : console-test.cpp console.gba.o
-	$(GBA_CC) $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c console-test.cpp -o console-test.o
-	$(GBA_CC) console-test.o console.gba.o $(LDFLAGS) $(GBA_LDFLAGS) -o console-test.elf
-	arm-none-eabi-objcopy -v -O binary console-test.elf console-test.gba
-	gbafix console-test.gba -tconsole-test
 
 # SDL targets
 

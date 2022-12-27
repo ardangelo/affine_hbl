@@ -1,41 +1,51 @@
 #pragma once
 
-constexpr static auto bam_to_float(uint16_t a)
+#include "Fp.hpp"
+
+#if defined(SYS_GBA)
+
+extern "C" {
+
+int32_t _tan_approx_npi4_pi4(uint32_t x);
+int32_t _sec_approx_npi4_pi4(uint32_t x);
+uint32_t _cordic_atan2(int32_t x, int32_t y);
+
+} // extern "C"
+
+#else
+
+static inline int32_t _tan_approx_npi4_pi4(uint32_t x)
 {
-	return (float(a) / 0x10000) * 2 * M_PI;
+	return int32_t(round(::tan(float(x) / 0x80000 * M_PI)));
 }
 
-#ifdef ENABLE_FLOAT
-static inline Angle float_atan2(coord_fp y, coord_fp x)
+static inline int32_t _sec_approx_npi4_pi4(uint32_t x)
 {
-	if (x == 0) { return (y > 0) ? pi2 : threepi2; }
-	return Angle::from_float(float(atan2(y.to_float(), x.to_float())));
+	return int32_t(round((1 << 16) / ::cos(float(x))));
 }
+
+static inline uint32_t _cordic_atan2(int32_t x, int32_t y)
+{
+	auto rads = ::atan2(float(y) / (1 << 16), float(x) / (1 << 16));
+	return uint32_t(round(rads / (2 * M_PI) * 0x10000));
+}
+
 #endif
 
-Angle fast_atan2(coord_fp y, coord_fp x);
-
-static constexpr auto TrigLowerBits = 8;
-static constexpr auto TrigLowerMask = (1 << TrigLowerBits) - 1;
-static constexpr auto Uint16Max = std::numeric_limits<uint16_t>::max();
-
-// Input is BAM shifted right by TrigLowerBits
-// Output 0.16 fixed point
-struct GenCosSin {
-static constexpr uint32_t run(uint16_t a) {
-	auto radf = (float(a << TrigLowerBits) + 0.5) / (1 << 16) * 2 * M_PI;
-
-	auto cos_radf = round(cos(radf) * (1 << 16));
-	auto cos_rad = (cos_radf > Uint16Max) ? Uint16Max : uint16_t(cos_radf);
-
-	auto sin_radf = round(sin(radf) * (1 << 16));
-	auto sin_rad = (sin_radf > Uint16Max) ? Uint16Max : uint16_t(sin_radf);
-
-	return (uint32_t(cos_rad) << 16) | uint32_t(sin_rad);
+static inline Fp<16> tan_approx_npi4_pi4(Angle a)
+{
+	return Fp<16>::from_int32_t(_tan_approx_npi4_pi4(a.as_uint16_t()) >> 2);
 }
-};
-using CosSinLut = LUT<GenCosSin, (0x1fff >> TrigLowerBits)>;
 
-Fp<16> fp_sin(uint32_t const* cos_sin_values, Angle a);
-Fp<16> fp_cos(uint32_t const* cos_sin_values, Angle a);
-Fp<16> fp_tan(uint32_t const* tan_values, Angle a);
+static inline Fp<16> sec_approx_npi4_pi4(Angle a)
+{
+	return Fp<16>::from_int32_t(_sec_approx_npi4_pi4(a.as_uint16_t()) >> 2);
+}
+
+static inline Angle cordic_atan2(Fp<16> x, Fp<16> y)
+{
+	auto xfp = x.as<int32_t>();
+	auto yfp = y.as<int32_t>();
+
+	return Angle::from_uint16_t(_cordic_atan2(xfp, yfp));
+}
