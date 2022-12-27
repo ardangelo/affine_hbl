@@ -41,7 +41,8 @@ GBA_ASFLAGS  = -mthumb-interwork
 GBA_CXXFLAGS = $(TONC_CFLAGS) -mcpu=arm7tdmi -mtune=arm7tdmi \
 	-DSYS_GBA -DENABLE_FLOAT \
 	-fno-exceptions -fno-non-call-exceptions -fno-rtti -fno-threadsafe-statics
-GBA_LDFLAGS	 = $(TONC_LIBS) $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map
+GBA_LDFLAGS	 = $(TONC_LIBS) $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map \
+	-fno-builtin -ffreestanding
 
 # SDL flags
 
@@ -62,28 +63,25 @@ MATH_OBJS = math/division.iwram.@.o
 SYS_HEADERS  = register.hpp vram.hpp event.hpp $(MATH_HEADERS)
 GAME_HEADERS = \
 	game/resources.hpp \
-	game/ExampleMap.hpp \
 	game/Game.hpp \
 	game/World.hpp \
 	game/Menu.hpp
 ALL_HEADERS = $(SYS_HEADERS) $(GAME_HEADERS)
 
 GBA_HEADERS = $(ALL_HEADERS) system/GBA.hpp
-SDL_HEADERS = $(ALL_HEADERS) \
-	system/SDL.hpp system/SDL.hpp
+SDL_HEADERS = $(ALL_HEADERS) system/SDL.hpp
 
 # Game objects
 
-SYS_OBJS = 	$(MATH_OBJS)
+SYS_OBJS = $(MATH_OBJS)
 GAME_OBJS = \
 	main.@.o \
 	game/Game.@.o game/Game.iwram.@.o \
 	game/World.@.o game/World.iwram.@.o \
 	game/Menu.@.o
-ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS)
+ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS) $(MATH_OBJS)
 
-GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) system/console.gba.o \
-	math/trig.asm.gba.o
+GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) math/trig.asm.gba.o
 SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o
 
 # GBA targets

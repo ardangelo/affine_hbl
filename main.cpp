@@ -3,6 +3,8 @@
 Sys sys{};
 IWRAM_DATA Game game{};
 
+extern "C" {
+
 int
 #ifdef _WIN32
 WinMain
@@ -21,3 +23,5 @@ main
 
 	return 0;
 }
+
+} // extern "C"
