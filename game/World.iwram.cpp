@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "system/System.hpp"
 
 #include "World.hpp"
@@ -206,6 +208,24 @@ bool Occluder::insert(uint8_t index, int32_t L, int32_t R)
 	}
 }
 
+struct Room
+{
+	Fp<0> x, y, z;
+	Fp<0> dx, dy, dz;
+	Fp<0> ntx, stx, etx, wtx, btx, ttx;
+	Fp<0> nty, sty, ety, wty, bty, tty;
+	Room const* next;
+	Room const* prev;
+};
+
+static constexpr auto room = Room
+	{ .x = 0, .y = 0, .z = -120
+	, .dx = 300, .dy = 160, .dz = 240
+	, .ntx = 0, .stx = 0, .etx = 0, .wtx = 0, .btx = 0, .ttx = 0
+	, .nty = 0, .sty = 0, .ety = 0, .wty = 0, .bty = 0, .tty = 0
+	, .next = nullptr, .prev = nullptr
+};
+
 IWRAM_CODE
 bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 {
@@ -229,25 +249,112 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 	}
 
 	// Only X/Y-position change can result in new sector ordering
+	auto sector = (Room const*)nullptr;
 	if (moved_xy) {
 		// Find new sector
+		sector = &room;
 	}
 
 	// Occlude, project, and y-scale linedefs
 	// Only x-scaling sidedefs is needed if only z-position changed
 	if (moved_xy) {
 
+		for (uint32_t h = 0; h < 160; h++) {
+			renderParams[h] = RenderParams
+				{ .win0Horz = { .right = 0, .left = 0 }
+				, .Pa = 1 << 8
+				, .dx = {0, (uint16_t)h << 8}
+				, .blendFade = 0
+			};
+		}
+
+		// Render north
+		auto vx = sector->x.shift_to<8>() - m_camera.x + sector->dx.shift_to<8>();
+		auto vy2 = sector->y.shift_to<8>() - m_camera.y;
+		auto vy1 = vy2 + sector->dy.shift_to<8>();
+		auto vz1 = sector->z.shift_to<8>() - m_camera.z;
+		auto vz2 = vz1 + sector->dz.shift_to<8>();
+
+		dbgprintf("vx %d vy1 %d vy2 %d\n",
+			vx.as<int32_t>(), vy1.as<int32_t>(), vy2.as<int32_t>());
+
+		auto al1 = cordic_atan2(vx.shift_to<16>(), vy1.shift_to<16>());
+		auto al2 = cordic_atan2(vx.shift_to<16>(), vy2.shift_to<16>());
+
+		al1 = m_camera.clipFov(al1);
+		al2 = m_camera.clipFov(al2);
+
+		auto tan_al1 = tan_approx_npi4_pi4(al1);
+		auto tan_al2 = tan_approx_npi4_pi4(al2);
+
+		auto sy1 = (tan_al1 * m_camera.D).shift_to<8>();
+		auto sy2 = (tan_al2 * m_camera.D).shift_to<8>();
+
+		auto h1 = (Fp<8>{80} - sy1).round().as<int32_t>();
+		auto h2 = (Fp<8>{80} - sy2).round().as<int32_t>();
+
+		auto ry1 = (tan_al1 * vx).shift_to<8>();
+		auto ry2 = (tan_al2 * vx).shift_to<8>();
+
+		auto tyn = sector->nty.shift_to<8>() + vy1;
+		auto ty1 = tyn + ry1;
+		auto ty2 = tyn + ry2;
+
+		auto dty = (ty2 - ty1).shift_to<8>().as<int32_t>();
+		auto dh = Fp<0>{h2 - h1}.as<int32_t>();
+		auto dty_dh = Fp<8>::from_int32_t(sdiv(dty, dh));
+
+		dbgprintf("al1 0x%x al2 0x%x h1 %d h2 %d ty1 %d ty2 %d\n",
+			al1.as_uint16_t(), al2.as_uint16_t(),
+			ty1.shift_to<0>().as<int32_t>(), ty2.shift_to<0>().as<int32_t>(), 
+			h1, h2);
+
+		auto lam = vx.shift_to<8>() / m_camera.D.shift_to<0>();
+		auto inv_lam = Fp<16>{1} / lam;
+
+		auto sx1 = (inv_lam * vz1).shift_to<8>();
+		auto sx2 = (inv_lam * vz2).shift_to<8>();
+
+		auto to_column = [](Fp<8> const& sx) {
+			auto column = (Fp<8>{120} + sx).round().as<int32_t>();
+			column = std::clamp(column, int32_t{0}, int32_t{240});
+			return column;
+		};
+
+		auto c1 = to_column(sx1);
+		auto c2 = to_column(sx2);
+
+		auto dxx = sector->ntx.shift_to<8>() - lam * (sx1.shift_to<0>() + Fp<0>{120});
+
+		dbgprintf("sx1 %d sx2 %d c1 %d c2 %d\n",
+			sx1.shift_to<0>().as<int32_t>(), sx2.shift_to<0>().as<int32_t>(),
+			c1, c2);
+
+		for (auto h = h1; h < h2; h++) {
+
+			auto ty = (Fp<0>{h - h1} * dty_dh + ty1).shift_to<8>();
+
+			renderParams[h] = RenderParams
+				{ .win0Horz = { .right = (uint16_t)c2, .left = (uint16_t)c1 }
+				, .Pa = lam.as<int16_t>()
+				, .dx = {dxx.as<int16_t>(), ty.as<int16_t>()}
+				, .blendFade = 0
+			};
+		}
+
+#if 0
 		occluder.reset();
 		if (occluder.insert(0, 0, 160)) {
 			for (uint32_t h = 0; h < 160; h++) {
 				renderParams[h] = RenderParams
-					{ .win0Horz = { .right = (uint16_t)h, .left = 0 }
+					{ .win0Horz = { .right = 60, .left = 0 }
 					, .Pa = 1 << 8
 					, .dx = {0, (uint16_t)h << 8}
 					, .blendFade = 5
 				};
 			}
 		}
+#endif
 	}
 
 	// Update last camera state

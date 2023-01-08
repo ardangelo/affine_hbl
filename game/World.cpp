@@ -84,7 +84,7 @@ World::World()
 
 	// Set up camera for map
 	m_camera.x = 0;
-	m_camera.y = 0;
+	m_camera.y = 80;
 	m_camera.z = 0;
 	m_camera.setFov(120);
 }

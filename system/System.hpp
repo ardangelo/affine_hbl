@@ -11,7 +11,7 @@ using Sys = GBA;
 
 #define IWRAM_CODE __attribute__((section(".iwram"), long_call))
 #define IWRAM_DATA __attribute__((section(".iwram")))
-#define dbgprintf(...)
+#define dbgprintf nocash_printf
 #define dbgassert nocash_break
 
 #elif defined(SYS_SDL)
