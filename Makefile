@@ -79,11 +79,12 @@ GAME_OBJS = \
 	game/Game.@.o game/Game.iwram.@.o \
 	game/World.@.o game/World.iwram.@.o \
 	game/Menu.@.o
-ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS) $(MATH_OBJS)
+ALL_OBJS = $(SYS_OBJS) $(GAME_OBJS)
 
 GBA_OBJS = $(patsubst %.@.o,%.gba.o,$(ALL_OBJS)) math/trig.asm.gba.o \
 	system/console.gba.o
-SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o
+SDL_OBJS = $(patsubst %.@.o,%.sdl.o,$(ALL_OBJS)) system/SDL.sdl.o \
+	math/trig.sdl.o
 
 # GBA targets
 

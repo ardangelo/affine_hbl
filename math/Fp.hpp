@@ -4,6 +4,11 @@
 #include <type_traits>
 #include <limits>
 
+namespace _fp
+{
+	struct Raw{};
+}
+
 // Fixed-point with N fractional bits
 template <typename T, size_t N_>
 struct _Fp
@@ -17,7 +22,7 @@ struct _Fp
 	}
 #endif
 
-	constexpr explicit _Fp(Raw, T x_) : x{x_} {}
+	constexpr explicit _Fp(_fp::Raw, T x_) : x{x_} {}
 
 	template <typename From,
 		typename = typename
@@ -25,17 +30,17 @@ struct _Fp
 	constexpr _Fp(From x_) : x{T(x_ * (1 << N) + 0.5)} {}
 
 public: // interface
-	static constexpr auto max = _Fp{Raw{}, std::numeric_limits<T>::max()};
-	static constexpr auto min = _Fp{Raw{}, std::numeric_limits<T>::min()};
+	static constexpr auto max = _Fp{_fp::Raw{}, std::numeric_limits<T>::max()};
+	static constexpr auto min = _Fp{_fp::Raw{}, std::numeric_limits<T>::min()};
 
 	constexpr _Fp() : x{0x0} {}
 
 	static constexpr _Fp from_int32_t(int32_t x) {
-		return _Fp{Raw{}, x};
+		return _Fp{_fp::Raw{}, x};
 	}
 
 	static constexpr _Fp from_uint32_t(uint32_t x) {
-		return _Fp{Raw{}, x};
+		return _Fp{_fp::Raw{}, x};
 	}
 
 	template <typename To>
@@ -45,23 +50,23 @@ public: // interface
 
 	template <size_t M>
 	constexpr auto shift_to() const {
-		if constexpr (N == M) { return _Fp{Raw{}, x}; }
+		if constexpr (N == M) { return _Fp{_fp::Raw{}, x}; }
 
-		return _Fp<T, M>{Raw{}, (N <= M)
+		return _Fp<T, M>{_fp::Raw{}, (N <= M)
 			? (x << (M - N))
 			: (x >> (N - M))
 		};
 	}
 
-	constexpr auto floor() const { return _Fp<T, 0>{Raw{}, x >> N}; }
+	constexpr auto floor() const { return _Fp<T, 0>{_fp::Raw{}, x >> N}; }
 	constexpr auto ceil() const {
-		return _Fp<T, 0>{Raw{}, (x + (1 << N) - 1) >> N};
+		return _Fp<T, 0>{_fp::Raw{}, (x + (1 << N) - 1) >> N};
 	}
 	constexpr auto round() const {
-		return _Fp<T, 0>{Raw{}, (x + (1 << (N - 1))) >> N};
+		return _Fp<T, 0>{_fp::Raw{}, (x + (1 << (N - 1))) >> N};
 	}
 	constexpr auto abs() const {
-		return _Fp<uint32_t, N>{Raw{}, (x > 0)
+		return _Fp<uint32_t, N>{_fp::Raw{}, (x > 0)
 			? uint32_t(x)
 			: uint32_t(-x)};
 	}
@@ -84,26 +89,26 @@ public: // interface
 	constexpr auto operator!= (_Fp rhs) const { return x != rhs.x; }
 
 	constexpr auto operator- () const {
-		return _Fp{Raw{}, -x};
+		return _Fp{_fp::Raw{}, -x};
 	}
 
 	constexpr auto operator+ (_Fp rhs) const {
-		return _Fp{Raw{}, x + rhs.x};
+		return _Fp{_fp::Raw{}, x + rhs.x};
 	}
 	constexpr auto operator- (_Fp rhs) const {
-		return _Fp{Raw{}, x - rhs.x};
+		return _Fp{_fp::Raw{}, x - rhs.x};
 	}
 
 	template <size_t M>
 	constexpr auto operator* (_Fp<T, M> rhs) const {
 		static_assert(N + M <= 32, "Multiply overflow");
-		return _Fp<T, N + M>{Raw{}, x * rhs.x};
+		return _Fp<T, N + M>{_fp::Raw{}, x * rhs.x};
 	}
 
 	template <size_t M>
 	constexpr auto operator/ (_Fp<T, M> rhs) const {
 		static_assert(N >= M, "Division underflow");
-		return _Fp<T, N - M>{Raw{}, (rhs.x)
+		return _Fp<T, N - M>{_fp::Raw{}, (rhs.x)
 			? sdiv(x, rhs.x)
 			: (std::numeric_limits<T>::max())
 		};

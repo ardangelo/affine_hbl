@@ -257,16 +257,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 
 	// Occlude, project, and y-scale linedefs
 	// Only x-scaling sidedefs is needed if only z-position changed
-	if (moved_xy) {
-
-		for (uint32_t h = 0; h < 160; h++) {
-			renderParams[h] = RenderParams
-				{ .win0Horz = { .right = 0, .left = 0 }
-				, .Pa = 1 << 8
-				, .dx = {0, (uint16_t)h << 8}
-				, .blendFade = 0
-			};
-		}
+	if (sector && moved_xy) {
 
 		// Render north
 		auto vx = sector->x.shift_to<8>() - m_camera.x + sector->dx.shift_to<8>();
@@ -304,10 +295,11 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 		auto dh = Fp<0>{h2 - h1}.as<int32_t>();
 		auto dty_dh = Fp<8>::from_int32_t(sdiv(dty, dh));
 
-		dbgprintf("al1 0x%x al2 0x%x h1 %d h2 %d ty1 %d ty2 %d\n",
+		dbgprintf("al1 0x%x al2 0x%x sy1 %d sy2 %d h1 %d h2 %d ty1 %d ty2 %d\n",
 			al1.as_uint16_t(), al2.as_uint16_t(),
-			ty1.shift_to<0>().as<int32_t>(), ty2.shift_to<0>().as<int32_t>(), 
-			h1, h2);
+			sy1.shift_to<0>().as<int32_t>(), sy2.shift_to<0>().as<int32_t>(),
+			h1, h2,
+			ty1.shift_to<0>().as<int32_t>(), ty2.shift_to<0>().as<int32_t>());
 
 		auto lam = vx.shift_to<8>() / m_camera.D.shift_to<0>();
 		auto inv_lam = Fp<16>{1} / lam;
@@ -337,7 +329,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 			renderParams[h] = RenderParams
 				{ .win0Horz = { .right = (uint16_t)c2, .left = (uint16_t)c1 }
 				, .Pa = lam.as<int16_t>()
-				, .dx = {dxx.as<int16_t>(), ty.as<int16_t>()}
+				, .dx = {dxx.as<int32_t>(), ty.as<int32_t>()}
 				, .blendFade = 0
 			};
 		}

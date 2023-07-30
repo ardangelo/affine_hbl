@@ -392,22 +392,35 @@ void SDL::runRender()
 				return std::make_tuple(bg_controls, next_bg_control);
 			}();
 
-			auto const drawColor = [this, colPx, rowPx](uint16_t color) {
-				auto const r = (color >>  0) & 0x1f;
-				auto const g = (color >>  5) & 0x1f;
-				auto const b = (color >> 10) & 0x1f;
+			auto const blendAndDrawColor = [this, colPx, rowPx](uint16_t color) {
+				auto const blendBlack = [this](uint16_t x) {
+					return x * ((1 << 4) - blendFade.Get()) / (1 << 4);
+				};
+
+				// Extract RGB
+				auto r = (color >>  0) & 0x1f;
+				auto g = (color >>  5) & 0x1f;
+				auto b = (color >> 10) & 0x1f;
+
+				// Only support blend to black right now
+				if (blendControl->mode == vram::blend_control::Mode::Black) {
+					r = blendBlack(r);
+					g = blendBlack(g);
+					b = blendBlack(b);
+				}
 
 				sdlImpl->DrawPx(colPx, rowPx, r, g, b);
 			};
 
 			// Draw default background color
-			drawColor(0);
+			sdlImpl->DrawPx(colPx, rowPx, 0, 0, 0);
 
 			// Render each BG in reverse priority order
 			for (size_t i = 0; i < bg_controls_end; i++) {
 				auto const& bgControl = bg_controls[bg_controls_end - (i + 1)];
 				if (auto const colorIdx = getBgColorIdx(bgControl, colPx, rowPx)) {
-					drawColor(palBank[colorIdx]);
+
+					blendAndDrawColor(palBank[colorIdx]);
 				}
 			}
 		}

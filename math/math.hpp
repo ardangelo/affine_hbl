@@ -5,10 +5,6 @@
 
 #include <array>
 
-namespace {
-struct Raw{};
-}
-
 template <typename Func, size_t Max>
 struct LUT
 {

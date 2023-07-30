@@ -11,6 +11,9 @@ static constexpr auto M_PI = ::acos(-1);
 
 struct Angle
 {
+private: // types
+	struct Raw{};
+
 private: // members
 	uint16_t a;
 
