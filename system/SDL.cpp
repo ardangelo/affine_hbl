@@ -267,6 +267,16 @@ SDL::TimerControl& SDL::TimerControl::operator= (vram::timer_control const& cont
 
 void SDL::VBlankIntrWait()
 {
+	vcount = 0;
+
+	for (int rowPx = 0; rowPx < screenWidth; rowPx++) {
+		runRenderLine(rowPx);
+		runHblank();
+
+		// Vcount contains the last scanline that was drawn
+		vcount = vcount.Get() + 1;
+	}
+
 	runVblank();
 
 	sdlImpl->WaitNextFrame();
@@ -277,7 +287,7 @@ void SDL::PumpEvents(event::Queue& queue)
 	sdlImpl->PumpEvents(queue);
 }
 
-void SDL::runRender()
+void SDL::runRenderLine(int rowPx)
 {
 	auto const getBgColorIdx = [&](vram::bg_control const& bgControl, int colPxScreen, int rowPxScreen) {
 
@@ -349,86 +359,79 @@ void SDL::runRender()
 		return colorIdx;
 	};
 
-	for (int rowPx = 0; rowPx < screenHeight; rowPx++) {
+	for (int colPx = 0; colPx < screenWidth; colPx++) {
 
-		for (int colPx = 0; colPx < screenWidth; colPx++) {
+		auto const win_enabled = dispControl->win0Enabled || dispControl->win1Enabled;
+		auto const render_in_win0 = dispControl->win0Enabled
+			&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
+			&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
+		auto const render_in_win1 = dispControl->win1Enabled
+			&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
+			&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
+		auto const render_in_win = render_in_win0 || render_in_win1;
 
-			auto const win_enabled = dispControl->win0Enabled || dispControl->win1Enabled;
-			auto const render_in_win0 = dispControl->win0Enabled
-				&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
-				&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
-			auto const render_in_win1 = dispControl->win1Enabled
-				&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
-				&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
-			auto const render_in_win = render_in_win0 || render_in_win1;
+		// Select BG control sources based on enable / window / priority
+		auto const [bg_controls, bg_controls_end] = [this,
+			win_enabled, render_in_win]() {
 
-			// Select BG control sources based on enable / window / priority
-			auto const [bg_controls, bg_controls_end] = [this,
-				win_enabled, render_in_win]() {
+			// Build background priority list
+			auto bg_controls = std::array<vram::bg_control, 4>{};
+			size_t next_bg_control = 0;
+			for (uint16_t priority = 0; priority < 4; priority++) {
 
-				// Build background priority list
-				auto bg_controls = std::array<vram::bg_control, 4>{};
-				size_t next_bg_control = 0;
-				for (uint16_t priority = 0; priority < 4; priority++) {
-
-					// Background 2
-					auto const bg2_in_win
-						= (render_in_win && (winIn->win0_bg2 || winIn->win1_bg2))
-						|| (!render_in_win && winOutObj->out_bg2);
-					if (dispControl->bg2Enabled
-					 && (!win_enabled || (win_enabled && bg2_in_win))
-					 && (bg2Control->priority == priority)) {
-						bg_controls[next_bg_control++] = bg2Control.Get();
-					}
-
-					if (dispControl->bg0Enabled || dispControl->bg1Enabled
-					 || dispControl->bg3Enabled || dispControl->objEnabled
-					 || dispControl->mode != vram::disp_control::VideoMode::Aff2) {
-					 	// Not implemented
-						assert(false);
-					}
+				// Background 2
+				auto const bg2_in_win
+					= (render_in_win && (winIn->win0_bg2 || winIn->win1_bg2))
+					|| (!render_in_win && winOutObj->out_bg2);
+				if (dispControl->bg2Enabled
+				 && (!win_enabled || (win_enabled && bg2_in_win))
+				 && (bg2Control->priority == priority)) {
+					bg_controls[next_bg_control++] = bg2Control.Get();
 				}
 
-				return std::make_tuple(bg_controls, next_bg_control);
-			}();
-
-			auto const blendAndDrawColor = [this, colPx, rowPx](uint16_t color) {
-				auto const blendBlack = [this](uint16_t x) {
-					return x * ((1 << 4) - blendFade.Get()) / (1 << 4);
-				};
-
-				// Extract RGB
-				auto r = (color >>  0) & 0x1f;
-				auto g = (color >>  5) & 0x1f;
-				auto b = (color >> 10) & 0x1f;
-
-				// Only support blend to black right now
-				if (blendControl->mode == vram::blend_control::Mode::Black) {
-					r = blendBlack(r);
-					g = blendBlack(g);
-					b = blendBlack(b);
-				}
-
-				sdlImpl->DrawPx(colPx, rowPx, r, g, b);
-			};
-
-			// Draw default background color
-			sdlImpl->DrawPx(colPx, rowPx, 0, 0, 0);
-
-			// Render each BG in reverse priority order
-			for (size_t i = 0; i < bg_controls_end; i++) {
-				auto const& bgControl = bg_controls[bg_controls_end - (i + 1)];
-				if (auto const colorIdx = getBgColorIdx(bgControl, colPx, rowPx)) {
-
-					blendAndDrawColor(palBank[colorIdx]);
+				if (dispControl->bg0Enabled || dispControl->bg1Enabled
+				 || dispControl->bg3Enabled || dispControl->objEnabled
+				 || dispControl->mode != vram::disp_control::VideoMode::Aff2) {
+				 	// Not implemented
+					assert(false);
 				}
 			}
+
+			return std::make_tuple(bg_controls, next_bg_control);
+		}();
+
+		auto const blendAndDrawColor = [this, colPx, rowPx](uint16_t color) {
+			auto const blendBlack = [this](uint16_t x) {
+				return x * ((1 << 4) - blendFade.Get()) / (1 << 4);
+			};
+
+			// Extract RGB
+			auto r = (color >>  0) & 0x1f;
+			auto g = (color >>  5) & 0x1f;
+			auto b = (color >> 10) & 0x1f;
+
+			// Only support blend to black right now
+			if (blendControl->mode == vram::blend_control::Mode::Black) {
+				r = blendBlack(r);
+				g = blendBlack(g);
+				b = blendBlack(b);
+			}
+
+			sdlImpl->DrawPx(colPx, rowPx, r, g, b);
+		};
+
+		// Draw default background color
+		sdlImpl->DrawPx(colPx, rowPx, 0, 0, 0);
+
+		// Render each BG in reverse priority order
+		for (size_t i = 0; i < bg_controls_end; i++) {
+			auto const& bgControl = bg_controls[bg_controls_end - (i + 1)];
+			if (auto const colorIdx = getBgColorIdx(bgControl, colPx, rowPx)) {
+
+				blendAndDrawColor(palBank[colorIdx]);
+			}
 		}
-
-		runHblank();
 	}
-
-	sdlImpl->UpdateDisplay();
 }
 
 void SDL::runHblank()
@@ -457,8 +460,6 @@ void SDL::runHblank()
 		}
 	}
 
-	vcount = vcount.Get() + 1;
-
 	inHblank = false;
 }
 
@@ -473,9 +474,7 @@ void SDL::runVblank()
 		}
 	}
 
-	vcount = 0;
-
-	runRender();
+	sdlImpl->UpdateDisplay();
 }
 
 SDL::SDL()

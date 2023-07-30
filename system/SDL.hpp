@@ -233,8 +233,8 @@ private: // helpers
 	// Called by PC::VBlankIntrWait implementation
 	void runVblank();
 
-	// Called after Vblank interrupts in runVblank
-	void runRender();
+	// Render a single line
+	void runRenderLine(int rowPx);
 
 	// Called after each line rendered in runRender
 	void runHblank();

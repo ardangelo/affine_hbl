@@ -8,6 +8,7 @@
 
 void World::Camera::Tick(Cmd const& cmd)
 {
+	return;
 	x += cmd.dcx;
 	y += cmd.dcy;
 	z += cmd.dcz;
@@ -281,25 +282,27 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 		auto sy1 = (tan_al1 * m_camera.D).shift_to<8>();
 		auto sy2 = (tan_al2 * m_camera.D).shift_to<8>();
 
-		auto h1 = (Fp<8>{80} - sy1).round().as<int32_t>();
-		auto h2 = (Fp<8>{80} - sy2).round().as<int32_t>();
+		auto h1 = (Fp<8>{80} - sy1).floor().as<int32_t>();
+		auto h2 = (Fp<8>{80} - sy2).floor().as<int32_t>();
 
 		auto ry1 = (tan_al1 * vx).shift_to<8>();
 		auto ry2 = (tan_al2 * vx).shift_to<8>();
 
 		auto tyn = sector->nty.shift_to<8>() + vy1;
-		auto ty1 = tyn + ry1;
-		auto ty2 = tyn + ry2;
+		// Subtract ray from normal so that ty = 0 maps to top of texture
+		auto ty1 = (tyn - ry1).floor();
+		auto ty2 = (tyn - ry2).floor();
 
 		auto dty = (ty2 - ty1).shift_to<8>().as<int32_t>();
 		auto dh = Fp<0>{h2 - h1}.as<int32_t>();
 		auto dty_dh = Fp<8>::from_int32_t(sdiv(dty, dh));
 
-		dbgprintf("al1 0x%x al2 0x%x sy1 %d sy2 %d h1 %d h2 %d ty1 %d ty2 %d\n",
+		dbgprintf("al1 0x%x al2 0x%x tan1 %d tan2 %d sy1 %d sy2 %d h1 %d h2 %d tyn %d ty1 %d ty2 %d dty_dh %d\n",
 			al1.as_uint16_t(), al2.as_uint16_t(),
-			sy1.shift_to<0>().as<int32_t>(), sy2.shift_to<0>().as<int32_t>(),
+			tan_al1.as<int32_t>(), tan_al2.as<int32_t>(),
+			sy1.as<int32_t>(), sy2.as<int32_t>(),
 			h1, h2,
-			ty1.shift_to<0>().as<int32_t>(), ty2.shift_to<0>().as<int32_t>());
+			tyn.as<int32_t>(), ty1.as<int32_t>(), ty2.as<int32_t>(), dty_dh.as<int32_t>());
 
 		auto lam = vx.shift_to<8>() / m_camera.D.shift_to<0>();
 		auto inv_lam = Fp<16>{1} / lam;
@@ -308,7 +311,7 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 		auto sx2 = (inv_lam * vz2).shift_to<8>();
 
 		auto to_column = [](Fp<8> const& sx) {
-			auto column = (Fp<8>{120} + sx).round().as<int32_t>();
+			auto column = (Fp<8>{120} + sx).floor().as<int32_t>();
 			column = std::clamp(column, int32_t{0}, int32_t{240});
 			return column;
 		};
@@ -318,13 +321,19 @@ bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
 
 		auto dxx = sector->ntx.shift_to<8>() - lam * (sx1.shift_to<0>() + Fp<0>{120});
 
-		dbgprintf("sx1 %d sx2 %d c1 %d c2 %d\n",
-			sx1.shift_to<0>().as<int32_t>(), sx2.shift_to<0>().as<int32_t>(),
-			c1, c2);
+		auto texright = (lam.as<int16_t>() * (uint16_t)(c2 - 1) + dxx.as<int32_t>()) >> 8;
+		dbgprintf("lam %d sx1 %d sx2 %d c1 %d c2 %d texright %d\n",
+			lam.as<int32_t>(), sx1.shift_to<0>().as<int32_t>(), sx2.shift_to<0>().as<int32_t>(),
+			c1, c2, texright);
 
-		for (auto h = h1; h < h2; h++) {
+		if (texright >= 240) {
+			dbgprintf("texright off edge of texture at cam x %d\n",
+				m_camera.x.x);
+		}
 
-			auto ty = (Fp<0>{h - h1} * dty_dh + ty1).shift_to<8>();
+		for (auto h = h1; h <= h2; h++) {
+
+			auto ty = (Fp<0>{h - h1} * dty_dh + ty1.shift_to<8>()).shift_to<8>();
 
 			renderParams[h] = RenderParams
 				{ .win0Horz = { .right = (uint16_t)c2, .left = (uint16_t)c1 }

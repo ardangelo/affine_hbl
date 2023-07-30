@@ -40,13 +40,13 @@ static constexpr auto tiles = std::array<vram::char_entry, 5> {
 	}
 ,
 	{ 0x04040404, 0x04040404
-	, 0x04040404, 0x00040404
-	, 0x04040404, 0x00040404
-	, 0x04040404, 0x00040404
-	, 0x04040404, 0x00040404
-	, 0x04040404, 0x00040404
-	, 0x04040404, 0x00040404
-	, 0x00000004, 0x00000000
+	, 0x00000004, 0x04000000
+	, 0x00000004, 0x04000000
+	, 0x00000004, 0x04000000
+	, 0x00000004, 0x04000000
+	, 0x00000004, 0x04000000
+	, 0x00000004, 0x04000000
+	, 0x04040404, 0x04040404
 	}
 ,
 	{ 0x00000000, 0x00000000
@@ -69,7 +69,7 @@ static inline constexpr auto palette = std::array<RGB, 4>
 	{ RGB{31,  0,  0} // Red
 	, RGB{ 0, 31,  0} // Green
 	, RGB{ 0,  0, 31} // Blue
-	, RGB{15, 15, 15} // Grey
+	, RGB{31, 31, 31} // White
 };
 
 // Diminished palette for background lighting doesn't work via bank switching,
