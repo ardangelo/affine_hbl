@@ -2,7 +2,7 @@
 
 // struct Menu
 
-bool Menu::Respond(event::KeyState const& key)
+bool Menu::Respond(event::InputEvent const& event)
 {
 	return false;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <array>
 #include <variant>
 
@@ -61,6 +62,10 @@ class read_only
 	static_assert(sizeof(Base) == sizeof(T));
 
 public:
+	constexpr Base Raw() const {
+		return *reinterpret_cast<Base volatile*>(address);
+	}
+
 	constexpr T Get() const {
 		return *reinterpret_cast<T volatile*>(address);
 	}

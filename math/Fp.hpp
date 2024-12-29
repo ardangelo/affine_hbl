@@ -30,8 +30,12 @@ struct _Fp
 	constexpr _Fp(From x_) : x{T(x_ * (1 << N) + 0.5)} {}
 
 public: // interface
-	static constexpr auto max = _Fp{_fp::Raw{}, std::numeric_limits<T>::max()};
-	static constexpr auto min = _Fp{_fp::Raw{}, std::numeric_limits<T>::min()};
+	static constexpr auto max() {
+		return _Fp{_fp::Raw{}, std::numeric_limits<T>::max()};
+	}
+	static constexpr auto min() {
+		return  _Fp{_fp::Raw{}, std::numeric_limits<T>::min()};
+	}
 
 	constexpr _Fp() : x{0x0} {}
 

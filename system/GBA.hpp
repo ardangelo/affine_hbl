@@ -85,6 +85,9 @@ static inline constexpr auto timer2Control
 static inline constexpr auto timer3Control
 	= reg::read_write<vram::timer_control, uint16_t, 0x400010E>{};
 
+static inline constexpr auto keyinput
+	 = reg::read_only<ioram::keyinput, uint16_t, 0x4000130>{};
+
 static inline constexpr auto biosIrqsRaised
 	= reg::read_write<vram::interrupt_mask, uint16_t, 0x03fffff8>{};
 static inline constexpr auto irqServiceRoutine
@@ -108,11 +111,34 @@ static inline void VBlankIntrWait()
 	swi_call(0x05);
 }
 
-static inline constexpr void PumpEvents(event::Queue& queue)
+static inline void PumpEvents(event::Queue& queue)
 {
-	queue.push_back(event::KeyState
-		{ .up = 1
-	});
+	static constexpr auto cleared_keys = (uint16_t)0x3ff;
+	static auto last_keyinput = cleared_keys;
+
+	auto keyinput = cleared_keys & GBA::keyinput.Raw();
+
+	if (keyinput == last_keyinput) {
+		return;
+	}
+
+	auto changed = keyinput ^ last_keyinput;
+
+	if (auto new_down = changed & (~keyinput)) {
+		queue.push_back(event::InputEvent
+			{ .action = event::InputAction::KeyDown
+			, .data = (uint16_t)new_down
+		});
+	}
+
+	if (auto new_up = changed & keyinput) {
+		queue.push_back(event::InputEvent
+			{ .action = event::InputAction::KeyUp
+			, .data = (uint16_t)new_up
+		});
+	}
+
+	last_keyinput = keyinput;
 }
 
 }; // struct GBA

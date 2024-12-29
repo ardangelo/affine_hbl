@@ -11,9 +11,10 @@ static constexpr auto W = int32_t{Sys::screenWidth};
 class World
 {
 public: // types
-	enum class Mode : uint32_t
+
+	struct InputState
 	{
-		InGame
+		ioram::keyinput pressedKeys;
 	};
 
 	struct Cmd
@@ -38,10 +39,8 @@ public: // types
 	};
 
 private: // members
-	Mode m_mode;
-
-	// Built up over the course of Respond calls and applied during Tick
-	Cmd m_incompleteCmd;
+	// Sampled during Respond and applied during Ticks
+	InputState m_inputState;
 
 public: // tickers
 	Camera m_camera;
@@ -54,7 +53,7 @@ public: // interface
 		std::array<RenderParams, Sys::screenHeight>& renderParams);
 
 public: // responder
-	bool Respond(event::KeyState const& key);
+	bool Respond(event::InputEvent const& event);
 
 	template <typename Any>
 	bool Respond(Any&&) { return false; }

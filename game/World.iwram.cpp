@@ -8,7 +8,6 @@
 
 void World::Camera::Tick(Cmd const& cmd)
 {
-	return;
 	x += cmd.dcx;
 	y += cmd.dcy;
 	z += cmd.dcz;
@@ -16,19 +15,12 @@ void World::Camera::Tick(Cmd const& cmd)
 
 // struct World
 
-bool World::Respond(event::KeyState const& keyState)
+bool World::Respond(event::InputEvent const& event)
 {
-	if (keyState.right) {
-		m_incompleteCmd.dcz += coord_fp{1};
-	}
-	if (keyState.left) {
-		m_incompleteCmd.dcz -= coord_fp{1};
-	}
-	if (keyState.up) {
-		m_incompleteCmd.dcx += coord_fp{1};
-	}
-	if (keyState.down) {
-		m_incompleteCmd.dcx -= coord_fp{1};
+	if (event.action == event::InputAction::KeyDown) {
+		*(uint16_t*)&m_inputState.pressedKeys |= event.data;
+	} else if (event.action == event::InputAction::KeyUp) {
+		*(uint16_t*)&m_inputState.pressedKeys &= ~(event.data);
 	}
 
 	return true;
@@ -36,13 +28,24 @@ bool World::Respond(event::KeyState const& keyState)
 
 void World::Tick()
 {
-	auto cmd = Cmd{};
-	std::swap(cmd, m_incompleteCmd);
+	auto cmd = World::Cmd{};
 
-	if (m_mode == Mode::InGame) {
-		m_camera.Tick(cmd);
+	if (m_inputState.pressedKeys.right) {
+		cmd.dcz += coord_fp{1};
 	}
+	if (m_inputState.pressedKeys.left) {
+		cmd.dcz -= coord_fp{1};
+	}
+	if (m_inputState.pressedKeys.up) {
+		cmd.dcx += coord_fp{1};
+	}
+	if (m_inputState.pressedKeys.down) {
+		cmd.dcx -= coord_fp{1};
+	}
+
+	m_camera.Tick(cmd);
 }
+
 class Occluder
 {
 public: // types

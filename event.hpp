@@ -47,17 +47,17 @@ struct circular_queue {
 
 namespace event {
 
-struct KeyState {
-	uint32_t pause : 1;
-	uint32_t right : 1;
-	uint32_t left : 1;
-	uint32_t up : 1;
-	uint32_t down : 1;
-	uint32_t _ : 27;
-} __attribute__((packed));
-static_assert(sizeof(KeyState) == 4);
+enum InputAction : uint16_t
+	{ KeyDown
+	, KeyUp
+};
 
-using All = std::variant<event::KeyState>;
-using Queue = circular_queue<All, 16>;
+struct InputEvent {
+	InputAction action;
+	uint16_t data;
+} __attribute__((packed));
+static_assert(sizeof(InputEvent) == 4);
+
+using Queue = circular_queue<InputEvent, 16>;
 
 } // namespace event

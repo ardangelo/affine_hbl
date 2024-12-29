@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdarg.h>
 
 #include <memory>
@@ -20,6 +21,9 @@ asm volatile(" \
 	cmp r2, #80 \n\t\
 	bne .Lcopy_loop \n\t\
 .Lcopy_done: \n\t\
+	sub r2, #1 \n\t\
+	mov r3, #0 \n\t\
+	strb r3, [r1, r2] \n\t\
 	mov r12, r12 \n\t\
 	b .Lmsg_end \n\t\
 	.hword 0x6464 \n\t\

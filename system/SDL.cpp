@@ -41,18 +41,41 @@ public: // interface
 
 	void PumpEvents(event::Queue& queue)
 	{
-		SDL_Event event;
+		SDL_Event event_in;
 
-		if (!SDL_PollEvent(&event)) {
+		if (!SDL_PollEvent(&event_in)) {
 			return;
 		}
-		if (event.type == SDL_QUIT) {
+		if (event_in.type == SDL_QUIT) {
 			exit(0);
 		}
 
-		queue.push_back(event::KeyState
-			{ .up = 1
-		});
+		if ((event_in.type == SDL_KEYUP)
+		 || (event_in.type == SDL_KEYDOWN)) {
+
+			if (event_in.key.repeat) {
+				return;
+			}
+
+			auto event_out = event::InputEvent
+				{ .action = (event_in.type == SDL_KEYUP)
+					? event::InputAction::KeyUp
+					: event::InputAction::KeyDown
+			};
+
+			auto event_data = ioram::keyinput{};
+
+			switch (event_in.key.keysym.sym) {
+			case SDLK_UP: event_data.up = 1; break;
+			case SDLK_DOWN: event_data.down = 1; break;
+			case SDLK_LEFT: event_data.left = 1; break;
+			case SDLK_RIGHT: event_data.right = 1; break;
+			}
+
+			event_out.data = *(uint16_t*)(&event_data);
+
+			queue.push_back(std::move(event_out));
+		}
 	}
 
 	void DrawPx(int colPx, int rowPx, int r, int g, int b)

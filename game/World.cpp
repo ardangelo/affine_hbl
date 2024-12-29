@@ -2,7 +2,7 @@
 
 #include <limits>
 
-#include "System/system.hpp"
+#include "system/System.hpp"
 
 #include "World.hpp"
 
@@ -10,9 +10,9 @@
 
 World::Camera::Camera()
 	: D{}
-	, x{coord_fp::max}
-	, y{coord_fp::max}
-	, z{coord_fp::max}
+	, x{coord_fp::max()}
+	, y{coord_fp::max()}
+	, z{coord_fp::max()}
 	, fovTop{}
 	, fovBottom{}
 {}
@@ -31,8 +31,7 @@ Angle World::Camera::clipFov(Angle a) const
 }
 
 World::World()
-	: m_mode{Mode::InGame}
-	, m_incompleteCmd{}
+	: m_inputState{}
 	, m_camera{}
 {
 	// Store generated lookup tables

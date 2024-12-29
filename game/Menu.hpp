@@ -13,7 +13,7 @@ public: // interface
 	{}
 
 public: // responder
-	bool Respond(event::KeyState const& keyState);
+	bool Respond(event::InputEvent const& event);
 
 	template <typename Any>
 	bool Respond(Any&&) { return false; }

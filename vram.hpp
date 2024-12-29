@@ -5,6 +5,26 @@
 
 #include <array>
 
+namespace ioram
+{
+
+struct keyinput {
+	uint16_t a : 1;
+	uint16_t b : 1;
+	uint16_t select : 1;
+	uint16_t start : 1;
+	uint16_t right : 1;
+	uint16_t left : 1;
+	uint16_t up : 1;
+	uint16_t down : 1;
+	uint16_t r : 1;
+	uint16_t l : 1;
+	uint16_t _ : 5;
+} __attribute__((packed));
+static_assert(sizeof(keyinput) == sizeof(uint16_t));
+
+} // namespace ioram
+
 namespace vram
 {
 

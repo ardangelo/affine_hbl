@@ -47,11 +47,11 @@ void Game::pumpAndRespondEvents()
 	while (!eventQueue.empty()) {
 		auto const ev = eventQueue.pop_front();
 
-		if (std::visit(Responder{m_menu}, ev)) {
+		if (Responder{m_menu}(ev)) {
 			continue;
 		}
 
-		std::visit(Responder{m_world}, ev);
+		Responder{m_world}(ev);
 	}
 }
 
@@ -112,11 +112,11 @@ void Game::Simulate()
 			current_tic - m_last_tic_simulated);
 	}
 
-	for (uint32_t tic = m_last_tic_simulated + 1; tic <= current_tic; tic++) {
-		pumpAndRespondEvents();
-	}
+	pumpAndRespondEvents();
 
-	runTickers();
+	for (uint32_t tic = m_last_tic_simulated + 1; tic <= current_tic; tic++) {
+		runTickers();
+	}
 
 	m_last_tic_simulated = current_tic;
 }
