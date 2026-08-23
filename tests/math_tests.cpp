@@ -15,6 +15,20 @@ using A8 = fixed::Fixed<int32_t, 8, ATag>;
 using B8 = fixed::Fixed<int32_t, 8, BTag>;
 using A16 = fixed::Fixed<int32_t, 16, ATag>;
 }
+int32_t referenceRatioQ16(int32_t numerator, int32_t denominator) {
+    if (numerator == 0) return 0;
+    if (denominator == 0) return numerator < 0 ? INT32_MIN : INT32_MAX;
+    const bool negative = (numerator < 0) != (denominator < 0);
+    const uint64_t magnitude = uint64_t(numerator < 0
+        ? uint32_t(-(numerator + 1)) + 1u : uint32_t(numerator)) << 16;
+    const uint32_t divisor = denominator < 0
+        ? uint32_t(-(denominator + 1)) + 1u : uint32_t(denominator);
+    const uint64_t quotient = magnitude / divisor;
+    if ((!negative && quotient > uint32_t(INT32_MAX)) ||
+        (negative && quotient >= 0x80000000u))
+        return negative ? INT32_MIN : INT32_MAX;
+    return negative ? -int32_t(quotient) : int32_t(quotient);
+}
 
 int main() {
     static_assert(!std::is_convertible<A8, B8>::value, "unit tags must not convert");
@@ -37,6 +51,18 @@ int main() {
     assert(fixedRatioQ16(-(1 << 16), 2 << 16) == -(1 << 15));
     assert(fixedRatioQ16(0, 0) == 0);
     assert(fixedRatioQ16(1, 0) == INT32_MAX);
+    assert(fixedRatioQ16(INT32_MAX, 1) == INT32_MAX);
+    assert(fixedRatioQ16(INT32_MIN, 1) == INT32_MIN);
+    assert(fixedRatioQ16(INT32_MIN, INT32_MIN) == (1 << 16));
+    uint32_t divisionState = 0x6d2b79f5u;
+    for (int sample = 0; sample < 20000; ++sample) {
+        divisionState = divisionState * 1664525u + 1013904223u;
+        const int32_t numerator = int32_t(divisionState);
+        divisionState = divisionState * 1664525u + 1013904223u;
+        const int32_t denominator = int32_t(divisionState);
+        assert(fixedRatioQ16(numerator, denominator) ==
+               referenceRatioQ16(numerator, denominator));
+    }
 
     assert(AffineReference::fromRaw(-0x08000000).ok);
     assert(AffineReference::fromRaw(0x07ffffff).ok);

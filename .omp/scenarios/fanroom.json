@@ -15,31 +15,31 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33590676,
+      "address": 33591476,
       "width": 16
     },
     {
       "op": "read",
       "id": "map",
-      "address": 33590678,
+      "address": 33591478,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33590682,
+      "address": 33591482,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33590684,
+      "address": 33591484,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33590690,
+      "address": 33591490,
       "width": 16
     },
     {

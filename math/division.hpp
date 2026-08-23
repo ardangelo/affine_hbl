@@ -39,6 +39,6 @@ inline uint32_t fracudiv24(uint32_t a, uint32_t b) {
     return a == 0 ? 0 : b == 0 ? std::numeric_limits<uint32_t>::max() : _fracudiv<8>(a, b);
 }
 
-// Signed Q16/Q16 ratio returned as Q16, using restoring division only.
+// Signed Q16/Q16 ratio returned as Q16, with exact truncation and saturation.
 int32_t fixedRatioQ16(int32_t numQ16, int32_t denQ16);
 int64_t multiplyWide(int32_t left, int32_t right);

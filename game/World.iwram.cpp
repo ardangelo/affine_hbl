@@ -7,15 +7,29 @@
 namespace {
 struct Planned { AffineLayerLine line{}; bool valid{}; };
 void increment(uint16_t& value) { if (value != 0xffffu) ++value; }
-int32_t floorQ16(int32_t value) {
-    if (value >= 0) return value >> 16;
-    return -int32_t((uint32_t(-int64_t(value)) + 0xffffu) >> 16);
-}
-int32_t ceilQ16(int32_t value) { return -floorQ16(-value); }
 bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
     const int64_t value = a + b;
     if (value < INT32_MIN || value > INT32_MAX) return false;
     result = int32_t(value); return true;
+}
+int32_t projectedOffset(int32_t numerator, int32_t denominator, bool roundUp) {
+    const int64_t limit = int64_t(denominator) * 120;
+    if (numerator <= -limit) return -120;
+    if (numerator >= limit) return 120;
+    const bool negative = numerator < 0;
+    uint32_t remainder = negative
+        ? uint32_t(-(numerator + 1)) + 1u : uint32_t(numerator);
+    const uint32_t divisor = uint32_t(denominator);
+    uint32_t quotient = 0;
+    for (int bit = 6; bit >= 0; --bit) {
+        if ((remainder >> bit) >= divisor) {
+            remainder -= divisor << bit;
+            quotient |= uint32_t(1) << bit;
+        }
+    }
+    if (negative)
+        return -int32_t(quotient) - (!roundUp && remainder != 0);
+    return int32_t(quotient) + (roundUp && remainder != 0);
 }
 bool planLayer(const bsp::MapData& map, const Camera& camera, const LayerHit& hit,
                Planned& output) {
@@ -41,18 +55,17 @@ bool planLayer(const bsp::MapData& map, const Camera& camera, const LayerHit& hi
 
     const int32_t lambda = hit.lambda.raw();
     if (lambda <= 0) return false;
-    const int64_t leftNumerator = int64_t(layer.xOffset - camera.x.raw()) << 8;
-    const int64_t rightNumerator = int64_t(layer.xOffset + layer.xWidth - camera.x.raw()) << 8;
-    if (leftNumerator < INT32_MIN || leftNumerator > INT32_MAX ||
-        rightNumerator < INT32_MIN || rightNumerator > INT32_MAX) return false;
-    int32_t leftQ16 = fixedRatioQ16(int32_t(leftNumerator), lambda);
-    int32_t rightQ16 = fixedRatioQ16(int32_t(rightNumerator), lambda);
-    if (leftQ16 > rightQ16) { const int32_t swap = leftQ16; leftQ16 = rightQ16; rightQ16 = swap; }
-    int32_t left = 120 + floorQ16(leftQ16), right = 120 + ceilQ16(rightQ16);
-    if (left < 0) left = 0;
-    if (right > 240) right = 240;
-    if (left > 240) left = 240;
-    if (right < 0) right = 0;
+    const int64_t leftWide = int64_t(layer.xOffset - camera.x.raw()) << 8;
+    const int64_t rightWide = int64_t(layer.xOffset + layer.xWidth - camera.x.raw()) << 8;
+    if (leftWide < INT32_MIN || leftWide > INT32_MAX ||
+        rightWide < INT32_MIN || rightWide > INT32_MAX) return false;
+    int32_t leftNumerator = int32_t(leftWide);
+    int32_t rightNumerator = int32_t(rightWide);
+    if (leftNumerator > rightNumerator) {
+        const int32_t swap = leftNumerator; leftNumerator = rightNumerator; rightNumerator = swap;
+    }
+    const int32_t left = 120 + projectedOffset(leftNumerator, lambda, false);
+    const int32_t right = 120 + projectedOffset(rightNumerator, lambda, true);
     if (left >= right) return false;
     output.line = {int16_t(pa), uint8_t(left), uint8_t(right), affineX.value.raw(), affineY.value.raw()};
     output.valid = true;

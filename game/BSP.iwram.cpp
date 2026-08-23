@@ -88,10 +88,16 @@ void traceScanline(const bsp::MapData& map, const Camera& camera, int screenY,
             const int64_t denominator = cross(rayY, rayZ, sy, sz);
             if (denominator == 0) continue;
             const int32_t cy = a.y - camera.y.raw(), cz = a.z - camera.z.raw();
-            const int32_t lambda = normalizedRatioQ16(cross(cy, cz, sy, sz) << 10, denominator);
+            const int64_t lambdaNumerator = cross(cy, cz, sy, sz);
+            if (lambdaNumerator == 0 || (lambdaNumerator < 0) != (denominator < 0)) continue;
+            const int64_t muNumerator = cross(cy, cz, rayY, rayZ);
+            if (denominator > 0
+                    ? (muNumerator < 0 || muNumerator > denominator)
+                    : (muNumerator > 0 || muNumerator < denominator))
+                continue;
+            const int32_t lambda = normalizedRatioQ16(lambdaNumerator * 1024, denominator);
             if (lambda < 256) continue;
-            const int32_t mu = normalizedRatioQ16(cross(cy, cz, rayY, rayZ), denominator);
-            if (mu < 0 || mu > 65536) continue;
+            const int32_t mu = normalizedRatioQ16(muNumerator, denominator);
 
             const auto& line = map.linedefs[seg.linedef];
             const auto& lv0 = map.vertices[line.v0];

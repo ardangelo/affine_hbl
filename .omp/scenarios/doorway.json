@@ -35,19 +35,19 @@
     {
       "op": "read",
       "id": "map",
-      "address": 33590678,
+      "address": 33591478,
       "width": 16
     },
     {
       "op": "read",
       "id": "subsector",
-      "address": 33590680,
+      "address": 33591480,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33590692,
+      "address": 33591492,
       "width": 16
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "082df864c451176de8c81b03adb0382c0f325dc96fbcc5cff55adf8605805245"
+      "sha256": "712cf928d4ba2c1d41aa5eb6009d4abba3f8a5e3709779b6f3d3168134f2452d"
     }
   ]
 }
