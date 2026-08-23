@@ -1,90 +1,164 @@
 #pragma once
 
-#include <array>
-#include <variant>
+#include <cstdint>
+#include <type_traits>
 
-namespace reg
-{
+#include "math/Fp.hpp"
 
-template <typename T, typename Base, size_t address>
-class read_write
-{
-	static_assert(sizeof(Base) == sizeof(T));
+namespace reg {
+struct read_only {};
+struct write_only {};
+struct read_write {};
+struct write_one_to_clear {};
 
+template<class Spec, uint32_t Mask>
+class Value {
+    using Storage = typename Spec::storage_type;
+    Storage raw_{};
+    explicit constexpr Value(Storage raw) : raw_(raw) {}
+    template<class, unsigned, unsigned, class> friend struct Field;
+    template<class S, uint32_t A, uint32_t B>
+    friend constexpr Value<S, A | B> operator|(Value<S, A>, Value<S, B>);
 public:
-	constexpr T Get() const {
-		return *reinterpret_cast<T volatile*>(address);
-	}
-
-	constexpr void Set(T const& val) const {
-		*reinterpret_cast<Base volatile*>(address)
-			= *reinterpret_cast<Base const*>(&val);
-	}
-
-	constexpr explicit operator Base() const {
-		return Get();
-	}
-
-	constexpr auto& operator=(T const& val) const {
-		Set(val);
-		return *this;
-	}
-
-	constexpr auto& operator|= (T const& val) const {
-		auto new_val = *reinterpret_cast<Base volatile*>(address);
-		new_val |= *reinterpret_cast<Base const*>(&val);
-		*reinterpret_cast<Base volatile*>(address) = new_val;
-		return *this;
-	}
-
-	constexpr T operator& (T const& val) const {
-		auto result = *reinterpret_cast<Base volatile*>(address);
-		result &= *reinterpret_cast<Base const*>(&val);
-		return *reinterpret_cast<T*>(&result);
-	}
-
-	template <size_t rhs_address>
-	constexpr T operator& (read_write<T, Base, rhs_address> const& rhs) const {
-		auto result = *reinterpret_cast<Base volatile*>(address);
-		result &= *reinterpret_cast<Base volatile*>(rhs_address);
-		return *reinterpret_cast<T*>(&result);
-	}
-
-	constexpr T volatile* operator-> () const {
-		return reinterpret_cast<T volatile*>(address);
-	}
+    static constexpr uint32_t mask = Mask;
+    constexpr Storage raw() const { return raw_; }
 };
 
-template <typename T, typename Base, size_t address>
-class read_only
-{
-	static_assert(sizeof(Base) == sizeof(T));
+template<class S, uint32_t A, uint32_t B>
+constexpr Value<S, A | B> operator|(Value<S, A> lhs, Value<S, B> rhs) {
+    static_assert((A & B) == 0, "register field masks overlap");
+    return Value<S, A | B>(typename S::storage_type(lhs.raw() | rhs.raw()));
+}
 
-public:
-	constexpr T Get() const {
-		return *reinterpret_cast<T volatile*>(address);
-	}
+template<class Spec, unsigned Shift, unsigned Width, class FieldValue = uint32_t>
+struct Field {
+    using Storage = typename Spec::storage_type;
+    static_assert(Width > 0 && Width <= sizeof(Storage) * 8, "invalid field width");
+    static_assert(Shift + Width <= sizeof(Storage) * 8, "field exceeds register");
+    static constexpr uint32_t unshiftedMask = Width == 32 ? 0xffffffffu : ((1u << Width) - 1u);
+    static constexpr uint32_t mask = unshiftedMask << Shift;
 
-	constexpr T volatile* operator-> () const {
-		return Get();
-	}
+    template<FieldValue Constant>
+    static constexpr Value<Spec, mask> constant() {
+        static_assert(uint32_t(Constant) <= unshiftedMask, "constant does not fit field");
+        return Value<Spec, mask>(Storage(uint32_t(Constant) << Shift));
+    }
+
+    static constexpr fixed::Checked<Value<Spec, mask>> checked(FieldValue value) {
+        const uint32_t raw = uint32_t(value);
+        return {Value<Spec, mask>(Storage((raw & unshiftedMask) << Shift)), raw <= unshiftedMask};
+    }
 };
 
-template <typename T, typename Base, size_t address>
-class write_only
-{
-	static_assert(sizeof(Base) == sizeof(T));
-
+template<class Spec>
+class Register {
 public:
-	constexpr void Set(T const& val) const {
-		*reinterpret_cast<Base volatile*>(address)
-			= *reinterpret_cast<Base const*>(&val);
-	}
+    using Storage = typename Spec::storage_type;
+    using Policy = typename Spec::access;
+private:
+    uintptr_t address_;
+    volatile Storage* pointer() const { return reinterpret_cast<volatile Storage*>(address_); }
+public:
+    constexpr Register() : address_(Spec::address) {}
+    explicit Register(volatile Storage& storage) : address_(reinterpret_cast<uintptr_t>(&storage)) {}
 
-	constexpr auto& operator=(T const& val) const {
-		Set(val);
-		return *this;
-	}
+    template<class P = Policy, std::enable_if_t<std::is_same<P, read_only>::value ||
+        std::is_same<P, read_write>::value || std::is_same<P, write_one_to_clear>::value, int> = 0>
+    Storage read() const { return *pointer(); }
+
+    template<uint32_t Mask, class P = Policy,
+        std::enable_if_t<std::is_same<P, write_only>::value || std::is_same<P, read_write>::value, int> = 0>
+    void write(Value<Spec, Mask> value) const { *pointer() = value.raw(); }
+
+    template<class P = Policy,
+        std::enable_if_t<std::is_same<P, write_only>::value || std::is_same<P, read_write>::value, int> = 0>
+    void writeRaw(Storage value) const { *pointer() = value; }
+
+    template<uint32_t Mask, class P = Policy, std::enable_if_t<std::is_same<P, read_write>::value, int> = 0>
+    void modify(Value<Spec, Mask> value) const {
+        *pointer() = Storage((*pointer() & Storage(~Mask)) | value.raw());
+    }
+
+    template<class P = Policy, std::enable_if_t<std::is_same<P, write_one_to_clear>::value, int> = 0>
+    void ack(Storage mask) const { *pointer() = mask; }
 };
 
 } // namespace reg
+
+namespace tonc {
+template<uintptr_t Address, class Access = reg::read_write, class Storage = uint16_t>
+struct RegisterSpec {
+    using storage_type = Storage;
+    using access = Access;
+    static constexpr uintptr_t address = Address;
+};
+
+using DisplayControl = RegisterSpec<0x04000000>;
+using Bg2Control = RegisterSpec<0x0400000c>;
+using Bg3Control = RegisterSpec<0x0400000e>;
+using Bg2Pa = RegisterSpec<0x04000020, reg::write_only>;
+using Bg2Pb = RegisterSpec<0x04000022, reg::write_only>;
+using Bg2Pc = RegisterSpec<0x04000024, reg::write_only>;
+using Bg2Pd = RegisterSpec<0x04000026, reg::write_only>;
+using Bg2X = RegisterSpec<0x04000028, reg::write_only, uint32_t>;
+using Bg2Y = RegisterSpec<0x0400002c, reg::write_only, uint32_t>;
+using Bg3Pa = RegisterSpec<0x04000030, reg::write_only>;
+using Bg3Pb = RegisterSpec<0x04000032, reg::write_only>;
+using Bg3Pc = RegisterSpec<0x04000034, reg::write_only>;
+using Bg3Pd = RegisterSpec<0x04000036, reg::write_only>;
+using Bg3X = RegisterSpec<0x04000038, reg::write_only, uint32_t>;
+using Bg3Y = RegisterSpec<0x0400003c, reg::write_only, uint32_t>;
+using Win0H = RegisterSpec<0x04000040, reg::write_only>;
+using Win1H = RegisterSpec<0x04000042, reg::write_only>;
+using Win0V = RegisterSpec<0x04000044, reg::write_only>;
+using Win1V = RegisterSpec<0x04000046, reg::write_only>;
+using WinIn = RegisterSpec<0x04000048>;
+using WinOut = RegisterSpec<0x0400004a>;
+using BlendControl = RegisterSpec<0x04000050>;
+using KeyInput = RegisterSpec<0x04000130, reg::read_only>;
+using Timer0Data = RegisterSpec<0x04000100>;
+using Timer0Control = RegisterSpec<0x04000102>;
+using Timer2Data = RegisterSpec<0x04000108>;
+using Timer2Control = RegisterSpec<0x0400010a>;
+using Timer3Data = RegisterSpec<0x0400010c>;
+using Timer3Control = RegisterSpec<0x0400010e>;
+using Dma3Source = RegisterSpec<0x040000d4, reg::write_only, uint32_t>;
+using Dma3Destination = RegisterSpec<0x040000d8, reg::write_only, uint32_t>;
+using Dma3Control = RegisterSpec<0x040000dc, reg::read_write, uint32_t>;
+using IrqEnable = RegisterSpec<0x04000200>;
+using IrqFlags = RegisterSpec<0x04000202, reg::write_one_to_clear>;
+using IrqMaster = RegisterSpec<0x04000208>;
+using VCount = RegisterSpec<0x04000006, reg::read_only>;
+
+using DisplayMode = reg::Field<DisplayControl, 0, 3>;
+using DisplayBg2 = reg::Field<DisplayControl, 10, 1>;
+using DisplayBg3 = reg::Field<DisplayControl, 11, 1>;
+using DisplayObj = reg::Field<DisplayControl, 12, 1>;
+using DisplayWin0 = reg::Field<DisplayControl, 13, 1>;
+using DisplayWin1 = reg::Field<DisplayControl, 14, 1>;
+using BgPriority = reg::Field<Bg2Control, 0, 2>;
+using BgCharBase = reg::Field<Bg2Control, 2, 2>;
+using BgMosaic = reg::Field<Bg2Control, 6, 1>;
+using Bg8bpp = reg::Field<Bg2Control, 7, 1>;
+using BgScreenBase = reg::Field<Bg2Control, 8, 5>;
+using BgWrap = reg::Field<Bg2Control, 13, 1>;
+using BgAffineSize = reg::Field<Bg2Control, 14, 2>;
+using WindowRight = reg::Field<Win0H, 0, 8>;
+using WindowLeft = reg::Field<Win0H, 8, 8>;
+using TimerPrescaler = reg::Field<Timer2Control, 0, 2>;
+using TimerCascade = reg::Field<Timer2Control, 2, 1>;
+using TimerIrq = reg::Field<Timer2Control, 6, 1>;
+using TimerEnable = reg::Field<Timer2Control, 7, 1>;
+
+inline constexpr uint16_t BG_AFF_128x128 = 3u << 14;
+inline constexpr uint16_t BG_CBB0 = 0u << 2;
+inline constexpr uint16_t BG_SBB8 = 8u << 8;
+inline constexpr uint16_t BG_8BPP = 1u << 7;
+inline constexpr uint16_t DCNT_MODE2 = 2u;
+inline constexpr uint16_t DCNT_BG2 = 1u << 10;
+inline constexpr uint16_t DCNT_BG3 = 1u << 11;
+inline constexpr uint16_t DCNT_WIN0 = 1u << 13;
+inline constexpr uint16_t DCNT_WIN1 = 1u << 14;
+inline constexpr uint16_t IRQ_VBLANK = 1u;
+inline constexpr uint16_t IRQ_HBLANK = 2u;
+} // namespace tonc

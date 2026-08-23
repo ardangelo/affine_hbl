@@ -1,92 +1,121 @@
-#include <cstring>
-
-#include <limits>
-
-#include "System/system.hpp"
-
 #include "World.hpp"
 
-#include "resources.hpp"
+#include <climits>
 
-World::Camera::Camera()
-	: D{}
-	, x{coord_fp::max}
-	, y{coord_fp::max}
-	, z{coord_fp::max}
-	, theta{}
-	, fovTop{}
-	, fovBottom{}
-{}
+#include "game/generated/doorway_map.gen.hpp"
+#include "game/generated/fanroom_map.gen.hpp"
+#include "math/division.hpp"
+#include "math/trig.hpp"
 
-void World::Camera::setFov(D_fp D_)
-{
-	// Calculate FOV from D and H
-	D = D_;
-	fovTop = cordic_atan2(D.shift_to<16>(), Fp<16>{H / 2});
-	fovBottom = cordic_atan2(D.shift_to<16>(), Fp<16>{-H / 2});
+namespace {
+int32_t roundShift(int64_t value, unsigned bits) {
+    return fixed::clampI64(fixed::roundShiftAway(value, bits));
+}
+uint16_t stackHash(const bsp::MapData& map, bsp::SubsectorId id) {
+    if (id >= map.subsectors.count) return 0;
+    const auto& subsector = map.subsectors[id];
+    uint16_t hash = 0x811c;
+    for (uint8_t i = 0; i < subsector.stackCount; ++i)
+        hash = uint16_t((hash ^ map.layerStacks[subsector.stackOffset + i]) * 257u);
+    return hash;
+}
 }
 
-Angle World::Camera::clipFov(Angle a) const
-{
-	return (a > pi) ? std::max(a, fovBottom) : std::min(a, fovTop);
+Projection::Projection()
+    : focalDistance(80 << 8), forwardY(0), forwardZ(1 << 18),
+      upY(1 << 18), upZ(0), verticalFov(angle90), pitch() {}
+
+void Projection::setVerticalFov(Angle fov) {
+    verticalFov = clampVerticalFov(fov);
+    const SignedAngle half{int16_t(verticalFov.raw() / 2)};
+    const int32_t tangentQ18 = tanKernel(half);
+    const int32_t focalQ16 = fixedRatioQ16(80 << 16, tangentQ18 >> 2);
+    focalDistance = roundShift(focalQ16, 8);
+}
+
+void Projection::setPitch(SignedAngle angle) {
+    pitch = clampPitch(angle);
+    const int32_t tangentQ18 = tanKernel(pitch);
+    const int32_t secantQ18 = secKernel(pitch);
+    const int32_t cosineQ16 = fixedRatioQ16(1 << 16, secantQ18 >> 2);
+    const int32_t cosineQ18 = cosineQ16 > (INT32_MAX >> 2) ? INT32_MAX : cosineQ16 << 2;
+    const int32_t sineQ18 = roundShift(multiplyWide(tangentQ18, cosineQ18), 18);
+    forwardY = sineQ18; forwardZ = cosineQ18;
+    upY = cosineQ18; upZ = -sineQ18;
 }
 
 World::World()
-	: m_mode{Mode::InGame}
-	, m_incompleteCmd{}
-	, m_camera{}
-{
-	// Store generated lookup tables
+    : map_(nullptr), mapId_(1), currentSubsector_(0), heldKeys_(0), previousHeldKeys_(0),
+      baselineStackHash_(0), camera{}, diagnostics{} {
+    loadMap(1);
+}
 
-	// Set up background 2 for map
-	auto constexpr charBlockBase = 0;
-	auto constexpr screenBlockBase = 8;
-	sys.bg2Control = vram::bg_control
-		{ .priority = 0
-		, .charBlockBase = charBlockBase
-		, .mosaicEnabled = false
-		, .palMode = vram::bg_control::PalMode::Bits4
-		, .screenBlockBase = screenBlockBase
-		, .affineWrapEnabled = false
-		, .mapSize = vram::bg_control::MapSize::Aff64x64
-	};
+void World::loadMap(uint16_t mapId) {
+    mapId_ = mapId & 1u;
+    map_ = mapId_ == 0 ? &generated::fanroom::map : &generated::doorway::map;
+    const auto& spawn = map_->spawns[0];
+    camera.x = WorldX::fromRaw(spawn.x);
+    camera.y = MapCoord::fromRaw(spawn.y);
+    camera.z = MapCoord::fromRaw(spawn.z);
+    camera.projection.setPitch(SignedAngle{spawn.pitch});
+    camera.projection.setVerticalFov(Angle{spawn.fov});
+    currentSubsector_ = locateSubsector(*map_, camera.y, camera.z);
+    heldKeys_ = previousHeldKeys_ = 0;
+    diagnostics = {};
+    diagnostics.mapId = mapId_;
+    diagnostics.currentSubsector = currentSubsector_;
+    baselineStackHash_ = stackHash(*map_, currentSubsector_);
+}
 
-	// Set up palette for map
-	for (size_t i = 0; i < res::diminished_palette.size(); i++) {
-		sys.palBank[i + 1] = res::diminished_palette[i];
-	}
+bool World::Respond(const event::Event& event) {
+    const uint16_t bit = event::mask(event.key);
+    if (event.type == event::EventType::KeyDown) heldKeys_ |= bit;
+    else heldKeys_ &= uint16_t(~bit);
+    return true;
+}
 
-	// Set up charblocks for map
-	memcpy((void*)&sys.charBlocks[0], (void const*)res::tiles.begin(),
-		res::tiles.size() * sizeof(res::tiles[0]));
+void World::Tick() {
+    const auto held = [this](event::Key key) { return (heldKeys_ & event::mask(key)) != 0; };
+    const auto rising = [this](event::Key key) {
+        const uint16_t bit = event::mask(key);
+        return (heldKeys_ & bit) && !(previousHeldKeys_ & bit);
+    };
+    if (rising(event::Key::Start) && held(event::Key::L) && held(event::Key::R)) {
+        loadMap(uint16_t(mapId_ ^ 1u));
+        return;
+    }
+    if (rising(event::Key::Start)) {
+        const uint16_t current = mapId_;
+        loadMap(current);
+        return;
+    }
+    if (rising(event::Key::Select)) {
+        const uint16_t fov = camera.projection.verticalFov.raw();
+        camera.projection.setVerticalFov(fov == angle30.raw() ? angle60
+            : fov == angle60.raw() ? angle90 : angle30);
+    }
+    int32_t pitch = camera.projection.pitch.raw();
+    if (held(event::Key::A)) pitch -= 0x00b6;
+    if (held(event::Key::B)) pitch += 0x00b6;
+    camera.projection.setPitch(SignedAngle{int16_t(pitch)});
 
-	// Write directly to screenblock to draw map
-	for (uint8_t quadrant = 0; quadrant < 4; quadrant++) {
-		for (uint32_t screenEntryIdx = 0; screenEntryIdx < 0x100; screenEntryIdx++) {
-			sys.screenBlocks[screenBlockBase][(quadrant * 0x100) + screenEntryIdx] =
-				vram::screen_entry{quadrant, quadrant, quadrant, quadrant};
-		}
-	}
-	sys.screenBlocks[screenBlockBase][0] =
-		vram::screen_entry{4, 0, 0, 0};
+    const int32_t direction = (held(event::Key::Up) ? 1 : 0) - (held(event::Key::Down) ? 1 : 0);
+    if (direction) {
+        camera.y += MapCoord::fromRaw(roundShift(int64_t(camera.projection.forwardY * direction) << 6, 18));
+        camera.z += MapCoord::fromRaw(roundShift(int64_t(camera.projection.forwardZ * direction) << 6, 18));
+    }
+    const int32_t strafe = (held(event::Key::Right) ? 1 : 0) - (held(event::Key::Left) ? 1 : 0);
+    camera.x += WorldX::fromRaw(strafe * 64);
+    const int32_t vertical = (held(event::Key::R) ? 1 : 0) - (held(event::Key::L) ? 1 : 0);
+    camera.y += MapCoord::fromRaw(vertical * 64);
 
-	for (int row = 0; row < 20; row++) {
-		sys.screenBlocks[screenBlockBase][row * 16 +  0]
-			= vram::screen_entry{3, 0, 0, 0};
-		sys.screenBlocks[screenBlockBase][row * 16 +  7]
-			= vram::screen_entry{0, 3, 0, 0};
-	}
-	for (int col = 0; col < 10; col++) {
-		sys.screenBlocks[screenBlockBase][ 0 * 16 + col]
-			= vram::screen_entry{3, 3, 3, 3};
-		sys.screenBlocks[screenBlockBase][19 * 16 + col]
-			= vram::screen_entry{3, 3, 3, 3};
-	}
-
-	// Set up camera for map
-	m_camera.x = 0;
-	m_camera.y = 0;
-	m_camera.z = 0;
-	m_camera.theta = Angle::from_uint16_t(0x750);
-	m_camera.setFov(120);
+    previousHeldKeys_ = heldKeys_;
+    const auto located = locateSubsector(*map_, camera.y, camera.z);
+    const uint16_t hash = stackHash(*map_, located);
+    if (hash != baselineStackHash_) {
+        if (diagnostics.stackTransitions != 0xffffu) ++diagnostics.stackTransitions;
+        baselineStackHash_ = hash;
+    }
+    currentSubsector_ = located;
+    diagnostics.currentSubsector = located;
 }

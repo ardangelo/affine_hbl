@@ -1,63 +1,36 @@
 #pragma once
 
-#include <variant>
-
-template <typename T, size_t N>
-struct circular_buffer {
-	T buf[N];
-	size_t end;
-
-	constexpr circular_buffer()
-		: buf{}
-		, end{0}
-	{}
-
-	constexpr void push_back(T val) {
-		buf[end] = val;
-		end = (end + 1) % N;
-	}
-
-	constexpr T& at(size_t idx) {
-		return buf[idx % N];
-	}
-};
-
-template <typename T, size_t N>
-struct circular_queue {
-	T buf[N];
-	size_t begin, end;
-
-	constexpr circular_queue() : begin{0}, end{0} {}
-
-	constexpr void reset() { begin = 0; end = 0; }
-	constexpr bool empty() const { return end == begin; }
-	constexpr bool full()  const { return (end - begin) == N; }
-
-	constexpr void push_back(T val) {
-		buf[end % N] = val;
-		end++;
-	}
-
-	constexpr T pop_front() {
-		auto const result = buf[begin % N];
-		begin++;
-		return result;
-	}
-};
+#include <cstdint>
 
 namespace event {
+enum class EventType : uint8_t { KeyDown, KeyUp };
+enum class Key : uint8_t { A, B, Select, Start, Right, Left, Up, Down, R, L, Count };
+struct Event { EventType type; Key key; };
+static_assert(sizeof(Event) == 2);
 
-struct KeyState {
-	uint32_t pause : 1;
-	uint32_t right : 1;
-	uint32_t left : 1;
-	uint32_t up : 1;
-	uint32_t down : 1;
-	uint32_t _ : 27;
-} __attribute__((packed));
-static_assert(sizeof(KeyState) == 4);
-
-using All = std::variant<event::KeyState>;
-using Queue = circular_queue<All, 16>;
-
+template<uint8_t Capacity>
+class QueueStorage {
+    Event values_[Capacity]{};
+    uint8_t begin_{};
+    uint8_t size_{};
+public:
+    constexpr bool empty() const { return size_ == 0; }
+    constexpr bool full() const { return size_ == Capacity; }
+    constexpr uint8_t size() const { return size_; }
+    constexpr void reset() { begin_ = 0; size_ = 0; }
+    constexpr bool push(const Event& event) {
+        if (full()) return false;
+        values_[(begin_ + size_) % Capacity] = event;
+        ++size_;
+        return true;
+    }
+    constexpr Event pop() {
+        const Event result = values_[begin_];
+        begin_ = uint8_t((begin_ + 1) % Capacity);
+        --size_;
+        return result;
+    }
+};
+using Queue = QueueStorage<16>;
+constexpr uint16_t mask(Key key) { return uint16_t(1u << uint8_t(key)); }
 } // namespace event

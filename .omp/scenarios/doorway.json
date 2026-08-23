@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "seed": 0,
+  "name": "doorway",
+  "frame_budget": 260,
+  "actions": [
+    {
+      "op": "run_frames",
+      "count": 124
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 64,
+        "count": 120
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 2,
+        "count": 8
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 4,
+        "count": 8
+      }
+    },
+    {
+      "op": "read",
+      "id": "map",
+      "address": 33590678,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "subsector",
+      "address": 33590680,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "transitions",
+      "address": 33590692,
+      "width": 16
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/doorway.png"
+    }
+  ],
+  "expect": [
+    {
+      "observation": "map",
+      "equals": 1
+    },
+    {
+      "observation": "subsector",
+      "equals": 1
+    },
+    {
+      "observation": "transitions",
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "artifact": "screenshots/doorway.png",
+      "sha256": "082df864c451176de8c81b03adb0382c0f325dc96fbcc5cff55adf8605805245"
+    }
+  ]
+}

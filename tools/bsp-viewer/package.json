@@ -1,0 +1,19 @@
+{
+  "name": "affine-bsp-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "python3 build_wasm.py && tsc --noEmit && vite build",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.2.21",
+    "@types/three": "0.180.0",
+    "typescript": "5.9.2",
+    "vite": "7.1.3"
+  }
+}

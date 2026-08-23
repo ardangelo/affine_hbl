@@ -1,0 +1,82 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.compile_map import MapError, compile_map, q24, round_away
+
+
+def prop(name, value):
+    return {"name": name, "value": value}
+
+
+def objects(name, values):
+    return {"type": "objectgroup", "name": name, "objects": values}
+
+
+class CompilerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        assets = {
+            "layers": [
+                {"type": "tilelayer", "name": "affine-map", "width": 128, "height": 128, "data": [0] * 16384},
+                objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 16, "height": 16}]),
+            ],
+            "tilesets": [{"firstgid": 1, "source": "demo.tsj"}],
+        }
+        (self.root / "assets.json").write_text(json.dumps(assets))
+        self.map = {
+            "properties": [prop("asset_map", "assets.json")],
+            "layers": [
+                objects("affine-layers", [{"name": "layer0", "properties": [prop("x_offset", -1), prop("x_width", 2), prop("texels_per_unit", 1)]}]),
+                objects("sectors", [{"name": "room", "x": 0, "y": 0,
+                    "polygon": [{"x": 0, "y": 0}, {"x": 16, "y": 0}, {"x": 16, "y": 16}, {"x": 0, "y": 16}],
+                    "properties": [prop("layer0", "layer0")]}]),
+                objects("linedefs", [{"name": "edge", "x": 0, "y": 0,
+                    "polyline": [{"x": 0, "y": 0}, {"x": 16, "y": 0}],
+                    "properties": [prop("front_sector", "room")]}]),
+                objects("sidedefs", [{"properties": [prop("linedef", "edge"), prop("side", "front"),
+                    prop("layer", "layer0"), prop("material", "wall"), prop("texture_v0", 0), prop("texture_v1", 16)]}]),
+                objects("spawns", [{"x": 8, "y": 8, "properties": [prop("x", 0), prop("pitch_deg", 0), prop("fov_deg", 60)]}]),
+                objects("camera-probes", []),
+            ],
+        }
+        self.path = self.root / "map.json"
+        self.path.write_text(json.dumps(self.map))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_exact_quantization_and_ties(self):
+        self.assertEqual(q24("0.5"), 128)
+        self.assertEqual(q24("-0.5"), -128)
+        self.assertEqual(round_away(__import__("fractions").Fraction(1, 2)), 1)
+        self.assertEqual(round_away(__import__("fractions").Fraction(-1, 2)), -1)
+        with self.assertRaises(MapError): q24(1025)
+
+    def test_canonical_output_is_deterministic(self):
+        first = compile_map(self.path)
+        second = compile_map(self.path)
+        self.assertEqual(first, second)
+        self.assertEqual(first["subsectors"][0]["sector"], 0)
+        self.assertEqual(first["subsectors"][-1]["sector"], 0xffff)
+        self.assertEqual(first["sidedefs"][0]["texture_v1"], 16 * 256)
+        self.assertEqual(first["analysis"]["third_layer_hits"], 0)
+
+    def test_duplicate_sidedef_rejected(self):
+        duplicate = self.map["layers"][3]["objects"][0].copy()
+        self.map["layers"][3]["objects"].append(duplicate)
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "duplicate sidedef"):
+            compile_map(self.path)
+
+    def test_clockwise_world_sector_rejected(self):
+        self.map["layers"][1]["objects"][0]["polygon"].reverse()
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "CCW"):
+            compile_map(self.path)
+
+
+if __name__ == "__main__":
+    unittest.main()

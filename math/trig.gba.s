@@ -1,8 +1,8 @@
 .section .iwram, "ax", %progbits
 .align 2
 .arm
-.global _sec_approx_npi4_pi4
-_sec_approx_npi4_pi4:
+.global sec_approx
+sec_approx:
 	@ Symmetric
 	cmp     r0, #32768
 	rsbcs   r0, r0, #65536
@@ -13,21 +13,17 @@ _sec_approx_npi4_pi4:
 .section .iwram, "ax", %progbits
 .align 2
 .arm
-.global _tan_approx_npi4_pi4
-_tan_approx_npi4_pi4:
+.global tan_approx
+tan_approx:
 	@ if (x < 0x8000) {
 	cmp     r0, #32768
 	@	x = 0x10000 - x
 	rsbcs   r0, r0, #65536
-	@	Store sign bit in top bit of stack pointer
-	@	Stack pointer is word-aligned, so at least lower bit is unset
-	@	sp = (1 << 31) | (sp >> 1);
-	rrx     sp, sp
+	@	Sign bit is conserved as carry bit
 	@ }
 
-	@ Save a load by adding array offset to program counter
-	@ ldr     r3, =trig_lut
-	add     r3, pc, #64
+	@ Get coefficient array address
+	adr     r3, trig_lut
 
 	@ data = &tan_lut[x / 0x100]
 	@ coefficients in form {0x0aaa'bbbb, 0x0bbc'cccc}
@@ -65,9 +61,7 @@ _tan_approx_npi4_pi4:
 	@ r0 = ((((0x0aaa * x) + 0x00b'bbbbb) * x) >> 18) + 0x000c'cccc
 	add     r0, r2, r1, lsr #12
 
-	@ Get sign bit back out of stack pointer
-	@ r0 = (sp & (1 << 31)) ? -r0 : r0; sp <<= 1
-	lsls    sp, sp, #1
+	@ Adjust sign for result
 	rsbcs   r0, r0, #0
 
 	bx      lr
@@ -148,14 +142,46 @@ trig_lut:
 .arm
 .global _cordic_atan2
 _cordic_atan2:
-	mov     r3, r0
-	mov     r0, #8192
+
+@ Adjust angle to range (-pi/4, pi/4)
+@ Input: r0 x, r1 y
+@ Output: r0 angle, r1 y, r3 x
+
+	@ abs(x) < abs(y) iff (x + y < 0) != (x - y < 0)
+	@ r2 = (x + y > 0) ^ (x - y > 0)
+	add r2, r0, r1
+	sub r3, r0, r1
+	eors r2, r2, r3
+
+	@ if (abs(x) < abs(y)) {
+	@	(x, y) = (y, -x)
+	movmi r3, r1
+	rsbmi r1, r0, #0
+	@	angle = pi/2
+	movmi r0, #0x4000
+	@ } else {
+	@	(x, y) = (x, y)
+	movpl r3, r0
+	@	angle = 0 }
+	movpl r0, #0
+
+	@ if (x < 0) {
+	cmp r3, #0
+	@	(x, y) = (-x, -y)
+	rsblt r3, r3, #0
+	rsblt r1, r1, #0
+	@	angle += pi }
+	addlt r0, #0x8000
+
+_cordic_atan2_core:
 	cmp     r1, #0
-	rsblt   r0, r0, #0
+	sublt   r0, r0, #0x2000
+	addgt   r0, r0, #0x2000
 	sublt   r2, r3, r1
 	addge   r2, r1, r3
 	addlt   r3, r1, r3
 	subge   r3, r1, r3
+
 	cmp     r3, #0
 	sublt   r0, r0, #4800
 	addge   r0, r0, #4800
@@ -165,6 +191,7 @@ _cordic_atan2:
 	subge   r3, r3, r2, asr #1
 	sublt   r0, r0, #36
 	addge   r0, r0, #36
+
 	cmp     r3, #0
 	sublt   r0, r0, #2544
 	addge   r0, r0, #2544
@@ -174,6 +201,7 @@ _cordic_atan2:
 	subge   r3, r3, r1, asr #2
 	sublt   r0, r0, #11
 	addge   r0, r0, #11
+
 	cmp     r3, #0
 	sublt   r0, r0, #1296
 	addge   r0, r0, #1296
@@ -183,6 +211,7 @@ _cordic_atan2:
 	subge   r3, r3, r2, asr #3
 	sublt   r0, r0, #1
 	addge   r0, r0, #1
+
 	cmp     r3, #0
 	sublt   r0, r0, #648
 	addge   r0, r0, #648
@@ -192,6 +221,7 @@ _cordic_atan2:
 	subge   r3, r3, r1, asr #4
 	sublt   r0, r0, #3
 	addge   r0, r0, #3
+
 	cmp     r3, #0
 	sublt   r0, r0, #324
 	addge   r0, r0, #324
@@ -201,12 +231,32 @@ _cordic_atan2:
 	subge   r3, r3, r2, asr #5
 	sublt   r0, r0, #2
 	addge   r0, r0, #2
+
 	cmp     r3, #0
 	addlt   r3, r3, r1, asr #6
 	subge   r3, r3, r1, asr #6
 	sublt   r0, r0, #163
 	addge   r0, r0, #163
+
 	cmp     r3, #0
+	sublt   r2, r1, r3, asr #7
+	addge   r2, r1, r3, asr #7
+	addlt   r3, r3, r1, asr #7
+	subge   r3, r3, r1, asr #7
 	sublt   r0, r0, #81
 	addge   r0, r0, #81
+
+	cmp     r3, #0
+	addlt   r3, r3, r2, asr #8
+	subge   r3, r3, r2, asr #8
+	sublt   r0, r0, #41
+	addge   r0, r0, #41
+
+	cmp     r3, #0
+	sublt   r0, r0, #20
+	addge   r0, r0, #20
+
+	cmp     r0, #0
+	addlt   r0, #0x10000
+
 	bx      lr

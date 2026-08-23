@@ -1,82 +1,58 @@
 #pragma once
 
-#define _USE_MATH_DEFINES
-#include <cmath>
+#include <cstdint>
 
-#ifndef M_PI
-static constexpr auto M_PI = ::acos(-1);
-#endif
+struct SignedAngle;
 
-// Angle implementation
+struct Angle {
+    uint16_t value{};
 
-struct Angle
-{
-private: // members
-	uint16_t a;
-
-private: // helpers
-	constexpr Angle(Raw, uint16_t a_) : a{a_} {}
-
-public: // interface
-
-#ifdef ENABLE_FLOAT
-	// Convert float radians to uint16_t
-	static constexpr Angle from_float(float f)
-	{
-		while (f >= 2 * M_PI) { f -= 2 * M_PI; }
-		while (f < 0) { f += 2 * M_PI; }
-		return Angle{Raw{}, uint16_t(round(float(0x10000) * (f / (2 * M_PI)))) };
-	}
-
-	constexpr float to_float() const
-	{
-		return float(a) / float(0x10000) * 2 * M_PI;
-	}
-#endif
-
-	constexpr Angle() : a{0x0} {}
-
-	static constexpr Angle from_uint16_t(uint16_t a) { return Angle{Raw{}, a}; }
-	constexpr uint16_t as_uint16_t() const { return a; }
-
-	constexpr auto operator! () const { return a == 0; }
-
-	constexpr auto& operator= (Angle rhs)
-	{
-		a = rhs.a;
-		return *this;
-	}
-
-	constexpr auto& operator+= (Angle rhs) {
-		a = (uint16_t)(a + rhs.a);
-		return *this;
-	}
-	constexpr auto& operator-= (Angle rhs) {
-		a = (uint16_t)(a - rhs.a);
-		return *this;
-	}
-
-	constexpr auto operator- () const
-	{
-		return Angle{Raw{}, (uint16_t)(-a) };
-	}
-
-	constexpr auto operator+ (Angle rhs) const
-	{
-		return Angle{Raw{}, (uint16_t)(a + rhs.a) };
-	}
-	constexpr auto operator- (Angle rhs) const
-	{
-		return Angle{Raw{}, (uint16_t)(a - rhs.a) };
-	}
-	constexpr auto operator<  (Angle rhs) const { return a < rhs.a;  }
-	constexpr auto operator>  (Angle rhs) const { return a > rhs.a;  }
-	constexpr auto operator<= (Angle rhs) const { return a <= rhs.a;  }
-	constexpr auto operator== (Angle rhs) const { return a == rhs.a; }
-	constexpr auto operator!= (Angle rhs) const { return a != rhs.a; }
+    constexpr explicit Angle(uint16_t raw = 0) : value(raw) {}
+    constexpr uint16_t raw() const { return value; }
+    constexpr Angle& operator+=(Angle rhs) { value = uint16_t(value + rhs.value); return *this; }
+    constexpr Angle& operator-=(Angle rhs) { value = uint16_t(value - rhs.value); return *this; }
+    friend constexpr Angle operator+(Angle lhs, Angle rhs) { return lhs += rhs; }
+    friend constexpr Angle operator-(Angle lhs, Angle rhs) { return lhs -= rhs; }
+    friend constexpr Angle operator-(Angle angle) { return Angle{uint16_t(-angle.value)}; }
+    friend constexpr bool operator==(Angle a, Angle b) { return a.value == b.value; }
+    friend constexpr bool operator!=(Angle a, Angle b) { return !(a == b); }
 };
 
-inline static constexpr auto pi4 = Angle::from_uint16_t(0x2000);
-inline static constexpr auto pi2 = Angle::from_uint16_t(0x4000);
-inline static constexpr auto pi = Angle::from_uint16_t(0x8000);
-inline static constexpr auto threepi2 = Angle::from_uint16_t(0xc000);
+struct SignedAngle {
+    int16_t value{};
+
+    constexpr explicit SignedAngle(int16_t raw = 0) : value(raw) {}
+    constexpr int16_t raw() const { return value; }
+    constexpr Angle cyclic() const { return Angle{uint16_t(value)}; }
+    friend constexpr SignedAngle operator+(SignedAngle a, SignedAngle b) {
+        return SignedAngle{int16_t(uint16_t(a.value) + uint16_t(b.value))};
+    }
+    friend constexpr SignedAngle operator-(SignedAngle a, SignedAngle b) {
+        return SignedAngle{int16_t(uint16_t(a.value) - uint16_t(b.value))};
+    }
+    friend constexpr SignedAngle operator-(SignedAngle a) {
+        return SignedAngle{int16_t(uint16_t(-uint16_t(a.value)))};
+    }
+    friend constexpr bool operator==(SignedAngle a, SignedAngle b) { return a.value == b.value; }
+    friend constexpr bool operator!=(SignedAngle a, SignedAngle b) { return !(a == b); }
+    friend constexpr bool operator<(SignedAngle a, SignedAngle b) { return a.value < b.value; }
+    friend constexpr bool operator>(SignedAngle a, SignedAngle b) { return b < a; }
+};
+
+inline constexpr Angle angle30{0x1555};
+inline constexpr Angle angle45{0x2000};
+inline constexpr Angle angle60{0x2aab};
+inline constexpr Angle angle90{0x4000};
+inline constexpr Angle angle180{0x8000};
+inline constexpr SignedAngle signedAngle30{0x1555};
+inline constexpr SignedAngle signedAngle45{0x2000};
+
+constexpr SignedAngle clampPitch(SignedAngle pitch) {
+    return pitch.raw() < -signedAngle30.raw() ? SignedAngle{-signedAngle30.raw()}
+         : pitch.raw() > signedAngle30.raw() ? signedAngle30 : pitch;
+}
+
+constexpr Angle clampVerticalFov(Angle fov) {
+    return fov.raw() < angle30.raw() ? angle30
+         : fov.raw() > angle90.raw() ? angle90 : fov;
+}

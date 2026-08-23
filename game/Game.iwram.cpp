@@ -1,78 +1,84 @@
 #include "Game.hpp"
+#ifdef SYS_GBA
+#undef IWRAM_DATA
+#undef EWRAM_DATA
+#include <gba_interrupt.h>
+#endif
 
-static constexpr auto hblankEnabledMask = vram::interrupt_mask
-	{ .hblank = 1
-};
-static constexpr auto interruptsEnabled = vram::interrupt_master
-	{ .enabled = 1
-};
 
-namespace isr
-{
+#ifdef SYS_GBA
+namespace {
+IWRAM_CODE void programLine(const RenderLine& line) {
+    sys.bg2Pa.writeRaw(uint16_t(line.layers[0].PA));
+    sys.bg2X.writeRaw(uint32_t(line.layers[0].X));
+    sys.bg2Y.writeRaw(uint32_t(line.layers[0].Y));
+    sys.bg3Pa.writeRaw(uint16_t(line.layers[1].PA));
+    sys.bg3X.writeRaw(uint32_t(line.layers[1].X));
+    sys.bg3Y.writeRaw(uint32_t(line.layers[1].Y));
+    sys.win0H.writeRaw(line.win0H);
+    sys.win1H.writeRaw(line.win1H);
+    sys.winIn.writeRaw(line.winIn);
+}
+}
+#endif
 
-std::array<RenderParams, Sys::screenHeight> renderParams;
+namespace isr {
 
-IWRAM_CODE
-void isr()
-{
-	auto irqsHandled = sys.irqsRaised & sys.irqsEnabled;
-	sys.biosIrqsRaised |= irqsHandled;
-
-	if (irqsHandled.hblank) {
-		auto vcount = sys.vcount.Get();
-		if (vcount < Sys::screenHeight) {
-
-			// Vcount contains the last scanline that was drawn
-			// Set the parameters for the next scanline now
-			auto h = (vcount == (Sys::screenHeight - 1)) ? 0 : (vcount + 1);
-
-			sys.bg2Pa = renderParams[h].Pa;
-			sys.bg2dxx = renderParams[h].dx[0];
-			sys.bg2dxy = renderParams[h].dx[1];
-			sys.win0Horz = renderParams[h].win0Horz;
-			sys.blendFade = renderParams[h].blendFade;
-		}
-	}
-
-	sys.irqsRaised = irqsHandled;
+IWRAM_CODE void handler() {
+#ifdef SYS_GBA
+#ifdef PROFILE_HBLANK
+    sys.timer0Data.writeRaw(0);
+    sys.timer0Control.writeRaw(0x0080);
+#endif
+    const int row = hblankPublishedRow(sys.vcount.read());
+    if (row >= 0) programLine(frames::published.lines[row]);
+#ifdef PROFILE_HBLANK
+    const uint16_t elapsed = sys.timer0Data.read();
+    sys.timer0Control.writeRaw(0);
+    if (elapsed > hblankMaxBodyCycles) hblankMaxBodyCycles = elapsed;
+#endif
+#endif
 }
 
-IWRAM_CODE
-void install()
-{
-	sys.irqServiceRoutine = isr;
-	sys.irqsEnabled = vram::interrupt_mask
-		{ .vblank = 1
-		, .hblank = 1
-	};
-	sys.irqsEnabledFlag = interruptsEnabled;
+IWRAM_CODE void install() {
+#ifdef SYS_GBA
+    irqInit();
+    irqSet(IRQ_HBLANK, handler);
+    irqEnable(IRQ_VBLANK | IRQ_HBLANK);
+#endif
+}
 }
 
-} // namespace irq
-
-uint32_t TicTimer::GetTime()
-{
-	// Maximum of 0xffff backed-up tics between GetTime calls
-	auto timer_count = sys.timer3Data.Get();
-	auto elapsed_tics = uint16_t(timer_count - m_last_timer_count);
-	m_last_timer_count = timer_count;
-	m_last_tics += elapsed_tics;
-	return m_last_tics;
+IWRAM_CODE uint32_t TicTimer::GetTime() {
+#ifdef SYS_GBA
+    const uint16_t current = sys.timer3Data.read();
+#else
+    const uint16_t current = sys.Timer3Count();
+#endif
+    const uint16_t elapsed = uint16_t(current - lastTimerCount_);
+    lastTimerCount_ = current;
+    lastTics_ += elapsed;
+    return lastTics_;
 }
 
-// Render game (menu, world) state into affine buffers
-IWRAM_CODE
-void Game::Render()
-{
-	m_newFrame = m_world.Render(m_renderParams);
+IWRAM_CODE void Game::Render() {
+    world.Render(frames::build);
+    rendererDiagnostics = world.diagnostics;
+    frameReady_ = true;
 }
 
-IWRAM_CODE
-void Game::FlipAffineBuffer()
-{
-	sys.VBlankIntrWait();
-
-	if (m_newFrame) {
-		isr::renderParams = m_renderParams;
-	}
+IWRAM_CODE void Game::FlipAffineBuffer() {
+    sys.VBlankIntrWait();
+    if (!frameReady_) return;
+#ifdef SYS_GBA
+    sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&frames::build)));
+    sys.dma3Destination.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&frames::published)));
+    sys.dma3Control.writeRaw(0x84000000u | (sizeof(RenderFrame) / sizeof(uint32_t)));
+    while (sys.dma3Control.read() & 0x80000000u) {}
+    programLine(frames::published.lines[0]);
+#else
+    frames::published = frames::build;
+    sys.PublishFrame(frames::published);
+#endif
+    frameReady_ = false;
 }

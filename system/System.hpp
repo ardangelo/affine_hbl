@@ -5,14 +5,13 @@
 
 #include "system/GBA.hpp"
 
-#include "console.hpp"
-
 using Sys = GBA;
 
 #define IWRAM_CODE __attribute__((section(".iwram"), long_call))
 #define IWRAM_DATA __attribute__((section(".iwram")))
-#define dbgprintf nocash_printf
-#define dbgassert nocash_break
+#define EWRAM_DATA __attribute__((section(".ewram")))
+#define dbgprintf(...) ((void)0)
+#define dbgassert(...) ((void)0)
 
 #elif defined(SYS_SDL)
 #include <cstdio>
@@ -24,6 +23,7 @@ using Sys = SDL;
 
 #define IWRAM_CODE
 #define IWRAM_DATA
+#define EWRAM_DATA
 #define dbgprintf printf
 #define dbgassert assert
 

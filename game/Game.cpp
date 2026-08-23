@@ -1,123 +1,60 @@
-#include "system/System.hpp"
-
 #include "Game.hpp"
 
-template <typename T>
-struct Responder
-{
-	T& target;
-	Responder(T& target_) : target{target_} {}
-	template <typename Arg>
-	auto operator()(Arg&& var) const {
-		return target.Respond(std::forward<Arg>(var));
-	}
-};
+#include "game/generated/demo_assets.gen.hpp"
 
-// struct TicTimer
+EWRAM_DATA RenderFrame frames::build{};
+IWRAM_DATA RenderFrame frames::published{};
+extern "C" { EWRAM_DATA RendererDiagnostics rendererDiagnostics{}; }
+#ifdef PROFILE_HBLANK
+IWRAM_DATA volatile uint16_t isr::hblankMaxBodyCycles = 0;
+#endif
 
-TicTimer::TicTimer()
-	: m_last_tics{0}
-	, m_last_timer_count{0}
-{
-	sys.timer3Data = 0x0;
-	sys.timer3Control = vram::timer_control
-		{ .cascade = true
-		, .enabled = true
-	};
-
-	// Count every 2 frames
-	sys.timer2Data = -550;
-	sys.timer2Control = vram::timer_control
-		{ .freq = vram::timer_control::Freq::TenTwentyFour
-		, .enabled = true
-	};
+TicTimer::TicTimer() {
+#ifdef SYS_GBA
+    sys.timer2Data.writeRaw(uint16_t(-546));
+    sys.timer2Control.writeRaw(0x0083);
+    sys.timer3Data.writeRaw(0);
+    sys.timer3Control.writeRaw(0x0084);
+    lastTimerCount_ = sys.timer3Data.read();
+#else
+    lastTimerCount_ = sys.Timer3Count();
+#endif
 }
 
-// struct Game
-
-void Game::pumpAndRespondEvents()
-{
-	// Queue to fill on each game tic
-	auto eventQueue = event::Queue{};
-
-	// Fill events
-	sys.PumpEvents(eventQueue);
-
-	// Drain events
-	while (!eventQueue.empty()) {
-		auto const ev = eventQueue.pop_front();
-
-		if (std::visit(Responder{m_menu}, ev)) {
-			continue;
-		}
-
-		std::visit(Responder{m_world}, ev);
-	}
+Game::Game() : ticTimer_{}, lastTicSimulated_{0}, events_{}, frameReady_(false), world{} {
+#ifdef SYS_GBA
+    sys.irqMaster.writeRaw(0);
+    sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_BG2 | tonc::DCNT_BG3 |
+                             tonc::DCNT_WIN0 | tonc::DCNT_WIN1);
+    sys.bg2Control.writeRaw(tonc::BG_AFF_128x128 | tonc::BG_CBB0 | tonc::BG_SBB8 | tonc::BG_8BPP);
+    sys.bg3Control.writeRaw(tonc::BG_AFF_128x128 | tonc::BG_CBB0 | tonc::BG_SBB8 | tonc::BG_8BPP | 1u);
+    sys.bg2Pb.writeRaw(0); sys.bg2Pc.writeRaw(0); sys.bg2Pd.writeRaw(0);
+    sys.bg3Pb.writeRaw(0); sys.bg3Pc.writeRaw(0); sys.bg3Pd.writeRaw(0);
+    sys.winOut.writeRaw(0);
+    sys.win0V.writeRaw(0x00a0);
+    sys.win1V.writeRaw(0x00a0);
+    for (uint16_t i = 0; i < 256; ++i) GBA::palette()[i] = generated::assets::palette[i];
+    static_assert(sizeof(generated::assets::tiles) % 2 == 0);
+    for (uint16_t i = 0; i < sizeof(generated::assets::tiles); i += 2)
+        GBA::charBase0()[i / 2] = uint16_t(generated::assets::tiles[i] |
+                                           uint16_t(generated::assets::tiles[i + 1]) << 8);
+    static_assert(sizeof(generated::assets::tilemap) % 2 == 0);
+    for (uint16_t i = 0; i < sizeof(generated::assets::tilemap); i += 2)
+        GBA::screenBase8()[i / 2] = uint16_t(generated::assets::tilemap[i] |
+                                             uint16_t(generated::assets::tilemap[i + 1]) << 8);
+    isr::install();
+#endif
+    lastTicSimulated_ = GetTime();
 }
 
-void Game::runTickers()
-{
-	m_menu.Tick();
-	m_world.Tick();
+uint32_t Game::GetTime() { return ticTimer_.GetTime(); }
+
+void Game::Simulate() {
+    const uint32_t now = GetTime();
+    while (lastTicSimulated_ != now) {
+        sys.PumpEvents(events_);
+        while (!events_.empty()) world.Respond(events_.pop());
+        world.Tick();
+        ++lastTicSimulated_;
+    }
 }
-
-uint32_t Game::GetTime()
-{
-	return m_ticTimer.GetTime();
-}
-
-Game::Game()
-	: m_ticTimer{}
-	, m_last_tic_simulated{0}
-
-	, m_renderParams{}
-	, m_newFrame{false}
-
-	, m_menu{}
-	, m_world{}
-{
-	// Set up display control for render
-	sys.dispControl = vram::disp_control
-		{ .mode = vram::disp_control::VideoMode::Aff2
-		, .bg2Enabled = 1
-		, .win0Enabled = 1
-	};
-
-	// Set up window control for render
-	sys.winIn = vram::win_in { .win0_bg2 = 1, .win0_colorEffect = 1 };
-	sys.winOutObj = vram::win_out_obj {};
-	sys.win0Vert = vram::win_vert{ .bottom = Sys::screenHeight, .top = 0 };
-	sys.blendControl = vram::blend_control{ .top_bg2 = 1,
-		.mode = vram::blend_control::Mode::Black };
-
-	// Clear unused affine controls for render
-	sys.bg2Pb = 0;
-	sys.bg2Pc = 0;
-	sys.bg2Pd = 0;
-
-	// Set up interrupt servicing
-	sys.dispStat = vram::disp_status
-		{ .vblankIrqEnabled = 1
-		, .hblankIrqEnabled = 1
-	};
-	isr::install();
-}
-
-void Game::Simulate()
-{
-	auto current_tic = m_ticTimer.GetTime();
-
-	if (m_last_tic_simulated < current_tic) {
-		dbgprintf("Simulating %u tics\n",
-			current_tic - m_last_tic_simulated);
-	}
-
-	for (uint32_t tic = m_last_tic_simulated + 1; tic <= current_tic; tic++) {
-		pumpAndRespondEvents();
-	}
-
-	runTickers();
-
-	m_last_tic_simulated = current_tic;
-}
-

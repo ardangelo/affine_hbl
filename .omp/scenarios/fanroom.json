@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "seed": 0,
+  "name": "fanroom",
+  "frame_budget": 120,
+  "actions": [
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 776,
+        "count": 120
+      }
+    },
+    {
+      "op": "read",
+      "id": "frame",
+      "address": 33590676,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "map",
+      "address": 33590678,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "primary",
+      "address": 33590682,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "secondary",
+      "address": 33590684,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "conflicts",
+      "address": 33590690,
+      "width": 16
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/fanroom.png"
+    }
+  ],
+  "expect": [
+    {
+      "observation": "frame",
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "observation": "map",
+      "equals": 0
+    },
+    {
+      "observation": "primary",
+      "min": 1,
+      "max": 160
+    },
+    {
+      "observation": "secondary",
+      "min": 1,
+      "max": 160
+    },
+    {
+      "observation": "conflicts",
+      "equals": 0
+    },
+    {
+      "artifact": "screenshots/fanroom.png",
+      "sha256": "e0876425c9069507162ac92060939cf84152d075c5cdb62f1a8af5c708974b34"
+    }
+  ]
+}

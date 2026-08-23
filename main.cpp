@@ -1,23 +1,20 @@
+#include <cstdint>
+#include <new>
+
 #include "game/Game.hpp"
+#include "math/trig.hpp"
 
 Sys sys{};
-IWRAM_DATA Game game{};
+EWRAM_DATA alignas(Game) static uint8_t gameStorage[sizeof(Game)];
 
-int
-#ifdef _WIN32
-WinMain
-#else
-main
+int main() {
+    Game& game = *new (gameStorage) Game;
+#ifdef SELF_TEST
+    runTrigSelfTest();
 #endif
-(int argc, char const* argv[])
-{
-	while (true) {
-		game.Simulate();
-		game.Render();
-		game.FlipAffineBuffer();
-
-		dbgprintf("\n");
-	}
-
-	return 0;
+    for (;;) {
+        game.Simulate();
+        game.Render();
+        game.FlipAffineBuffer();
+    }
 }

@@ -1,66 +1,96 @@
 #pragma once
 
-#include "math/math.hpp"
-#include "vram.hpp"
+#include <cstddef>
+#include <cstdint>
 
-#include "system/System.hpp"
+#include "BSP.hpp"
+#include "event.hpp"
+#include "math/Angle.hpp"
+#include "math/Fp.hpp"
 
-static constexpr auto H = int32_t{Sys::screenHeight};
-static constexpr auto W = int32_t{Sys::screenWidth};
+struct AffineLayerLine {
+    int16_t PA;
+    uint8_t left, right;
+    int32_t X, Y;
+};
+struct RenderLine {
+    AffineLayerLine layers[2];
+    uint16_t win0H, win1H, winIn, flags;
+};
+struct RenderFrame { RenderLine lines[160]; };
+static_assert(sizeof(AffineLayerLine) == 12);
+static_assert(offsetof(AffineLayerLine, X) == 4);
+static_assert(sizeof(RenderLine) == 32);
+static_assert(sizeof(RenderFrame) == 5120);
 
-class World
-{
-public: // types
-	enum class Mode : uint32_t
-	{
-		InGame
-	};
+constexpr int hblankPublishedRow(uint16_t vcount) {
+    return vcount <= 158 ? int(vcount) + 1 : -1;
+}
 
-	struct Cmd
-	{
-		coord_fp dcx, dcy, dcz;
-		Angle dtheta;
-	};
+struct Projection {
+    int32_t focalDistance;
+    int32_t forwardY, forwardZ;
+    int32_t upY, upZ;
+    Angle verticalFov;
+    SignedAngle pitch;
 
-	struct Camera
-	{
-	public: // members
-		D_fp D;
-		coord_fp x, y, z;
-		Angle theta;
-		Angle fovTop, fovBottom;
+    Projection();
+    void setVerticalFov(Angle fov);
+    void setPitch(SignedAngle angle);
+};
 
-	public: // interface
-		Camera();
-		void setFov(D_fp D);
-		Angle clipFov(Angle a) const;
+struct Camera {
+    WorldX x;
+    MapCoord y, z;
+    Projection projection;
+};
 
-	public: // ticker
-		void Tick(Cmd const& cmd);
-	};
+struct LayerHit {
+    RayScale lambda;
+    uint32_t muQ16;
+    bsp::LinedefId linedef;
+    bsp::SegId seg;
+    bsp::SidedefId sidedef;
+    TextureCoord localV;
+    bool valid;
+};
 
-private: // members
-	Mode m_mode;
+bsp::SubsectorId locateSubsector(const bsp::MapData&, MapCoord y, MapCoord z);
+void traceScanline(const bsp::MapData&, const Camera&, int screenY,
+                   bsp::SubsectorId, LayerHit (&hits)[2]);
 
-	// Built up over the course of Respond calls and applied during Tick
-	Cmd m_incompleteCmd;
+struct RendererDiagnostics {
+    uint16_t frame;
+    uint16_t mapId;
+    uint16_t currentSubsector;
+    uint16_t primaryHits;
+    uint16_t secondaryHits;
+    uint16_t emptyRows;
+    uint16_t rejectedHits;
+    uint16_t compositionConflicts;
+    uint16_t stackTransitions;
+    uint16_t verticalFov;
+    int16_t pitch;
+    uint16_t reserved;
+};
+static_assert(sizeof(RendererDiagnostics) == 24);
 
-public: // tickers
-	Camera m_camera;
+class World {
+    const bsp::MapData* map_;
+    uint16_t mapId_;
+    bsp::SubsectorId currentSubsector_;
+    uint16_t heldKeys_;
+    uint16_t previousHeldKeys_;
+    uint16_t baselineStackHash_;
 
-public: // interface
-	World();
+public:
+    Camera camera;
+    RendererDiagnostics diagnostics;
 
-	// Render map into affine buffers
-	IWRAM_CODE bool Render(
-		std::array<RenderParams, Sys::screenHeight>& renderParams);
-
-public: // responder
-	bool Respond(event::KeyState const& key);
-
-	template <typename Any>
-	bool Respond(Any&&) { return false; }
-
-public: // ticker
-	void Tick();
+    World();
+    void loadMap(uint16_t mapId);
+    bool Respond(const event::Event& event);
+    void Tick();
+    void Render(RenderFrame& frame);
+    const bsp::MapData& map() const { return *map_; }
 };

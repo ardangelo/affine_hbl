@@ -1,119 +1,61 @@
 #pragma once
 
-// #include <tonc.h>
+#include <cstdint>
 
-#include "register.hpp"
-#include "vram.hpp"
 #include "event.hpp"
+#include "register.hpp"
 
 #ifndef swi_call
 #ifdef __thumb__
-#define swi_call(x)   asm volatile("swi\t"#x ::: "r0", "r1", "r2", "r3")
+#define swi_call(x) asm volatile("swi\t" #x ::: "r0", "r1", "r2", "r3")
 #else
-#define swi_call(x)   asm volatile("swi\t"#x"<<16" ::: "r0", "r1", "r2", "r3")
+#define swi_call(x) asm volatile("swi\t" #x "<<16" ::: "r0", "r1", "r2", "r3")
 #endif
 #endif
 
-struct GBA
-{
-static inline constexpr auto screenWidth  = 240;
-static inline constexpr auto screenHeight = 160;
+struct GBA {
+    static inline constexpr int screenWidth = 240;
+    static inline constexpr int screenHeight = 160;
 
-static inline constexpr auto dispControl = reg::read_write<vram::disp_control, uint16_t, 0x04000000>{};
-static inline constexpr auto dispStat = reg::read_write<vram::disp_status, uint16_t, 0x04000004>{};
+    reg::Register<tonc::DisplayControl> dispControl;
+    reg::Register<tonc::Bg2Control> bg2Control;
+    reg::Register<tonc::Bg3Control> bg3Control;
+    reg::Register<tonc::Bg2Pa> bg2Pa; reg::Register<tonc::Bg2Pb> bg2Pb;
+    reg::Register<tonc::Bg2Pc> bg2Pc; reg::Register<tonc::Bg2Pd> bg2Pd;
+    reg::Register<tonc::Bg2X> bg2X; reg::Register<tonc::Bg2Y> bg2Y;
+    reg::Register<tonc::Bg3Pa> bg3Pa; reg::Register<tonc::Bg3Pb> bg3Pb;
+    reg::Register<tonc::Bg3Pc> bg3Pc; reg::Register<tonc::Bg3Pd> bg3Pd;
+    reg::Register<tonc::Bg3X> bg3X; reg::Register<tonc::Bg3Y> bg3Y;
+    reg::Register<tonc::Win0H> win0H; reg::Register<tonc::Win1H> win1H;
+    reg::Register<tonc::Win0V> win0V; reg::Register<tonc::Win1V> win1V;
+    reg::Register<tonc::WinIn> winIn; reg::Register<tonc::WinOut> winOut;
+    reg::Register<tonc::BlendControl> blendControl;
+    reg::Register<tonc::Dma3Source> dma3Source;
+    reg::Register<tonc::Dma3Destination> dma3Destination;
+    reg::Register<tonc::Dma3Control> dma3Control;
+    reg::Register<tonc::Timer0Data> timer0Data; reg::Register<tonc::Timer0Control> timer0Control;
+    reg::Register<tonc::Timer2Data> timer2Data; reg::Register<tonc::Timer2Control> timer2Control;
+    reg::Register<tonc::Timer3Data> timer3Data; reg::Register<tonc::Timer3Control> timer3Control;
+    reg::Register<tonc::KeyInput> keyInput;
+    reg::Register<tonc::IrqEnable> irqEnable; reg::Register<tonc::IrqFlags> irqFlags;
+    reg::Register<tonc::IrqMaster> irqMaster; reg::Register<tonc::VCount> vcount;
+    uint16_t previousKeys{};
 
-static inline constexpr auto vcount
-	= reg::read_only<uint16_t, uint16_t, 0x04000006>{};
+    static volatile uint16_t& biosIrqFlags() { return *reinterpret_cast<volatile uint16_t*>(0x03fffff8); }
+    static void (*volatile* irqVector())() { return reinterpret_cast<void (*volatile*)()>(0x03fffffc); }
+    static volatile uint16_t* palette() { return reinterpret_cast<volatile uint16_t*>(0x05000000); }
+    static volatile uint16_t* charBase0() { return reinterpret_cast<volatile uint16_t*>(0x06000000); }
+    static volatile uint16_t* screenBase8() { return reinterpret_cast<volatile uint16_t*>(0x06004000); }
 
-static inline constexpr auto bg2Control
-	= reg::read_write<vram::bg_control, uint16_t, 0x0400000c>{};
-
-static inline constexpr auto bg2Pa
-	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000020>{};
-static inline constexpr auto bg2Pb
-	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000022>{};
-static inline constexpr auto bg2Pc
-	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000024>{};
-static inline constexpr auto bg2Pd
-	= reg::write_only<vram::affine::P_elem, int16_t, 0x04000026>{};
-static inline constexpr auto bg2dxx
-	= reg::write_only<vram::affine::dx_elem, int32_t, 0x04000028>{};
-static inline constexpr auto bg2dxy
-	= reg::write_only<vram::affine::dx_elem, int32_t, 0x0400002c>{};
-
-static inline constexpr auto win0Horz
-	= reg::write_only<vram::win_horz, uint16_t, 0x4000040>{};
-static inline constexpr auto win1Horz
-	= reg::write_only<vram::win_horz, uint16_t, 0x4000042>{};
-static inline constexpr auto win0Vert
-	= reg::write_only<vram::win_vert, uint16_t, 0x4000044>{};
-static inline constexpr auto win1Vert
-	= reg::write_only<vram::win_vert, uint16_t, 0x4000046>{};
-static inline constexpr auto winIn
-	= reg::read_write<vram::win_in, uint16_t, 0x4000048>{};
-static inline constexpr auto winOutObj
-	= reg::read_write<vram::win_out_obj, uint16_t, 0x400004A>{};
-
-static inline constexpr auto blendControl
-	= reg::write_only<vram::blend_control, uint16_t, 0x4000050>{};
-static inline constexpr auto blendAlpha
-	= reg::write_only<vram::blend_alpha, uint16_t, 0x4000052>{};
-static inline constexpr auto blendFade
-	= reg::write_only<uint16_t, uint16_t, 0x4000054>{};
-
-static inline constexpr auto dma3Source
-	= reg::write_only<void const*, uint32_t, 0x040000D4>{};
-static inline constexpr auto dma3Dest
-	= reg::write_only<void*, uint32_t, 0x040000D8>{};
-static inline constexpr auto dma3Control
-	= reg::write_only<uint32_t, uint32_t, 0x040000DC>{};
-
-static inline constexpr auto timer0Data
-	= reg::read_write<uint16_t, uint16_t, 0x4000100>{};
-static inline constexpr auto timer0Control
-	= reg::read_write<vram::timer_control, uint16_t, 0x4000102>{};
-static inline constexpr auto timer1Data
-	= reg::read_write<uint16_t, uint16_t, 0x4000104>{};
-static inline constexpr auto timer1Control
-	= reg::read_write<vram::timer_control, uint16_t, 0x4000106>{};
-	static inline constexpr auto timer2Data
-	= reg::read_write<uint16_t, uint16_t, 0x4000108>{};
-static inline constexpr auto timer2Control
-	= reg::read_write<vram::timer_control, uint16_t, 0x400010A>{};
-	static inline constexpr auto timer3Data
-	= reg::read_write<uint16_t, uint16_t, 0x400010C>{};
-static inline constexpr auto timer3Control
-	= reg::read_write<vram::timer_control, uint16_t, 0x400010E>{};
-
-static inline constexpr auto biosIrqsRaised
-	= reg::read_write<vram::interrupt_mask, uint16_t, 0x03fffff8>{};
-static inline constexpr auto irqServiceRoutine
-	= reg::write_only<void(*)(void), uint32_t, 0x03fffffc>{};
-static inline constexpr auto irqsEnabled
-	= reg::read_write<vram::interrupt_mask, uint16_t, 0x04000200>{};
-static inline constexpr auto irqsRaised
-	= reg::read_write<vram::interrupt_mask, uint16_t, 0x04000202>{};
-static inline constexpr auto irqsEnabledFlag
-	= reg::read_write<vram::interrupt_master, uint32_t, 0x04000208>{};
-
-static inline constexpr auto palBank = vram::memmap<vram::pal_bank, 0x05000000>{};
-
-static inline constexpr auto screenBlocks
-	= vram::memmap<vram::screen_blocks, 0x06000000>{};
-static inline constexpr auto charBlocks
-	= vram::memmap<vram::char_blocks,   0x06000000>{};
-
-static inline void VBlankIntrWait()
-{
-	swi_call(0x05);
-}
-
-static inline constexpr void PumpEvents(event::Queue& queue)
-{
-	queue.push_back(event::KeyState
-		{ .up = 1
-	});
-}
-
-}; // struct GBA
-static_assert(sizeof(GBA) == 1);
+    static void VBlankIntrWait() { swi_call(0x05); }
+    void PumpEvents(event::Queue& queue) {
+        const uint16_t current = uint16_t(~keyInput.read()) & 0x03ffu;
+        const uint16_t changed = uint16_t(current ^ previousKeys);
+        for (uint8_t bit = 0; bit < uint8_t(event::Key::Count); ++bit) {
+            if (!(changed & (1u << bit))) continue;
+            queue.push({(current & (1u << bit)) ? event::EventType::KeyDown : event::EventType::KeyUp,
+                        event::Key(bit)});
+        }
+        previousKeys = current;
+    }
+};

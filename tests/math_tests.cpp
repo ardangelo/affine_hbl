@@ -1,155 +1,64 @@
-#include <cstdio>
 #include <cassert>
+#include <cstdint>
+#include <limits>
+#include <type_traits>
 
-#include <rapidcheck.h>
+#include "math/Fp.hpp"
+#include "math/Angle.hpp"
+#include "math/division.hpp"
+#include "math/trig.hpp"
 
-#include "math/math.hpp"
+namespace {
+struct ATag {};
+struct BTag {};
+using A8 = fixed::Fixed<int32_t, 8, ATag>;
+using B8 = fixed::Fixed<int32_t, 8, BTag>;
+using A16 = fixed::Fixed<int32_t, 16, ATag>;
+}
 
-int main(int argc, char** argv)
-{
-	rc::check("unsigned integer division",
-		[]() {
-			const auto a = *rc::gen::arbitrary<uint32_t>();
-			const auto b = *rc::gen::inRange(uint32_t{1},
-				std::numeric_limits<uint32_t>::max());
+int main() {
+    static_assert(!std::is_convertible<A8, B8>::value, "unit tags must not convert");
+    static_assert(angle30.raw() == 0x1555 && angle45.raw() == 0x2000);
+    static_assert(angle60.raw() == 0x2aab && angle90.raw() == 0x4000);
+    static_assert(angle180.raw() == 0x8000);
 
-			auto result = udiv(a, b);
-			auto calculated = a / b;
-			RC_ASSERT(result == calculated);
-		});
+    assert((A8::fromRaw(INT32_MAX) + A8::fromRaw(1)).raw() == INT32_MAX);
+    assert((A8::fromRaw(INT32_MIN) - A8::fromRaw(1)).raw() == INT32_MIN);
+    assert(A8::fromRaw(128).rescale<0>().raw() == 1);
+    assert(A8::fromRaw(-128).rescale<0>().raw() == -1);
+    assert(fixed::multiply<A8>(A8::fromRaw(1), A8::fromRaw(128)).raw() == 1);
+    assert(fixed::multiply<A8>(A8::fromRaw(-1), A8::fromRaw(128)).raw() == -1);
+    assert(fixed::divideSaturating(0, 0) == 0);
+    assert(fixed::divideSaturating(1, 0) == INT32_MAX);
+    assert(fixed::divideSaturating(-1, 0) == INT32_MIN);
+    assert(fixed::divideSaturating(INT32_MIN, -1) == INT32_MAX);
+    assert(fixed::divideSaturating(-7, 3) == -2);
+    assert(fixedRatioQ16(1 << 16, 2 << 16) == (1 << 15));
+    assert(fixedRatioQ16(-(1 << 16), 2 << 16) == -(1 << 15));
+    assert(fixedRatioQ16(0, 0) == 0);
+    assert(fixedRatioQ16(1, 0) == INT32_MAX);
 
-	rc::check("signed integer division",
-		[]() {
-			const auto a = *rc::gen::inRange(0, std::numeric_limits<int32_t>::max());
-			const auto b = *rc::gen::inRange(1, std::numeric_limits<int32_t>::max());
+    assert(AffineReference::fromRaw(-0x08000000).ok);
+    assert(AffineReference::fromRaw(0x07ffffff).ok);
+    assert(!AffineReference::fromRaw(-0x08000001).ok);
+    assert(!AffineReference::fromRaw(0x08000000).ok);
 
-			auto check = [](int32_t a, int32_t b) {
-				auto result = sdiv(a, b);
-				auto calculated = a / b;
-				RC_ASSERT(result == calculated);
-			};
-			check( a,  b);
-			check(-a,  b);
-			check( a, -b);
-			check(-a, -b);
-		});
+    assert(Angle{0xffff} + Angle{1} == Angle{0});
+    assert(clampPitch(SignedAngle{0x2000}) == signedAngle30);
+    assert(clampPitch(SignedAngle{-0x2000}) == SignedAngle{-0x1555});
+    assert(clampVerticalFov(Angle{1}) == angle30);
+    assert(clampVerticalFov(Angle{0x5000}) == angle90);
 
-	rc::check("square root",
-		[]() {
-			const auto x = *rc::gen::arbitrary<uint32_t>();
-			auto result = usqrt(x);
-			auto calculated = uint32_t(sqrt(x));
-			RC_ASSERT(result == calculated);
-		});
-
-	rc::check("unsigned 16.16/16.16 -> 0.32 fractional division",
-		[]() {
-			// a < b
-			const auto a = *rc::gen::inRange(uint32_t{1},
-				std::numeric_limits<uint32_t>::max());
-			const auto b = *rc::gen::inRange(a + 1,
-				std::numeric_limits<uint32_t>::max());
-
-			auto result = fracudiv32(a, b);
-			auto calculated = (uint64_t{a} << 32) / b;
-			if (calculated > std::numeric_limits<uint32_t>::max()) {
-				RC_ASSERT(result == std::numeric_limits<uint32_t>::max());
-			} else {
-				RC_ASSERT(result == calculated);
-			}
-		});
-
-	rc::check("unsigned 16.16/16.8 -> 0.24 fractional division",
-		[]() {
-			// a < b
-			const auto a = *rc::gen::inRange(uint32_t{1 << 8},
-				std::numeric_limits<uint32_t>::max());
-			const auto b = *rc::gen::inRange((a >> 8) + 1, uint32_t{1 << 24});
-
-			auto result = fracudiv24(a, b);
-			auto calculated = (uint64_t{a} << 24) / (b << 8);
-			RC_ASSERT(result == calculated);
-		});
-
-	rc::check("fast atan2",
-		[]() {
-			auto x = coord_fp::from_int32_t(*rc::gen::arbitrary<int32_t>());
-			auto y = coord_fp::from_int32_t(*rc::gen::arbitrary<int32_t>());
-
-			auto result = fast_atan2(y, x);
-			auto calculated = float_atan2(y, x);
-			auto error = (result < calculated)
-				? (calculated - result)
-				: (result - calculated);
-
-			static constexpr auto max_error = Angle::from_float(.0038);
-
-			if (error > max_error) {
-				printf("x %.02f y %.02f, 0x%04x actual 0x%04x\n",
-					x.to_float(), y.to_float(),
-					result.as_uint16_t(), calculated.as_uint16_t());
-			}
-		});
-
-	auto cosSinLut = CosSinLut{};
-
-	fprintf(stderr, "- sine\n");
-	for (uint32_t i = 0; i < 0x10000; i++) {
-		auto a = Angle::from_uint16_t(i);
-
-		auto result = fp_sin(cosSinLut.begin(), a);
-		auto calculated = Fp<16>{sin(bam_to_float(a.as_uint16_t()))};
-
-		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
-		if (error > 8) {
-			fprintf(stderr, "FAILED sine 0x%x: lut %d calc %d\n",
-				i, result.as<int32_t>(), calculated.as<int32_t>());
-			exit(-1);
-		}
-	}
-	fprintf(stderr, "OK, passed all tests\n");
-
-	fprintf(stderr, "- cosine\n");
-	for (uint32_t i = 0; i < 0x10000; i++) {
-		auto a = Angle::from_uint16_t(i);
-
-		auto result = fp_cos(cosSinLut.begin(), a);
-		auto calculated = Fp<16>{cos(bam_to_float(a.as_uint16_t()))};
-
-		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
-		if (error > 8) {
-			fprintf(stderr, "FAILED cosine 0x%x: lut %d calc %d\n",
-				i, result.as<int32_t>(), calculated.as<int32_t>());
-			exit(-1);
-		}
-	}
-	fprintf(stderr, "OK, passed all tests\n");
-
-	fprintf(stderr, "- tangent\n");
-	auto tanLut = TanLut{};
-	for (uint32_t i = 0; i < 0x10000; i += 0x100) {
-		auto a = Angle::from_uint16_t(i);
-
-		auto result = fp_tan(tanLut.begin(), a);
-		auto calculated = Fp<16>{tan(bam_to_float(a.as_uint16_t()))};
-		auto error = abs(result.as<int32_t>() - calculated.as<int32_t>());
-
-		auto sign_mismatch =
-			((calculated > Fp<16>::max) && (result != Fp<16>::max))
-		 || ((calculated < Fp<16>::min) && (result != Fp<16>::min));
-
-		auto large_error =
-			(calculated <= Fp<16>::max)
-		 && (calculated >= Fp<16>::min)
-		 && (error > 1);
-
-		if (sign_mismatch || large_error) {
-			fprintf(stderr, "FAILED tangent 0x%x: lut %d calc %d max %d\n",
-				i, result.as<int32_t>(), calculated.as<int32_t>());
-			exit(-1);
-		}
-	}
-	fprintf(stderr, "OK, passed all tests\n");
-
-	return 0;
+    assert(tanKernel(SignedAngle{}) == 0);
+    assert(tanKernel(signedAngle45) == 262144);
+    assert(tanKernel(-signedAngle45) == -262144);
+    assert(tanKernel(SignedAngle{0x2001}) == INT32_MAX);
+    assert(secKernel(signedAngle45) == 370728);
+    assert(tanReduced(angle90) == INT32_MAX);
+    assert(tanReduced(Angle{0xc000}) == INT32_MIN);
+    assert(cordicAtan2(0, 0) == Angle{});
+    assert(cordicAtan2(1 << 16, 0) == angle90);
+    assert(cordicAtan2(0, -(1 << 16)) == angle180);
+    assert(cordicAtan2(-(1 << 16), 0) == Angle{0xc000});
+    return 0;
 }

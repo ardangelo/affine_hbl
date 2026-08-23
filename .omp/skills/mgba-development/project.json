@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "project_root": "../../..",
+  "build": {"argv": ["make", "main.gba"], "env": {}},
+  "artifacts": {"rom": "main.gba", "elf": "main.elf", "map": "main.map"},
+  "tools": {"mgba": "/usr/local/bin/mgba-headless", "gdb": "arm-none-eabi-gdb"},
+  "runtime": {
+    "version": "0.10.5",
+    "batch_timeout_seconds": 30,
+    "gdb_connect_timeout_seconds": 10,
+    "shutdown_grace_seconds": 3
+  },
+  "work_dir": ".omp/skills/mgba-development/work",
+  "adapters": {"gdb": null, "lua": ".omp/skills/mgba-development/generic.lua"}
+}

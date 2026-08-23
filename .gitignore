@@ -10,3 +10,12 @@
 
 *.o
 *.a
+
+__pycache__/
+node_modules/
+dist/
+.tmp/
+.omp/bun-cache/
+.omp/bun-tmp/
+tools/bsp-viewer/public/core.wasm
+.omp/skills/mgba-development/work/

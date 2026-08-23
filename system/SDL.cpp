@@ -1,528 +1,79 @@
-#include <cassert>
-
 #include "SDL.hpp"
 
-#include <SDL.h>
+#include <cstdlib>
 
-class SDLImpl
-{
-public: // members
-	std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer;
-	std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window;
+#include "game/World.hpp"
+#include "game/generated/demo_assets.gen.hpp"
 
-public: // interface
-
-	SDLImpl()
-		: renderer{nullptr, SDL_DestroyRenderer}
-		, window{nullptr, SDL_DestroyWindow}
-	{
-		SDL_Init(SDL_INIT_VIDEO);
-
-		{ SDL_Renderer *rawRenderer = nullptr;
-		  SDL_Window   *rawWindow   = nullptr;
-
-			SDL_CreateWindowAndRenderer(SDL::screenWidth + 400, SDL::screenHeight + 400, 0, &rawWindow, &rawRenderer);
-			assert(rawRenderer != nullptr);
-			renderer = {rawRenderer, SDL_DestroyRenderer};
-			window = {rawWindow, SDL_DestroyWindow};
-		}
-
-		SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 0);
-		SDL_RenderClear(renderer.get());
-	}
-
-	~SDLImpl()
-	{
-		SDL_Quit();
-	}
-
-	void WaitNextFrame()
-	{}
-
-	void PumpEvents(event::Queue& queue)
-	{
-		SDL_Event event;
-
-		if (!SDL_PollEvent(&event)) {
-			return;
-		}
-		if (event.type == SDL_QUIT) {
-			exit(0);
-		}
-
-		queue.push_back(event::KeyState
-			{ .up = 1
-		});
-	}
-
-	void DrawPx(int colPx, int rowPx, int r, int g, int b)
-	{
-		SDL_SetRenderDrawColor(renderer.get(), 8 * r, 8 * g, 8 * b, 0xff);
-		SDL_RenderDrawPoint(renderer.get(), colPx, rowPx);
-	}
-
-	void UpdateDisplay()
-	{
-		SDL_RenderPresent(renderer.get());
-	}
-
-};
-
-
-void SDL::DMA::RunTransfer()
-{
-	auto const originalDest = dest;
-
-	auto const adjustPointer = [](auto const adj, auto const pointer, auto const chunkSize) {
-		using Ad = vram::dma_control::Adjust;
-
-		switch ((Ad)adj) {
-		case Ad::Increment: return pointer + chunkSize;
-		case Ad::Decrement: return pointer - chunkSize;
-		case Ad::None:      return pointer + 0;
-		case Ad::Reload:    return pointer + chunkSize; // Not valid for source
-		default: std::terminate();
-		}
-	};
-
-	for (uint32_t i = 0; i < control.Get().count; i++) {
-		auto const chunkSize = (control.Get().chunkSize == vram::dma_control::ChunkSize::Bits16)
-			? 2
-			: 4;
-
-		for (int i = 0; i < chunkSize; i++) {
-			((char*)dest)[i] = ((char const*)source)[i];
-		}
-
-		dest   = adjustPointer(control.Get().destAdjust,   (char*)dest,   chunkSize);
-		source = adjustPointer(control.Get().sourceAdjust, (char const*)source, chunkSize);
-	}
-
-	if (control.Get().destAdjust == vram::dma_control::Adjust::Reload) {
-		dest = originalDest;
-	}
-
-	// TODO: DMA IRQ
+namespace {
+bool translate(SDL_Scancode code, event::Key& key) {
+    switch (code) {
+    case SDL_SCANCODE_Z: key = event::Key::A; return true;
+    case SDL_SCANCODE_X: key = event::Key::B; return true;
+    case SDL_SCANCODE_BACKSPACE: key = event::Key::Select; return true;
+    case SDL_SCANCODE_RETURN: key = event::Key::Start; return true;
+    case SDL_SCANCODE_RIGHT: key = event::Key::Right; return true;
+    case SDL_SCANCODE_LEFT: key = event::Key::Left; return true;
+    case SDL_SCANCODE_UP: key = event::Key::Up; return true;
+    case SDL_SCANCODE_DOWN: key = event::Key::Down; return true;
+    case SDL_SCANCODE_S: key = event::Key::R; return true;
+    case SDL_SCANCODE_A: key = event::Key::L; return true;
+    default: return false;
+    }
+}
+uint8_t sample(const AffineLayerLine& affine, int screenX) {
+    const int32_t u = affine.X + int32_t(affine.PA) * screenX;
+    const int32_t v = affine.Y;
+    const int x = u >> 8, y = v >> 8;
+    if (x < 0 || x >= 1024 || y < 0 || y >= 1024) return 0;
+    const uint8_t tile = generated::assets::tilemap[(y >> 3) * 128 + (x >> 3)];
+    return generated::assets::tiles[tile * 64 + (y & 7) * 8 + (x & 7)];
+}
+uint32_t rgba(uint16_t color) {
+    return 0xff000000u | ((color >> 10) & 31u) * 255u / 31u << 16 |
+           ((color >> 5) & 31u) * 255u / 31u << 8 | (color & 31u) * 255u / 31u;
+}
 }
 
-
-constexpr int SDL::Timers::freq_to_period_ns(vram::timer_control::Freq const& freq)
-{
-	if (freq == vram::timer_control::Freq::One) {
-		return 60; // 59.59
-	} else if (freq == vram::timer_control::Freq::SixtyFour) {
-		return 3815;
-	} else if (freq == vram::timer_control::Freq::TwoFiftySix) {
-		return 15259;
-	} else { // TenTwentyFour
-		return 61035;
-	}
+SDL::SDL() : timerEpoch_(std::chrono::steady_clock::now()) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return;
+    window_ = SDL_CreateWindow("Affine BSP", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                               720, 480, SDL_WINDOW_RESIZABLE);
+    if (!window_) return;
+    renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer_) renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
+    if (renderer_) texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA8888,
+        SDL_TEXTUREACCESS_STREAMING, screenWidth, screenHeight);
 }
-
-void SDL::Timers::checkAndRunOverflow(size_t timer_number)
-{
-	if (m_counts[timer_number] == std::numeric_limits<uint16_t>::max()) {
-		if (m_raiseIrqs[timer_number]) {
-			/* not supported */
-		}
-
-		if ((timer_number < 3) && m_cascades[timer_number + 1]) {
-			m_counts[timer_number + 1]++;
-		}
-
-		m_counts[timer_number] = m_initials[timer_number];
-	}
+SDL::~SDL() {
+    if (texture_) SDL_DestroyTexture(texture_);
+    if (renderer_) SDL_DestroyRenderer(renderer_);
+    if (window_) SDL_DestroyWindow(window_);
+    SDL_Quit();
 }
-
-void SDL::Timers::timerThread(size_t timer_number)
-{
-	auto last_update = std::chrono::high_resolution_clock::now();
-
-	// Can timer frequency be updated while it's running?
-	auto period_ns = freq_to_period_ns(m_freqs[timer_number]);
-
-	while (true) {
-		if (!m_enabled[timer_number]) {
-			return;
-		}
-
-		if (!m_cascades[timer_number]) {
-
-			auto now = std::chrono::high_resolution_clock::now();
-			auto remaining_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now - last_update).count();
-
-			while (remaining_ns > period_ns) {
-				remaining_ns -= period_ns;
-
-				m_counts[timer_number]++;
-
-				checkAndRunOverflow(timer_number);
-			}
-
-			last_update = now - std::chrono::nanoseconds(remaining_ns);
-
-		} else {
-			checkAndRunOverflow(timer_number);
-		}
-	}
+void SDL::VBlankIntrWait() { SDL_Delay(1); }
+void SDL::PumpEvents(event::Queue& queue) {
+    SDL_Event raw{};
+    while (SDL_PollEvent(&raw)) {
+        if (raw.type == SDL_QUIT) std::exit(0);
+        if ((raw.type != SDL_KEYDOWN && raw.type != SDL_KEYUP) || raw.key.repeat) continue;
+        event::Key key{};
+        if (translate(raw.key.keysym.scancode, key))
+            queue.push({raw.type == SDL_KEYDOWN ? event::EventType::KeyDown : event::EventType::KeyUp, key});
+    }
 }
-
-SDL::Timers::Timers()
-	: m_freqs{}
-	, m_cascades{}
-	, m_raiseIrqs{}
-	, m_enabled{}
-	, m_initials{}
-	, m_counts{}
-	, m_threads{}
-{}
-
-SDL::Timers::~Timers() {
-	for (size_t i = 0; i < 4; i++) {
-		m_enabled[i] = false;
-		m_threads[i].join();
-	}
+uint16_t SDL::Timer3Count() const {
+    const auto elapsed = std::chrono::steady_clock::now() - timerEpoch_;
+    return uint16_t(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() * 30 / 1000);
 }
-
-void SDL::Timers::SetInitial(size_t timer_number, uint16_t initial)
-{
-	m_initials[timer_number] = initial;
-}
-
-uint16_t SDL::Timers::GetCount(size_t timer_number) const
-{
-	return m_counts[timer_number];
-}
-
-void SDL::Timers::SetFreq(size_t timer_number, vram::timer_control::Freq const& freq)
-{
-	m_freqs[timer_number] = freq;
-}
-
-void SDL::Timers::SetCascade(size_t timer_number, bool value)
-{
-	m_cascades[timer_number] = value;
-}
-
-void SDL::Timers::SetIrq(size_t timer_number, bool value)
-{
-	if (value) {
-		throw std::runtime_error("timer IRQ not supported");
-	}
-}
-
-void SDL::Timers::Start(size_t timer_number)
-{
-	if (!m_enabled[timer_number]) {
-		m_counts[timer_number] = m_initials[timer_number];
-		m_enabled[timer_number] = true;
-		m_threads[timer_number] = std::thread(&Timers::timerThread,
-			this, timer_number);
-	}
-}
-
-void SDL::Timers::Stop(size_t timer_number)
-{
-	if (m_enabled[timer_number]) {
-		m_enabled[timer_number] = false;
-		m_threads[timer_number].join();
-	}
-}
-
-SDL::TimerData::TimerData(Timers& timers, size_t timer_number)
-	: m_timers{timers}
-	, m_timer_number{timer_number}
-{}
-
-SDL::TimerData& SDL::TimerData::operator= (uint16_t data)
-{
-	m_timers.SetInitial(m_timer_number, data);
-	return *this;
-}
-
-uint16_t SDL::TimerData::Get() const {
-	return m_timers.GetCount(m_timer_number);
-}
-
-SDL::TimerControl::TimerControl(Timers& timers, size_t timer_number)
-	: m_timers{timers}
-	, m_timer_number{timer_number}
-{}
-
-SDL::TimerControl& SDL::TimerControl::operator= (vram::timer_control const& control)
-{
-	m_timers.SetFreq(m_timer_number,
-		vram::timer_control::Freq(control.freq));
-	m_timers.SetCascade(m_timer_number, control.cascade);
-	m_timers.SetIrq(m_timer_number, control.raiseIrq);
-
-	if (control.enabled) {
-		m_timers.Start(m_timer_number);
-	} else {
-		m_timers.Stop(m_timer_number);
-	}
-
-	return *this;
-}
-
-void SDL::VBlankIntrWait()
-{
-	runVblank();
-
-	sdlImpl->WaitNextFrame();
-}
-
-void SDL::PumpEvents(event::Queue& queue)
-{
-	sdlImpl->PumpEvents(queue);
-}
-
-void SDL::runRender()
-{
-	auto const getBgColorIdx = [&](vram::bg_control const& bgControl, int colPxScreen, int rowPxScreen) {
-
-		auto const getMapHeight = [this](auto const& dispControl,
-			vram::bg_control::MapSize const mapSize) {
-			return 64;
-		};
-
-		auto const getMapWidth = [this](auto const& dispControl,
-			vram::bg_control::MapSize const mapSize) {
-			return 64;
-		};
-
-		auto const applyAffineTxX = [this](auto const& Pa, auto const& Pb,
-			auto const& dxx, int colPx, int rowPx) {
-
-			// May not be the correct behavior, though the wording of the
-			// spec implies that writing to dxy in Hblank only adjust dxy
-			auto const colPxP = (Pa.Get() * colPx
-				+ Pb.Get() * rowPx + dxx.Get()) >> 8;
-
-			return colPxP;
-		};
-		auto const applyAffineTxY = [this](auto const& Pc, auto const& Pd,
-			auto const& dxy, int colPx, int rowPx) {
-
-			// Assume that dxy was updated during Hblank and adjust
-			// its offset
-			auto const rowPxP = (Pc.Get() * colPx
-					+ Pd.Get() * (rowPx - vcount.Get()) + dxy.Get()) >> 8;
-
-			return rowPxP;
-		};
-
-		auto const sbb = bgControl.screenBlockBase;
-		auto const cbb = bgControl.charBlockBase;
-
-		auto const mapWidth = getMapWidth(dispControl,
-			(vram::bg_control::MapSize)bgControl.mapSize);
-		auto const mapHeight = getMapHeight(dispControl,
-			(vram::bg_control::MapSize)bgControl.mapSize);
-
-		auto const mod = [](auto a, auto b) {
-			auto const c = a % b; return (c < 0) ? c + b : c;
-		};
-
-		auto const colPxIn = mod(colPxScreen, 8 * mapWidth);
-		auto const rowPxIn = mod(rowPxScreen, 8 * mapHeight);
-
-		auto const colPx = mod(applyAffineTxX(bg2Pa, bg2Pb, bg2dxx,
-			colPxIn, rowPxIn), 8 * mapWidth);
-		auto const rowPx = mod(applyAffineTxY(bg2Pc, bg2Pd, bg2dxy,
-			colPxIn, rowPxIn), 8 * mapHeight);
-
-		auto const colTile     = colPx / 8;
-		auto const colTileOffs = colPx % 8;
-
-		auto const rowTile     = rowPx / 8;
-		auto const rowTileOffs = rowPx % 8;
-
-		auto const screenEntryIdx = colTile + (rowTile * mapWidth);
-		auto const screenEntry = ((uint8_t*)&screenBlocks[sbb])[screenEntryIdx];
-
-		auto const charBlock = charBlocks[cbb][screenEntry];
-
-		auto const px = colTileOffs + (rowTileOffs * 8);
-		auto const colorIdx = ((uint8_t*)charBlock.buf)[px];
-
-		return colorIdx;
-	};
-
-	for (int rowPx = 0; rowPx < screenHeight; rowPx++) {
-
-		for (int colPx = 0; colPx < screenWidth; colPx++) {
-
-			auto const win_enabled = dispControl->win0Enabled || dispControl->win1Enabled;
-			auto const render_in_win0 = dispControl->win0Enabled
-				&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
-				&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
-			auto const render_in_win1 = dispControl->win1Enabled
-				&& (win0Horz->left <= colPx) && (colPx < win0Horz->right)
-				&& (win0Vert->top  <= rowPx) && (rowPx < win0Vert->bottom);
-			auto const render_in_win = render_in_win0 || render_in_win1;
-
-			// Select BG control sources based on enable / window / priority
-			auto const [bg_controls, bg_controls_end] = [this,
-				win_enabled, render_in_win]() {
-
-				// Build background priority list
-				auto bg_controls = std::array<vram::bg_control, 4>{};
-				size_t next_bg_control = 0;
-				for (uint16_t priority = 0; priority < 4; priority++) {
-
-					// Background 2
-					auto const bg2_in_win
-						= (render_in_win && (winIn->win0_bg2 || winIn->win1_bg2))
-						|| (!render_in_win && winOutObj->out_bg2);
-					if (dispControl->bg2Enabled
-					 && (!win_enabled || (win_enabled && bg2_in_win))
-					 && (bg2Control->priority == priority)) {
-						bg_controls[next_bg_control++] = bg2Control.Get();
-					}
-
-					if (dispControl->bg0Enabled || dispControl->bg1Enabled
-					 || dispControl->bg3Enabled || dispControl->objEnabled
-					 || dispControl->mode != vram::disp_control::VideoMode::Aff2) {
-					 	// Not implemented
-						assert(false);
-					}
-				}
-
-				return std::make_tuple(bg_controls, next_bg_control);
-			}();
-
-			auto const drawColor = [this, colPx, rowPx](uint16_t color) {
-				auto const r = (color >>  0) & 0x1f;
-				auto const g = (color >>  5) & 0x1f;
-				auto const b = (color >> 10) & 0x1f;
-
-				sdlImpl->DrawPx(colPx, rowPx, r, g, b);
-			};
-
-			// Draw default background color
-			drawColor(0);
-
-			// Render each BG in reverse priority order
-			for (size_t i = 0; i < bg_controls_end; i++) {
-				auto const& bgControl = bg_controls[bg_controls_end - (i + 1)];
-				if (auto const colorIdx = getBgColorIdx(bgControl, colPx, rowPx)) {
-					drawColor(palBank[colorIdx]);
-				}
-			}
-		}
-
-		runHblank();
-	}
-
-	sdlImpl->UpdateDisplay();
-}
-
-void SDL::runHblank()
-{
-	inHblank = true;
-
-	// TODO: should hblank DMA run before or after user interrupt?
-	if ((dma3.control.Get().timing == vram::dma_control::Timing::Hblank)
-	 && (dma3.control.Get().enabled)) {
-		dma3.RunTransfer();
-	}
-
-	// TODO: determine if this is the right blank repeat behavior
-	if (dma3.control.Get().repeatAtBlank == false) {
-		dma3.control.Get().enabled = false;
-	}
-
-	if (irqsEnabledFlag->enabled) {
-		if (irqsEnabled->hblank) {
-			irqsRaised->hblank = 1;
-
-			irqServiceRoutine();
-
-			biosIrqsRaised->hblank = 0;
-			irqsRaised->hblank = 0;
-		}
-	}
-
-	vcount = vcount.Get() + 1;
-
-	inHblank = false;
-}
-
-void SDL::runVblank()
-{
-	if (irqsEnabledFlag->enabled) {
-		if (irqsEnabled->vblank) {
-			irqsRaised->vblank = 1;
-			irqServiceRoutine();
-			biosIrqsRaised->vblank = 0;
-			irqsRaised->vblank = 0;
-		}
-	}
-
-	vcount = 0;
-
-	runRender();
-}
-
-SDL::SDL()
-	: dispControl{}
-	, dispStat{}
-	, vcount{}
-
-	, bg2Control{}
-	, bg2Pa{}
-	, bg2Pb{}
-	, bg2Pc{}
-	, bg2Pd{}
-	, bg2dxx{}
-	, bg2dxy{}
-
-	, win0Horz{}
-	, win1Horz{}
-	, win0Vert{}
-	, win1Vert{}
-
-	, winIn{}
-	, winOutObj{}
-
-	, blendControl{}
-	, blendAlpha{}
-	, blendFade{}
-
-	, dma3{}
-	, dma3Dest{dma3.dest}
-	, dma3Source{dma3.source}
-	, dma3Control{dma3.control}
-
-	, timers{}
-	, timer0Data{timers, 0}
-	, timer0Control{timers, 0}
-	, timer1Data{timers, 1}
-	, timer1Control{timers, 1}
-	, timer2Data{timers, 2}
-	, timer2Control{timers, 2}
-	, timer3Data{timers, 3}
-	, timer3Control{timers, 3}
-
-	, irqServiceRoutine{nullptr}
-	, biosIrqsRaised{}
-	, irqsEnabled{}
-	, irqsRaised{}
-	, irqsEnabledFlag{}
-
-	, screenBlocks{}
-	, palBank{}
-	, charBlocks{}
-
-	, sdlImpl{std::make_unique<SDLImpl>()}
-	, inHblank{false}
-{}
-
-SDL::~SDL()
-{}
-
-void SDL::DrawPx(int colPx, int rowPx, int r, int g, int b)
-{
-	sdlImpl->DrawPx(colPx, rowPx, r, g, b);
+void SDL::PublishFrame(const RenderFrame& frame) {
+    for (int y = 0; y < screenHeight; ++y) for (int x = 0; x < screenWidth; ++x) {
+        const auto& line = frame.lines[y]; uint8_t index = 0;
+        if ((line.flags & 2u) && x >= line.layers[1].left && x < line.layers[1].right) index = sample(line.layers[1], x);
+        else if ((line.flags & 1u) && x >= line.layers[0].left && x < line.layers[0].right) index = sample(line.layers[0], x);
+        pixels_[y * screenWidth + x] = rgba(generated::assets::palette[index]);
+    }
+    if (!renderer_ || !texture_) return;
+    SDL_UpdateTexture(texture_, nullptr, pixels_.data(), screenWidth * sizeof(uint32_t));
+    SDL_RenderClear(renderer_); SDL_RenderCopy(renderer_, texture_, nullptr, nullptr); SDL_RenderPresent(renderer_);
 }

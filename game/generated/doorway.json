@@ -1,0 +1,552 @@
+{
+  "analysis": {
+    "containment_violations": 0,
+    "hits": 7,
+    "max_depth": 7,
+    "missing_primary_hits": 0,
+    "out_of_stack_hits": 0,
+    "sector_transitions": 1,
+    "splits": 0,
+    "strict": true,
+    "third_layer_hits": 0
+  },
+  "asset_hash": "7bf5a37f21be808d719d63efe5df251359accd3ca9ca332acd6edd897caa5269",
+  "authored_linedefs": [
+    {
+      "canonical": 0,
+      "id": "a-south",
+      "stable_id": 3059332452
+    },
+    {
+      "canonical": 1,
+      "id": "a-east",
+      "stable_id": 1346279838
+    },
+    {
+      "canonical": 2,
+      "id": "door-a-b",
+      "stable_id": 1618132356
+    },
+    {
+      "canonical": 3,
+      "id": "a-west",
+      "stable_id": 1199725620
+    },
+    {
+      "canonical": 4,
+      "id": "b-east",
+      "stable_id": 2653364037
+    },
+    {
+      "canonical": 5,
+      "id": "b-north",
+      "stable_id": 2279495483
+    },
+    {
+      "canonical": 6,
+      "id": "b-west",
+      "stable_id": 171299343
+    }
+  ],
+  "layer_stacks": [
+    0,
+    1,
+    1,
+    0
+  ],
+  "layers": [
+    {
+      "id": "layer-a",
+      "stable_id": 1087292384,
+      "texels_per_unit": 1024,
+      "x_offset": -2048,
+      "x_width": 4096
+    },
+    {
+      "id": "layer-b",
+      "stable_id": 1137625241,
+      "texels_per_unit": 1024,
+      "x_offset": -2048,
+      "x_width": 4096
+    }
+  ],
+  "linedefs": [
+    {
+      "back_sector": 65535,
+      "front_sector": 0,
+      "id": "a-south",
+      "sidedef_count": 2,
+      "sidedef_offset": 0,
+      "special": null,
+      "stable_id": 3059332452,
+      "tag": null,
+      "v0": 1,
+      "v1": 0
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 0,
+      "id": "a-east",
+      "sidedef_count": 2,
+      "sidedef_offset": 2,
+      "special": null,
+      "stable_id": 1346279838,
+      "tag": null,
+      "v0": 2,
+      "v1": 1
+    },
+    {
+      "back_sector": 1,
+      "front_sector": 0,
+      "id": "door-a-b",
+      "sidedef_count": 2,
+      "sidedef_offset": 4,
+      "special": null,
+      "stable_id": 1618132356,
+      "tag": null,
+      "v0": 3,
+      "v1": 2
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 0,
+      "id": "a-west",
+      "sidedef_count": 2,
+      "sidedef_offset": 6,
+      "special": null,
+      "stable_id": 1199725620,
+      "tag": null,
+      "v0": 0,
+      "v1": 3
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 1,
+      "id": "b-east",
+      "sidedef_count": 2,
+      "sidedef_offset": 8,
+      "special": null,
+      "stable_id": 2653364037,
+      "tag": null,
+      "v0": 4,
+      "v1": 2
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 1,
+      "id": "b-north",
+      "sidedef_count": 2,
+      "sidedef_offset": 10,
+      "special": null,
+      "stable_id": 2279495483,
+      "tag": null,
+      "v0": 5,
+      "v1": 4
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 1,
+      "id": "b-west",
+      "sidedef_count": 2,
+      "sidedef_offset": 12,
+      "special": null,
+      "stable_id": 171299343,
+      "tag": null,
+      "v0": 3,
+      "v1": 5
+    }
+  ],
+  "materials": [
+    {
+      "id": "wall",
+      "stable_id": 2804296981,
+      "u0": 0,
+      "u1": 64,
+      "v0": 0,
+      "v1": 64
+    },
+    {
+      "id": "floor",
+      "stable_id": 3102149661,
+      "u0": 64,
+      "u1": 128,
+      "v0": 0,
+      "v1": 64
+    },
+    {
+      "id": "doorway",
+      "stable_id": 2696724712,
+      "u0": 128,
+      "u1": 192,
+      "v0": 0,
+      "v1": 8
+    }
+  ],
+  "name": "doorway",
+  "nodes": [
+    {
+      "back": 1,
+      "dy": -4096,
+      "dz": 0,
+      "front": 1,
+      "seg_count": 1,
+      "seg_offset": 0,
+      "y": 2048,
+      "z": 0
+    },
+    {
+      "back": 2,
+      "dy": 0,
+      "dz": -4096,
+      "front": 2,
+      "seg_count": 1,
+      "seg_offset": 1,
+      "y": 2048,
+      "z": 4096
+    },
+    {
+      "back": 3,
+      "dy": 4096,
+      "dz": 0,
+      "front": 3,
+      "seg_count": 1,
+      "seg_offset": 2,
+      "y": -2048,
+      "z": 4096
+    },
+    {
+      "back": 4,
+      "dy": 0,
+      "dz": 4096,
+      "front": 4,
+      "seg_count": 1,
+      "seg_offset": 3,
+      "y": -2048,
+      "z": 0
+    },
+    {
+      "back": 5,
+      "dy": 0,
+      "dz": -4096,
+      "front": 5,
+      "seg_count": 1,
+      "seg_offset": 4,
+      "y": 2048,
+      "z": 8192
+    },
+    {
+      "back": 6,
+      "dy": 4096,
+      "dz": 0,
+      "front": 6,
+      "seg_count": 1,
+      "seg_offset": 5,
+      "y": -2048,
+      "z": 8192
+    },
+    {
+      "back": 32770,
+      "dy": 0,
+      "dz": 4096,
+      "front": 32770,
+      "seg_count": 1,
+      "seg_offset": 6,
+      "y": -2048,
+      "z": 4096
+    }
+  ],
+  "probes": [
+    {
+      "connection": 2,
+      "connection_side": 0,
+      "expect_sector": 0,
+      "x": 0,
+      "y": 0,
+      "z": 3072
+    },
+    {
+      "connection": 2,
+      "connection_side": 1,
+      "expect_sector": 1,
+      "x": 0,
+      "y": 0,
+      "z": 5120
+    }
+  ],
+  "root": 0,
+  "schema": 1,
+  "sector_polygon_vertices": [
+    0,
+    1,
+    2,
+    3,
+    3,
+    2,
+    4,
+    5
+  ],
+  "sectors": [
+    {
+      "id": "A",
+      "polygon_count": 4,
+      "polygon_offset": 0,
+      "stable_id": 3289118412,
+      "stack_count": 2,
+      "stack_offset": 0
+    },
+    {
+      "id": "B",
+      "polygon_count": 4,
+      "polygon_offset": 4,
+      "stable_id": 3339451269,
+      "stack_count": 2,
+      "stack_offset": 2
+    }
+  ],
+  "segs": [
+    {
+      "linedef": 0,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 1,
+      "v1": 0
+    },
+    {
+      "linedef": 1,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 2,
+      "v1": 1
+    },
+    {
+      "linedef": 2,
+      "texture_v0": 0,
+      "texture_v1": 2048,
+      "v0": 3,
+      "v1": 2
+    },
+    {
+      "linedef": 3,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 0,
+      "v1": 3
+    },
+    {
+      "linedef": 4,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 4,
+      "v1": 2
+    },
+    {
+      "linedef": 5,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 5,
+      "v1": 4
+    },
+    {
+      "linedef": 6,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 3,
+      "v1": 5
+    }
+  ],
+  "sidedefs": [
+    {
+      "id": "a-south:front:layer-a",
+      "layer": 0,
+      "linedef": 0,
+      "material": 0,
+      "side": 0,
+      "stable_id": 1300080752,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "a-south:front:layer-b",
+      "layer": 1,
+      "linedef": 0,
+      "material": 0,
+      "side": 0,
+      "stable_id": 1350413609,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "a-east:front:layer-a",
+      "layer": 0,
+      "linedef": 1,
+      "material": 1,
+      "side": 0,
+      "stable_id": 567835046,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "a-east:front:layer-b",
+      "layer": 1,
+      "linedef": 1,
+      "material": 1,
+      "side": 0,
+      "stable_id": 551057427,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "door-a-b:front:layer-a",
+      "layer": 0,
+      "linedef": 2,
+      "material": 2,
+      "side": 0,
+      "stable_id": 2110930320,
+      "texture_v0": 0,
+      "texture_v1": 2048
+    },
+    {
+      "id": "door-a-b:back:layer-a",
+      "layer": 0,
+      "linedef": 2,
+      "material": 2,
+      "side": 1,
+      "stable_id": 1340177700,
+      "texture_v0": 0,
+      "texture_v1": 2048
+    },
+    {
+      "id": "a-west:front:layer-a",
+      "layer": 0,
+      "linedef": 3,
+      "material": 1,
+      "side": 0,
+      "stable_id": 1498196288,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "a-west:front:layer-b",
+      "layer": 1,
+      "linedef": 3,
+      "material": 1,
+      "side": 0,
+      "stable_id": 1548529145,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "b-east:front:layer-a",
+      "layer": 0,
+      "linedef": 4,
+      "material": 1,
+      "side": 0,
+      "stable_id": 1224988289,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "b-east:front:layer-b",
+      "layer": 1,
+      "linedef": 4,
+      "material": 1,
+      "side": 0,
+      "stable_id": 1174655432,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "b-north:front:layer-a",
+      "layer": 0,
+      "linedef": 5,
+      "material": 0,
+      "side": 0,
+      "stable_id": 2362362563,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "b-north:front:layer-b",
+      "layer": 1,
+      "linedef": 5,
+      "material": 0,
+      "side": 0,
+      "stable_id": 2379140182,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "b-west:front:layer-a",
+      "layer": 0,
+      "linedef": 6,
+      "material": 1,
+      "side": 0,
+      "stable_id": 1713751775,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    },
+    {
+      "id": "b-west:front:layer-b",
+      "layer": 1,
+      "linedef": 6,
+      "material": 1,
+      "side": 0,
+      "stable_id": 1730529394,
+      "texture_v0": 0,
+      "texture_v1": 16384
+    }
+  ],
+  "spawns": [
+    {
+      "fov": 10923,
+      "pitch": 0,
+      "sector": 0,
+      "x": 0,
+      "y": 0,
+      "z": 1024
+    }
+  ],
+  "subsectors": [
+    {
+      "sector": 0,
+      "stack_count": 2,
+      "stack_offset": 0
+    },
+    {
+      "sector": 1,
+      "stack_count": 2,
+      "stack_offset": 2
+    },
+    {
+      "sector": 65535,
+      "stack_count": 0,
+      "stack_offset": 4
+    }
+  ],
+  "vertices": [
+    {
+      "y": -2048,
+      "z": 0
+    },
+    {
+      "y": 2048,
+      "z": 0
+    },
+    {
+      "y": 2048,
+      "z": 4096
+    },
+    {
+      "y": -2048,
+      "z": 4096
+    },
+    {
+      "y": 2048,
+      "z": 8192
+    },
+    {
+      "y": -2048,
+      "z": 8192
+    }
+  ]
+}

@@ -1,620 +1,114 @@
-#include "system/System.hpp"
-
 #include "World.hpp"
 
-#ifdef SYS_SDL
-#include "Minimap.hpp"
-#endif
+#include <climits>
 
-#include "ExampleMap.hpp"
+#include "math/division.hpp"
 
-using Map = ExampleMap;
+namespace {
+struct Planned { AffineLayerLine line{}; bool valid{}; };
+void increment(uint16_t& value) { if (value != 0xffffu) ++value; }
+int32_t floorQ16(int32_t value) {
+    if (value >= 0) return value >> 16;
+    return -int32_t((uint32_t(-int64_t(value)) + 0xffffu) >> 16);
+}
+int32_t ceilQ16(int32_t value) { return -floorQ16(-value); }
+bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
+    const int64_t value = a + b;
+    if (value < INT32_MIN || value > INT32_MAX) return false;
+    result = int32_t(value); return true;
+}
+bool planLayer(const bsp::MapData& map, const Camera& camera, const LayerHit& hit,
+               Planned& output) {
+    if (!hit.valid || hit.sidedef >= map.sidedefs.count) return false;
+    const auto& side = map.sidedefs[hit.sidedef];
+    const auto& layer = map.layers[side.layer];
+    const auto& material = map.materials[side.material];
+    const int64_t paWide = int64_t(hit.lambda.raw()) * layer.texelsPerUnit;
+    const int32_t pa = fixed::clampI64(fixed::roundShiftAway(paWide, 16));
+    if (pa < INT16_MIN || pa > INT16_MAX) return false;
 
-// Lookup tables
+    const int32_t lambda120Q8 = fixed::clampI64(fixed::roundShiftAway(int64_t(hit.lambda.raw()) * 120, 8));
+    int32_t relative;
+    if (!checkedAdd(int64_t(camera.x.raw()) - layer.xOffset, -lambda120Q8, relative)) return false;
+    const int64_t xScaled = fixed::roundShiftAway(int64_t(relative) * layer.texelsPerUnit, 8);
+    int32_t x;
+    if (!checkedAdd(int64_t(material.u0) << 8, xScaled, x)) return false;
+    int32_t y;
+    if (!checkedAdd(int64_t(material.v0) << 8, hit.localV.raw(), y)) return false;
+    if (hit.localV.raw() < 0 || hit.localV.raw() >= (int32_t(material.v1 - material.v0) << 8)) return false;
+    const auto affineX = AffineReference::fromRaw(x), affineY = AffineReference::fromRaw(y);
+    if (!affineX.ok || !affineY.ok) return false;
 
-struct GenHToAngle {
-static constexpr auto run(uint16_t h) {
-	return Angle::from_float(atan2((H / 2) - h, 120));
-}};
-using HToAngleLut = LUT<GenHToAngle, Sys::screenHeight / 2>;
-
-namespace
-{
-	auto hToAngleLut = HToAngleLut{};
-} // namespace
-
-static constexpr Angle h_to_angle(D_fp D, h_fp h)
-{
-	if (h < Sys::screenHeight / 2) {
-		return hToAngleLut.at(h.as<uint16_t>());
-	} else {
-		return -hToAngleLut.at(Sys::screenHeight - h.as<uint16_t>());
-	}
+    const int32_t lambda = hit.lambda.raw();
+    if (lambda <= 0) return false;
+    const int64_t leftNumerator = int64_t(layer.xOffset - camera.x.raw()) << 8;
+    const int64_t rightNumerator = int64_t(layer.xOffset + layer.xWidth - camera.x.raw()) << 8;
+    if (leftNumerator < INT32_MIN || leftNumerator > INT32_MAX ||
+        rightNumerator < INT32_MIN || rightNumerator > INT32_MAX) return false;
+    int32_t leftQ16 = fixedRatioQ16(int32_t(leftNumerator), lambda);
+    int32_t rightQ16 = fixedRatioQ16(int32_t(rightNumerator), lambda);
+    if (leftQ16 > rightQ16) { const int32_t swap = leftQ16; leftQ16 = rightQ16; rightQ16 = swap; }
+    int32_t left = 120 + floorQ16(leftQ16), right = 120 + ceilQ16(rightQ16);
+    if (left < 0) left = 0;
+    if (right > 240) right = 240;
+    if (left > 240) left = 240;
+    if (right < 0) right = 0;
+    if (left >= right) return false;
+    output.line = {int16_t(pa), uint8_t(left), uint8_t(right), affineX.value.raw(), affineY.value.raw()};
+    output.valid = true;
+    return true;
+}
+uint16_t packWindow(uint8_t left, uint8_t right) { return uint16_t(uint16_t(left) << 8 | right); }
 }
 
-static h_fp angle_to_h(D_fp D, Angle a)
-{
-	auto h = (Fp<16>{H / 2} - tan_approx_npi4_pi4(a) * D).round();
-
-	if (h > H) { return H; }
-	if (h < 0) { return 0; }
-
-	return h;
-}
-
-// Distance to screen will be at maximum sqrt(H^2 + D^2)
-static Fp<16> distance_to_screen(D_fp D, h_fp h)
-{
-	return sec_approx_npi4_pi4(h_to_angle(D, h)) * D;
-}
-
-static coord_fp point_distance_from_origin(coord_fp x, coord_fp y)
-{
-	return coord_fp::from_uint32_t(usqrt((x * x + y * y).as<uint32_t>()));
-}
-
-// struct Camera
-
-void World::Camera::Tick(Cmd const& cmd)
-{
-	x += cmd.dcx;
-	y += cmd.dcy;
-	z += cmd.dcz;
-	theta += cmd.dtheta;
-}
-
-// struct World
-
-bool World::Respond(event::KeyState const& keyState)
-{
-	if (keyState.right) {
-		m_incompleteCmd.dcx += coord_fp{1};
-	}
-	if (keyState.left) {
-		m_incompleteCmd.dcx -= coord_fp{1};
-	}
-	if (keyState.up) {
-		m_incompleteCmd.dtheta += Angle::from_uint16_t(0x68);
-	}
-	if (keyState.down) {
-		m_incompleteCmd.dtheta -= Angle::from_uint16_t(0x68);
-	}
-
-	return true;
-}
-
-void World::Tick()
-{
-	auto cmd = Cmd{};
-	std::swap(cmd, m_incompleteCmd);
-
-	if (m_mode == Mode::InGame) {
-		m_camera.Tick(cmd);
-	}
-}
-class Occluder
-{
-public: // types
-	struct IndexRange { uint8_t idx, next; };
-
-private: // types
-	struct EmptyRange { uint8_t end, next; };
-
-private: // members
-	int32_t m_N;
-	EmptyRange* m_empty_ranges;
-	IndexRange* m_index_ranges;
-	uint8_t m_first_empty_range;
-
-public: // interface
-
-	template <uint8_t N>
-	static constexpr auto make_Storage()
-	{
-		return std::array<uint32_t, N / 4 + 1>{};
-	}
-
-	template <uint8_t N>
-	static constexpr auto make_IndexRanges()
-	{
-		return std::array<IndexRange, N>{};
-	}
-
-	Occluder(int32_t N, void* storage, IndexRange* index_ranges);
-
-	bool filled() const;
-	bool insert(uint8_t index, int32_t L, int32_t R);
-	void reset();
-};
-
-static constexpr auto NegOne = uint8_t{0xfe};
-static constexpr auto Inf = uint8_t{0xff};
-
-Occluder::Occluder(int32_t N, void* storage, Occluder::IndexRange* index_ranges)
-	: m_N{N}
-	, m_empty_ranges{(EmptyRange*)storage}
-	, m_index_ranges{index_ranges}
-	, m_first_empty_range{}
-{
-	reset();
-}
-
-void Occluder::reset()
-{
-	m_empty_ranges[m_N / 2] = {Inf, NegOne};
-	m_index_ranges[0] = {Inf, 0};
-	m_first_empty_range = m_N;
-}
-
-bool Occluder::filled() const
-{
-	return (m_first_empty_range == 0) && (m_empty_ranges[0].end == Inf);
-}
-
-bool Occluder::insert(uint8_t index, int32_t L, int32_t R)
-{
-	// Subsume ranges until first range with start after R
-	auto subsume = [this](uint8_t index, int32_t L, int32_t R) {
-		auto cursor = L;
-
-		auto inserted = false;
-
-		// Find first range that starts after R
-		// Store gaps between ranges
-		while (!((R + 1) < m_empty_ranges[cursor / 2].next)) {
-			m_index_ranges[m_empty_ranges[cursor / 2].end + 1] = IndexRange
-				{ .idx = index
-				, .next = m_empty_ranges[cursor / 2].next
-			};
-			cursor = m_empty_ranges[cursor / 2].next;
-
-			inserted = true;
-		}
-
-		// Ends past last range, right-extend last range
-		if (m_empty_ranges[cursor / 2].end < R) {
-			m_index_ranges[m_empty_ranges[cursor / 2].end + 1] = IndexRange
-				{ .idx = index
-				, .next = uint8_t(R + 1)
-			};
-
-			inserted = true;
-		}
-
-		// Update end and next of range
-#if 0
-		m_empty_ranges[first / 2].end = std::max(R, m_empty_ranges[cursor / 2].end);
-		m_empty_ranges[first / 2].next = m_empty_ranges[cursor / 2].next;
-#else
-		// Saves an indirect load
-		static_assert(sizeof(uint16_t) == sizeof(m_empty_ranges[0]));
-		((uint16_t*)m_empty_ranges)[L / 2]
-			= ((uint16_t const*)m_empty_ranges)[cursor / 2];
-		if (m_empty_ranges[L / 2].end < R) {
-			m_empty_ranges[L / 2].end = R;
-		}
-#endif
-
-		return inserted;
-	};
-
-	// Find first range overlapping with LR
-	// Or first gap containing LR
-	auto prev_next = &m_first_empty_range;
-	auto cursor = m_first_empty_range;
-	while (!((L - 1) <= m_empty_ranges[cursor / 2].end)) {
-		prev_next = &m_empty_ranges[cursor / 2].next;
-		cursor = m_empty_ranges[cursor / 2].next;
-	}
-
-	// LR disjoint in gap before cursor
-	if ((R + 1) < cursor) {
-
-		// Store new range and update previous cell
-		m_index_ranges[L] = IndexRange
-			{ .idx = index
-			, .next = uint8_t(R + 1)
-		};
-		m_empty_ranges[L / 2] = {(uint8_t)R, cursor};
-		*prev_next = L;
-
-		return true;
-
-	// L left-extends cursor
-	} else if (L < cursor) {
-
-		// Store new range and update previous cell
-		m_index_ranges[L] = IndexRange
-			{ .idx = index
-			, .next = cursor
-		};
-#if 0
-		m_empty_ranges[L / 2].end = m_empty_ranges[cursor / 2].end;
-		m_empty_ranges[L / 2].next = m_empty_ranges[cursor / 2].next;
-#else
-		// Saves a bl memcpy
-		static_assert(sizeof(uint16_t) == sizeof(m_empty_ranges[0]));
-		((uint16_t*)m_empty_ranges)[L / 2]
-			= ((uint16_t const*)m_empty_ranges)[cursor / 2];
-#endif
-		*prev_next = L;
-
-		// Subsume ranges until first range with start after R
-		subsume(index, L, R);
-
-		return true;
-
-	// L begins at or inside cursor
-	} else {
-
-		// Completely occluded
-		if (R <= m_empty_ranges[cursor / 2].end) {
-			return false;
-
-		// Subsume ranges until first range with start after R
-		} else {
-			return subsume(index, cursor, R);
-		}
-	}
-}
-
-struct Drawseg
-{
-	bsp::Linedef const* linedef;
-
-	// Calculated in project
-	Angle angle1, angle2; // Angles of v1, v2
-	h_fp h1, h2; // Scanline start / end in [0, H - 1]
-
-	// Calculated in calculateYscale
-	Fp<16> invscale1, dinvscale_dh; // Ratio of screen dist. to tex dist.
-	Angle normal_angle; // Normal angle originating at camera
-	coord_fp normal_length; // Length of normal to linedef
-	coord_fp ty_normal; // Normal texture y-intersection
-
-	bool project(World::Camera const& cam);
-	void calculateYScale(World::Camera const& cam);
-	RenderParams calculateXScale(World::Camera const& cam, h_fp h);
-};
-
-bool Drawseg::project(World::Camera const& cam)
-{
-	// Adjust points and angles so that (cx, cy, cz) is at origin and
-	// theta is at zero angle
-	auto v1x = linedef->v1.x - cam.x;
-	auto v1y = linedef->v1.y - cam.y;
-	auto v2x = linedef->v2.x - cam.x;
-	auto v2y = linedef->v2.y - cam.y;
-
-	// Normal angle is stored oriented away from linedef, orient here
-	// away from camera and towards linedef.
-	// After this point, "normal" will refer to this adjusted normal
-	// from camera to linedef
-	normal_angle = linedef->normal_angle - cam.theta + pi;
-
-	printf(
-		"Relative to camera at (%.02f, %.02f) angle 0x%04x, linedef\n"
-		"  vertices are (%.02f, %.02f) -> (%.02f, %.02f) normal angle 0x%04x\n",
-		cam.x.to_float(), cam.y.to_float(), cam.theta.as_uint16_t(),
-		v1x.to_float(), v1y.to_float(), v2x.to_float(), v2y.to_float(),
-		normal_angle.as_uint16_t());
-
-	// If normal is pointing towards from camera, linedef back is showing
-	if ((normal_angle > pi2) && (normal_angle < threepi2)) {
-		printf(
-			"Linedef's normal angle faces camera (back is showing), "
-			"culled\n");
-
-		return false;
-	}
-
-	// Angle from vertices to 0
-	angle1 = cordic_atan2(v1x.shift_to<16>(), v1y.shift_to<16>()) - cam.theta;
-	angle2 = cordic_atan2(v2x.shift_to<16>(), v2y.shift_to<16>()) - cam.theta;
-
-	printf(
-		"Vertex 1 angle: 0x%04x. Vertex 2 angle: 0x%04x\n",
-		angle1.as_uint16_t(), angle2.as_uint16_t());
-
-	// Calculate length of normal from camera to seg
-	// and texture y-intersection point of normal
-	{
-		// Only supporting rendering single-sided linedefs for now
-		dbgassert(linedef->front && !linedef->back);
-		auto sidedef = linedef->front;
-
-		// Angle from v1 to normal
-		auto angle1_normal = angle1 - normal_angle;
-
-		// Distance from camera to v1
-		auto dist1 = point_distance_from_origin(v1x, v1y);
-
-		// cos angle1_normal = normal_length / dist1
-		normal_length = (Fp<8>{::cos(angle1_normal.to_float())} * dist1.shift_to<8>()).shift_to<8>();
-
-		// Find y-intersection of normal with texture
-		auto ty_v1_to_normal = tan_approx_npi4_pi4(angle1_normal) * normal_length;
-		ty_normal = Fp<8>{sidedef->ty1} + ty_v1_to_normal.shift_to<8>();
-
-		printf(
-			"Angle v1->norm 0x%04x, distance cam->v1 %.02f, normal length\n"
-			"  (distance cam->linedef) %.02f, v1 at texture %3d\n"
-			"  normal->texture y-int %.02f\n",
-			angle1.as_uint16_t(), dist1.to_float(), normal_length.to_float(),
-			sidedef->ty1, ty_normal.to_float());
-	}
-
-	// Clip angles to FOV
-	angle1 = cam.clipFov(angle1);
-	angle2 = cam.clipFov(angle2);
-
-	printf(
-		"Clipped to FOV, vertex 1 angle: 0x%04x vertex 2 angle 0x%04x\n",
-		angle1.as_uint16_t(), angle2.as_uint16_t());
-
-	// Find scanline intersection of rays from camera to vertices
-	// angle_to_h is inclusive of bottom scanline, exclude it
-	h1 = angle_to_h(cam.D, angle1);
-	h2 = angle_to_h(cam.D, angle2) - 1;
-
-	if (h1 > h2) {
-		printf(
-			"Scanlines %d - %d have negative span, culled\n",
-			h1.as<int32_t>(), h2.as<int32_t>());
-
-		return false;
-	}
-
-	return true;
-}
-
-void Drawseg::calculateYScale(World::Camera const& cam)
-{
-	// Find skew angles from rays to normal
-	auto skew1 = normal_angle - angle1;
-	auto skew2 = normal_angle - angle2;
-
-	// Find length of rays from camera to vertices
-	// cos skew = normal_length / ray_length
-	auto ray1_length = (normal_length * sec_approx_npi4_pi4(skew1).shift_to<8>()).shift_to<7>();
-	auto ray2_length = (normal_length * sec_approx_npi4_pi4(skew2).shift_to<8>()).shift_to<7>();
-
-	// Find inverse scale factors
-	// .23 leaves 8 whole bits for distance to screen
-	// distance_to_screen(D, 0) <= 2^8 - 1 => D < ~242
-	invscale1 = (ray1_length != 0)
-		? distance_to_screen(cam.D, h1).shift_to<23>()
-			/ ray1_length
-		: Fp<16>::max;
-
-	// Distance to screen is relative to top of scanline
-	// (exclusive of the height of scanline h)
-	// Scale at end of seg must calculate to the bottom of scanline h2
-	// (top of scanline h2 + 1)
-	// .23 leaves 8 bits for distance to screen
-	// distance_to_screen(D, 160) <= 2^8 - 1 => D < ~242
-	auto invscale2 = (ray2_length != 0)
-		? distance_to_screen(cam.D, h2 + 1).shift_to<23>()
-			/ ray2_length
-		: Fp<16>::max;
-
-	// Calculate inverse scale line
-	dinvscale_dh = (invscale2 - invscale1) / Fp<0>{h2 - h1};
-
-	printf(
-		"Scanline 1: %3d had skew angle 0x%04x, ray length %.02f,"
-		"inv. scale factor %.06f\n"
-		"Scanline 2: %3d had skew angle 0x%04x, ray length %.02f,"
-		"inv. scale factor %.06f\n",
-		h1.as<int32_t>(), skew1.as_uint16_t(), ray1_length.to_float(),
-			invscale1.to_float(),
-		h2.as<int32_t>(), skew2.as_uint16_t(), ray2_length.to_float(),
-			invscale2.to_float());
-}
-
-RenderParams Drawseg::calculateXScale(World::Camera const& cam, h_fp h)
-{
-	auto z1 = linedef->z1 - cam.z;
-	auto z2 = linedef->z2 - cam.z;
-
-	// Only supporting rendering single-sided linedefs for now
-	dbgassert(linedef->front && !linedef->back);
-	auto sidedef = linedef->front;
-
-	// Calculate texture x-span (inclusive)
-	auto tx1 = Fp<0>{sidedef->tx1};
-	auto tx2 = Fp<0>{sidedef->tx1} + (z2 - z1).floor() - 1;
-
-	// Get inverse scale for this scanline
-	auto invscale = invscale1 + dinvscale_dh * (h - h1);
-
-	// Find screen column for z-span
-	// .24 leaves 7 whole bits for W/2 + z1 * invscale => sc1 <= 2^7 - 1
-	auto sc1 = (Fp<24>{W/2}
-		+ z1 * invscale).ceil();
-	// .23 leaves 8 whole bits for W/2 + z2 * invscale => sc2 <= 2^8 - 1
-	auto sc2 = (Fp<23>{W/2}
-		+ z2 * invscale.shift_to<15>()).floor()
-		- Fp<0>{1};
-
-	// Find dxx and Pa such that
-	// tx1 = dxx + Pa * sc1
-	// tx2 = dxx + Pa * sc2
-	auto dsc = sc2 - sc1;
-	auto Pa = (tx2 - tx1).shift_to<8>() / dsc;
-	auto dxx = (tx1 * sc2 - tx2 * sc1).shift_to<8>() / dsc;
-
-	// Adjust dxx so that rounding down in final affine calculation
-	// is equivalent to rounding here
-	dxx += dx_fp{0.5};
-
-	// Calculate texture y-coordinate
-	// Right triange with base normal_length and height skew_ty
-	// Hyp. is ray through h intersecting texture at ty
-	// Texture y-offset dxy is equal to ty
-	auto skew = normal_angle - h_to_angle(cam.D, h);
-	auto skew_ty = tan_approx_npi4_pi4(skew).shift_to<8>() * normal_length;
-	auto dxy = ty_normal + skew_ty.shift_to<8>();
-
-	// Adjust dxy so that rounding down in final affine calculation
-	// is equivalent to rounding here
-	dxy += dx_fp{0.5};
-
-	// Clip x1, x2 to screen edges
-	sc1 = std::max(Fp<0>{0}, sc1);
-	sc2 = std::min(Fp<0>{W - 1}, sc2);
-
-	// Calculate diminished lighting
-	auto blendFade = (invscale < Fp<16>(1))
-		? Fp<0>(17) - (invscale * Fp<0>(17)).ceil()
-		: Fp<0>(0);
-
-#if 0
-	printf(
-		"Scanline %3d mapped to texture y-coordinate %3d\n",
-		h, int32_t(ty.to_float()));
-#endif
-
-	return RenderParams
-		{ .win0Horz =
-			{ sc2.shift_to<0>().as<uint8_t>()
-			, sc1.shift_to<0>().as<uint8_t>()}
-		, .Pa = Pa.shift_to<8>().as<int16_t>()
-		, .dx =
-			{ dxx.shift_to<8>().as<int32_t>()
-			, dxy.shift_to<8>().as<int32_t>()}
-		, .blendFade = blendFade.shift_to<0>().as<uint16_t>()
-	};
-}
-
-#ifdef SYS_SDL
-static auto minimap = Minimap{400, 400};
-#endif
-
-IWRAM_CODE
-bool World::Render(std::array<RenderParams, Sys::screenHeight>& renderParams)
-{
-	// Sorted sector storage
-	static bsp::Sector const* _sorted_sectors[Map::sectors.size()];
-	static auto sortedSectors = ArrayPtr<bsp::Sector const*>{_sorted_sectors,
-		Map::sectors.size()};
-
-	// Drawseg storage
-	static Drawseg drawsegs[Sys::screenHeight];
-	static auto next_drawseg_index = size_t{};
-
-	// Occluder storage
-	static auto occluderStorage = Occluder::make_Storage<Sys::screenHeight>();
-	static auto drawsegIndexRanges
-		= Occluder::make_IndexRanges<Sys::screenHeight>();
-	static auto occluder = Occluder{Sys::screenHeight, occluderStorage.begin(),
-		drawsegIndexRanges.begin()};
-
-	// Tracking last camera state
-	static auto lastCamera = World::Camera{};
-
-	auto const moved_xy = (lastCamera.x != m_camera.x) 
-		|| (lastCamera.y != m_camera.y);
-	auto const moved_z = (lastCamera.z != m_camera.z);
-	auto const rotated = (lastCamera.D != m_camera.D)
-		|| (lastCamera.theta != m_camera.theta);
-
-	// If camera did not change, no re-rendering is required
-	if (!moved_xy && !moved_z && !rotated) {
-		return false;
-	}
-
-	// Only X/Y-position change can result in new sector ordering
-	if (moved_xy) {
-		bsp::sort_sectors_from(sortedSectors.begin(), Map::nodes,
-			m_camera.x, m_camera.y);
-	}
-
-	// Occlude, project, and y-scale linedefs
-	// Only x-scaling sidedefs is needed if only z-position changed
-	if (moved_xy || rotated) {
-
-		// Reset occlusion state and saved drawseg index
-		occluder.reset();
-		next_drawseg_index = 0;
-
-#ifdef SYS_SDL
-		minimap.renderReset(Map::sectors, Map::nodes, Map::linedefs,
-			m_camera.D, m_camera.x, m_camera.y, m_camera.z, m_camera.theta);
-#endif
-
-		// Draw sectors by order of distance to camera
-		for (auto&& sector : sortedSectors) {
-
-			// Attempt to render each linedef in sector
-			for (auto&& linedefId : sector->linedefIds) {
-				auto const& linedef = Map::linedefs[linedefId];
-
-				// Don't render double-sided linedefs
-				if (linedef.front && linedef.back) {
-					continue;
-				}
-
-				// Create drawseg for linedef
-				auto& drawseg = drawsegs[next_drawseg_index];
-				drawseg.linedef = &linedef;
-
-				// Project linedef onto screen
-				if (!drawseg.project(m_camera)) {
-					continue;
-				}
-
-				// Occlude projected linedef
-				if (!occluder.insert(next_drawseg_index,
-					drawseg.h1.as<int32_t>(), drawseg.h2.as<int32_t>())) {
-					continue;
-				}
-
-				drawseg.calculateYScale(m_camera);
-
-				// Preserve generated drawseg
-				next_drawseg_index++;
-
-				// If all rows on screen have been filled, exit sector draw
-				if (occluder.filled()) { break; }
-			}
-
-			// If all rows on screen have been filled, exit map draw
-			if (occluder.filled()) { break; }
-		}
-	}
-
-
-
-	// X-scale sidedefs to calculate new affine parameters
-	for (size_t h1 = 0; h1 < Sys::screenHeight; /* updated in loop */) {
-		auto& drawseg = drawsegs[drawsegIndexRanges[h1].idx];
-		auto next_h1 = drawsegIndexRanges[h1].next;
-
-		for (uint32_t h = h1; h < next_h1; h++) {
-			renderParams[h] = drawseg.calculateXScale(m_camera, h);
-		}
-
-#ifdef SYS_SDL
-		minimap.highlight(*drawseg.linedef);
-#endif
-		h1 = next_h1;
-	}
-
-	// Update last camera state
-	lastCamera = m_camera;
-
-#ifdef SYS_SDL
-	// Copy minimap to screen
-	for (int x = 0; x < 400; x++) {
-		for (int y = 0; y < 400; y++) {
-			auto const& pix = minimap.at(x, y);
-			sys.DrawPx(sys.screenWidth + x, 400 - y,
-			pix[2] / 8, pix[1] / 8, pix[0] / 8);
-		}
-	}
-#endif
-
-
-	return true;
+void World::Render(RenderFrame& frame) {
+    const uint16_t transitionCount = diagnostics.stackTransitions;
+    const uint16_t nextFrame = uint16_t(diagnostics.frame + 1);
+    diagnostics = {};
+    diagnostics.frame = nextFrame;
+    diagnostics.mapId = mapId_;
+    diagnostics.currentSubsector = currentSubsector_;
+    diagnostics.stackTransitions = transitionCount;
+    diagnostics.verticalFov = camera.projection.verticalFov.raw();
+    diagnostics.pitch = camera.projection.pitch.raw();
+
+    for (int row = 0; row < 160; ++row) {
+        frame.lines[row] = {};
+        LayerHit hits[2]{};
+        traceScanline(*map_, camera, row, currentSubsector_, hits);
+        Planned planned[2]{};
+        for (uint8_t layer = 0; layer < 2; ++layer) {
+            if (hits[layer].valid && !planLayer(*map_, camera, hits[layer], planned[layer]))
+                increment(diagnostics.rejectedHits);
+        }
+        auto& line = frame.lines[row];
+        if (planned[0].valid && planned[1].valid) {
+            const bool contained = planned[1].line.left >= planned[0].line.left &&
+                                   planned[1].line.right <= planned[0].line.right;
+            if (contained) {
+                line.layers[0] = planned[0].line; line.layers[1] = planned[1].line;
+                line.win0H = packWindow(planned[1].line.left, planned[1].line.right);
+                line.win1H = packWindow(planned[0].line.left, planned[0].line.right);
+                line.winIn = 0x0408; line.flags = 3;
+                increment(diagnostics.primaryHits); increment(diagnostics.secondaryHits);
+            } else {
+                line.layers[0] = planned[0].line;
+                line.win1H = packWindow(planned[0].line.left, planned[0].line.right);
+                line.winIn = 0x0400; line.flags = 1;
+                increment(diagnostics.primaryHits); increment(diagnostics.compositionConflicts);
+            }
+        } else if (planned[0].valid) {
+            line.layers[0] = planned[0].line;
+            line.win1H = packWindow(planned[0].line.left, planned[0].line.right);
+            line.winIn = 0x0400; line.flags = 1;
+            increment(diagnostics.primaryHits);
+        } else if (planned[1].valid) {
+            line.layers[1] = planned[1].line;
+            line.win0H = packWindow(planned[1].line.left, planned[1].line.right);
+            line.winIn = 0x0008; line.flags = 2;
+            increment(diagnostics.secondaryHits);
+        } else {
+            increment(diagnostics.emptyRows);
+        }
+    }
 }

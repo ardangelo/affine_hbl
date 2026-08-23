@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Affine BSP Workbench</title><script>if(location.protocol==="file:")location.replace("http://127.0.0.1:4173/");</script></head>
+<body>
+<div id="app" class="qt-app">
+  <header class="qt-toolbar" aria-label="Map and camera toolbar">
+    <label>Map <select id="map-select" class="qt-input"><option value="doorway">Doorway</option><option value="fanroom">Fanroom</option></select></label>
+    <button id="reset-camera" type="button">Reset camera</button>
+    <label>FOV <input id="fov" class="qt-input" type="number" min="30" max="90" step="1" value="60"></label>
+    <label>Pitch <input id="pitch" class="qt-input" type="number" min="-30" max="30" step="1" value="0"></label>
+    <span class="toolbar-separator"></span>
+    <label><input id="show-nodes" type="checkbox" checked> BSP partitions</label>
+    <label><input id="show-segs" type="checkbox" checked> Segs</label>
+    <label><input id="show-frustum" type="checkbox" checked> Frustum</label>
+  </header>
+  <main class="workbench">
+    <aside class="qt-panel tree-panel"><h2>Sector / Layer / BSP</h2><div id="tree" class="qt-sunken tree" role="tree" tabindex="0"></div></aside>
+    <section class="center-panel">
+      <div class="qt-tabs" role="tablist"><button id="structural-tab" role="tab" aria-selected="true">Structural 3D</button><button id="engine-tab" role="tab" aria-selected="false">Engine Preview</button></div>
+      <div id="structural" class="viewport qt-sunken" role="tabpanel" aria-label="Structural view"></div>
+      <div id="engine" class="viewport qt-sunken hidden" role="tabpanel" aria-label="Engine preview"><canvas id="preview" width="240" height="160" tabindex="0"></canvas></div>
+    </section>
+    <aside class="qt-panel inspector"><h2>Inspector</h2><dl id="properties" class="property-grid"><dt>Selection</dt><dd>None</dd></dl><h2>Selected scanline</h2><label>Row <input id="scanline" class="qt-input" type="range" min="0" max="159" value="80"></label><pre id="trace" class="qt-sunken trace">No trace</pre></aside>
+  </main>
+  <footer class="qt-statusbar"><span id="status">Loading canonical map…</span><span id="counts"></span><span id="diagnostics">Validation pending</span></footer>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
