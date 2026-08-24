@@ -292,7 +292,7 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
 }
 void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                       const Camera& camera, RenderFrame& frame,
-                      uint32_t (&coverage)[2][5], uint16_t& rejectedHits) {
+                      uint16_t& rejectedHits) {
     int64_t denominator = segment.denominator +
         segment.denominatorStep * segment.firstRow;
     int64_t muNumerator = segment.muNumerator +
@@ -353,13 +353,8 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         }
         const int32_t lambda = lambdaStepper.current();
         if (lambda >= 256) {
-            const uint32_t rowBit = uint32_t(1) << (row & 31);
-            const uint8_t word = uint8_t(row >> 5);
-            uint8_t uncoveredMask = 0;
-            for (uint8_t layer = 0; layer < 2; ++layer)
-                if ((segment.layerMask & uint8_t(1u << layer)) &&
-                    !(coverage[layer][word] & rowBit))
-                    uncoveredMask |= uint8_t(1u << layer);
+            const uint8_t uncoveredMask =
+                segment.layerMask & uint8_t(~frame.flags[row]);
             if (uncoveredMask != 0) {
                 const uint8_t left = windowCoordinate(leftEdge.floor());
                 const uint8_t right = windowCoordinate(
@@ -375,7 +370,6 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                         for (uint8_t layer = 0; layer < 2; ++layer) {
                             if (!(uncoveredMask & uint8_t(1u << layer))) continue;
                             setRenderLayer(frame, uint16_t(row), layer, output);
-                            coverage[layer][word] |= rowBit;
                         }
                         frame.flags[row] |= uncoveredMask;
                     } else {
@@ -422,7 +416,6 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame) {
     frame = {};
-    uint32_t coverage[2][5]{};
     uint16_t rejectedHits = 0;
     if (sectorId >= map.sectors.count) return rejectedHits;
     const auto& sector = map.sectors[sectorId];
@@ -469,8 +462,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                 const bsp::SegId seg = uint16_t(node.segOffset + offset);
                 ProjectedSegment projected{};
                 if (projectSegment(map, camera, sector, view, seg, projected))
-                    rasterizeSegment(
-                        map, projected, camera, frame, coverage, rejectedHits);
+                    rasterizeSegment(map, projected, camera, frame, rejectedHits);
             }
             continue;
         }
