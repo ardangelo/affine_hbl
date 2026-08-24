@@ -139,10 +139,10 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     const uint8_t cameraSide = cameraCross <= 0 ? 0 : 1;
     for (uint8_t sideIndex = 0; sideIndex < line.sidedefCount; ++sideIndex) {
         const bsp::SidedefId sidedefId = uint16_t(line.sidedefOffset + sideIndex);
-        const auto& side = map.sidedefs[sidedefId];
-        if (side.side != cameraSide) continue;
+        const auto& surface = map.renderSurfaces[sidedefId];
+        if (surface.side != cameraSide) continue;
         for (uint8_t layerIndex = 0; layerIndex < sector.stackCount && layerIndex < 2; ++layerIndex) {
-            if (side.layer == map.layerStacks[sector.stackOffset + layerIndex])
+            if (surface.layer == map.layerStacks[sector.stackOffset + layerIndex])
                 output.sidedefs[layerIndex] = sidedefId;
         }
     }
@@ -213,10 +213,10 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 for (uint8_t layer = 0; layer < 2; ++layer) {
                     const bsp::SidedefId sidedefId = segment.sidedefs[layer];
                     if (sidedefId == bsp::InvalidId) continue;
-                    const auto& side = map.sidedefs[sidedefId];
-                    const int64_t delta = int64_t(side.textureV1) - side.textureV0;
+                    const auto& surface = map.renderSurfaces[sidedefId];
                     const int32_t localV = fixed::clampI64(
-                        side.textureV0 + fixed::roundShiftAway(delta * mu, 16));
+                        surface.textureV0Q8 +
+                        fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
                     const RasterHit candidate{
                         RayScale::fromRaw(lambda), TextureCoord::fromRaw(localV),
                         seg.linedef, segment.seg, sidedefId, true, 0

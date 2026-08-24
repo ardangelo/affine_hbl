@@ -69,6 +69,13 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(first["analysis"]["splits"], 0)
         self.assertEqual(first["sidedefs"][0]["texture_v1"], 16 * 256)
         self.assertEqual(first["analysis"]["third_layer_hits"], 0)
+        self.assertEqual(len(first["render_surfaces"]), len(first["sidedefs"]))
+        self.assertEqual(first["render_surfaces"][0], {
+            "layer": 0, "side": 0, "x_left_q8": -256, "x_right_q8": 256,
+            "texels_per_unit_q8": 256, "material_u0": 0,
+            "material_v0": 0, "material_v1": 16,
+            "texture_v0_q8": 0, "texture_v_delta_q8": 4096,
+        })
 
     def test_duplicate_sidedef_rejected(self):
         duplicate = self.map["layers"][3]["objects"][0].copy()
@@ -92,6 +99,20 @@ class CompilerTests(unittest.TestCase):
         })
         self.path.write_text(json.dumps(self.map))
         with self.assertRaisesRegex(MapError, "BSP geometry must be pre-split at intersections"):
+            compile_map(self.path)
+
+    def test_render_surface_q8_range_rejected(self):
+        layer = self.map["layers"][0]["objects"][0]
+        next(item for item in layer["properties"] if item["name"] == "x_offset")["value"] = 128
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "X endpoints exceed signed 16-bit Q8"):
+            compile_map(self.path)
+
+    def test_render_surface_texel_scale_range_rejected(self):
+        layer = self.map["layers"][0]["objects"][0]
+        next(item for item in layer["properties"] if item["name"] == "texels_per_unit")["value"] = 128
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "texels_per_unit exceeds signed 16-bit Q8"):
             compile_map(self.path)
 
     def test_clockwise_world_sector_rejected(self):

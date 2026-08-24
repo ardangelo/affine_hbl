@@ -36,30 +36,30 @@ int32_t projectedOffset(int32_t numerator, int32_t denominator, bool roundUp) {
 }
 bool planLayer(const bsp::MapData& map, const Camera& camera, const RasterHit& hit,
                Planned& output) {
-    if (!hit.valid || hit.sidedef >= map.sidedefs.count) return false;
-    const auto& side = map.sidedefs[hit.sidedef];
-    const auto& layer = map.layers[side.layer];
-    const auto& material = map.materials[side.material];
-    const int64_t paWide = int64_t(hit.lambda.raw()) * layer.texelsPerUnit;
+    if (!hit.valid || hit.sidedef >= map.renderSurfaces.count) return false;
+    const auto& surface = map.renderSurfaces[hit.sidedef];
+    const int64_t paWide = int64_t(hit.lambda.raw()) * surface.texelsPerUnitQ8;
     const int32_t pa = fixed::clampI64(fixed::roundShiftAway(paWide, 16));
     if (pa < INT16_MIN || pa > INT16_MAX) return false;
 
     const int32_t lambda120Q8 = fixed::clampI64(fixed::roundShiftAway(int64_t(hit.lambda.raw()) * 120, 8));
     int32_t relative;
-    if (!checkedAdd(int64_t(camera.x.raw()) - layer.xOffset, -lambda120Q8, relative)) return false;
-    const int64_t xScaled = fixed::roundShiftAway(int64_t(relative) * layer.texelsPerUnit, 8);
+    if (!checkedAdd(int64_t(camera.x.raw()) - surface.xLeftQ8, -lambda120Q8, relative)) return false;
+    const int64_t xScaled = fixed::roundShiftAway(int64_t(relative) * surface.texelsPerUnitQ8, 8);
     int32_t x;
-    if (!checkedAdd(int64_t(material.u0) << 8, xScaled, x)) return false;
+    if (!checkedAdd(int64_t(surface.materialU0) << 8, xScaled, x)) return false;
     int32_t y;
-    if (!checkedAdd(int64_t(material.v0) << 8, hit.localV.raw(), y)) return false;
-    if (hit.localV.raw() < 0 || hit.localV.raw() >= (int32_t(material.v1 - material.v0) << 8)) return false;
+    if (!checkedAdd(int64_t(surface.materialV0) << 8, hit.localV.raw(), y)) return false;
+    if (hit.localV.raw() < 0 ||
+        hit.localV.raw() >= (int32_t(surface.materialV1 - surface.materialV0) << 8))
+        return false;
     const auto affineX = AffineReference::fromRaw(x), affineY = AffineReference::fromRaw(y);
     if (!affineX.ok || !affineY.ok) return false;
 
     const int32_t lambda = hit.lambda.raw();
     if (lambda <= 0) return false;
-    const int64_t leftWide = int64_t(layer.xOffset - camera.x.raw()) << 8;
-    const int64_t rightWide = int64_t(layer.xOffset + layer.xWidth - camera.x.raw()) << 8;
+    const int64_t leftWide = int64_t(surface.xLeftQ8 - camera.x.raw()) << 8;
+    const int64_t rightWide = int64_t(surface.xRightQ8 - camera.x.raw()) << 8;
     if (leftWide < INT32_MIN || leftWide > INT32_MAX ||
         rightWide < INT32_MIN || rightWide > INT32_MAX) return false;
     int32_t leftNumerator = int32_t(leftWide);

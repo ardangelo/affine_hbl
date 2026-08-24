@@ -48,6 +48,19 @@ struct Sidedef {
     int32_t textureV0, textureV1;
     uint32_t stableId;
 };
+struct RenderSurface {
+    LayerId layer;
+    uint8_t side;
+    uint8_t reserved;
+    int16_t xLeftQ8;
+    int16_t xRightQ8;
+    int16_t texelsPerUnitQ8;
+    uint16_t materialU0;
+    uint16_t materialV0;
+    uint16_t materialV1;
+    int32_t textureV0Q8;
+    int32_t textureVDeltaQ8;
+};
 struct Seg {
     VertexId v0, v1;
     LinedefId linedef;
@@ -85,6 +98,7 @@ struct MapData {
     Span<AuthoredLinedef> authoredLinedefs;
     Span<Linedef> linedefs;
     Span<Sidedef> sidedefs;
+    Span<RenderSurface> renderSurfaces;
     Span<Seg> segs;
     Span<BspNode> nodes;
     Span<Sector> sectors;
@@ -143,6 +157,17 @@ constexpr bool validateMap(const MapData& map) {
         const auto& side = map.sidedefs[i];
         if (side.linedef >= map.linedefs.count || side.layer >= map.layers.count ||
             side.material >= map.materials.count || side.side > 1) return false;
+    }
+    if (map.renderSurfaces.count != map.sidedefs.count) return false;
+    for (uint16_t i = 0; i < map.renderSurfaces.count; ++i) {
+        const auto& surface = map.renderSurfaces[i];
+        if (surface.layer >= map.layers.count || surface.side > 1 ||
+            surface.layer != map.sidedefs[i].layer ||
+            surface.side != map.sidedefs[i].side ||
+            surface.xLeftQ8 >= surface.xRightQ8 ||
+            surface.texelsPerUnitQ8 <= 0 ||
+            surface.materialV0 >= surface.materialV1)
+            return false;
     }
     for (uint16_t i = 0; i < map.segs.count; ++i) {
         const auto& seg = map.segs[i];

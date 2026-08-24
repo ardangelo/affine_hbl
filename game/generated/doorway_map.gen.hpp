@@ -53,6 +53,22 @@ inline constexpr bsp::Sidedef sidedefs[] = {
     {6, 0, 1, 0, 0, 0, 16384, 1713751775u},
     {6, 1, 1, 0, 0, 0, 16384, 1730529394u},
 };
+inline constexpr bsp::RenderSurface renderSurfaces[] = {
+    {0, 0, 0, -2048, 2048, 1024, 0, 0, 64, 0, 16384},
+    {1, 0, 0, -2048, 2048, 1024, 0, 0, 64, 0, 16384},
+    {0, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {1, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {0, 0, 0, -2048, 2048, 1024, 128, 0, 8, 0, 2048},
+    {0, 1, 0, -2048, 2048, 1024, 128, 0, 8, 0, 2048},
+    {0, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {1, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {0, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {1, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {0, 0, 0, -2048, 2048, 1024, 0, 0, 64, 0, 16384},
+    {1, 0, 0, -2048, 2048, 1024, 0, 0, 64, 0, 16384},
+    {0, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+    {1, 0, 0, -2048, 2048, 1024, 64, 0, 64, 0, 16384},
+};
 inline constexpr bsp::Seg segs[] = {
     {3, 2, 2, 2, 0, 2048},
     {0, 3, 3, 3, 0, 16384},
@@ -98,6 +114,6 @@ inline constexpr bsp::Probe probes[] = {
     {0, 0, 3072, 0, 2, 0, 0},
     {0, 0, 5120, 1, 2, 1, 0},
 };
-inline constexpr bsp::MapData map = {{vertices, 6}, {materials, 3}, {layers, 2}, {authored, 7}, {linedefs, 7}, {sidedefs, 14}, {segs, 7}, {nodes, 7}, {sectors, 2}, {polygonVertices, 8}, {stacks, 4}, {spawns, 1}, {probes, 2}, 0, 0x7bf5a37fu};
+inline constexpr bsp::MapData map = {{vertices, 6}, {materials, 3}, {layers, 2}, {authored, 7}, {linedefs, 7}, {sidedefs, 14}, {renderSurfaces, 14}, {segs, 7}, {nodes, 7}, {sectors, 2}, {polygonVertices, 8}, {stacks, 4}, {spawns, 1}, {probes, 2}, 0, 0x7bf5a37fu};
 static_assert(bsp::validateMap(map), "invalid generated map");
 }

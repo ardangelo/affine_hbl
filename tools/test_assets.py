@@ -50,6 +50,12 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(door["schema"], 2)
         self.assertEqual(door["analysis"]["max_depth"], 4)
         self.assertEqual(door["analysis"]["splits"], 0)
+        self.assertEqual(len(door["render_surfaces"]), len(door["sidedefs"]))
+        self.assertEqual(
+            {(surface["x_left_q8"], surface["x_right_q8"],
+              surface["texels_per_unit_q8"]) for surface in door["render_surfaces"]},
+            {(-2048, 2048, 1024)},
+        )
 
     def test_checked_in_generation_is_deterministic(self):
         compiled = compile_map(ROOT / "maps/doorway.json")

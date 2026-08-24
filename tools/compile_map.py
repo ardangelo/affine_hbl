@@ -220,6 +220,12 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
                        "x_offset": q24(props.get("x_offset")),
                        "x_width": q24(props.get("x_width"), positive=True),
                        "texels_per_unit": q24(props.get("texels_per_unit"), positive=True)})
+    for layer in layers:
+        right = layer["x_offset"] + layer["x_width"]
+        if not (-32768 <= layer["x_offset"] <= 32767 and -32768 <= right <= 32767):
+            raise MapError(f"layer {layer['id']} X endpoints exceed signed 16-bit Q8")
+        if not (-32768 <= layer["texels_per_unit"] <= 32767):
+            raise MapError(f"layer {layer['id']} texels_per_unit exceeds signed 16-bit Q8")
 
     vertices: list[dict[str, int]] = []
     vertex_ids: dict[tuple[int, int], int] = {}
@@ -291,6 +297,22 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         linedefs[line_id]["sidedef_offset"] = len(sidedefs); linedefs[line_id]["sidedef_count"] = len(group)
         sidedefs.extend(group)
 
+    render_surfaces: list[dict[str, int]] = []
+    for side in sidedefs:
+        layer = layers[side["layer"]]
+        material = materials[side["material"]]
+        render_surfaces.append({
+            "layer": side["layer"], "side": side["side"],
+            "x_left_q8": layer["x_offset"],
+            "x_right_q8": layer["x_offset"] + layer["x_width"],
+            "texels_per_unit_q8": layer["texels_per_unit"],
+            "material_u0": material["u0"],
+            "material_v0": material["v0"],
+            "material_v1": material["v1"],
+            "texture_v0_q8": side["texture_v0"],
+            "texture_v_delta_q8": side["texture_v1"] - side["texture_v0"],
+        })
+
     source_segs = [{"v0": line["v0"], "v1": line["v1"], "linedef": i,
                     "authored_order": i, "texture_v0": 0, "texture_v1": 0}
                    for i, line in enumerate(linedefs)]
@@ -332,7 +354,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
 
     if len(nodes) > 65535:
         raise MapError("16-bit generated node capacity exceeded")
-    if any(len(items) > 65535 for items in (vertices, materials, layers, linedefs, sidedefs, segs, sectors, stacks)):
+    if any(len(items) > 65535 for items in (vertices, materials, layers, linedefs, sidedefs, render_surfaces, segs, sectors, stacks)):
         raise MapError("16-bit generated range capacity exceeded")
     report = {"strict": strict, "max_depth": max_depth, "splits": 0, "hits": len(segs),
               "third_layer_hits": 0, "out_of_stack_hits": 0, "missing_primary_hits": 0,
@@ -341,7 +363,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
     return {"schema": 2, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
-            "segs": segs, "nodes": nodes, "sectors": sectors,
+            "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes, "sectors": sectors,
             "sector_polygon_vertices": polygon_vertices, "layer_stacks": stacks,
             "spawns": spawns, "probes": probes, "root": root, "analysis": report}
 
@@ -357,6 +379,7 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("authored", "bsp::AuthoredLinedef", [f"{{{x['stable_id']}u, {x['canonical']}}}" for x in data["authored_linedefs"]]))
     p.append(cpp_array("linedefs", "bsp::Linedef", [f"{{{x['v0']}, {x['v1']}, {x['front_sector']}, {x['back_sector']}, {x['sidedef_offset']}, {x['sidedef_count']}, 0, {x['stable_id']}u}}" for x in data["linedefs"]]))
     p.append(cpp_array("sidedefs", "bsp::Sidedef", [f"{{{x['linedef']}, {x['layer']}, {x['material']}, {x['side']}, 0, {x['texture_v0']}, {x['texture_v1']}, {x['stable_id']}u}}" for x in data["sidedefs"]]))
+    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, 0, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x['material_v0']}, {x['material_v1']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
     p.append(cpp_array("segs", "bsp::Seg", [f"{{{x['v0']}, {x['v1']}, {x['linedef']}, {x['authored_order']}, {x['texture_v0']}, {x['texture_v1']}}}" for x in data["segs"]]))
     p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, 0, {x['front']}, {x['back']}}}" for x in data["nodes"]]))
     p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, 0}}" for x in data["sectors"]]))
@@ -368,7 +391,7 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     def span(name: str, key: str) -> str: return f"{{{name}, {len(data[key])}}}"
     p.append("inline constexpr bsp::MapData map = {" + ", ".join([
         span("vertices", "vertices"), span("materials", "materials"), span("layers", "layers"),
-        span("authored", "authored_linedefs"), span("linedefs", "linedefs"), span("sidedefs", "sidedefs"),
+        span("authored", "authored_linedefs"), span("linedefs", "linedefs"), span("sidedefs", "sidedefs"), span("renderSurfaces", "render_surfaces"),
         span("segs", "segs"), span("nodes", "nodes"), span("sectors", "sectors"),
         span("polygonVertices", "sector_polygon_vertices"), span("stacks", "layer_stacks"), span("spawns", "spawns"),
         span("probes", "probes"), str(data["root"]), f"0x{h:08x}u"]) + "};\n")
