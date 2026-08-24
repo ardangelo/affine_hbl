@@ -24,7 +24,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--elf", type=Path, default=Path("main.elf"))
     parser.add_argument("--out", type=Path, default=Path(".omp/scenarios"))
-    parser.add_argument("--irq-overhead", type=int, default=18)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     table = symbols(args.elf)
@@ -75,18 +74,6 @@ def main():
                 {"op": "read", "id": "failures", "address": address, "width": 16},
             ],
             "expect": [{"observation": "failures", "equals": 0}],
-        })
-    profile = next((value for name, value in table.items() if "hblankMaxBodyCycles" in name), None)
-    if profile is not None:
-        write(args.out / "hblank.json", {
-            **common,
-            "name": "hblank-profile",
-            "frame_budget": 120,
-            "actions": [
-                {"op": "run_frames", "count": 120},
-                {"op": "read", "id": "body", "address": profile, "width": 16},
-            ],
-            "expect": [{"observation": "body", "min": 1, "max": 180 - args.irq_overhead}],
         })
 
 

@@ -67,11 +67,18 @@ uint16_t SDL::Timer3Count() const {
     return uint16_t(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() * 30 / 1000);
 }
 void SDL::PublishFrame(const RenderFrame& frame) {
-    for (int y = 0; y < screenHeight; ++y) for (int x = 0; x < screenWidth; ++x) {
-        const auto& line = frame.lines[y]; uint8_t index = 0;
-        if ((line.flags & 2u) && x >= line.layers[1].left && x < line.layers[1].right) index = sample(line.layers[1], x);
-        else if ((line.flags & 1u) && x >= line.layers[0].left && x < line.layers[0].right) index = sample(line.layers[0], x);
-        pixels_[y * screenWidth + x] = rgba(generated::assets::palette[index]);
+    for (int y = 0; y < screenHeight; ++y) {
+        const auto back = renderLayer(frame, uint16_t(y), 1);
+        const auto front = renderLayer(frame, uint16_t(y), 0);
+        const uint8_t flags = frame.flags[y];
+        for (int x = 0; x < screenWidth; ++x) {
+            uint8_t index = 0;
+            if ((flags & 2u) && x >= back.left && x < back.right)
+                index = sample(back, x);
+            else if ((flags & 1u) && x >= front.left && x < front.right)
+                index = sample(front, x);
+            pixels_[y * screenWidth + x] = rgba(generated::assets::palette[index]);
+        }
     }
     if (!renderer_ || !texture_) return;
     SDL_UpdateTexture(texture_, nullptr, pixels_.data(), screenWidth * sizeof(uint32_t));

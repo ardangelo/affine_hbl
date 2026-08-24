@@ -13,18 +13,69 @@ struct AffineLayerLine {
     uint8_t left, right;
     int32_t X, Y;
 };
-struct RenderLine {
-    AffineLayerLine layers[2];
-    uint16_t win0H, win1H, winIn, flags;
+struct AffineRegisters {
+    int16_t bg2Pa, bg2Pb, bg2Pc, bg2Pd;
+    int32_t bg2X, bg2Y;
+    int16_t bg3Pa, bg3Pb, bg3Pc, bg3Pd;
+    int32_t bg3X, bg3Y;
 };
-struct RenderFrame { RenderLine lines[160]; };
+struct WindowRegisters {
+    uint16_t win0H, win1H, win0V, win1V, winIn;
+};
+struct RenderFrame {
+    AffineRegisters affine[161];
+    WindowRegisters window[161];
+    uint8_t flags[161];
+};
 static_assert(sizeof(AffineLayerLine) == 12);
-static_assert(offsetof(AffineLayerLine, X) == 4);
-static_assert(sizeof(RenderLine) == 32);
-static_assert(sizeof(RenderFrame) == 5120);
+static_assert(sizeof(AffineRegisters) == 32);
+static_assert(offsetof(AffineRegisters, bg2X) == 8);
+static_assert(offsetof(AffineRegisters, bg3Pa) == 16);
+static_assert(offsetof(AffineRegisters, bg3X) == 24);
+static_assert(sizeof(WindowRegisters) == 10);
+static_assert(offsetof(WindowRegisters, winIn) == 8);
+static_assert(offsetof(RenderFrame, window) == sizeof(AffineRegisters) * 161);
+static_assert(offsetof(RenderFrame, flags) ==
+              sizeof(AffineRegisters) * 161 + sizeof(WindowRegisters) * 161);
 
-constexpr int hblankPublishedRow(uint16_t vcount) {
-    return vcount <= 158 ? int(vcount) + 1 : -1;
+constexpr uint8_t renderLeft(const RenderFrame& frame, uint16_t row, uint8_t layer) {
+    const uint16_t packed = layer == 0
+        ? frame.window[row].win1H : frame.window[row].win0H;
+    return uint8_t(packed >> 8);
+}
+constexpr uint8_t renderRight(const RenderFrame& frame, uint16_t row, uint8_t layer) {
+    const uint16_t packed = layer == 0
+        ? frame.window[row].win1H : frame.window[row].win0H;
+    return uint8_t(packed);
+}
+constexpr AffineLayerLine renderLayer(const RenderFrame& frame,
+                                      uint16_t row, uint8_t layer) {
+    const auto& affine = frame.affine[row];
+    return layer == 0
+        ? AffineLayerLine{
+            affine.bg2Pa, renderLeft(frame, row, layer),
+            renderRight(frame, row, layer), affine.bg2X, affine.bg2Y}
+        : AffineLayerLine{
+            affine.bg3Pa, renderLeft(frame, row, layer),
+            renderRight(frame, row, layer), affine.bg3X, affine.bg3Y};
+}
+inline void setRenderLayer(RenderFrame& frame, uint16_t row, uint8_t layer,
+                           const AffineLayerLine& value) {
+    auto& affine = frame.affine[row];
+    const uint16_t packed = uint16_t(uint16_t(value.left) << 8 | value.right);
+    if (layer == 0) {
+        affine.bg2Pa = value.PA;
+        affine.bg2Pb = affine.bg2Pc = affine.bg2Pd = 0;
+        affine.bg2X = value.X;
+        affine.bg2Y = value.Y;
+        frame.window[row].win1H = packed;
+    } else {
+        affine.bg3Pa = value.PA;
+        affine.bg3Pb = affine.bg3Pc = affine.bg3Pd = 0;
+        affine.bg3X = value.X;
+        affine.bg3Y = value.Y;
+        frame.window[row].win0H = packed;
+    }
 }
 
 struct Projection {

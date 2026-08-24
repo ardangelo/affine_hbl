@@ -5,7 +5,6 @@
 
 namespace {
 void increment(uint16_t& value) { if (value != 0xffffu) ++value; }
-uint16_t packWindow(uint8_t left, uint8_t right) { return uint16_t(uint16_t(left) << 8 | right); }
 }
 
 void World::Render(RenderFrame& frame) {
@@ -20,32 +19,29 @@ void World::Render(RenderFrame& frame) {
     diagnostics.rejectedHits =
         rasterizeView(generated::doorway::map, camera, currentSector_, frame);
 
-    for (auto& line : frame.lines) {
-        const uint16_t visible = line.flags;
+    for (uint16_t row = 0; row < 160; ++row) {
+        auto& window = frame.window[row];
+        window.win0V = window.win1V = 0x00a0;
+        const uint8_t visible = frame.flags[row];
         if (visible == 3) {
             const bool contained =
-                line.layers[1].left >= line.layers[0].left &&
-                line.layers[1].right <= line.layers[0].right;
+                renderLeft(frame, row, 1) >= renderLeft(frame, row, 0) &&
+                renderRight(frame, row, 1) <= renderRight(frame, row, 0);
             if (contained) {
-                line.win0H = packWindow(line.layers[1].left, line.layers[1].right);
-                line.win1H = packWindow(line.layers[0].left, line.layers[0].right);
-                line.winIn = 0x0408;
+                window.winIn = 0x0408;
                 increment(diagnostics.primaryHits);
                 increment(diagnostics.secondaryHits);
             } else {
-                line.win1H = packWindow(line.layers[0].left, line.layers[0].right);
-                line.winIn = 0x0400;
-                line.flags = 1;
+                window.winIn = 0x0400;
+                frame.flags[row] = 1;
                 increment(diagnostics.primaryHits);
                 increment(diagnostics.compositionConflicts);
             }
         } else if (visible == 1) {
-            line.win1H = packWindow(line.layers[0].left, line.layers[0].right);
-            line.winIn = 0x0400;
+            window.winIn = 0x0400;
             increment(diagnostics.primaryHits);
         } else if (visible == 2) {
-            line.win0H = packWindow(line.layers[1].left, line.layers[1].right);
-            line.winIn = 0x0008;
+            window.winIn = 0x0008;
             increment(diagnostics.secondaryHits);
         } else {
             increment(diagnostics.emptyRows);

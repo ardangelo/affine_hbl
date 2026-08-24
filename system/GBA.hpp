@@ -18,6 +18,7 @@ struct GBA {
     static inline constexpr int screenHeight = 160;
 
     reg::Register<tonc::DisplayControl> dispControl;
+    reg::Register<tonc::DisplayStatus> dispStatus;
     reg::Register<tonc::Bg2Control> bg2Control;
     reg::Register<tonc::Bg3Control> bg3Control;
     reg::Register<tonc::Bg2Pa> bg2Pa; reg::Register<tonc::Bg2Pb> bg2Pb;
@@ -30,6 +31,9 @@ struct GBA {
     reg::Register<tonc::Win0V> win0V; reg::Register<tonc::Win1V> win1V;
     reg::Register<tonc::WinIn> winIn; reg::Register<tonc::WinOut> winOut;
     reg::Register<tonc::BlendControl> blendControl;
+    reg::Register<tonc::Dma0Source> dma0Source;
+    reg::Register<tonc::Dma0Destination> dma0Destination;
+    reg::Register<tonc::Dma0Control> dma0Control;
     reg::Register<tonc::Dma3Source> dma3Source;
     reg::Register<tonc::Dma3Destination> dma3Destination;
     reg::Register<tonc::Dma3Control> dma3Control;

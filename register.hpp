@@ -94,6 +94,7 @@ struct RegisterSpec {
 };
 
 using DisplayControl = RegisterSpec<0x04000000>;
+using DisplayStatus = RegisterSpec<0x04000004, reg::read_only>;
 using Bg2Control = RegisterSpec<0x0400000c>;
 using Bg3Control = RegisterSpec<0x0400000e>;
 using Bg2Pa = RegisterSpec<0x04000020, reg::write_only>;
@@ -122,6 +123,9 @@ using Timer2Data = RegisterSpec<0x04000108>;
 using Timer2Control = RegisterSpec<0x0400010a>;
 using Timer3Data = RegisterSpec<0x0400010c>;
 using Timer3Control = RegisterSpec<0x0400010e>;
+using Dma0Source = RegisterSpec<0x040000b0, reg::write_only, uint32_t>;
+using Dma0Destination = RegisterSpec<0x040000b4, reg::write_only, uint32_t>;
+using Dma0Control = RegisterSpec<0x040000b8, reg::read_write, uint32_t>;
 using Dma3Source = RegisterSpec<0x040000d4, reg::write_only, uint32_t>;
 using Dma3Destination = RegisterSpec<0x040000d8, reg::write_only, uint32_t>;
 using Dma3Control = RegisterSpec<0x040000dc, reg::read_write, uint32_t>;
@@ -160,5 +164,6 @@ inline constexpr uint16_t DCNT_BG3 = 1u << 11;
 inline constexpr uint16_t DCNT_WIN0 = 1u << 13;
 inline constexpr uint16_t DCNT_WIN1 = 1u << 14;
 inline constexpr uint16_t IRQ_VBLANK = 1u;
+inline constexpr uint32_t DMA_HBLANK_STREAM = 0xa2600000u;
 inline constexpr uint16_t IRQ_HBLANK = 2u;
 } // namespace tonc

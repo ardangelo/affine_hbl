@@ -38,6 +38,17 @@ int main() {
     static_assert((3u | 0x80u) == 0x83u);
     static_assert((4u | 0x80u) == 0x84u);
     static_assert((tonc::IRQ_VBLANK | tonc::IRQ_HBLANK) == 3u);
+    static_assert(tonc::Dma0Source::address == 0x040000b0);
+    static_assert(tonc::DisplayStatus::address == 0x04000004);
+    static_assert(tonc::Dma0Destination::address == 0x040000b4);
+    static_assert(tonc::Dma0Control::address == 0x040000b8);
+    static_assert(tonc::Dma3Source::address == 0x040000d4);
+    static_assert(tonc::Dma3Destination::address == 0x040000d8);
+    static_assert(tonc::Dma3Control::address == 0x040000dc);
+    static_assert(tonc::Bg2Pa::address == 0x04000020);
+    static_assert(tonc::Win0H::address == 0x04000040);
+    static_assert((tonc::DMA_HBLANK_STREAM | 16u) == 0xa2600010u);
+    static_assert((tonc::DMA_HBLANK_STREAM | 5u) == 0xa2600005u);
 
     auto bad = tonc::DisplayMode::checked(8);
     assert(!bad.ok && bad.value.raw() == 0);

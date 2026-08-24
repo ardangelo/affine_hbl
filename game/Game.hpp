@@ -6,18 +6,20 @@
 #include "World.hpp"
 
 namespace frames {
-extern RenderFrame build;
-extern RenderFrame published;
+extern RenderFrame buffers[2];
+extern uint8_t buildIndex;
+extern uint8_t displayIndex;
+}
+inline void swapFrameIndices(uint8_t& build, uint8_t& display) {
+    const uint8_t previousDisplay = display;
+    display = build;
+    build = previousDisplay;
 }
 extern "C" RendererDiagnostics rendererDiagnostics;
 
 
 namespace isr {
-IWRAM_CODE void handler();
 IWRAM_CODE void install();
-#ifdef PROFILE_HBLANK
-extern volatile uint16_t hblankMaxBodyCycles;
-#endif
 }
 
 class TicTimer {

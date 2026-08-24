@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "game/Game.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "math/division.hpp"
@@ -206,7 +207,9 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
                         const ReferenceHit (&reference)[160][2],
                         const RenderFrame& frame) {
     for (int row = 0; row < 160; ++row) {
-        const auto& output = frame.lines[row];
+        const auto& outputWindow = frame.window[row];
+        const auto outputFront = renderLayer(frame, uint16_t(row), 0);
+        const auto outputBack = renderLayer(frame, uint16_t(row), 1);
         uint8_t expectedLeft[2]{}, expectedRight[2]{};
         bool expectedValid[2]{};
         for (uint8_t layerIndex = 0; layerIndex < 2; ++layerIndex) {
@@ -248,22 +251,24 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             expectedFlags = 1;
         else if (expectedValid[1])
             expectedFlags = 2;
-        assert(output.flags == expectedFlags);
+        assert(frame.flags[row] == expectedFlags);
+        assert(outputWindow.win0V == 0x00a0);
+        assert(outputWindow.win1V == 0x00a0);
         if (expectedFlags & 1) {
-            assert(output.layers[0].left == expectedLeft[0]);
-            assert(output.layers[0].right == expectedRight[0]);
-            assert(output.win1H == packedWindow(expectedLeft[0], expectedRight[0]));
-            assert(output.winIn == (expectedFlags == 3 ? 0x0408 : 0x0400));
+            assert(outputFront.left == expectedLeft[0]);
+            assert(outputFront.right == expectedRight[0]);
+            assert(outputWindow.win1H == packedWindow(expectedLeft[0], expectedRight[0]));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x0408 : 0x0400));
         }
         if (expectedFlags & 2) {
-            assert(output.layers[1].left == expectedLeft[1]);
-            assert(output.layers[1].right == expectedRight[1]);
-            assert(output.win0H == packedWindow(expectedLeft[1], expectedRight[1]));
-            assert(output.winIn == (expectedFlags == 3 ? 0x0408 : 0x0008));
+            assert(outputBack.left == expectedLeft[1]);
+            assert(outputBack.right == expectedRight[1]);
+            assert(outputWindow.win0H == packedWindow(expectedLeft[1], expectedRight[1]));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x0408 : 0x0008));
         }
         if (expectedFlags == 3) {
-            assert(output.layers[1].left >= output.layers[0].left);
-            assert(output.layers[1].right <= output.layers[0].right);
+            assert(outputBack.left >= outputFront.left);
+            assert(outputBack.right <= outputFront.right);
         }
     }
 }
@@ -282,8 +287,13 @@ void assertDoorwayPose(const Camera& camera) {
     std::memset(&frame, 0xa5, sizeof(frame));
     world.Render(frame);
     assertFrameWindows(map, camera, reference, frame);
-    for (const auto& line : frame.lines)
-        assert(std::memcmp(&line, "\xa5\xa5\xa5\xa5", 4) != 0);
+    for (uint16_t row = 0; row < 160; ++row)
+        assert(std::memcmp(&frame.affine[row], "\xa5\xa5\xa5\xa5", 4) != 0);
+    const AffineRegisters blankAffine{};
+    const WindowRegisters blankWindow{};
+    assert(std::memcmp(&frame.affine[160], &blankAffine, sizeof(blankAffine)) == 0);
+    assert(std::memcmp(&frame.window[160], &blankWindow, sizeof(blankWindow)) == 0);
+    assert(frame.flags[160] == 0);
 }
 uint8_t bspDepth(const bsp::MapData& map, bsp::NodeId node) {
     if (node == bsp::InvalidId) return 0;
@@ -379,11 +389,20 @@ void assertAffineRowClipping() {
 }
 
 int main() {
-    static_assert(hblankPublishedRow(0) == 1);
-    static_assert(hblankPublishedRow(158) == 159);
-    static_assert(hblankPublishedRow(159) == -1);
-    static_assert(hblankPublishedRow(160) == -1);
-    static_assert(hblankPublishedRow(227) == -1);
+    static_assert(offsetof(RenderFrame, affine) + sizeof(AffineRegisters) ==
+                  sizeof(AffineRegisters));
+    static_assert(offsetof(RenderFrame, window) + sizeof(WindowRegisters) ==
+                  sizeof(AffineRegisters) * 161 + sizeof(WindowRegisters));
+    static_assert(sizeof(((RenderFrame*)nullptr)->affine) /
+                  sizeof(AffineRegisters) == 161);
+    static_assert(sizeof(((RenderFrame*)nullptr)->window) /
+                  sizeof(WindowRegisters) == 161);
+    uint8_t buildIndex = 0, displayIndex = 1;
+    swapFrameIndices(buildIndex, displayIndex);
+    assert(buildIndex == 1 && displayIndex == 0 && buildIndex != displayIndex);
+    swapFrameIndices(buildIndex, displayIndex);
+    assert(buildIndex == 0 && displayIndex == 1 && buildIndex != displayIndex);
+    static_assert(sizeof(((RenderFrame*)nullptr)->flags) == 161);
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(16));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(17));
@@ -408,9 +427,10 @@ int main() {
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
     RenderFrame rasterFrame{};
     assert(rasterizeView(door, camera, 0, rasterFrame) == 0);
-    const auto& doorLine = rasterFrame.lines[80];
-    assert(doorLine.flags == 3);
-    assert(doorLine.layers[0].PA < doorLine.layers[1].PA);
+    const auto doorFront = renderLayer(rasterFrame, 80, 0);
+    const auto doorBack = renderLayer(rasterFrame, 80, 1);
+    assert(rasterFrame.flags[80] == 3);
+    assert(doorFront.PA < doorBack.PA);
 
     const int xPositions[] = {-8, 0, 8};
     const int yPositions[] = {-7, 0, 7};
@@ -439,9 +459,9 @@ int main() {
     assert(world.diagnostics.primaryHits != 0);
     assert(world.diagnostics.secondaryHits != 0);
     assert(world.diagnostics.compositionConflicts == 0);
-    assert(frame.lines[80].flags == 3);
-    assert(frame.lines[80].layers[1].left >= frame.lines[80].layers[0].left);
-    assert(frame.lines[80].layers[1].right <= frame.lines[80].layers[0].right);
+    assert(frame.flags[80] == 3);
+    assert(renderLeft(frame, 80, 1) >= renderLeft(frame, 80, 0));
+    assert(renderRight(frame, 80, 1) <= renderRight(frame, 80, 0));
 
     event::Queue queue;
     for (int i = 0; i < 16; ++i)

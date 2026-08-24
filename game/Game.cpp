@@ -2,12 +2,10 @@
 
 #include "game/generated/demo_assets.gen.hpp"
 
-EWRAM_DATA RenderFrame frames::build{};
-IWRAM_DATA RenderFrame frames::published{};
+EWRAM_DATA RenderFrame frames::buffers[2]{};
+EWRAM_DATA uint8_t frames::buildIndex = 0;
+EWRAM_DATA uint8_t frames::displayIndex = 1;
 extern "C" { EWRAM_DATA RendererDiagnostics rendererDiagnostics{}; }
-#ifdef PROFILE_HBLANK
-IWRAM_DATA volatile uint16_t isr::hblankMaxBodyCycles = 0;
-#endif
 
 TicTimer::TicTimer() {
 #ifdef SYS_GBA

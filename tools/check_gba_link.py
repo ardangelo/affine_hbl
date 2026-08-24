@@ -15,7 +15,7 @@ FORBIDDEN = (
     r"\b(?:malloc|calloc|realloc|free|_Zn[aw]|_Zd[al]|operator new|operator delete)\b",
     r"\b(?:printf|fprintf|sprintf|snprintf|puts|putchar|iostream|locale|vformat)\b",
 )
-REQUIRED_IWRAM = (r"^tan_approx$", r"^sec_approx$", r"^_cordic_atan2$", r"isr::handler", r"World::Render", r"frames::published")
+REQUIRED_IWRAM = (r"^tan_approx$", r"^sec_approx$", r"^_cordic_atan2$", r"World::Render")
 
 
 def run(*argv: str) -> str:
@@ -45,42 +45,6 @@ def symbols(objdump: str, elf: Path) -> list[tuple[int, str, str]]:
     return result
 
 
-def instruction_cost(mnemonic: str) -> int:
-    """ARM7TDMI sequential-IWRAM cost including the taken-path refill."""
-    op = mnemonic.split(".", 1)[0]
-    if op in {"b", "bl", "bx", "blx"} or op.startswith("b"):
-        return 3
-    if op.startswith(("ldm", "stm")):
-        return 3
-    if op.startswith(("ldr", "str", "swp")):
-        return 2
-    if op.startswith(("mul", "mla")):
-        return 5
-    return 1
-
-
-def irq_overhead(objdump: str, elf: Path) -> int:
-    """Derive a conservative worst linked libgba dispatcher route from its instructions."""
-    dump = run(objdump, "-d", "-C", str(elf))
-    functions: dict[str, list[str]] = {}
-    current: str | None = None
-    for line in dump.splitlines():
-        header = re.match(r"^[0-9a-fA-F]+ <(.+)>:$", line)
-        if header:
-            current = header.group(1)
-            functions[current] = []
-            continue
-        insn = re.match(r"^\s*[0-9a-fA-F]+:\s+(?:[0-9a-fA-F]{2,8}\s+)+([a-zA-Z][a-zA-Z0-9.]*)", line)
-        if current and insn:
-            functions[current].append(insn.group(1).lower())
-    candidates = [(name, body) for name, body in functions.items()
-                  if re.search(r"(?:^|::)(?:IntrMain|irq.*dispatcher|irq.*handler)$", name, re.I)]
-    if not candidates:
-        raise ValueError("linked libgba IRQ dispatcher symbol not found")
-    # All instructions are charged once. This is exact for straight-line dispatchers and a
-    # safe upper bound when libgba uses conditional skips; the emitted value comes from the
-    # linked instructions rather than a fixed dispatcher constant.
-    return max(sum(instruction_cost(op) for op in body) for _, body in candidates)
 
 
 def audit(args: argparse.Namespace) -> list[str]:
@@ -113,18 +77,14 @@ def audit(args: argparse.Namespace) -> list[str]:
         elif any("iwram" not in section.lower() for section, _ in matches):
             errors.append(f"required symbol outside IWRAM: {pattern}")
 
-    for pattern in (r"frames::build", r"gameStorage", r"rendererDiagnostics"):
+    for pattern in (r"frames::buffers", r"frames::buildIndex", r"frames::displayIndex",
+                    r"gameStorage", r"rendererDiagnostics"):
         matches = [(address, section) for address, section, name in sym if re.search(pattern, name)]
         if not matches:
             errors.append(f"required EWRAM symbol missing: {pattern}")
         elif any(not (0x02000000 <= address < 0x02040000) for address, _ in matches):
             errors.append(f"required symbol outside EWRAM: {pattern}")
 
-    try:
-        overhead = irq_overhead(args.objdump, elf)
-        print(f"hblankIrqOverheadCycles={overhead}")
-    except ValueError as exc:
-        errors.append(str(exc))
     print(f"iwramBytes={iwram}")
     return errors
 

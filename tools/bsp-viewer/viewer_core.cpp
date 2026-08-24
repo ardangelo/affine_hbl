@@ -47,13 +47,15 @@ extern "C" EXPORT Address renderPreview(
     world->Render(frame);
     latestDiagnostics = world->diagnostics;
     for (int y = 0; y < 160; ++y) {
-        const RenderLine& line = frame.lines[y];
+        const auto back = renderLayer(frame, uint16_t(y), 1);
+        const auto front = renderLayer(frame, uint16_t(y), 0);
+        const uint8_t flags = frame.flags[y];
         for (int x = 0; x < 240; ++x) {
             uint8_t index = 0;
-            if ((line.flags & 2u) && x >= line.layers[1].left && x < line.layers[1].right)
-                index = sample(line.layers[1], x);
-            else if ((line.flags & 1u) && x >= line.layers[0].left && x < line.layers[0].right)
-                index = sample(line.layers[0], x);
+            if ((flags & 2u) && x >= back.left && x < back.right)
+                index = sample(back, x);
+            else if ((flags & 1u) && x >= front.left && x < front.right)
+                index = sample(front, x);
             pixels[y * 240 + x] = rgba(generated::assets::palette[index]);
         }
     }
