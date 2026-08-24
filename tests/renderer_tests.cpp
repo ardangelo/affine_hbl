@@ -299,6 +299,61 @@ void assertDoorwayPose(const Camera& camera) {
     for (const auto& line : frame.lines)
         assert(std::memcmp(&line, "\xa5\xa5\xa5\xa5", 4) != 0);
 }
+uint8_t bspDepth(const bsp::MapData& map, bsp::NodeId node) {
+    if (node == bsp::InvalidId) return 0;
+    const auto& current = map.nodes[node];
+    const uint8_t front = bspDepth(map, current.front);
+    const uint8_t back = bspDepth(map, current.back);
+    return uint8_t(1 + (front > back ? front : back));
+}
+
+void assertBspTraversal(MapCoord y, MapCoord z) {
+    const auto& map = generated::doorway::map;
+    assert(map.nodes.count <= 64 && map.segs.count <= 64);
+    bool visitedNodes[64]{};
+    bool visitedSegs[64]{};
+    bsp::NodeId order[64]{};
+    uint8_t orderCount = 0, maximumStack = 0;
+    struct Entry { bsp::NodeId node; uint8_t stage; bool front; };
+    Entry stack[32]{};
+    uint8_t depth = 0;
+    stack[depth++] = {map.root, 0, false};
+    while (depth != 0) {
+        if (depth > maximumStack) maximumStack = depth;
+        auto& entry = stack[depth - 1];
+        const auto& node = map.nodes[entry.node];
+        if (entry.stage == 0) {
+            assert(!visitedNodes[entry.node]);
+            visitedNodes[entry.node] = true;
+            order[orderCount++] = entry.node;
+            entry.front = cross(node.dy, node.dz, y.raw() - node.y, z.raw() - node.z) <= 0;
+            entry.stage = 1;
+            const auto near = entry.front ? node.front : node.back;
+            if (near != bsp::InvalidId) stack[depth++] = {near, 0, false};
+        } else if (entry.stage == 1) {
+            entry.stage = 2;
+            for (uint8_t offset = 0; offset < node.segCount; ++offset) {
+                const auto seg = uint16_t(node.segOffset + offset);
+                assert(!visitedSegs[seg]);
+                visitedSegs[seg] = true;
+            }
+        } else {
+            const auto far = entry.front ? node.back : node.front;
+            --depth;
+            if (far != bsp::InvalidId) stack[depth++] = {far, 0, false};
+        }
+    }
+    for (uint16_t node = 0; node < map.nodes.count; ++node) assert(visitedNodes[node]);
+    for (uint16_t seg = 0; seg < map.segs.count; ++seg) assert(visitedSegs[seg]);
+    assert(maximumStack <= bspDepth(map, map.root));
+
+    const auto& root = map.nodes[map.root];
+    const bool cameraFront =
+        cross(root.dy, root.dz, y.raw() - root.y, z.raw() - root.z) <= 0;
+    const auto near = cameraFront ? root.front : root.back;
+    if (near != bsp::InvalidId) assert(orderCount > 1 && order[1] == near);
+}
+
 void assertAffineRowClipping() {
     const uint8_t ranges[][2] = {{0, 159}, {15, 32}, {31, 132}};
     for (const auto& range : ranges) {
@@ -343,6 +398,9 @@ int main() {
     static_assert(hblankPublishedRow(159) == -1);
     static_assert(hblankPublishedRow(160) == -1);
     static_assert(hblankPublishedRow(227) == -1);
+    assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));
+    assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(16));
+    assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(17));
     assertAffineRowClipping();
     Projection projection;
     projection.setVerticalFov(angle90);

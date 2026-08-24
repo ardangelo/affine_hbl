@@ -313,9 +313,44 @@ void rasterizeView(const bsp::MapData& map, const Camera& camera,
         -camera.projection.upZ
     };
 
-    for (bsp::SegId seg = 0; seg < map.segs.count; ++seg) {
-        ProjectedSegment projected{};
-        if (projectSegment(map, camera, sector, view, seg, projected))
-            rasterizeSegment(map, projected, rows);
+    struct TraversalEntry {
+        bsp::NodeId node;
+        uint8_t stage;
+        uint8_t cameraFront;
+    };
+    TraversalEntry stack[32]{};
+    uint8_t depth = 0;
+    if (map.root != bsp::InvalidId) stack[depth++] = {map.root, 0, 0};
+    while (depth != 0) {
+        auto& entry = stack[depth - 1];
+        const auto& node = map.nodes[entry.node];
+        if (entry.stage == 0) {
+            const int64_t cameraSide = cross(
+                node.dy, node.dz, camera.y.raw() - node.y, camera.z.raw() - node.z);
+            entry.cameraFront = cameraSide <= 0;
+            entry.stage = 1;
+            const bsp::NodeId near = entry.cameraFront ? node.front : node.back;
+            if (near != bsp::InvalidId) {
+                if (depth >= 32) return;
+                stack[depth++] = {near, 0, 0};
+            }
+            continue;
+        }
+        if (entry.stage == 1) {
+            entry.stage = 2;
+            for (uint8_t offset = 0; offset < node.segCount; ++offset) {
+                const bsp::SegId seg = uint16_t(node.segOffset + offset);
+                ProjectedSegment projected{};
+                if (projectSegment(map, camera, sector, view, seg, projected))
+                    rasterizeSegment(map, projected, rows);
+            }
+            continue;
+        }
+        const bsp::NodeId far = entry.cameraFront ? node.back : node.front;
+        --depth;
+        if (far != bsp::InvalidId) {
+            if (depth >= 32) return;
+            stack[depth++] = {far, 0, 0};
+        }
     }
 }
