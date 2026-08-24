@@ -215,7 +215,8 @@ struct ProjectedSegment {
     int64_t muNumerator;
     int64_t muStep;
     bsp::SegId seg;
-    bsp::SidedefId sidedefs[2];
+    bsp::SidedefId sidedef;
+    uint8_t layerMask;
     uint8_t firstRow;
     uint8_t lastRow;
 };
@@ -238,7 +239,8 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     output.muNumerator = cross(cy, cz, view.rayY, view.rayZ);
     output.muStep = cross(cy, cz, view.rayStepY, view.rayStepZ);
     output.seg = segId;
-    output.sidedefs[0] = output.sidedefs[1] = bsp::InvalidId;
+    output.sidedef = bsp::InvalidId;
+    output.layerMask = 0;
 
     const auto& line = map.linedefs[seg.linedef];
     const auto& lv0 = map.vertices[line.v0];
@@ -250,13 +252,16 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
         const bsp::SidedefId sidedefId = uint16_t(line.sidedefOffset + sideIndex);
         const auto& surface = map.renderSurfaces[sidedefId];
         if (surface.side != cameraSide) continue;
-        for (uint8_t layerIndex = 0; layerIndex < sector.stackCount && layerIndex < 2; ++layerIndex) {
-            if (surface.layer == map.layerStacks[sector.stackOffset + layerIndex])
-                output.sidedefs[layerIndex] = sidedefId;
+        for (uint8_t layerIndex = 0; layerIndex < sector.stackCount && layerIndex < 2;
+             ++layerIndex) {
+            if (surface.layer == map.layerStacks[sector.stackOffset + layerIndex]) {
+                output.sidedef = sidedefId;
+                output.layerMask |= uint8_t(1u << layerIndex);
+                break;
+            }
         }
     }
-    if (output.sidedefs[0] == bsp::InvalidId && output.sidedefs[1] == bsp::InvalidId)
-        return false;
+    if (output.layerMask == 0) return false;
 
     uint8_t first = 0, last = 159;
     const int64_t numerator = output.lambdaNumerator;
@@ -297,11 +302,9 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
     const int64_t orientedDenominatorStep =
         segment.lambdaNumerator > 0 ? segment.denominatorStep : -segment.denominatorStep;
     const uint64_t edgeDivisor = magnitude(segment.lambdaNumerator) * 262144u;
-    const bsp::SidedefId edgeSidedef =
-        segment.sidedefs[0] != bsp::InvalidId ? segment.sidedefs[0] : segment.sidedefs[1];
-    const auto& edgeSurface = map.renderSurfaces[edgeSidedef];
-    const int32_t leftDelta = edgeSurface.xLeftQ8 - camera.x.raw();
-    const int32_t rightDelta = edgeSurface.xRightQ8 - camera.x.raw();
+    const auto& surface = map.renderSurfaces[segment.sidedef];
+    const int32_t leftDelta = surface.xLeftQ8 - camera.x.raw();
+    const int32_t rightDelta = surface.xRightQ8 - camera.x.raw();
     RationalStepper leftEdge{
         multiply32x64(leftDelta, orientedDenominator),
         multiply32x64(leftDelta, orientedDenominatorStep), edgeDivisor
@@ -346,29 +349,34 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         }
         const int32_t lambda = lambdaStepper.current();
         if (lambda >= 256) {
-            const int32_t mu = muStepper.current();
             const uint32_t rowBit = uint32_t(1) << (row & 31);
             const uint8_t word = uint8_t(row >> 5);
-            for (uint8_t layer = 0; layer < 2; ++layer) {
-                if (coverage[layer][word] & rowBit) continue;
-                const bsp::SidedefId sidedefId = segment.sidedefs[layer];
-                if (sidedefId == bsp::InvalidId) continue;
+            uint8_t uncoveredMask = 0;
+            for (uint8_t layer = 0; layer < 2; ++layer)
+                if ((segment.layerMask & uint8_t(1u << layer)) &&
+                    !(coverage[layer][word] & rowBit))
+                    uncoveredMask |= uint8_t(1u << layer);
+            if (uncoveredMask != 0) {
                 const uint8_t left = windowCoordinate(leftEdge.floor());
                 const uint8_t right = windowCoordinate(rightEdge.ceil());
-                if (left >= right) continue;
-                const auto& surface = map.renderSurfaces[sidedefId];
-                const int32_t localV = fixed::clampI64(
-                    surface.textureV0Q8 +
-                    fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
-                AffineLayerLine output{};
-                if (!buildLayerLine(surface, camera, lambda, localV, left, right,
-                                    output)) {
-                    increment(rejectedHits);
-                    continue;
+                if (left < right) {
+                    const int32_t localV = fixed::clampI64(
+                        surface.textureV0Q8 +
+                        fixed::roundShiftAway(
+                            int64_t(surface.textureVDeltaQ8) * muStepper.current(), 16));
+                    AffineLayerLine output{};
+                    if (buildLayerLine(surface, camera, lambda, localV, left, right,
+                                       output)) {
+                        for (uint8_t layer = 0; layer < 2; ++layer) {
+                            if (!(uncoveredMask & uint8_t(1u << layer))) continue;
+                            setRenderLayer(frame, uint16_t(row), layer, output);
+                            coverage[layer][word] |= rowBit;
+                        }
+                        frame.flags[row] |= uncoveredMask;
+                    } else {
+                        increment(rejectedHits);
+                    }
                 }
-                setRenderLayer(frame, uint16_t(row), layer, output);
-                coverage[layer][word] |= rowBit;
-                frame.flags[row] |= uint8_t(1u << layer);
             }
         }
         leftEdge.advance();
