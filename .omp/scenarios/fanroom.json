@@ -15,31 +15,31 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33598944,
+      "address": 33602384,
       "width": 16
     },
     {
       "op": "read",
       "id": "map",
-      "address": 33598946,
+      "address": 33602386,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33598950,
+      "address": 33602390,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33598952,
+      "address": 33602392,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33598958,
+      "address": 33602398,
       "width": 16
     },
     {
@@ -73,7 +73,7 @@
     },
     {
       "artifact": "screenshots/fanroom.png",
-      "sha256": "e0876425c9069507162ac92060939cf84152d075c5cdb62f1a8af5c708974b34"
+      "sha256": "eaec8e29ee97271b6a2c60e67bde6cbf1ad0dd1bde2e0091b7f3f087582fe762"
     }
   ]
 }

@@ -52,7 +52,7 @@ def main():
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
             {"observation": "conflicts", "equals": 0},
-            {"artifact": "screenshots/fanroom.png", "sha256": "e0876425c9069507162ac92060939cf84152d075c5cdb62f1a8af5c708974b34"},
+            {"artifact": "screenshots/fanroom.png", "sha256": "eaec8e29ee97271b6a2c60e67bde6cbf1ad0dd1bde2e0091b7f3f087582fe762"},
         ],
     })
     write(args.out / "doorway.json", {
@@ -73,7 +73,7 @@ def main():
             {"observation": "map", "equals": 1},
             {"observation": "subsector", "equals": 1},
             {"observation": "transitions", "min": 1, "max": 65535},
-            {"artifact": "screenshots/doorway.png", "sha256": "235629f9f418b697bebc3a4050dfe17ba0e8ce2d952d9480d702352121880035"},
+            {"artifact": "screenshots/doorway.png", "sha256": "f91770c8978d67997e3ce6c24cd9771bbc88ab20acc258ba4fad66d14044059c"},
         ],
     })
     if "trigSelfTestFailures" in table:

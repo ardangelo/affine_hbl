@@ -38,6 +38,49 @@ int32_t normalizedRatioQ16(int64_t numerator, int64_t denominator) {
     }
     return fixedRatioQ16(int32_t(numerator), int32_t(denominator));
 }
+uint32_t boundedQuotient(uint64_t remainder, uint32_t divisor) {
+    uint32_t quotient = 0;
+    int bit = remainder >= divisor
+        ? int(bitLength(remainder)) - int(bitLength(divisor)) : 0;
+    for (; bit >= 0; --bit) {
+        const uint64_t shifted = uint64_t(divisor) << bit;
+        if (remainder >= shifted) {
+            remainder -= shifted;
+            quotient |= uint32_t(1) << bit;
+        }
+    }
+    return quotient;
+}
+struct ParameterStepper {
+    int32_t value;
+    int32_t step;
+    uint32_t remainder;
+    uint32_t error;
+    uint16_t span;
+    bool negative;
+
+    ParameterStepper(int32_t first, int32_t last, uint16_t rowSpan)
+        : value(first), step(0), remainder(0), error(0),
+          span(rowSpan), negative(last < first) {
+        if (span == 0) return;
+        const uint32_t distance = negative
+            ? uint32_t(first - last) : uint32_t(last - first);
+        const uint32_t magnitudeStep = boundedQuotient(distance, span);
+        step = negative ? -int32_t(magnitudeStep) : int32_t(magnitudeStep);
+        remainder = distance - magnitudeStep * span;
+    }
+
+    int32_t current() const { return value; }
+    void advance() {
+        if (span == 0) return;
+        value += step;
+        error += remainder;
+        if (error >= span) {
+            error -= span;
+            value += negative ? -1 : 1;
+        }
+    }
+};
 bool better(const RasterHit& candidate, const RasterHit& current) {
     if (!current.valid) return true;
     if (candidate.lambda.raw() != current.lambda.raw()) return candidate.lambda.raw() < current.lambda.raw();
@@ -129,11 +172,44 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         segment.denominatorStep * segment.firstRow;
     int64_t muNumerator = segment.muNumerator +
         segment.muStep * segment.firstRow;
+    // Re-anchor perspective-correct ratios, then use exact integer stepping within each span.
+    constexpr uint16_t AnchorRows = 16;
+    const uint16_t rowSpan = uint16_t(segment.lastRow - segment.firstRow);
+    const uint16_t firstSpan = rowSpan < AnchorRows ? rowSpan : AnchorRows;
+    const int64_t firstEndDenominator = denominator + segment.denominatorStep * firstSpan;
+    const int64_t firstEndMuNumerator = muNumerator + segment.muStep * firstSpan;
+    ParameterStepper lambdaStepper{
+        normalizedRatioQ16(segment.lambdaNumerator * 1024, denominator),
+        normalizedRatioQ16(segment.lambdaNumerator * 1024, firstEndDenominator),
+        firstSpan
+    };
+    ParameterStepper muStepper{
+        normalizedRatioQ16(muNumerator, denominator),
+        normalizedRatioQ16(firstEndMuNumerator, firstEndDenominator),
+        firstSpan
+    };
     for (int row = segment.firstRow; row <= segment.lastRow; ++row) {
+        const uint16_t rowOffset = uint16_t(row - segment.firstRow);
+        if (rowOffset != 0 && (rowOffset & (AnchorRows - 1)) == 0) {
+            const uint16_t remaining = uint16_t(segment.lastRow - row);
+            const uint16_t anchorSpan = remaining < AnchorRows ? remaining : AnchorRows;
+            const int64_t endDenominator = denominator + segment.denominatorStep * anchorSpan;
+            const int64_t endMuNumerator = muNumerator + segment.muStep * anchorSpan;
+            lambdaStepper = ParameterStepper{
+                normalizedRatioQ16(segment.lambdaNumerator * 1024, denominator),
+                normalizedRatioQ16(segment.lambdaNumerator * 1024, endDenominator),
+                anchorSpan
+            };
+            muStepper = ParameterStepper{
+                normalizedRatioQ16(muNumerator, denominator),
+                normalizedRatioQ16(endMuNumerator, endDenominator),
+                anchorSpan
+            };
+        }
         if (visibleAtRow(segment.lambdaNumerator, denominator, muNumerator)) {
-            const int32_t lambda = normalizedRatioQ16(segment.lambdaNumerator * 1024, denominator);
+            const int32_t lambda = lambdaStepper.current();
             if (lambda >= 256) {
-                const int32_t mu = normalizedRatioQ16(muNumerator, denominator);
+                const int32_t mu = muStepper.current();
                 for (uint8_t layer = 0; layer < 2; ++layer) {
                     const bsp::SidedefId sidedefId = segment.sidedefs[layer];
                     if (sidedefId == bsp::InvalidId) continue;
@@ -152,6 +228,8 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         }
         denominator += segment.denominatorStep;
         muNumerator += segment.muStep;
+        lambdaStepper.advance();
+        muStepper.advance();
     }
 }
 }
