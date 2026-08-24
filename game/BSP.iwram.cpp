@@ -115,8 +115,62 @@ struct ParameterStepper {
         }
     }
 };
+int64_t multiply32x64(int32_t factor, int64_t value) {
+    const bool negative = (factor < 0) != (value < 0);
+    uint32_t a = factor < 0
+        ? uint32_t(-(factor + 1)) + 1u : uint32_t(factor);
+    uint64_t b = magnitude(value);
+    uint64_t product = 0;
+    while (a != 0) {
+        if (a & 1u) product += b;
+        a >>= 1;
+        b <<= 1;
+    }
+    return negative ? -int64_t(product) : int64_t(product);
+}
+
+struct RationalStepper {
+    int64_t numerator;
+    int64_t numeratorStep;
+    int64_t threshold;
+    int64_t divisor;
+    int16_t quotient;
+
+    RationalStepper(int64_t first, int64_t step, uint64_t denominator)
+        : numerator(first), numeratorStep(step), threshold(0),
+          divisor(int64_t(denominator)), quotient(0) {
+        normalize();
+    }
+
+    void normalize() {
+        while (quotient > -120 && numerator < threshold) {
+            --quotient;
+            threshold -= divisor;
+        }
+        while (quotient < 120 && numerator >= threshold + divisor) {
+            ++quotient;
+            threshold += divisor;
+        }
+    }
+    int64_t floor() const { return quotient; }
+    int64_t ceil() const {
+        if (quotient == -120 || quotient == 120) return quotient;
+        return quotient + (numerator != threshold);
+    }
+    void advance() {
+        numerator += numeratorStep;
+        normalize();
+    }
+};
+uint8_t windowCoordinate(int64_t offset) {
+    const int64_t coordinate = 120 + offset;
+    if (coordinate <= 0) return 0;
+    if (coordinate >= 240) return 240;
+    return uint8_t(coordinate);
+}
+
 bool better(const RasterHit& candidate, const RasterHit& current) {
-    if (!current.valid) return true;
+    if (current.left >= current.right) return true;
     if (candidate.lambda.raw() != current.lambda.raw()) return candidate.lambda.raw() < current.lambda.raw();
     if (candidate.linedef != current.linedef) return candidate.linedef < current.linedef;
     return candidate.seg < current.seg;
@@ -203,13 +257,37 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     return true;
 }
 void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
-                      RasterRow (&rows)[160]) {
+                      WorldX cameraX, RasterRow (&rows)[160]) {
     const auto& seg = map.segs[segment.seg];
     int64_t denominator = segment.denominator +
         segment.denominatorStep * segment.firstRow;
     int64_t muNumerator = segment.muNumerator +
         segment.muStep * segment.firstRow;
-    // Re-anchor perspective-correct ratios, then use exact integer stepping within each span.
+    const int64_t orientedDenominator =
+        segment.lambdaNumerator > 0 ? denominator : -denominator;
+    const int64_t orientedDenominatorStep =
+        segment.lambdaNumerator > 0 ? segment.denominatorStep : -segment.denominatorStep;
+    const uint64_t edgeDivisor = magnitude(segment.lambdaNumerator) * 262144u;
+    int32_t leftDelta[2]{}, rightDelta[2]{};
+    for (uint8_t layer = 0; layer < 2; ++layer) {
+        if (segment.sidedefs[layer] == bsp::InvalidId) continue;
+        const auto& surface = map.renderSurfaces[segment.sidedefs[layer]];
+        leftDelta[layer] = surface.xLeftQ8 - cameraX.raw();
+        rightDelta[layer] = surface.xRightQ8 - cameraX.raw();
+    }
+    RationalStepper leftEdges[2]{
+        {multiply32x64(leftDelta[0], orientedDenominator),
+         multiply32x64(leftDelta[0], orientedDenominatorStep), edgeDivisor},
+        {multiply32x64(leftDelta[1], orientedDenominator),
+         multiply32x64(leftDelta[1], orientedDenominatorStep), edgeDivisor}
+    };
+    RationalStepper rightEdges[2]{
+        {multiply32x64(rightDelta[0], orientedDenominator),
+         multiply32x64(rightDelta[0], orientedDenominatorStep), edgeDivisor},
+        {multiply32x64(rightDelta[1], orientedDenominator),
+         multiply32x64(rightDelta[1], orientedDenominatorStep), edgeDivisor}
+    };
+
     constexpr uint16_t AnchorRows = 16;
     const uint16_t rowSpan = uint16_t(segment.lastRow - segment.firstRow);
     const uint16_t firstSpan = rowSpan < AnchorRows ? rowSpan : AnchorRows;
@@ -249,17 +327,24 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
             for (uint8_t layer = 0; layer < 2; ++layer) {
                 const bsp::SidedefId sidedefId = segment.sidedefs[layer];
                 if (sidedefId == bsp::InvalidId) continue;
+                const uint8_t left = windowCoordinate(leftEdges[layer].floor());
+                const uint8_t right = windowCoordinate(rightEdges[layer].ceil());
+                if (left >= right) continue;
                 const auto& surface = map.renderSurfaces[sidedefId];
                 const int32_t localV = fixed::clampI64(
                     surface.textureV0Q8 +
                     fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
                 const RasterHit candidate{
                     RayScale::fromRaw(lambda), TextureCoord::fromRaw(localV),
-                    seg.linedef, segment.seg, sidedefId, true, 0
+                    seg.linedef, segment.seg, sidedefId, left, right
                 };
                 if (better(candidate, rows[row].layers[layer]))
                     rows[row].layers[layer] = candidate;
             }
+        }
+        for (uint8_t layer = 0; layer < 2; ++layer) {
+            leftEdges[layer].advance();
+            rightEdges[layer].advance();
         }
         denominator += segment.denominatorStep;
         muNumerator += segment.muStep;
@@ -342,7 +427,7 @@ void rasterizeView(const bsp::MapData& map, const Camera& camera,
                 const bsp::SegId seg = uint16_t(node.segOffset + offset);
                 ProjectedSegment projected{};
                 if (projectSegment(map, camera, sector, view, seg, projected))
-                    rasterizeSegment(map, projected, rows);
+                    rasterizeSegment(map, projected, camera.x, rows);
             }
             continue;
         }

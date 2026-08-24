@@ -51,8 +51,7 @@ struct RasterHit {
     bsp::LinedefId linedef;
     bsp::SegId seg;
     bsp::SidedefId sidedef;
-    bool valid;
-    uint8_t reserved;
+    uint8_t left, right;
 };
 struct RasterRow { RasterHit layers[2]; };
 static_assert(sizeof(RasterHit) == 16);

@@ -15,28 +15,9 @@ bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
     if (value < INT32_MIN || value > INT32_MAX) return false;
     result = int32_t(value); return true;
 }
-int32_t projectedOffset(int32_t numerator, int32_t denominator, bool roundUp) {
-    const int64_t limit = int64_t(denominator) * 120;
-    if (numerator <= -limit) return -120;
-    if (numerator >= limit) return 120;
-    const bool negative = numerator < 0;
-    uint32_t remainder = negative
-        ? uint32_t(-(numerator + 1)) + 1u : uint32_t(numerator);
-    const uint32_t divisor = uint32_t(denominator);
-    uint32_t quotient = 0;
-    for (int bit = 6; bit >= 0; --bit) {
-        if ((remainder >> bit) >= divisor) {
-            remainder -= divisor << bit;
-            quotient |= uint32_t(1) << bit;
-        }
-    }
-    if (negative)
-        return -int32_t(quotient) - (!roundUp && remainder != 0);
-    return int32_t(quotient) + (roundUp && remainder != 0);
-}
 bool planLayer(const bsp::MapData& map, const Camera& camera, const RasterHit& hit,
                Planned& output) {
-    if (!hit.valid || hit.sidedef >= map.renderSurfaces.count) return false;
+    if (hit.left >= hit.right || hit.sidedef >= map.renderSurfaces.count) return false;
     const auto& surface = map.renderSurfaces[hit.sidedef];
     const int64_t paWide = int64_t(hit.lambda.raw()) * surface.texelsPerUnitQ8;
     const int32_t pa = fixed::clampI64(fixed::roundShiftAway(paWide, 16));
@@ -56,21 +37,10 @@ bool planLayer(const bsp::MapData& map, const Camera& camera, const RasterHit& h
     const auto affineX = AffineReference::fromRaw(x), affineY = AffineReference::fromRaw(y);
     if (!affineX.ok || !affineY.ok) return false;
 
-    const int32_t lambda = hit.lambda.raw();
-    if (lambda <= 0) return false;
-    const int64_t leftWide = int64_t(surface.xLeftQ8 - camera.x.raw()) << 8;
-    const int64_t rightWide = int64_t(surface.xRightQ8 - camera.x.raw()) << 8;
-    if (leftWide < INT32_MIN || leftWide > INT32_MAX ||
-        rightWide < INT32_MIN || rightWide > INT32_MAX) return false;
-    int32_t leftNumerator = int32_t(leftWide);
-    int32_t rightNumerator = int32_t(rightWide);
-    if (leftNumerator > rightNumerator) {
-        const int32_t swap = leftNumerator; leftNumerator = rightNumerator; rightNumerator = swap;
-    }
-    const int32_t left = 120 + projectedOffset(leftNumerator, lambda, false);
-    const int32_t right = 120 + projectedOffset(rightNumerator, lambda, true);
-    if (left >= right) return false;
-    output.line = {int16_t(pa), uint8_t(left), uint8_t(right), affineX.value.raw(), affineY.value.raw()};
+    if (hit.left >= hit.right) return false;
+    output.line = {
+        int16_t(pa), hit.left, hit.right, affineX.value.raw(), affineY.value.raw()
+    };
     output.valid = true;
     return true;
 }
@@ -93,7 +63,8 @@ void World::Render(RenderFrame& frame) {
         const auto& hits = rasterRows[row].layers;
         Planned planned[2]{};
         for (uint8_t layer = 0; layer < 2; ++layer) {
-            if (hits[layer].valid && !planLayer(generated::doorway::map, camera, hits[layer], planned[layer]))
+            if (hits[layer].left < hits[layer].right &&
+                !planLayer(generated::doorway::map, camera, hits[layer], planned[layer]))
                 increment(diagnostics.rejectedHits);
         }
         auto& line = frame.lines[row];

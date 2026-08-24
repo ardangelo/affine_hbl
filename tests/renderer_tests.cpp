@@ -56,6 +56,8 @@ struct ReferenceHit {
     int32_t lambda;
     int32_t localV;
     int32_t depthLambda;
+    int64_t lambdaNumerator;
+    int64_t denominator;
     bsp::LinedefId linedef;
     bsp::SegId seg;
     bsp::SidedefId sidedef;
@@ -170,8 +172,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                 const int32_t localV = fixed::clampI64(
                     side.textureV0 + fixed::roundShiftAway(delta * mu, 16));
                 const ReferenceHit candidate{
-                    lambda, localV, exactLambda, seg.linedef, segId, sideId,
-                    firstVisible, true
+                    lambda, localV, exactLambda, lambdaNumerator, denominator,
+                    seg.linedef, segId, sideId, firstVisible, true
                 };
                 if (better(candidate, rows[row][layer])) rows[row][layer] = candidate;
             }
@@ -179,20 +181,19 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
     }
 }
 
-int32_t floorDivide(int32_t numerator, int32_t denominator) {
+int64_t floorDivide(int64_t numerator, int64_t denominator) {
     assert(denominator > 0);
-    int32_t quotient = numerator / denominator;
+    int64_t quotient = numerator / denominator;
     if (numerator < 0 && numerator % denominator != 0) --quotient;
     return quotient;
 }
 
-int32_t ceilDivide(int32_t numerator, int32_t denominator) {
+int64_t ceilDivide(int64_t numerator, int64_t denominator) {
     assert(denominator > 0);
-    int32_t quotient = numerator / denominator;
+    int64_t quotient = numerator / denominator;
     if (numerator > 0 && numerator % denominator != 0) ++quotient;
     return quotient;
 }
-
 uint16_t packedWindow(uint8_t left, uint8_t right) {
     return uint16_t(uint16_t(left) << 8 | right);
 }
@@ -209,20 +210,22 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             if (!hit.valid) continue;
             assert(hit.lambda >= 256);
             const auto& side = map.sidedefs[hit.sidedef];
-            const auto& layer = map.layers[side.layer];
             const auto& material = map.materials[side.material];
             if (hit.localV < 0 ||
                 hit.localV >= (int32_t(material.v1 - material.v0) << 8))
                 continue;
-            int32_t leftNumerator = (layer.xOffset - camera.x.raw()) << 8;
-            int32_t rightNumerator = (layer.xOffset + layer.xWidth - camera.x.raw()) << 8;
-            if (leftNumerator > rightNumerator) {
-                const int32_t swap = leftNumerator;
-                leftNumerator = rightNumerator;
-                rightNumerator = swap;
-            }
-            int32_t left = 120 + floorDivide(leftNumerator, hit.lambda);
-            int32_t right = 120 + ceilDivide(rightNumerator, hit.lambda);
+            const auto& surface = map.renderSurfaces[hit.sidedef];
+            const int64_t orientedDenominator =
+                hit.lambdaNumerator > 0 ? hit.denominator : -hit.denominator;
+            const int64_t edgeDivisor =
+                int64_t(hit.lambdaNumerator > 0
+                    ? hit.lambdaNumerator : -hit.lambdaNumerator) * 262144;
+            int64_t left = 120 + floorDivide(
+                int64_t(surface.xLeftQ8 - camera.x.raw()) * orientedDenominator,
+                edgeDivisor);
+            int64_t right = 120 + ceilDivide(
+                int64_t(surface.xRightQ8 - camera.x.raw()) * orientedDenominator,
+                edgeDivisor);
             if (left < 0) left = 0;
             if (left > 240) left = 240;
             if (right < 0) right = 0;
@@ -273,7 +276,7 @@ void assertDoorwayPose(const Camera& camera) {
         for (uint8_t layer = 0; layer < 2; ++layer) {
             const auto& expected = reference[row][layer];
             const auto& observed = actual[row].layers[layer];
-            assert(observed.valid == expected.valid);
+            assert((observed.left < observed.right) == expected.valid);
             if (!expected.valid) continue;
             assert(observed.linedef == expected.linedef);
             assert(observed.seg == expected.seg);
@@ -423,7 +426,8 @@ int main() {
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
     rasterizeView(door, camera, 0, raster);
     const auto& doorHits = raster[80].layers;
-    assert(doorHits[0].valid && doorHits[1].valid);
+    assert(doorHits[0].left < doorHits[0].right &&
+           doorHits[1].left < doorHits[1].right);
     assert(doorHits[0].linedef == 2);
     assert(doorHits[1].linedef == 5);
     assert(doorHits[0].lambda < doorHits[1].lambda);
