@@ -169,11 +169,41 @@ uint8_t windowCoordinate(int64_t offset) {
     return uint8_t(coordinate);
 }
 
-bool better(const RasterHit& candidate, const RasterHit& current) {
-    if (current.left >= current.right) return true;
-    if (candidate.lambda.raw() != current.lambda.raw()) return candidate.lambda.raw() < current.lambda.raw();
-    if (candidate.linedef != current.linedef) return candidate.linedef < current.linedef;
-    return candidate.seg < current.seg;
+void increment(uint16_t& value) {
+    if (value != 0xffffu) ++value;
+}
+bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
+    const int64_t value = a + b;
+    if (value < INT32_MIN || value > INT32_MAX) return false;
+    result = int32_t(value);
+    return true;
+}
+bool buildLayerLine(const bsp::RenderSurface& surface, const Camera& camera,
+                    int32_t lambda, int32_t localV, uint8_t left, uint8_t right,
+                    AffineLayerLine& output) {
+    const int32_t pa = fixed::clampI64(fixed::roundShiftAway(
+        int64_t(lambda) * surface.texelsPerUnitQ8, 16));
+    if (pa < INT16_MIN || pa > INT16_MAX ||
+        localV < 0 ||
+        localV >= (int32_t(surface.materialV1 - surface.materialV0) << 8))
+        return false;
+    const int32_t lambda120Q8 = fixed::clampI64(
+        fixed::roundShiftAway(int64_t(lambda) * 120, 8));
+    int32_t relative;
+    if (!checkedAdd(int64_t(camera.x.raw()) - surface.xLeftQ8,
+                    -lambda120Q8, relative))
+        return false;
+    const int64_t xScaled = fixed::roundShiftAway(
+        int64_t(relative) * surface.texelsPerUnitQ8, 8);
+    int32_t x, y;
+    if (!checkedAdd(int64_t(surface.materialU0) << 8, xScaled, x) ||
+        !checkedAdd(int64_t(surface.materialV0) << 8, localV, y))
+        return false;
+    const auto affineX = AffineReference::fromRaw(x);
+    const auto affineY = AffineReference::fromRaw(y);
+    if (!affineX.ok || !affineY.ok) return false;
+    output = {int16_t(pa), left, right, affineX.value.raw(), affineY.value.raw()};
+    return true;
 }
 struct ViewProjection {
     int32_t rayY, rayZ;
@@ -257,8 +287,8 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     return true;
 }
 void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
-                      WorldX cameraX, RasterRow (&rows)[160]) {
-    const auto& seg = map.segs[segment.seg];
+                      const Camera& camera, RenderFrame& frame,
+                      uint32_t (&coverage)[2][5], uint16_t& rejectedHits) {
     int64_t denominator = segment.denominator +
         segment.denominatorStep * segment.firstRow;
     int64_t muNumerator = segment.muNumerator +
@@ -272,8 +302,8 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
     for (uint8_t layer = 0; layer < 2; ++layer) {
         if (segment.sidedefs[layer] == bsp::InvalidId) continue;
         const auto& surface = map.renderSurfaces[segment.sidedefs[layer]];
-        leftDelta[layer] = surface.xLeftQ8 - cameraX.raw();
-        rightDelta[layer] = surface.xRightQ8 - cameraX.raw();
+        leftDelta[layer] = surface.xLeftQ8 - camera.x.raw();
+        rightDelta[layer] = surface.xRightQ8 - camera.x.raw();
     }
     RationalStepper leftEdges[2]{
         {multiply32x64(leftDelta[0], orientedDenominator),
@@ -324,7 +354,10 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         const int32_t lambda = lambdaStepper.current();
         if (lambda >= 256) {
             const int32_t mu = muStepper.current();
+            const uint32_t rowBit = uint32_t(1) << (row & 31);
+            const uint8_t word = uint8_t(row >> 5);
             for (uint8_t layer = 0; layer < 2; ++layer) {
+                if (coverage[layer][word] & rowBit) continue;
                 const bsp::SidedefId sidedefId = segment.sidedefs[layer];
                 if (sidedefId == bsp::InvalidId) continue;
                 const uint8_t left = windowCoordinate(leftEdges[layer].floor());
@@ -334,12 +367,13 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 const int32_t localV = fixed::clampI64(
                     surface.textureV0Q8 +
                     fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
-                const RasterHit candidate{
-                    RayScale::fromRaw(lambda), TextureCoord::fromRaw(localV),
-                    seg.linedef, segment.seg, sidedefId, left, right
-                };
-                if (better(candidate, rows[row].layers[layer]))
-                    rows[row].layers[layer] = candidate;
+                if (!buildLayerLine(surface, camera, lambda, localV, left, right,
+                                    frame.lines[row].layers[layer])) {
+                    increment(rejectedHits);
+                    continue;
+                }
+                coverage[layer][word] |= rowBit;
+                frame.lines[row].flags |= uint16_t(1u << layer);
             }
         }
         for (uint8_t layer = 0; layer < 2; ++layer) {
@@ -379,12 +413,14 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     return bsp::InvalidId;
 }
 
-void rasterizeView(const bsp::MapData& map, const Camera& camera,
-                   bsp::SectorId sectorId, RasterRow (&rows)[160]) {
-    for (auto& row : rows) row = {};
-    if (sectorId >= map.sectors.count) return;
+uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
+                       bsp::SectorId sectorId, RenderFrame& frame) {
+    frame = {};
+    uint32_t coverage[2][5]{};
+    uint16_t rejectedHits = 0;
+    if (sectorId >= map.sectors.count) return rejectedHits;
     const auto& sector = map.sectors[sectorId];
-    if (sector.stackCount == 0) return;
+    if (sector.stackCount == 0) return rejectedHits;
 
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
@@ -416,7 +452,7 @@ void rasterizeView(const bsp::MapData& map, const Camera& camera,
             entry.stage = 1;
             const bsp::NodeId near = entry.cameraFront ? node.front : node.back;
             if (near != bsp::InvalidId) {
-                if (depth >= 32) return;
+                if (depth >= 32) return rejectedHits;
                 stack[depth++] = {near, 0, 0};
             }
             continue;
@@ -427,15 +463,17 @@ void rasterizeView(const bsp::MapData& map, const Camera& camera,
                 const bsp::SegId seg = uint16_t(node.segOffset + offset);
                 ProjectedSegment projected{};
                 if (projectSegment(map, camera, sector, view, seg, projected))
-                    rasterizeSegment(map, projected, camera.x, rows);
+                    rasterizeSegment(
+                        map, projected, camera, frame, coverage, rejectedHits);
             }
             continue;
         }
         const bsp::NodeId far = entry.cameraFront ? node.back : node.front;
         --depth;
         if (far != bsp::InvalidId) {
-            if (depth >= 32) return;
+            if (depth >= 32) return rejectedHits;
             stack[depth++] = {far, 0, 0};
         }
     }
+    return rejectedHits;
 }

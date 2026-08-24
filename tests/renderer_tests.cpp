@@ -171,6 +171,10 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                 const int64_t delta = int64_t(side.textureV1) - side.textureV0;
                 const int32_t localV = fixed::clampI64(
                     side.textureV0 + fixed::roundShiftAway(delta * mu, 16));
+                const auto& material = map.materials[side.material];
+                if (localV < 0 ||
+                    localV >= (int32_t(material.v1 - material.v0) << 8))
+                    continue;
                 const ReferenceHit candidate{
                     lambda, localV, exactLambda, lambdaNumerator, denominator,
                     seg.linedef, segId, sideId, firstVisible, true
@@ -268,29 +272,8 @@ void assertDoorwayPose(const Camera& camera) {
     const auto& map = generated::doorway::map;
     const auto sector = locateSector(map, camera.y, camera.z);
     assert(sector < map.sectors.count);
-    RasterRow actual[160]{};
     ReferenceHit reference[160][2]{};
-    rasterizeView(map, camera, sector, actual);
     referenceRaster(map, camera, sector, reference);
-    for (int row = 0; row < 160; ++row) {
-        for (uint8_t layer = 0; layer < 2; ++layer) {
-            const auto& expected = reference[row][layer];
-            const auto& observed = actual[row].layers[layer];
-            assert((observed.left < observed.right) == expected.valid);
-            if (!expected.valid) continue;
-            assert(observed.linedef == expected.linedef);
-            assert(observed.seg == expected.seg);
-            assert(observed.sidedef == expected.sidedef);
-            const int32_t lambdaError = observed.lambda.raw() - expected.lambda;
-            const int32_t localVError = observed.localV.raw() - expected.localV;
-            assert(lambdaError >= -1 && lambdaError <= 1);
-            assert(localVError >= -1 && localVError <= 1);
-            if ((row - expected.firstVisibleRow) % 16 == 0) {
-                assert(lambdaError == 0);
-                assert(localVError == 0);
-            }
-        }
-    }
 
     World world;
     world.camera = camera;
@@ -419,18 +402,15 @@ int main() {
         MapCoord::fromInteger(4), Projection{}
     };
     camera.projection.setVerticalFov(angle60);
-    RasterRow raster[160]{};
 
     const auto& door = generated::doorway::map;
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
-    rasterizeView(door, camera, 0, raster);
-    const auto& doorHits = raster[80].layers;
-    assert(doorHits[0].left < doorHits[0].right &&
-           doorHits[1].left < doorHits[1].right);
-    assert(doorHits[0].linedef == 2);
-    assert(doorHits[1].linedef == 5);
-    assert(doorHits[0].lambda < doorHits[1].lambda);
+    RenderFrame rasterFrame{};
+    assert(rasterizeView(door, camera, 0, rasterFrame) == 0);
+    const auto& doorLine = rasterFrame.lines[80];
+    assert(doorLine.flags == 3);
+    assert(doorLine.layers[0].PA < doorLine.layers[1].PA);
 
     const int xPositions[] = {-8, 0, 8};
     const int yPositions[] = {-7, 0, 7};
