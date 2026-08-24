@@ -2,6 +2,7 @@
 
 #include <climits>
 
+#include "game/generated/doorway_map.gen.hpp"
 #include "math/division.hpp"
 #include "system/System.hpp"
 
@@ -81,19 +82,18 @@ void World::Render(RenderFrame& frame) {
     const uint16_t nextFrame = uint16_t(diagnostics.frame + 1);
     diagnostics = {};
     diagnostics.frame = nextFrame;
-    diagnostics.mapId = mapId_;
     diagnostics.currentSubsector = currentSubsector_;
     diagnostics.stackTransitions = transitionCount;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
-    rasterizeView(*map_, camera, currentSubsector_, rasterRows);
+    rasterizeView(generated::doorway::map, camera, currentSubsector_, rasterRows);
 
     for (int row = 0; row < 160; ++row) {
         frame.lines[row] = {};
         const auto& hits = rasterRows[row].layers;
         Planned planned[2]{};
         for (uint8_t layer = 0; layer < 2; ++layer) {
-            if (hits[layer].valid && !planLayer(*map_, camera, hits[layer], planned[layer]))
+            if (hits[layer].valid && !planLayer(generated::doorway::map, camera, hits[layer], planned[layer]))
                 increment(diagnostics.rejectedHits);
         }
         auto& line = frame.lines[row];

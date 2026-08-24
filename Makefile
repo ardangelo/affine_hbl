@@ -25,7 +25,7 @@ endif
 
 HEADERS := event.hpp register.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/World.hpp game/Game.hpp \
-	game/generated/fanroom_map.gen.hpp game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
+	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/World.cpp game/World.iwram.cpp \
 	game/BSP.iwram.cpp math/division.iwram.cpp math/trig_self_test.cpp
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=%.gba.o) math/trig.asm.gba.o
@@ -58,9 +58,6 @@ check-gba-link: $(ROMNAME).elf
 
 generate:
 	python3 tools/generate_demo_assets.py
-	python3 tools/compile_map.py --map maps/fanroom.json --assets maps/demo-assets.json \
-		--json game/generated/fanroom.json --header game/generated/fanroom_map.gen.hpp \
-		--analysis game/generated/fanroom.analysis.json
 	python3 tools/compile_map.py --map maps/doorway.json --assets maps/demo-assets.json \
 		--json game/generated/doorway.json --header game/generated/doorway_map.gen.hpp \
 		--analysis game/generated/doorway.analysis.json

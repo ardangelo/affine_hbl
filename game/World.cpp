@@ -3,7 +3,6 @@
 #include <climits>
 
 #include "game/generated/doorway_map.gen.hpp"
-#include "game/generated/fanroom_map.gen.hpp"
 #include "math/division.hpp"
 #include "math/trig.hpp"
 
@@ -45,26 +44,24 @@ void Projection::setPitch(SignedAngle angle) {
 }
 
 World::World()
-    : map_(nullptr), mapId_(1), currentSubsector_(0), heldKeys_(0), previousHeldKeys_(0),
+    : currentSubsector_(0), heldKeys_(0), previousHeldKeys_(0),
       baselineStackHash_(0), camera{}, diagnostics{} {
-    loadMap(1);
+    reset();
 }
 
-void World::loadMap(uint16_t mapId) {
-    mapId_ = mapId & 1u;
-    map_ = mapId_ == 0 ? &generated::fanroom::map : &generated::doorway::map;
-    const auto& spawn = map_->spawns[0];
+void World::reset() {
+    const auto& map = generated::doorway::map;
+    const auto& spawn = map.spawns[0];
     camera.x = WorldX::fromRaw(spawn.x);
     camera.y = MapCoord::fromRaw(spawn.y);
     camera.z = MapCoord::fromRaw(spawn.z);
     camera.projection.setPitch(SignedAngle{spawn.pitch});
     camera.projection.setVerticalFov(Angle{spawn.fov});
-    currentSubsector_ = locateSubsector(*map_, camera.y, camera.z);
+    currentSubsector_ = locateSubsector(map, camera.y, camera.z);
     heldKeys_ = previousHeldKeys_ = 0;
     diagnostics = {};
-    diagnostics.mapId = mapId_;
     diagnostics.currentSubsector = currentSubsector_;
-    baselineStackHash_ = stackHash(*map_, currentSubsector_);
+    baselineStackHash_ = stackHash(map, currentSubsector_);
 }
 
 bool World::Respond(const event::Event& event) {
@@ -80,13 +77,8 @@ void World::Tick() {
         const uint16_t bit = event::mask(key);
         return (heldKeys_ & bit) && !(previousHeldKeys_ & bit);
     };
-    if (rising(event::Key::Start) && held(event::Key::L) && held(event::Key::R)) {
-        loadMap(uint16_t(mapId_ ^ 1u));
-        return;
-    }
     if (rising(event::Key::Start)) {
-        const uint16_t current = mapId_;
-        loadMap(current);
+        reset();
         return;
     }
     if (rising(event::Key::Select)) {
@@ -110,8 +102,8 @@ void World::Tick() {
     camera.y += MapCoord::fromRaw(vertical * 64);
 
     previousHeldKeys_ = heldKeys_;
-    const auto located = locateSubsector(*map_, camera.y, camera.z);
-    const uint16_t hash = stackHash(*map_, located);
+    const auto located = locateSubsector(generated::doorway::map, camera.y, camera.z);
+    const uint16_t hash = stackHash(generated::doorway::map, located);
     if (hash != baselineStackHash_) {
         if (diagnostics.stackTransitions != 0xffffu) ++diagnostics.stackTransitions;
         baselineStackHash_ = hash;

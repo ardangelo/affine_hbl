@@ -64,7 +64,6 @@ void rasterizeView(const bsp::MapData&, const Camera&, bsp::SubsectorId,
 
 struct RendererDiagnostics {
     uint16_t frame;
-    uint16_t mapId;
     uint16_t currentSubsector;
     uint16_t primaryHits;
     uint16_t secondaryHits;
@@ -76,24 +75,21 @@ struct RendererDiagnostics {
     int16_t pitch;
     uint16_t reserved;
 };
-static_assert(sizeof(RendererDiagnostics) == 24);
+static_assert(sizeof(RendererDiagnostics) == 22);
 
 class World {
-    const bsp::MapData* map_;
-    uint16_t mapId_;
     bsp::SubsectorId currentSubsector_;
     uint16_t heldKeys_;
     uint16_t previousHeldKeys_;
     uint16_t baselineStackHash_;
+    void reset();
 
 public:
     Camera camera;
     RendererDiagnostics diagnostics;
 
     World();
-    void loadMap(uint16_t mapId);
     bool Respond(const event::Event& event);
     void Tick();
     void Render(RenderFrame& frame);
-    const bsp::MapData& map() const { return *map_; }
 };

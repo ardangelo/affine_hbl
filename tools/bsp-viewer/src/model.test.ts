@@ -14,7 +14,7 @@ describe("canonical BSP viewer model",()=>{
   });
   test("camera and row trace follow authored stacks",()=>{
     const camera=initialCamera(map);expect(camera.z).toBe(4);expect(camera.fov).toBeCloseTo(60,2);
-    const state:ViewerState={tab:"engine",map:"doorway",camera:{...camera,z:20},showNodes:true,showSegs:true,showFrustum:true,scanline:80};
+    const state:ViewerState={tab:"engine",camera:{...camera,z:20},showNodes:true,showSegs:true,showFrustum:true,scanline:80};
     expect(traceRow(map,state).stack).toBe("layer-b → layer-a");
   });
   test("invalid canonical references fail loudly",()=>{

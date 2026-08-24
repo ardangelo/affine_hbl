@@ -5,7 +5,6 @@
 
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
-#include "game/generated/fanroom_map.gen.hpp"
 #include "math/division.hpp"
 
 namespace {
@@ -316,17 +315,12 @@ int main() {
     assert(projection.upY > 0);
     assert(projection.upZ < 0);
 
-    const auto& fan = generated::fanroom::map;
-    assert(locateSubsector(fan, MapCoord::fromInteger(0), MapCoord::fromInteger(4)) == 0);
-    assert(locateSubsector(fan, MapCoord::fromInteger(40), MapCoord::fromInteger(40)) == fan.subsectors.count - 1);
-    Camera camera{WorldX::fromInteger(0), MapCoord::fromInteger(0), MapCoord::fromInteger(4), Projection{}};
+    Camera camera{
+        WorldX::fromInteger(0), MapCoord::fromInteger(0),
+        MapCoord::fromInteger(4), Projection{}
+    };
     camera.projection.setVerticalFov(angle60);
     RasterRow raster[160]{};
-    rasterizeView(fan, camera, 0, raster);
-    const auto& fanHits = raster[80].layers;
-    assert(fanHits[0].valid && fanHits[1].valid);
-    assert(fanHits[0].lambda == fanHits[1].lambda);
-    assert(fan.sidedefs[fanHits[0].sidedef].layer == fan.layerStacks[fan.sectors[0].stackOffset]);
 
     const auto& door = generated::doorway::map;
     assert(locateSubsector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
@@ -362,7 +356,6 @@ int main() {
     World world;
     RenderFrame frame{};
     world.Render(frame);
-    assert(world.diagnostics.mapId == 1);
     assert(world.diagnostics.primaryHits != 0);
     assert(world.diagnostics.secondaryHits != 0);
     assert(world.diagnostics.compositionConflicts == 0);
@@ -375,24 +368,6 @@ int main() {
         assert(queue.push({event::EventType::KeyDown, event::Key::A}));
     assert(!queue.push({event::EventType::KeyDown, event::Key::B}));
 
-    world.Respond({event::EventType::KeyDown, event::Key::Start});
-    world.Respond({event::EventType::KeyDown, event::Key::L});
-    world.Respond({event::EventType::KeyDown, event::Key::R});
-    world.Tick();
-    assert(world.diagnostics.mapId == 0);
-    world.Respond({event::EventType::KeyUp, event::Key::Start});
-    world.Respond({event::EventType::KeyUp, event::Key::L});
-    world.Respond({event::EventType::KeyUp, event::Key::R});
-    world.Tick();
-    world.Respond({event::EventType::KeyDown, event::Key::Start});
-    world.Respond({event::EventType::KeyDown, event::Key::L});
-    world.Respond({event::EventType::KeyDown, event::Key::R});
-    world.Tick();
-    assert(world.diagnostics.mapId == 1);
-    assert(world.diagnostics.currentSubsector == 0);
-    world.Respond({event::EventType::KeyUp, event::Key::Start});
-    world.Respond({event::EventType::KeyUp, event::Key::L});
-    world.Respond({event::EventType::KeyUp, event::Key::R});
     world.Respond({event::EventType::KeyDown, event::Key::Up});
     for (int tick = 0; tick < 60; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(19));
@@ -400,8 +375,22 @@ int main() {
     assert(world.camera.z == MapCoord::fromInteger(20));
     assert(world.diagnostics.currentSubsector == 1);
     assert(world.diagnostics.stackTransitions == 1);
-
     world.Respond({event::EventType::KeyUp, event::Key::Up});
+
+    world.Respond({event::EventType::KeyDown, event::Key::L});
+    world.Tick();
+    assert(world.camera.y == MapCoord::fromRaw(-64));
+    world.Respond({event::EventType::KeyDown, event::Key::R});
+    world.Respond({event::EventType::KeyDown, event::Key::Start});
+    world.Tick();
+    assert(world.camera.x == WorldX::fromInteger(0));
+    assert(world.camera.y == MapCoord::fromInteger(0));
+    assert(world.camera.z == MapCoord::fromInteger(4));
+    assert(world.diagnostics.currentSubsector == 0);
+    world.Respond({event::EventType::KeyUp, event::Key::Start});
+    world.Respond({event::EventType::KeyUp, event::Key::L});
+    world.Respond({event::EventType::KeyUp, event::Key::R});
+
     world.Respond({event::EventType::KeyDown, event::Key::Select});
     world.Tick();
     assert(world.camera.projection.verticalFov == angle90);

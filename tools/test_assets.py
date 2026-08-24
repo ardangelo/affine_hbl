@@ -38,11 +38,8 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(palette[:3], b"\0\0\0")
         self.assertEqual(alpha[0], 0)
 
-    def test_proof_maps_share_assets_and_stacks(self):
-        fan = compile_map(ROOT / "maps/fanroom.json")
+    def test_doorway_assets_and_stacks(self):
         door = compile_map(ROOT / "maps/doorway.json")
-        self.assertEqual(fan["asset_hash"], door["asset_hash"])
-        self.assertEqual(fan["sectors"][0]["stack_count"], 2)
         self.assertEqual(door["layer_stacks"], [0, 1, 1, 0])
         self.assertEqual({p["connection_side"] for p in door["probes"]}, {0, 1})
         shared = next(line for line in door["linedefs"] if line["id"] == "door-a-b")
@@ -52,12 +49,11 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(door["analysis"]["containment_violations"], 0)
 
     def test_checked_in_generation_is_deterministic(self):
-        for name in ("fanroom", "doorway"):
-            compiled = compile_map(ROOT / f"maps/{name}.json")
-            expected_json = json.loads((ROOT / f"game/generated/{name}.json").read_text())
-            self.assertEqual(compiled, expected_json)
-            expected_header = (ROOT / f"game/generated/{name}_map.gen.hpp").read_text()
-            self.assertEqual(emit_header(compiled, name), expected_header)
+        compiled = compile_map(ROOT / "maps/doorway.json")
+        expected_json = json.loads((ROOT / "game/generated/doorway.json").read_text())
+        self.assertEqual(compiled, expected_json)
+        expected_header = (ROOT / "game/generated/doorway_map.gen.hpp").read_text()
+        self.assertEqual(emit_header(compiled, "doorway"), expected_header)
 
 
 if __name__ == "__main__":

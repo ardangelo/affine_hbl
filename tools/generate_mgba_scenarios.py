@@ -33,28 +33,6 @@ def main():
         raise SystemExit("rendererDiagnostics symbol missing")
     common = {"schema_version": 1, "seed": 0}
 
-    write(args.out / "fanroom.json", {
-        **common,
-        "name": "fanroom",
-        "frame_budget": 120,
-        "actions": [
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 776, "count": 120}},
-            {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
-            {"op": "read", "id": "map", "address": diagnostics + 2, "width": 16},
-            {"op": "read", "id": "primary", "address": diagnostics + 6, "width": 16},
-            {"op": "read", "id": "secondary", "address": diagnostics + 8, "width": 16},
-            {"op": "read", "id": "conflicts", "address": diagnostics + 14, "width": 16},
-            {"op": "screenshot", "file": "screenshots/fanroom.png"},
-        ],
-        "expect": [
-            {"observation": "frame", "min": 1, "max": 65535},
-            {"observation": "map", "equals": 0},
-            {"observation": "primary", "min": 1, "max": 160},
-            {"observation": "secondary", "min": 1, "max": 160},
-            {"observation": "conflicts", "equals": 0},
-            {"artifact": "screenshots/fanroom.png", "sha256": "eaec8e29ee97271b6a2c60e67bde6cbf1ad0dd1bde2e0091b7f3f087582fe762"},
-        ],
-    })
     write(args.out / "doorway.json", {
         **common,
         "name": "doorway",
@@ -64,14 +42,24 @@ def main():
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 2, "count": 8}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 4, "count": 8}},
-            {"op": "read", "id": "map", "address": diagnostics + 2, "width": 16},
-            {"op": "read", "id": "subsector", "address": diagnostics + 4, "width": 16},
-            {"op": "read", "id": "transitions", "address": diagnostics + 16, "width": 16},
+            {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
+            {"op": "read", "id": "subsector", "address": diagnostics + 2, "width": 16},
+            {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
+            {"op": "read", "id": "secondary", "address": diagnostics + 6, "width": 16},
+            {"op": "read", "id": "empty", "address": diagnostics + 8, "width": 16},
+            {"op": "read", "id": "rejected", "address": diagnostics + 10, "width": 16},
+            {"op": "read", "id": "conflicts", "address": diagnostics + 12, "width": 16},
+            {"op": "read", "id": "transitions", "address": diagnostics + 14, "width": 16},
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [
-            {"observation": "map", "equals": 1},
+            {"observation": "frame", "min": 1, "max": 65535},
             {"observation": "subsector", "equals": 1},
+            {"observation": "primary", "min": 1, "max": 160},
+            {"observation": "secondary", "min": 1, "max": 160},
+            {"observation": "empty", "equals": 0},
+            {"observation": "rejected", "equals": 0},
+            {"observation": "conflicts", "equals": 0},
             {"observation": "transitions", "min": 1, "max": 65535},
             {"artifact": "screenshots/doorway.png", "sha256": "f91770c8978d67997e3ce6c24cd9771bbc88ab20acc258ba4fad66d14044059c"},
         ],

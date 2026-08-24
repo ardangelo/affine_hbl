@@ -6,7 +6,7 @@ import json
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = Path(__file__).parent / "dist"
@@ -23,11 +23,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/map":
-            requested = parse_qs(parsed.query).get("name", [self.server.default_map.stem])[0]
-            candidate = self.server.default_map.parent / f"{requested}.json"
-            map_path = candidate if candidate.is_file() else self.server.default_map
             try:
-                payload = json.dumps(compile_map(map_path, self.server.assets), sort_keys=True).encode()
+                payload = json.dumps(
+                    compile_map(self.server.default_map, self.server.assets),
+                    sort_keys=True,
+                ).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
             except MapError as error:
                 payload = json.dumps({"error": str(error)}).encode()

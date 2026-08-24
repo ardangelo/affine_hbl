@@ -35,15 +35,15 @@ uint32_t rgba(uint16_t color) {
 }
 }
 
-extern "C" EXPORT Address renderPreview(uint16_t mapId, int32_t xQ8, int32_t yQ8,
-                                           int32_t zQ8, int16_t pitch, uint16_t fov) {
+extern "C" EXPORT Address renderPreview(
+    int32_t xQ8, int32_t yQ8, int32_t zQ8, int16_t pitch, uint16_t fov) {
     World* world = new (worldStorage) World;
-    world->loadMap(mapId);
     world->camera.x = WorldX::fromRaw(xQ8);
     world->camera.y = MapCoord::fromRaw(yQ8);
     world->camera.z = MapCoord::fromRaw(zQ8);
     world->camera.projection.setPitch(SignedAngle{pitch});
     world->camera.projection.setVerticalFov(Angle{fov});
+    world->Tick();
     world->Render(frame);
     latestDiagnostics = world->diagnostics;
     for (int y = 0; y < 160; ++y) {
