@@ -134,6 +134,7 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             const int64_t denominator = denominator0 + denominatorStep * row;
             const int64_t muNumerator = muNumerator0 + muStep * row;
             if (!visibleAtRow(lambdaNumerator, denominator, muNumerator)) continue;
+            if (referenceRatioQ16(lambdaNumerator * 1024, denominator) < 256) continue;
             if (firstVisible == 160) firstVisible = uint8_t(row);
             lastVisible = uint8_t(row);
         }
@@ -298,6 +299,42 @@ void assertDoorwayPose(const Camera& camera) {
     for (const auto& line : frame.lines)
         assert(std::memcmp(&line, "\xa5\xa5\xa5\xa5", 4) != 0);
 }
+void assertAffineRowClipping() {
+    const uint8_t ranges[][2] = {{0, 159}, {15, 32}, {31, 132}};
+    for (const auto& range : ranges) {
+        for (int64_t intercept = -400; intercept <= 400; ++intercept) {
+            for (int64_t step = -20; step <= 20; ++step) {
+                for (int strictValue = 0; strictValue < 2; ++strictValue) {
+                    const bool strict = strictValue != 0;
+                    int expectedFirst = 160, expectedLast = -1;
+                    for (int row = range[0]; row <= range[1]; ++row) {
+                        const int64_t value = intercept + step * row;
+                        if (strict ? value > 0 : value >= 0) {
+                            if (expectedFirst == 160) expectedFirst = row;
+                            expectedLast = row;
+                        }
+                    }
+                    uint8_t first = range[0], last = range[1];
+                    const bool populated =
+                        clipAffineRows(first, last, intercept, step, strict);
+                    assert(populated == (expectedLast >= expectedFirst));
+                    if (populated) {
+                        assert(first == expectedFirst);
+                        assert(last == expectedLast);
+                    }
+                }
+            }
+        }
+    }
+    uint8_t first = 0, last = 159;
+    assert(clipAffineRows(first, last, 0, 0, false));
+    first = 0; last = 159;
+    assert(!clipAffineRows(first, last, 0, 0, true));
+    first = 0; last = 159;
+    assert(clipAffineRows(first, last, INT64_C(1) << 50, 0, true));
+    first = 0; last = 159;
+    assert(clipAffineRows(first, last, -(INT64_C(1) << 50), INT64_C(1) << 44, false));
+}
 }
 
 int main() {
@@ -306,6 +343,7 @@ int main() {
     static_assert(hblankPublishedRow(159) == -1);
     static_assert(hblankPublishedRow(160) == -1);
     static_assert(hblankPublishedRow(227) == -1);
+    assertAffineRowClipping();
     Projection projection;
     projection.setVerticalFov(angle90);
     assert(projection.focalDistance == (80 << 8));

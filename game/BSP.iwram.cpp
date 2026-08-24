@@ -5,6 +5,40 @@
 
 #include "math/division.hpp"
 
+bool clipAffineRows(uint8_t& first, uint8_t& last,
+                    int64_t intercept, int64_t step, bool strictPositive) {
+    const auto passes = [strictPositive](int64_t value) {
+        return strictPositive ? value > 0 : value >= 0;
+    };
+    const auto valueAt = [intercept, step](uint8_t row) {
+        return intercept + step * row;
+    };
+    if (first > last) return false;
+    if (step == 0) return passes(intercept);
+    if (step > 0) {
+        if (!passes(valueAt(last))) return false;
+        if (passes(valueAt(first))) return true;
+        uint8_t low = first, high = last;
+        while (low < high) {
+            const uint8_t middle = uint8_t(low + (high - low) / 2);
+            if (passes(valueAt(middle))) high = middle;
+            else low = uint8_t(middle + 1);
+        }
+        first = low;
+        return true;
+    }
+    if (!passes(valueAt(first))) return false;
+    if (passes(valueAt(last))) return true;
+    uint8_t low = first, high = last;
+    while (low < high) {
+        const uint8_t middle = uint8_t(low + (high - low + 1) / 2);
+        if (passes(valueAt(middle))) low = middle;
+        else high = uint8_t(middle - 1);
+    }
+    last = low;
+    return true;
+}
+
 namespace {
 int64_t cross(int32_t ay, int32_t az, int32_t by, int32_t bz) {
     return int64_t(ay) * bz - int64_t(az) * by;
@@ -102,14 +136,6 @@ struct ProjectedSegment {
     uint8_t firstRow;
     uint8_t lastRow;
 };
-bool visibleAtRow(int64_t lambdaNumerator, int64_t denominator, int64_t muNumerator) {
-    if (denominator == 0 || lambdaNumerator == 0 ||
-        (lambdaNumerator < 0) != (denominator < 0))
-        return false;
-    return denominator > 0
-        ? muNumerator >= 0 && muNumerator <= denominator
-        : muNumerator <= 0 && muNumerator >= denominator;
-}
 bool projectSegment(const bsp::MapData& map, const Camera& camera,
                     const bsp::Sector& sector, const ViewProjection& view,
                     bsp::SegId segId, ProjectedSegment& output) {
@@ -149,20 +175,31 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     if (output.sidedefs[0] == bsp::InvalidId && output.sidedefs[1] == bsp::InvalidId)
         return false;
 
-    int first = 160, last = -1;
-    int64_t denominator = output.denominator;
-    int64_t muNumerator = output.muNumerator;
-    for (int row = 0; row < 160; ++row) {
-        if (visibleAtRow(output.lambdaNumerator, denominator, muNumerator)) {
-            if (first == 160) first = row;
-            last = row;
-        }
-        denominator += output.denominatorStep;
-        muNumerator += output.muStep;
+    uint8_t first = 0, last = 159;
+    const int64_t numerator = output.lambdaNumerator;
+    // Normalize the Q16 segment cross to the ray denominator's Q32 scale.
+    const int64_t nearNumerator = numerator * 65536;
+    if (numerator > 0) {
+        if (!clipAffineRows(first, last, output.denominator, output.denominatorStep, true) ||
+            !clipAffineRows(first, last, output.muNumerator, output.muStep, false) ||
+            !clipAffineRows(first, last, output.denominator - output.muNumerator,
+                            output.denominatorStep - output.muStep, false) ||
+            !clipAffineRows(first, last, 4 * nearNumerator - output.denominator,
+                            -output.denominatorStep, false))
+            return false;
+    } else if (numerator < 0) {
+        if (!clipAffineRows(first, last, -output.denominator, -output.denominatorStep, true) ||
+            !clipAffineRows(first, last, -output.muNumerator, -output.muStep, false) ||
+            !clipAffineRows(first, last, output.muNumerator - output.denominator,
+                            output.muStep - output.denominatorStep, false) ||
+            !clipAffineRows(first, last, output.denominator - 4 * nearNumerator,
+                            output.denominatorStep, false))
+            return false;
+    } else {
+        return false;
     }
-    if (last < first) return false;
-    output.firstRow = uint8_t(first);
-    output.lastRow = uint8_t(last);
+    output.firstRow = first;
+    output.lastRow = last;
     return true;
 }
 void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
@@ -206,24 +243,22 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 anchorSpan
             };
         }
-        if (visibleAtRow(segment.lambdaNumerator, denominator, muNumerator)) {
-            const int32_t lambda = lambdaStepper.current();
-            if (lambda >= 256) {
-                const int32_t mu = muStepper.current();
-                for (uint8_t layer = 0; layer < 2; ++layer) {
-                    const bsp::SidedefId sidedefId = segment.sidedefs[layer];
-                    if (sidedefId == bsp::InvalidId) continue;
-                    const auto& surface = map.renderSurfaces[sidedefId];
-                    const int32_t localV = fixed::clampI64(
-                        surface.textureV0Q8 +
-                        fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
-                    const RasterHit candidate{
-                        RayScale::fromRaw(lambda), TextureCoord::fromRaw(localV),
-                        seg.linedef, segment.seg, sidedefId, true, 0
-                    };
-                    if (better(candidate, rows[row].layers[layer]))
-                        rows[row].layers[layer] = candidate;
-                }
+        const int32_t lambda = lambdaStepper.current();
+        if (lambda >= 256) {
+            const int32_t mu = muStepper.current();
+            for (uint8_t layer = 0; layer < 2; ++layer) {
+                const bsp::SidedefId sidedefId = segment.sidedefs[layer];
+                if (sidedefId == bsp::InvalidId) continue;
+                const auto& surface = map.renderSurfaces[sidedefId];
+                const int32_t localV = fixed::clampI64(
+                    surface.textureV0Q8 +
+                    fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
+                const RasterHit candidate{
+                    RayScale::fromRaw(lambda), TextureCoord::fromRaw(localV),
+                    seg.linedef, segment.seg, sidedefId, true, 0
+                };
+                if (better(candidate, rows[row].layers[layer]))
+                    rows[row].layers[layer] = candidate;
             }
         }
         denominator += segment.denominatorStep;

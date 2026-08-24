@@ -35,49 +35,49 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33601320,
+      "address": 33601748,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33601322,
+      "address": 33601750,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33601324,
+      "address": 33601752,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33601326,
+      "address": 33601754,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33601328,
+      "address": 33601756,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33601330,
+      "address": 33601758,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33601332,
+      "address": 33601760,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33601334,
+      "address": 33601762,
       "width": 16
     },
     {

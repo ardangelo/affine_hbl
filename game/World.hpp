@@ -58,6 +58,8 @@ struct RasterRow { RasterHit layers[2]; };
 static_assert(sizeof(RasterHit) == 16);
 static_assert(sizeof(RasterRow) == 32);
 
+bool clipAffineRows(uint8_t& first, uint8_t& last,
+                    int64_t intercept, int64_t step, bool strictPositive);
 bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
 void rasterizeView(const bsp::MapData&, const Camera&, bsp::SectorId,
                    RasterRow (&rows)[160]);
