@@ -297,24 +297,18 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
     const int64_t orientedDenominatorStep =
         segment.lambdaNumerator > 0 ? segment.denominatorStep : -segment.denominatorStep;
     const uint64_t edgeDivisor = magnitude(segment.lambdaNumerator) * 262144u;
-    int32_t leftDelta[2]{}, rightDelta[2]{};
-    for (uint8_t layer = 0; layer < 2; ++layer) {
-        if (segment.sidedefs[layer] == bsp::InvalidId) continue;
-        const auto& surface = map.renderSurfaces[segment.sidedefs[layer]];
-        leftDelta[layer] = surface.xLeftQ8 - camera.x.raw();
-        rightDelta[layer] = surface.xRightQ8 - camera.x.raw();
-    }
-    RationalStepper leftEdges[2]{
-        {multiply32x64(leftDelta[0], orientedDenominator),
-         multiply32x64(leftDelta[0], orientedDenominatorStep), edgeDivisor},
-        {multiply32x64(leftDelta[1], orientedDenominator),
-         multiply32x64(leftDelta[1], orientedDenominatorStep), edgeDivisor}
+    const bsp::SidedefId edgeSidedef =
+        segment.sidedefs[0] != bsp::InvalidId ? segment.sidedefs[0] : segment.sidedefs[1];
+    const auto& edgeSurface = map.renderSurfaces[edgeSidedef];
+    const int32_t leftDelta = edgeSurface.xLeftQ8 - camera.x.raw();
+    const int32_t rightDelta = edgeSurface.xRightQ8 - camera.x.raw();
+    RationalStepper leftEdge{
+        multiply32x64(leftDelta, orientedDenominator),
+        multiply32x64(leftDelta, orientedDenominatorStep), edgeDivisor
     };
-    RationalStepper rightEdges[2]{
-        {multiply32x64(rightDelta[0], orientedDenominator),
-         multiply32x64(rightDelta[0], orientedDenominatorStep), edgeDivisor},
-        {multiply32x64(rightDelta[1], orientedDenominator),
-         multiply32x64(rightDelta[1], orientedDenominatorStep), edgeDivisor}
+    RationalStepper rightEdge{
+        multiply32x64(rightDelta, orientedDenominator),
+        multiply32x64(rightDelta, orientedDenominatorStep), edgeDivisor
     };
 
     constexpr uint16_t AnchorRows = 16;
@@ -359,8 +353,8 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 if (coverage[layer][word] & rowBit) continue;
                 const bsp::SidedefId sidedefId = segment.sidedefs[layer];
                 if (sidedefId == bsp::InvalidId) continue;
-                const uint8_t left = windowCoordinate(leftEdges[layer].floor());
-                const uint8_t right = windowCoordinate(rightEdges[layer].ceil());
+                const uint8_t left = windowCoordinate(leftEdge.floor());
+                const uint8_t right = windowCoordinate(rightEdge.ceil());
                 if (left >= right) continue;
                 const auto& surface = map.renderSurfaces[sidedefId];
                 const int32_t localV = fixed::clampI64(
@@ -377,10 +371,8 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 frame.flags[row] |= uint8_t(1u << layer);
             }
         }
-        for (uint8_t layer = 0; layer < 2; ++layer) {
-            leftEdges[layer].advance();
-            rightEdges[layer].advance();
-        }
+        leftEdge.advance();
+        rightEdge.advance();
         denominator += segment.denominatorStep;
         muNumerator += segment.muStep;
         lambdaStepper.advance();
