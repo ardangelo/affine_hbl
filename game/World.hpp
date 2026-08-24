@@ -45,19 +45,22 @@ struct Camera {
     Projection projection;
 };
 
-struct LayerHit {
+struct RasterHit {
     RayScale lambda;
-    uint32_t muQ16;
+    TextureCoord localV;
     bsp::LinedefId linedef;
     bsp::SegId seg;
     bsp::SidedefId sidedef;
-    TextureCoord localV;
     bool valid;
+    uint8_t reserved;
 };
+struct RasterRow { RasterHit layers[2]; };
+static_assert(sizeof(RasterHit) == 16);
+static_assert(sizeof(RasterRow) == 32);
 
 bsp::SubsectorId locateSubsector(const bsp::MapData&, MapCoord y, MapCoord z);
-void traceScanline(const bsp::MapData&, const Camera&, int screenY,
-                   bsp::SubsectorId, LayerHit (&hits)[2]);
+void rasterizeView(const bsp::MapData&, const Camera&, bsp::SubsectorId,
+                   RasterRow (&rows)[160]);
 
 struct RendererDiagnostics {
     uint16_t frame;

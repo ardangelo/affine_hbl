@@ -3,7 +3,7 @@ DEVKITPRO ?= /opt/devkitpro
 DEVKITARM ?= $(DEVKITPRO)/devkitARM
 PATH := $(DEVKITARM)/bin:$(DEVKITPRO)/tools/bin:$(PATH)
 
-CXXFLAGS := -I. -std=c++17 -g -O2 -Wall -Wextra -fno-strict-aliasing
+CXXFLAGS := -I. -std=c++17 -g -O3 -Wall -Wextra -fno-strict-aliasing
 GBA_SPECS := -specs=gba_mb.specs
 GBA_RARCH := -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb-interwork -mthumb
 GBA_IARCH := -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb-interwork -marm -mlong-calls

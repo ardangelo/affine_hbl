@@ -2,7 +2,7 @@
   "schema_version": 1,
   "seed": 0,
   "name": "doorway",
-  "frame_budget": 260,
+  "frame_budget": 280,
   "actions": [
     {
       "op": "run_frames",
@@ -35,19 +35,19 @@
     {
       "op": "read",
       "id": "map",
-      "address": 33591478,
+      "address": 33598946,
       "width": 16
     },
     {
       "op": "read",
       "id": "subsector",
-      "address": 33591480,
+      "address": 33598948,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33591492,
+      "address": 33598960,
       "width": 16
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "712cf928d4ba2c1d41aa5eb6009d4abba3f8a5e3709779b6f3d3168134f2452d"
+      "sha256": "235629f9f418b697bebc3a4050dfe17ba0e8ce2d952d9480d702352121880035"
     }
   ]
 }

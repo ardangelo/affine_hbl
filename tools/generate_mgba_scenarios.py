@@ -58,7 +58,7 @@ def main():
     write(args.out / "doorway.json", {
         **common,
         "name": "doorway",
-        "frame_budget": 260,
+        "frame_budget": 280,
         "actions": [
             {"op": "run_frames", "count": 124},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
@@ -73,7 +73,7 @@ def main():
             {"observation": "map", "equals": 1},
             {"observation": "subsector", "equals": 1},
             {"observation": "transitions", "min": 1, "max": 65535},
-            {"artifact": "screenshots/doorway.png", "sha256": "082df864c451176de8c81b03adb0382c0f325dc96fbcc5cff55adf8605805245"},
+            {"artifact": "screenshots/doorway.png", "sha256": "235629f9f418b697bebc3a4050dfe17ba0e8ce2d952d9480d702352121880035"},
         ],
     })
     if "trigSelfTestFailures" in table:

@@ -24,8 +24,9 @@ int main() {
     assert(locateSubsector(fan, MapCoord::fromInteger(40), MapCoord::fromInteger(40)) == fan.subsectors.count - 1);
     Camera camera{WorldX::fromInteger(0), MapCoord::fromInteger(0), MapCoord::fromInteger(4), Projection{}};
     camera.projection.setVerticalFov(angle60);
-    LayerHit fanHits[2]{};
-    traceScanline(fan, camera, 80, 0, fanHits);
+    RasterRow raster[160]{};
+    rasterizeView(fan, camera, 0, raster);
+    const auto& fanHits = raster[80].layers;
     assert(fanHits[0].valid && fanHits[1].valid);
     assert(fanHits[0].lambda == fanHits[1].lambda);
     assert(fan.sidedefs[fanHits[0].sidedef].layer == fan.layerStacks[fan.sectors[0].stackOffset]);
@@ -33,8 +34,8 @@ int main() {
     const auto& door = generated::doorway::map;
     assert(locateSubsector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
     assert(locateSubsector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
-    LayerHit doorHits[2]{};
-    traceScanline(door, camera, 80, 0, doorHits);
+    rasterizeView(door, camera, 0, raster);
+    const auto& doorHits = raster[80].layers;
     assert(doorHits[0].valid && doorHits[1].valid);
     assert(doorHits[0].linedef == 2);
     assert(doorHits[1].linedef == 5);

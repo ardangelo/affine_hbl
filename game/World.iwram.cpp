@@ -3,8 +3,10 @@
 #include <climits>
 
 #include "math/division.hpp"
+#include "system/System.hpp"
 
 namespace {
+IWRAM_DATA RasterRow rasterRows[160]{};
 struct Planned { AffineLayerLine line{}; bool valid{}; };
 void increment(uint16_t& value) { if (value != 0xffffu) ++value; }
 bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
@@ -31,7 +33,7 @@ int32_t projectedOffset(int32_t numerator, int32_t denominator, bool roundUp) {
         return -int32_t(quotient) - (!roundUp && remainder != 0);
     return int32_t(quotient) + (roundUp && remainder != 0);
 }
-bool planLayer(const bsp::MapData& map, const Camera& camera, const LayerHit& hit,
+bool planLayer(const bsp::MapData& map, const Camera& camera, const RasterHit& hit,
                Planned& output) {
     if (!hit.valid || hit.sidedef >= map.sidedefs.count) return false;
     const auto& side = map.sidedefs[hit.sidedef];
@@ -84,11 +86,11 @@ void World::Render(RenderFrame& frame) {
     diagnostics.stackTransitions = transitionCount;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
+    rasterizeView(*map_, camera, currentSubsector_, rasterRows);
 
     for (int row = 0; row < 160; ++row) {
         frame.lines[row] = {};
-        LayerHit hits[2]{};
-        traceScanline(*map_, camera, row, currentSubsector_, hits);
+        const auto& hits = rasterRows[row].layers;
         Planned planned[2]{};
         for (uint8_t layer = 0; layer < 2; ++layer) {
             if (hits[layer].valid && !planLayer(*map_, camera, hits[layer], planned[layer]))
