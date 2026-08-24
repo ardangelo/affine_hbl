@@ -130,35 +130,34 @@ int64_t multiply32x64(int32_t factor, int64_t value) {
 }
 
 struct RationalStepper {
-    int64_t numerator;
-    int64_t numeratorStep;
-    int64_t threshold;
+    int64_t remainder;
+    int64_t remainderStep;
     int64_t divisor;
     int16_t quotient;
 
     RationalStepper(int64_t first, int64_t step, uint64_t denominator)
-        : numerator(first), numeratorStep(step), threshold(0),
+        : remainder(first), remainderStep(step),
           divisor(int64_t(denominator)), quotient(0) {
         normalize();
     }
 
     void normalize() {
-        while (quotient > -120 && numerator < threshold) {
+        while (quotient > -120 && remainder < 0) {
             --quotient;
-            threshold -= divisor;
+            remainder += divisor;
         }
-        while (quotient < 120 && numerator >= threshold + divisor) {
+        while (quotient < 120 && remainder >= divisor) {
             ++quotient;
-            threshold += divisor;
+            remainder -= divisor;
         }
     }
     int64_t floor() const { return quotient; }
     int64_t ceil() const {
         if (quotient == -120 || quotient == 120) return quotient;
-        return quotient + (numerator != threshold);
+        return quotient + (remainder != 0);
     }
     void advance() {
-        numerator += numeratorStep;
+        remainder += remainderStep;
         normalize();
     }
 };
@@ -367,13 +366,15 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 const int32_t localV = fixed::clampI64(
                     surface.textureV0Q8 +
                     fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
+                AffineLayerLine output{};
                 if (!buildLayerLine(surface, camera, lambda, localV, left, right,
-                                    frame.lines[row].layers[layer])) {
+                                    output)) {
                     increment(rejectedHits);
                     continue;
                 }
+                setRenderLayer(frame, uint16_t(row), layer, output);
                 coverage[layer][word] |= rowBit;
-                frame.lines[row].flags |= uint16_t(1u << layer);
+                frame.flags[row] |= uint8_t(1u << layer);
             }
         }
         for (uint8_t layer = 0; layer < 2; ++layer) {
