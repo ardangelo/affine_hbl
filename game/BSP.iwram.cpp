@@ -367,10 +367,10 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                     AffineLayerLine output{};
                     if (buildLayerLine(surface, camera, lambda, localV, left, right,
                                        output)) {
-                        for (uint8_t layer = 0; layer < 2; ++layer) {
-                            if (!(uncoveredMask & uint8_t(1u << layer))) continue;
-                            setRenderLayer(frame, uint16_t(row), layer, output);
-                        }
+                        if (uncoveredMask & 1u)
+                            setRenderLayer(frame, uint16_t(row), 0, output);
+                        if (uncoveredMask & 2u)
+                            setRenderLayer(frame, uint16_t(row), 1, output);
                         frame.flags[row] |= uncoveredMask;
                     } else {
                         increment(rejectedHits);
@@ -415,7 +415,9 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
 
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame) {
-    frame = {};
+    for (uint16_t row = 0; row < 161; ++row) frame.flags[row] = 0;
+    frame.affine[160] = {};
+    frame.window[160] = {};
     uint16_t rejectedHits = 0;
     if (sectorId >= map.sectors.count) return rejectedHits;
     const auto& sector = map.sectors[sectorId];

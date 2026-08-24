@@ -69,10 +69,6 @@ IWRAM_CODE void Game::FlipAffineBuffer() {
     swapFrameIndices(frames::buildIndex, frames::displayIndex);
     const auto& display = frames::buffers[frames::displayIndex];
 #ifdef SYS_GBA
-    // Arm the streams after VBlank's final HBlank edge so row 1 is consumed
-    // only by the HBlank following visible row 0.
-    while (sys.vcount.read() != 227) {}
-    while ((sys.dispStatus.read() & 2u) == 0) {}
     programFrameStart(display);
     sys.dma0Source.writeRaw(uint32_t(
         reinterpret_cast<uintptr_t>(&display.affine[1])));

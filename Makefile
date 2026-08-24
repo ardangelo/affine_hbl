@@ -19,9 +19,6 @@ endif
 ifneq (,$(SELF_TEST))
 GBA_CXXFLAGS += -DSELF_TEST
 endif
-ifneq (,$(PROFILE_HBLANK))
-GBA_CXXFLAGS += -DPROFILE_HBLANK
-endif
 
 HEADERS := event.hpp register.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/World.hpp game/Game.hpp \

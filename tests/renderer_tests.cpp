@@ -287,8 +287,6 @@ void assertDoorwayPose(const Camera& camera) {
     std::memset(&frame, 0xa5, sizeof(frame));
     world.Render(frame);
     assertFrameWindows(map, camera, reference, frame);
-    for (uint16_t row = 0; row < 160; ++row)
-        assert(std::memcmp(&frame.affine[row], "\xa5\xa5\xa5\xa5", 4) != 0);
     const AffineRegisters blankAffine{};
     const WindowRegisters blankWindow{};
     assert(std::memcmp(&frame.affine[160], &blankAffine, sizeof(blankAffine)) == 0);

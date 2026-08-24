@@ -44,6 +44,7 @@ void World::Render(RenderFrame& frame) {
             window.winIn = 0x0008;
             increment(diagnostics.secondaryHits);
         } else {
+            window.winIn = 0;
             increment(diagnostics.emptyRows);
         }
     }
