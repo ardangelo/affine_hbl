@@ -42,13 +42,20 @@ int main() {
     static_assert(tonc::DisplayStatus::address == 0x04000004);
     static_assert(tonc::Dma0Destination::address == 0x040000b4);
     static_assert(tonc::Dma0Control::address == 0x040000b8);
+    static_assert(tonc::Dma1Source::address == 0x040000bc);
+    static_assert(tonc::Dma1Destination::address == 0x040000c0);
+    static_assert(tonc::Dma1Control::address == 0x040000c4);
     static_assert(tonc::Dma3Source::address == 0x040000d4);
     static_assert(tonc::Dma3Destination::address == 0x040000d8);
     static_assert(tonc::Dma3Control::address == 0x040000dc);
     static_assert(tonc::Bg2Pa::address == 0x04000020);
     static_assert(tonc::Win0H::address == 0x04000040);
+    static_assert(tonc::BlendY::address == 0x04000054);
+    static_assert(tonc::BgPaletteEntry1::address == 0x05000002);
     static_assert((tonc::DMA_HBLANK_STREAM | 16u) == 0xa2600010u);
     static_assert((tonc::DMA_HBLANK_STREAM | 5u) == 0xa2600005u);
+    static_assert((tonc::DMA_HBLANK_STREAM | 11u) == 0xa260000bu);
+    static_assert(tonc::BLD_BG3_DARKEN == 0x00c8u);
 
     auto bad = tonc::DisplayMode::checked(8);
     assert(!bad.ok && bad.value.raw() == 0);

@@ -66,18 +66,24 @@ uint16_t SDL::Timer3Count() const {
     const auto elapsed = std::chrono::steady_clock::now() - timerEpoch_;
     return uint16_t(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() * 30 / 1000);
 }
-void SDL::PublishFrame(const RenderFrame& frame) {
+void SDL::PublishFrame(const RenderFrame& frame, const PaletteFrame& palette) {
     for (int y = 0; y < screenHeight; ++y) {
         const auto back = renderLayer(frame, uint16_t(y), 1);
         const auto front = renderLayer(frame, uint16_t(y), 0);
         const uint8_t flags = frame.flags[y];
+        const auto& paletteLine = palette.rows[y];
         for (int x = 0; x < screenWidth; ++x) {
             uint8_t index = 0;
+            bool sampledBack = false;
             if ((flags & 1u) && x >= front.left && x < front.right)
                 index = sample(front, x);
-            if (index == 0 && (flags & 2u) && x >= back.left && x < back.right)
+            if (index == 0 && (flags & 2u) && x >= back.left && x < back.right) {
                 index = sample(back, x);
-            pixels_[y * screenWidth + x] = rgba(generated::assets::palette[index]);
+                sampledBack = index != 0;
+            }
+            uint16_t color = paletteColor(paletteLine, index);
+            if (sampledBack) color = darkenColor(color, BackLayerDarkness);
+            pixels_[y * screenWidth + x] = rgba(color);
         }
     }
     if (!renderer_ || !texture_) return;

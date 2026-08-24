@@ -77,8 +77,10 @@ def audit(args: argparse.Namespace) -> list[str]:
         elif any("iwram" not in section.lower() for section, _ in matches):
             errors.append(f"required symbol outside IWRAM: {pattern}")
 
-    for pattern in (r"frames::buffers", r"frames::buildIndex", r"frames::displayIndex",
-                    r"gameStorage", r"rendererDiagnostics"):
+    for pattern in (r"frames::buffers", r"frames::lightingBuffers",
+                    r"frames::paletteBuffers", r"frames::buildIndex",
+                    r"frames::displayIndex", r"gameStorage",
+                    r"rendererDiagnostics"):
         matches = [(address, section) for address, section, name in sym if re.search(pattern, name)]
         if not matches:
             errors.append(f"required EWRAM symbol missing: {pattern}")

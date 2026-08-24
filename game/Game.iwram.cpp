@@ -10,7 +10,8 @@
 namespace {
 bool displayReady;
 
-IWRAM_CODE void programFrameStart(const RenderFrame& frame) {
+IWRAM_CODE void programFrameStart(const RenderFrame& frame,
+                                  const PaletteFrame& palette) {
     const auto& affine = frame.affine[0];
     sys.bg2Pa.writeRaw(uint16_t(affine.bg2Pa));
     sys.bg2Pb.writeRaw(uint16_t(affine.bg2Pb));
@@ -30,18 +31,28 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame) {
     sys.win0V.writeRaw(window.win0V);
     sys.win1V.writeRaw(window.win1V);
     sys.winIn.writeRaw(window.winIn);
+    for (uint8_t color = 0; color < LightingPaletteColors; ++color)
+        GBA::palette()[uint16_t(color + 1)] = palette.rows[0].colors[color];
 }
 
 IWRAM_CODE void programDisplayedFrame() {
     if (!displayReady) return;
     sys.dma0Control.writeRaw(0);
     sys.dma3Control.writeRaw(0);
-    const auto& display = frames::buffers[frames::displayIndex];
-    programFrameStart(display);
+    sys.dma1Control.writeRaw(0);
+    const uint8_t displayIndex = frames::displayIndex;
+    const auto& display = frames::buffers[displayIndex];
+    const auto& palette = frames::paletteBuffers[displayIndex];
+    programFrameStart(display, palette);
     sys.dma0Source.writeRaw(uint32_t(
         reinterpret_cast<uintptr_t>(&display.affine[1])));
     sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
     sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
+    sys.dma1Source.writeRaw(uint32_t(
+        reinterpret_cast<uintptr_t>(&palette.rows[1].colors[0])));
+    sys.dma1Destination.writeRaw(uint32_t(tonc::BgPaletteEntry1::address));
+    sys.dma1Control.writeRaw(
+        tonc::DMA_HBLANK_STREAM | LightingPaletteColors);
     sys.dma3Source.writeRaw(uint32_t(
         reinterpret_cast<uintptr_t>(&display.window[1])));
     sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
@@ -77,7 +88,10 @@ IWRAM_CODE uint32_t TicTimer::GetTime() {
 }
 
 IWRAM_CODE void Game::Render() {
-    world.Render(frames::buffers[frames::buildIndex]);
+    const uint8_t buildIndex = frames::buildIndex;
+    world.Render(frames::buffers[buildIndex], frames::lightingBuffers[buildIndex]);
+    buildPaletteFrame(frames::lightingBuffers[buildIndex],
+                      frames::paletteBuffers[buildIndex]);
     rendererDiagnostics = world.diagnostics;
     frameReady_ = true;
 }
@@ -90,8 +104,9 @@ IWRAM_CODE void Game::FlipAffineBuffer() {
     displayReady = true;
     programDisplayedFrame();
 #else
-    const auto& display = frames::buffers[frames::displayIndex];
-    sys.PublishFrame(display);
+    const uint8_t displayIndex = frames::displayIndex;
+    sys.PublishFrame(frames::buffers[displayIndex],
+                     frames::paletteBuffers[displayIndex]);
 #endif
     frameReady_ = false;
 }

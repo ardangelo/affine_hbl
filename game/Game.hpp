@@ -7,6 +7,8 @@
 
 namespace frames {
 extern RenderFrame buffers[2];
+extern LightingFrame lightingBuffers[2];
+extern PaletteFrame paletteBuffers[2];
 extern uint8_t buildIndex;
 extern uint8_t displayIndex;
 }

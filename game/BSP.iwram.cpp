@@ -171,6 +171,10 @@ uint8_t windowCoordinate(int64_t offset) {
 void increment(uint16_t& value) {
     if (value != 0xffffu) ++value;
 }
+uint8_t scanlineDarkness(uint16_t row) {
+    if (row >= 160) return 0;
+    return uint8_t((uint16_t(159 - row) * 13u) >> 8);
+}
 bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
     const int64_t value = a + b;
     if (value < INT32_MIN || value > INT32_MAX) return false;
@@ -481,9 +485,11 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
 }
 
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
-                       bsp::SectorId sectorId, RenderFrame& frame) {
+                       bsp::SectorId sectorId, RenderFrame& frame,
+                       LightingFrame& lighting) {
     for (uint16_t row = 0; row < 161; ++row) {
         frame.flags[row] = 0;
+        lighting.darkness[row] = scanlineDarkness(row);
         frame.window[row].win0H = 0;
         frame.window[row].win1H = 0;
     }

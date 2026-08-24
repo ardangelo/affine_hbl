@@ -90,16 +90,30 @@ def emit_array(name: str, ctype: str, values: list[int]) -> list[str]:
 def gba_color(rgb: tuple[int, int, int]) -> int:
     r, g, b = (component >> 3 for component in rgb)
     return r | (g << 5) | (b << 10)
+def darken_color(color: int, darkness: int) -> int:
+    channels = [(color >> shift) & 31 for shift in (0, 5, 10)]
+    shaded = [channel - channel * darkness // 16 for channel in channels]
+    return shaded[0] | (shaded[1] << 5) | (shaded[2] << 10)
+
+
 
 
 def write_header(tiles: list[list[int]], tilemap: list[int],
                  colors: list[tuple[int, int, int]]) -> None:
     tile_bytes = [pixel for tile in tiles for pixel in tile]
-    palette = [gba_color(rgb) for rgb in colors] + [0] * (256 - len(colors))
-    lines = ["#pragma once", "#include <cstdint>", "namespace generated::assets {"]
+    gba_colors = [gba_color(rgb) for rgb in colors]
+    palette = gba_colors + [0] * (256 - len(colors))
+    lighting_palette = [
+        darken_color(color, darkness)
+        for darkness in range(16)
+        for color in gba_colors[1:]
+    ]
+    lines = ["#pragma once", "#include <cstdint>", "namespace generated::assets {",
+             f"inline constexpr uint8_t paletteColorCount = {len(colors) - 1};"]
     lines += emit_array("tiles", "uint8_t", tile_bytes)
     lines += emit_array("tilemap", "uint8_t", [gid - 1 for gid in tilemap])
     lines += emit_array("palette", "uint16_t", palette)
+    lines += emit_array("lightingPalette", "uint16_t", lighting_palette)
     lines.append("}")
     HEADER.write_text("\n".join(lines) + "\n")
 

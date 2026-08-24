@@ -3,6 +3,8 @@
 #include "game/generated/demo_assets.gen.hpp"
 
 EWRAM_DATA RenderFrame frames::buffers[2]{};
+EWRAM_DATA LightingFrame frames::lightingBuffers[2]{};
+EWRAM_DATA PaletteFrame frames::paletteBuffers[2]{};
 EWRAM_DATA uint8_t frames::buildIndex = 0;
 EWRAM_DATA uint8_t frames::displayIndex = 1;
 extern "C" { EWRAM_DATA RendererDiagnostics rendererDiagnostics{}; }
@@ -31,6 +33,8 @@ Game::Game() : ticTimer_{}, lastTicSimulated_{0}, events_{}, frameReady_(false),
     sys.winOut.writeRaw(0);
     sys.win0V.writeRaw(0x00a0);
     sys.win1V.writeRaw(0x00a0);
+    sys.blendControl.writeRaw(tonc::BLD_BG3_DARKEN);
+    sys.blendY.writeRaw(BackLayerDarkness);
     for (uint16_t i = 0; i < 256; ++i) GBA::palette()[i] = generated::assets::palette[i];
     static_assert(sizeof(generated::assets::tiles) % 2 == 0);
     for (uint16_t i = 0; i < sizeof(generated::assets::tiles); i += 2)

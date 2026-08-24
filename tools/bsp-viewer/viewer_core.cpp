@@ -16,6 +16,8 @@ using Address = uintptr_t;
 namespace {
 alignas(World) uint8_t worldStorage[sizeof(World)];
 RenderFrame frame;
+LightingFrame lighting;
+PaletteFrame palette;
 uint32_t pixels[240 * 160];
 RendererDiagnostics latestDiagnostics;
 
@@ -44,19 +46,26 @@ extern "C" EXPORT Address renderPreview(
     world->camera.projection.setPitch(SignedAngle{pitch});
     world->camera.projection.setVerticalFov(Angle{fov});
     world->Tick();
-    world->Render(frame);
+    world->Render(frame, lighting);
+    buildPaletteFrame(lighting, palette);
     latestDiagnostics = world->diagnostics;
     for (int y = 0; y < 160; ++y) {
         const auto back = renderLayer(frame, uint16_t(y), 1);
         const auto front = renderLayer(frame, uint16_t(y), 0);
         const uint8_t flags = frame.flags[y];
+        const auto& paletteLine = palette.rows[y];
         for (int x = 0; x < 240; ++x) {
             uint8_t index = 0;
+            bool sampledBack = false;
             if ((flags & 1u) && x >= front.left && x < front.right)
                 index = sample(front, x);
-            if (index == 0 && (flags & 2u) && x >= back.left && x < back.right)
+            if (index == 0 && (flags & 2u) && x >= back.left && x < back.right) {
                 index = sample(back, x);
-            pixels[y * 240 + x] = rgba(generated::assets::palette[index]);
+                sampledBack = index != 0;
+            }
+            uint16_t color = paletteColor(paletteLine, index);
+            if (sampledBack) color = darkenColor(color, BackLayerDarkness);
+            pixels[y * 240 + x] = rgba(color);
         }
     }
     return reinterpret_cast<Address>(pixels);

@@ -27,6 +27,18 @@ struct RenderFrame {
     WindowRegisters window[161];
     uint8_t flags[161];
 };
+inline constexpr uint8_t LightingLevelCount = 16;
+inline constexpr uint8_t LightingPaletteColors = 11;
+inline constexpr uint8_t BackLayerDarkness = 6;
+struct LightingFrame {
+    uint8_t darkness[161];
+};
+struct PaletteLine {
+    uint16_t colors[LightingPaletteColors];
+};
+struct PaletteFrame {
+    PaletteLine rows[161];
+};
 static_assert(sizeof(AffineLayerLine) == 12);
 static_assert(sizeof(AffineRegisters) == 32);
 static_assert(offsetof(AffineRegisters, bg2X) == 8);
@@ -37,6 +49,9 @@ static_assert(offsetof(WindowRegisters, winIn) == 8);
 static_assert(offsetof(RenderFrame, window) == sizeof(AffineRegisters) * 161);
 static_assert(offsetof(RenderFrame, flags) ==
               sizeof(AffineRegisters) * 161 + sizeof(WindowRegisters) * 161);
+static_assert(sizeof(LightingFrame) == 161);
+static_assert(sizeof(PaletteLine) == LightingPaletteColors * sizeof(uint16_t));
+static_assert(sizeof(PaletteFrame) == sizeof(PaletteLine) * 161);
 
 constexpr uint8_t renderLeft(const RenderFrame& frame, uint16_t row, uint8_t layer) {
     const uint16_t packed = layer == 0
@@ -77,6 +92,21 @@ inline void setRenderLayer(RenderFrame& frame, uint16_t row, uint8_t layer,
         frame.window[row].win0H = packed;
     }
 }
+constexpr uint16_t darkenColor(uint16_t color, uint8_t darkness) {
+    const uint8_t amount = darkness < 16 ? darkness : 16;
+    const uint16_t red = color & 31u;
+    const uint16_t green = (color >> 5) & 31u;
+    const uint16_t blue = (color >> 10) & 31u;
+    return uint16_t(
+        (red - ((red * amount) >> 4)) |
+        (green - ((green * amount) >> 4)) << 5 |
+        (blue - ((blue * amount) >> 4)) << 10);
+}
+void buildPaletteFrame(const LightingFrame&, PaletteFrame&);
+constexpr uint16_t paletteColor(const PaletteLine& palette, uint8_t index) {
+    return index != 0 && index <= LightingPaletteColors
+        ? palette.colors[index - 1] : 0;
+}
 
 struct Projection {
     int32_t focalDistance;
@@ -101,7 +131,7 @@ bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive);
 bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
 uint16_t rasterizeView(const bsp::MapData&, const Camera&, bsp::SectorId,
-                       RenderFrame&);
+                       RenderFrame&, LightingFrame&);
 struct RendererDiagnostics {
     uint16_t frame;
     uint16_t currentSector;
@@ -131,5 +161,5 @@ public:
     World();
     bool Respond(const event::Event& event);
     void Tick();
-    void Render(RenderFrame& frame);
+    void Render(RenderFrame& frame, LightingFrame& lighting);
 };

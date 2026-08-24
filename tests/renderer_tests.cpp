@@ -6,6 +6,7 @@
 #include "game/Game.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
+#include "game/generated/demo_assets.gen.hpp"
 #include "math/division.hpp"
 
 namespace {
@@ -295,7 +296,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             assert(outputFront.left == expectedLeft[0]);
             assert(outputFront.right == expectedRight[0]);
             assert(outputWindow.win1H == packedWindow(expectedLeft[0], expectedRight[0]));
-            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x040c : 0x0400));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x042c : 0x0400));
         }
         else {
             assert(outputWindow.win1H == 0);
@@ -304,7 +305,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             assert(outputBack.left == expectedLeft[1]);
             assert(outputBack.right == expectedRight[1]);
             assert(outputWindow.win0H == packedWindow(expectedLeft[1], expectedRight[1]));
-            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x040c : 0x0008));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x042c : 0x0028));
         }
         else {
             assert(outputWindow.win0H == 0);
@@ -327,14 +328,17 @@ void assertDoorwayPose(const Camera& camera) {
     world.camera = camera;
     world.Tick();
     RenderFrame frame;
+    LightingFrame lighting;
     std::memset(&frame, 0xa5, sizeof(frame));
-    world.Render(frame);
+    std::memset(&lighting, 0xa5, sizeof(lighting));
+    world.Render(frame, lighting);
     assertFrameWindows(map, camera, reference, frame);
     const AffineRegisters blankAffine{};
     const WindowRegisters blankWindow{};
     assert(std::memcmp(&frame.affine[160], &blankAffine, sizeof(blankAffine)) == 0);
     assert(std::memcmp(&frame.window[160], &blankWindow, sizeof(blankWindow)) == 0);
     assert(frame.flags[160] == 0);
+    assert(lighting.darkness[160] == 0);
 }
 uint8_t bspDepth(const bsp::MapData& map, bsp::NodeId node) {
     if (node == bsp::InvalidId) return 0;
@@ -444,6 +448,24 @@ int main() {
     swapFrameIndices(buildIndex, displayIndex);
     assert(buildIndex == 0 && displayIndex == 1 && buildIndex != displayIndex);
     static_assert(sizeof(((RenderFrame*)nullptr)->flags) == 161);
+    static_assert(sizeof(PaletteLine) == LightingPaletteColors * sizeof(uint16_t));
+    LightingFrame paletteLighting{};
+    paletteLighting.darkness[1] = 8;
+    paletteLighting.darkness[160] = 15;
+    PaletteFrame paletteOutput{};
+    buildPaletteFrame(paletteLighting, paletteOutput);
+    for (uint8_t color = 0; color < LightingPaletteColors; ++color) {
+        assert(paletteOutput.rows[0].colors[color] ==
+               generated::assets::palette[color + 1]);
+        assert(paletteOutput.rows[1].colors[color] ==
+               darkenColor(generated::assets::palette[color + 1], 8));
+        assert(paletteOutput.rows[160].colors[color] ==
+               darkenColor(generated::assets::palette[color + 1], 15));
+    }
+    assert(paletteColor(paletteOutput.rows[0], 0) == 0);
+    assert(paletteColor(paletteOutput.rows[0], 1) ==
+           generated::assets::palette[1]);
+    assert(darkenColor(0x7fffu, 8) == 0x4210u);
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(16));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(17));
@@ -467,7 +489,13 @@ int main() {
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
     RenderFrame rasterFrame{};
-    assert(rasterizeView(door, camera, 0, rasterFrame) == 0);
+    LightingFrame rasterLighting{};
+    assert(rasterizeView(door, camera, 0, rasterFrame, rasterLighting) == 0);
+    assert(rasterLighting.darkness[0] == 8);
+    assert(rasterLighting.darkness[80] == 4);
+    assert(rasterLighting.darkness[159] == 0);
+    for (uint16_t row = 1; row < 160; ++row)
+        assert(rasterLighting.darkness[row] <= rasterLighting.darkness[row - 1]);
     const auto doorFront = renderLayer(rasterFrame, 80, 0);
     const auto doorBack = renderLayer(rasterFrame, 80, 1);
     assert(rasterFrame.flags[80] == 3);
@@ -496,7 +524,8 @@ int main() {
 
     World world;
     RenderFrame frame{};
-    world.Render(frame);
+    LightingFrame lighting{};
+    world.Render(frame, lighting);
     assert(world.diagnostics.primaryHits != 0);
     assert(world.diagnostics.secondaryHits != 0);
     assert(world.diagnostics.compositionConflicts == 0);
@@ -512,12 +541,12 @@ int main() {
     world.Respond({event::EventType::KeyDown, event::Key::Up});
     for (int tick = 0; tick < 47; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromRaw(4032));
-    world.Render(frame);
+    world.Render(frame, lighting);
     assert(world.diagnostics.emptyRows == 0);
     world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(16));
     assert(world.diagnostics.currentSector == 1);
-    world.Render(frame);
+    world.Render(frame, lighting);
     assert(world.diagnostics.emptyRows == 0);
     for (int tick = 0; tick < 12; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(19));
@@ -529,16 +558,16 @@ int main() {
     world.Respond({event::EventType::KeyDown, event::Key::Down});
     for (int tick = 0; tick < 15; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromRaw(4160));
-    world.Render(frame);
+    world.Render(frame, lighting);
     assert(world.diagnostics.emptyRows == 0);
     world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(16));
     assert(world.diagnostics.currentSector == 0);
-    world.Render(frame);
+    world.Render(frame, lighting);
     assert(world.diagnostics.emptyRows == 0);
     world.Tick();
     assert(world.camera.z == MapCoord::fromRaw(4032));
-    world.Render(frame);
+    world.Render(frame, lighting);
     assert(world.diagnostics.emptyRows == 0);
     world.Respond({event::EventType::KeyUp, event::Key::Down});
 

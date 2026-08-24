@@ -10,7 +10,7 @@ int32_t directionStep(int32_t value) {
 }
 }
 
-void World::Render(RenderFrame& frame) {
+void World::Render(RenderFrame& frame, LightingFrame& lighting) {
     const uint16_t transitionCount = diagnostics.stackTransitions;
     const uint16_t nextFrame = uint16_t(diagnostics.frame + 1);
     diagnostics = {};
@@ -27,7 +27,7 @@ void World::Render(RenderFrame& frame) {
     if (viewSector != bsp::InvalidId && viewSector != currentSector_)
         renderSector = viewSector;
     diagnostics.rejectedHits =
-        rasterizeView(generated::doorway::map, camera, renderSector, frame);
+        rasterizeView(generated::doorway::map, camera, renderSector, frame, lighting);
 
     for (uint16_t row = 0; row < 160; ++row) {
         auto& window = frame.window[row];
@@ -38,7 +38,7 @@ void World::Render(RenderFrame& frame) {
                 renderLeft(frame, row, 1) >= renderLeft(frame, row, 0) &&
                 renderRight(frame, row, 1) <= renderRight(frame, row, 0);
             if (contained) {
-                window.winIn = 0x040c;
+                window.winIn = 0x042c;
                 increment(diagnostics.primaryHits);
                 increment(diagnostics.secondaryHits);
             } else {
@@ -51,7 +51,7 @@ void World::Render(RenderFrame& frame) {
             window.winIn = 0x0400;
             increment(diagnostics.primaryHits);
         } else if (visible == 2) {
-            window.winIn = 0x0008;
+            window.winIn = 0x0028;
             increment(diagnostics.secondaryHits);
         } else {
             window.winIn = 0;

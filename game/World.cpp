@@ -3,6 +3,7 @@
 #include <climits>
 
 #include "game/generated/doorway_map.gen.hpp"
+#include "game/generated/demo_assets.gen.hpp"
 #include "math/division.hpp"
 #include "math/trig.hpp"
 
@@ -19,6 +20,18 @@ uint16_t stackHash(const bsp::MapData& map, bsp::SectorId id) {
     return hash;
 }
 }
+void buildPaletteFrame(const LightingFrame& lighting, PaletteFrame& palette) {
+    static_assert(generated::assets::paletteColorCount == LightingPaletteColors);
+    for (uint16_t row = 0; row < 161; ++row) {
+        const uint8_t darkness = lighting.darkness[row] < LightingLevelCount
+            ? lighting.darkness[row] : uint8_t(LightingLevelCount - 1);
+        const uint16_t* source = &generated::assets::lightingPalette[
+            uint16_t(darkness) * LightingPaletteColors];
+        for (uint8_t color = 0; color < LightingPaletteColors; ++color)
+            palette.rows[row].colors[color] = source[color];
+    }
+}
+
 
 Projection::Projection()
     : focalDistance(80 << 8), forwardY(0), forwardZ(1 << 18),

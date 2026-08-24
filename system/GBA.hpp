@@ -31,9 +31,13 @@ struct GBA {
     reg::Register<tonc::Win0V> win0V; reg::Register<tonc::Win1V> win1V;
     reg::Register<tonc::WinIn> winIn; reg::Register<tonc::WinOut> winOut;
     reg::Register<tonc::BlendControl> blendControl;
+    reg::Register<tonc::BlendY> blendY;
     reg::Register<tonc::Dma0Source> dma0Source;
     reg::Register<tonc::Dma0Destination> dma0Destination;
     reg::Register<tonc::Dma0Control> dma0Control;
+    reg::Register<tonc::Dma1Source> dma1Source;
+    reg::Register<tonc::Dma1Destination> dma1Destination;
+    reg::Register<tonc::Dma1Control> dma1Control;
     reg::Register<tonc::Dma3Source> dma3Source;
     reg::Register<tonc::Dma3Destination> dma3Destination;
     reg::Register<tonc::Dma3Control> dma3Control;
