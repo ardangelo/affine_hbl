@@ -52,10 +52,10 @@ extern "C" EXPORT Address renderPreview(
         const uint8_t flags = frame.flags[y];
         for (int x = 0; x < 240; ++x) {
             uint8_t index = 0;
-            if ((flags & 2u) && x >= back.left && x < back.right)
-                index = sample(back, x);
-            else if ((flags & 1u) && x >= front.left && x < front.right)
+            if ((flags & 1u) && x >= front.left && x < front.right)
                 index = sample(front, x);
+            if (index == 0 && (flags & 2u) && x >= back.left && x < back.right)
+                index = sample(back, x);
             pixels[y * 240 + x] = rgba(generated::assets::palette[index]);
         }
     }

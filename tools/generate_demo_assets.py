@@ -65,11 +65,16 @@ def update_asset_map() -> list[int]:
             data[tile_y * 128 + tile_x] = 2 + ((tile_x + tile_y) & 1)
         for tile_x in range(8, 16):
             data[tile_y * 128 + tile_x] = 9 + ((tile_x + tile_y) & 1)
+        for tile_x in range(16, 24):
+            inside_opening = 18 <= tile_x <= 21 and tile_y <= 5
+            if not inside_opening:
+                data[tile_y * 128 + tile_x] = 2 + ((tile_x + tile_y) & 1)
     tile_layer["data"] = data
     materials = next(layer for layer in doc["layers"] if layer["name"] == "materials")["objects"]
     for material in materials:
         if material["name"] == "doorway":
             material["width"] = 64
+            material["height"] = 64
     ASSET_MAP.write_text(json.dumps(doc, indent=2) + "\n")
     return data
 

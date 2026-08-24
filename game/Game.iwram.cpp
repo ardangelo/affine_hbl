@@ -8,6 +8,8 @@
 
 #ifdef SYS_GBA
 namespace {
+bool displayReady;
+
 IWRAM_CODE void programFrameStart(const RenderFrame& frame) {
     const auto& affine = frame.affine[0];
     sys.bg2Pa.writeRaw(uint16_t(affine.bg2Pa));
@@ -29,6 +31,26 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame) {
     sys.win1V.writeRaw(window.win1V);
     sys.winIn.writeRaw(window.winIn);
 }
+
+IWRAM_CODE void programDisplayedFrame() {
+    if (!displayReady) return;
+    sys.dma0Control.writeRaw(0);
+    sys.dma3Control.writeRaw(0);
+    const auto& display = frames::buffers[frames::displayIndex];
+    programFrameStart(display);
+    sys.dma0Source.writeRaw(uint32_t(
+        reinterpret_cast<uintptr_t>(&display.affine[1])));
+    sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
+    sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
+    sys.dma3Source.writeRaw(uint32_t(
+        reinterpret_cast<uintptr_t>(&display.window[1])));
+    sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
+    sys.dma3Control.writeRaw(tonc::DMA_HBLANK_STREAM | 5u);
+}
+
+IWRAM_CODE void onVBlank() {
+    programDisplayedFrame();
+}
 }
 #endif
 
@@ -36,6 +58,7 @@ namespace isr {
 IWRAM_CODE void install() {
 #ifdef SYS_GBA
     irqInit();
+    irqSet(IRQ_VBLANK, onVBlank);
     irqEnable(IRQ_VBLANK);
 #endif
 }
@@ -62,23 +85,12 @@ IWRAM_CODE void Game::Render() {
 IWRAM_CODE void Game::FlipAffineBuffer() {
     sys.VBlankIntrWait();
     if (!frameReady_) return;
-#ifdef SYS_GBA
-    sys.dma0Control.writeRaw(0);
-    sys.dma3Control.writeRaw(0);
-#endif
     swapFrameIndices(frames::buildIndex, frames::displayIndex);
-    const auto& display = frames::buffers[frames::displayIndex];
 #ifdef SYS_GBA
-    programFrameStart(display);
-    sys.dma0Source.writeRaw(uint32_t(
-        reinterpret_cast<uintptr_t>(&display.affine[1])));
-    sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
-    sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
-    sys.dma3Source.writeRaw(uint32_t(
-        reinterpret_cast<uintptr_t>(&display.window[1])));
-    sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
-    sys.dma3Control.writeRaw(tonc::DMA_HBLANK_STREAM | 5u);
+    displayReady = true;
+    programDisplayedFrame();
 #else
+    const auto& display = frames::buffers[frames::displayIndex];
     sys.PublishFrame(display);
 #endif
     frameReady_ = false;

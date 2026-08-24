@@ -296,11 +296,41 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         group.sort(key=lambda item: (item["side"], item["layer"]))
         linedefs[line_id]["sidedef_offset"] = len(sidedefs); linedefs[line_id]["sidedef_count"] = len(group)
         sidedefs.extend(group)
+    for line_id, line in enumerate(linedefs):
+        if line["back_sector"] == INVALID:
+            continue
+        front = sectors[line["front_sector"]]
+        back = sectors[line["back_sector"]]
+        if front["stack_count"] != 2 or back["stack_count"] != 2:
+            raise MapError(f"portal {line['id']} requires two-layer sector stacks")
+        front_stack = stacks[front["stack_offset"]:front["stack_offset"] + 2]
+        back_stack = stacks[back["stack_offset"]:back["stack_offset"] + 2]
+        if front_stack != list(reversed(back_stack)):
+            raise MapError(f"portal {line['id']} sector stacks must reverse")
+        if (line_id, 0, front_stack[0]) not in side_keys:
+            raise MapError(f"portal {line['id']} needs a front primary-layer sidedef")
+        if (line_id, 1, back_stack[0]) not in side_keys:
+            raise MapError(f"portal {line['id']} needs a back primary-layer sidedef")
+        endpoints = [
+            (vertices[line[vertex_name]]["y"], vertices[line[vertex_name]]["z"])
+            for vertex_name in ("v0", "v1")
+        ]
+        for sector_id in (line["front_sector"], line["back_sector"]):
+            if any(point not in sector_polygons[sector_id] for point in endpoints):
+                raise MapError(f"portal {line['id']} endpoints must be vertices of both sectors")
 
     render_surfaces: list[dict[str, int]] = []
     for side in sidedefs:
         layer = layers[side["layer"]]
         material = materials[side["material"]]
+        material_height_q8 = (material["v1"] - material["v0"]) * Q
+        texture_low = min(side["texture_v0"], side["texture_v1"])
+        texture_high = max(side["texture_v0"], side["texture_v1"])
+        if texture_low < 0 or texture_high > material_height_q8 or texture_low == texture_high:
+            raise MapError(f"sidedef {side['id']} texture V escapes its material")
+        material_width = material["u1"] - material["u0"]
+        if layer["x_width"] * layer["texels_per_unit"] != material_width * Q * Q:
+            raise MapError(f"sidedef {side['id']} layer width does not match its material")
         render_surfaces.append({
             "layer": side["layer"], "side": side["side"],
             "x_left_q8": layer["x_offset"],

@@ -21,7 +21,7 @@ class CompilerTests(unittest.TestCase):
         assets = {
             "layers": [
                 {"type": "tilelayer", "name": "affine-map", "width": 128, "height": 128, "data": [0] * 16384},
-                objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 16, "height": 16}]),
+                objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 2, "height": 16}]),
             ],
             "tilesets": [{"firstgid": 1, "source": "demo.tsj"}],
         }

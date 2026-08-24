@@ -40,15 +40,54 @@ class AssetTests(unittest.TestCase):
 
     def test_doorway_assets_and_stacks(self):
         door = compile_map(ROOT / "maps/doorway.json")
-        self.assertEqual(door["layer_stacks"], [0, 1, 1, 0])
+        self.assertEqual(door["layer_stacks"], [0, 1, 1, 0, 0, 1, 1, 0])
+        self.assertEqual(len(door["sectors"]), 4)
+        self.assertEqual(len(door["probes"]), 6)
         self.assertEqual({p["connection_side"] for p in door["probes"]}, {0, 1})
-        shared = next(line for line in door["linedefs"] if line["id"] == "door-a-b")
-        sides = door["sidedefs"][shared["sidedef_offset"]:shared["sidedef_offset"] + shared["sidedef_count"]]
-        self.assertEqual({side["layer"] for side in sides}, {0})
+        portals = [line for line in door["linedefs"] if line["back_sector"] != 0xffff]
+        self.assertEqual([line["id"] for line in portals],
+                         ["door-a-b", "door-b-c", "door-c-d"])
+        for line in portals:
+            sides = door["sidedefs"][
+                line["sidedef_offset"]:line["sidedef_offset"] + line["sidedef_count"]
+            ]
+            self.assertEqual({side["side"] for side in sides}, {0, 1})
+            front = door["sectors"][line["front_sector"]]
+            back = door["sectors"][line["back_sector"]]
+            self.assertEqual(sides[0]["layer"],
+                             door["layer_stacks"][front["stack_offset"]])
+            self.assertEqual(sides[1]["layer"],
+                             door["layer_stacks"][back["stack_offset"]])
+        slopes = [
+            line for line in door["linedefs"]
+            if "slope" in line["id"]
+        ]
+        self.assertGreaterEqual(len(slopes), 4)
+        steps = [line for line in door["linedefs"] if line["id"].startswith("b-step-")]
+        self.assertEqual(len(steps), 7)
+        doorway = next(material for material in door["materials"]
+                       if material["id"] == "doorway")
+        self.assertEqual((doorway["u1"] - doorway["u0"],
+                          doorway["v1"] - doorway["v0"]), (64, 64))
+        assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
+        tilemap = next(layer["data"] for layer in assets["layers"]
+                       if layer["name"] == "affine-map")
+        opening = {
+            tilemap[y * 128 + x]
+            for y in range(6) for x in range(18, 22)
+        }
+        frame = {
+            tilemap[y * 128 + x]
+            for y in range(8) for x in range(16, 24)
+            if not (y < 6 and 18 <= x < 22)
+        }
+        self.assertEqual(opening, {1})
+        self.assertEqual(frame, {2, 3})
+        self.assertEqual(door["analysis"]["sector_transitions"], 3)
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
         self.assertEqual(door["schema"], 2)
-        self.assertEqual(door["analysis"]["max_depth"], 4)
+        self.assertEqual(door["analysis"]["max_depth"], 6)
         self.assertEqual(door["analysis"]["splits"], 0)
         self.assertEqual(len(door["render_surfaces"]), len(door["sidedefs"]))
         self.assertEqual(

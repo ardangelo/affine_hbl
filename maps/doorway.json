@@ -1,757 +1,134 @@
 {
   "type": "map",
   "properties": [
-    {
-      "name": "asset_map",
-      "value": "demo-assets.json"
-    }
+    {"name": "asset_map", "value": "demo-assets.json"}
   ],
   "layers": [
     {
       "type": "objectgroup",
       "name": "affine-layers",
       "objects": [
-        {
-          "name": "layer-a",
-          "properties": [
-            {
-              "name": "x_offset",
-              "value": -8
-            },
-            {
-              "name": "x_width",
-              "value": 16
-            },
-            {
-              "name": "texels_per_unit",
-              "value": 4
-            }
-          ]
-        },
-        {
-          "name": "layer-b",
-          "properties": [
-            {
-              "name": "x_offset",
-              "value": -8
-            },
-            {
-              "name": "x_width",
-              "value": 16
-            },
-            {
-              "name": "texels_per_unit",
-              "value": 4
-            }
-          ]
-        }
+        {"name": "layer-a", "properties": [
+          {"name": "x_offset", "value": -8},
+          {"name": "x_width", "value": 16},
+          {"name": "texels_per_unit", "value": 4}
+        ]},
+        {"name": "layer-b", "properties": [
+          {"name": "x_offset", "value": -8},
+          {"name": "x_width", "value": 16},
+          {"name": "texels_per_unit", "value": 4}
+        ]}
       ]
     },
     {
       "type": "objectgroup",
       "name": "sectors",
       "objects": [
-        {
-          "name": "A",
-          "x": 0,
-          "y": 8,
-          "polygon": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 0,
-              "y": -16
-            },
-            {
-              "x": 16,
-              "y": -16
-            },
-            {
-              "x": 16,
-              "y": 0
-            }
-          ],
-          "properties": [
-            {
-              "name": "layer0",
-              "value": "layer-a"
-            },
-            {
-              "name": "layer1",
-              "value": "layer-b"
-            }
-          ]
-        },
-        {
-          "name": "B",
-          "x": 16,
-          "y": 8,
-          "polygon": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 0,
-              "y": -16
-            },
-            {
-              "x": 16,
-              "y": -16
-            },
-            {
-              "x": 16,
-              "y": 0
-            }
-          ],
-          "properties": [
-            {
-              "name": "layer0",
-              "value": "layer-b"
-            },
-            {
-              "name": "layer1",
-              "value": "layer-a"
-            }
-          ]
-        }
+        {"name": "A", "x": 0, "y": 0, "polygon": [
+          {"x": 0, "y": 8}, {"x": 0, "y": -8},
+          {"x": 16, "y": -8}, {"x": 16, "y": 8}
+        ], "properties": [
+          {"name": "layer0", "value": "layer-a"},
+          {"name": "layer1", "value": "layer-b"}
+        ]},
+        {"name": "B", "x": 0, "y": 0, "polygon": [
+          {"x": 16, "y": 8}, {"x": 16, "y": -8},
+          {"x": 34, "y": -7}, {"x": 34, "y": 6.5},
+          {"x": 31, "y": 6.5}, {"x": 31, "y": 7},
+          {"x": 26, "y": 7}, {"x": 26, "y": 7.5},
+          {"x": 21, "y": 7.5}, {"x": 21, "y": 8}
+        ], "properties": [
+          {"name": "layer0", "value": "layer-b"},
+          {"name": "layer1", "value": "layer-a"}
+        ]},
+        {"name": "C", "x": 0, "y": 0, "polygon": [
+          {"x": 34, "y": 6.5}, {"x": 34, "y": -7},
+          {"x": 50, "y": -9}, {"x": 50, "y": 4}
+        ], "properties": [
+          {"name": "layer0", "value": "layer-a"},
+          {"name": "layer1", "value": "layer-b"}
+        ]},
+        {"name": "D", "x": 0, "y": 0, "polygon": [
+          {"x": 50, "y": 4}, {"x": 50, "y": -9},
+          {"x": 68, "y": -8}, {"x": 68, "y": 6}
+        ], "properties": [
+          {"name": "layer0", "value": "layer-b"},
+          {"name": "layer1", "value": "layer-a"}
+        ]}
       ]
     },
     {
       "type": "objectgroup",
       "name": "linedefs",
       "objects": [
-        {
-          "name": "a-south",
-          "x": 0,
-          "y": -8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 0,
-              "y": 16
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "A"
-            }
-          ]
-        },
-        {
-          "name": "a-east",
-          "x": 16,
-          "y": -8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": -16,
-              "y": 0
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "A"
-            }
-          ]
-        },
-        {
-          "name": "door-a-b",
-          "x": 16,
-          "y": 8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 0,
-              "y": -16
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "A"
-            },
-            {
-              "name": "back_sector",
-              "value": "B"
-            }
-          ]
-        },
-        {
-          "name": "a-west",
-          "x": 0,
-          "y": 8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 16,
-              "y": 0
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "A"
-            }
-          ]
-        },
-        {
-          "name": "b-east",
-          "x": 32,
-          "y": -8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": -16,
-              "y": 0
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "B"
-            }
-          ]
-        },
-        {
-          "name": "b-north",
-          "x": 32,
-          "y": 8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 0,
-              "y": -16
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "B"
-            }
-          ]
-        },
-        {
-          "name": "b-west",
-          "x": 16,
-          "y": 8,
-          "polyline": [
-            {
-              "x": 0,
-              "y": 0
-            },
-            {
-              "x": 16,
-              "y": 0
-            }
-          ],
-          "properties": [
-            {
-              "name": "front_sector",
-              "value": "B"
-            }
-          ]
-        }
+        {"name": "a-rear", "x": 0, "y": 0, "polyline": [{"x": 0, "y": -8}, {"x": 0, "y": 8}], "properties": [{"name": "front_sector", "value": "A"}]},
+        {"name": "a-ceiling", "x": 0, "y": 0, "polyline": [{"x": 16, "y": -8}, {"x": 0, "y": -8}], "properties": [{"name": "front_sector", "value": "A"}]},
+        {"name": "a-floor", "x": 0, "y": 0, "polyline": [{"x": 0, "y": 8}, {"x": 16, "y": 8}], "properties": [{"name": "front_sector", "value": "A"}]},
+        {"name": "door-a-b", "x": 0, "y": 0, "polyline": [{"x": 16, "y": 8}, {"x": 16, "y": -8}], "properties": [{"name": "front_sector", "value": "A"}, {"name": "back_sector", "value": "B"}]},
+        {"name": "b-ceiling-slope", "x": 0, "y": 0, "polyline": [{"x": 34, "y": -7}, {"x": 16, "y": -8}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-0", "x": 0, "y": 0, "polyline": [{"x": 16, "y": 8}, {"x": 21, "y": 8}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-1", "x": 0, "y": 0, "polyline": [{"x": 21, "y": 8}, {"x": 21, "y": 7.5}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-2", "x": 0, "y": 0, "polyline": [{"x": 21, "y": 7.5}, {"x": 26, "y": 7.5}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-3", "x": 0, "y": 0, "polyline": [{"x": 26, "y": 7.5}, {"x": 26, "y": 7}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-4", "x": 0, "y": 0, "polyline": [{"x": 26, "y": 7}, {"x": 31, "y": 7}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-5", "x": 0, "y": 0, "polyline": [{"x": 31, "y": 7}, {"x": 31, "y": 6.5}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "b-step-6", "x": 0, "y": 0, "polyline": [{"x": 31, "y": 6.5}, {"x": 34, "y": 6.5}], "properties": [{"name": "front_sector", "value": "B"}]},
+        {"name": "door-b-c", "x": 0, "y": 0, "polyline": [{"x": 34, "y": 6.5}, {"x": 34, "y": -7}], "properties": [{"name": "front_sector", "value": "B"}, {"name": "back_sector", "value": "C"}]},
+        {"name": "c-ceiling-slope", "x": 0, "y": 0, "polyline": [{"x": 50, "y": -9}, {"x": 34, "y": -7}], "properties": [{"name": "front_sector", "value": "C"}]},
+        {"name": "c-floor-slope", "x": 0, "y": 0, "polyline": [{"x": 34, "y": 6.5}, {"x": 50, "y": 4}], "properties": [{"name": "front_sector", "value": "C"}]},
+        {"name": "door-c-d", "x": 0, "y": 0, "polyline": [{"x": 50, "y": 4}, {"x": 50, "y": -9}], "properties": [{"name": "front_sector", "value": "C"}, {"name": "back_sector", "value": "D"}]},
+        {"name": "d-ceiling-slope", "x": 0, "y": 0, "polyline": [{"x": 68, "y": -8}, {"x": 50, "y": -9}], "properties": [{"name": "front_sector", "value": "D"}]},
+        {"name": "d-floor-slope", "x": 0, "y": 0, "polyline": [{"x": 50, "y": 4}, {"x": 68, "y": 6}], "properties": [{"name": "front_sector", "value": "D"}]},
+        {"name": "d-end", "x": 0, "y": 0, "polyline": [{"x": 68, "y": 6}, {"x": 68, "y": -8}], "properties": [{"name": "front_sector", "value": "D"}]}
       ]
     },
     {
       "type": "objectgroup",
       "name": "sidedefs",
       "objects": [
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "a-south"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "wall"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "a-south"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-b"
-            },
-            {
-              "name": "material",
-              "value": "wall"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "a-east"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "a-east"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-b"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "door-a-b"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "doorway"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 8
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "door-a-b"
-            },
-            {
-              "name": "side",
-              "value": "back"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "doorway"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 8
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "a-west"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "a-west"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-b"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "b-east"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "b-east"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-b"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "b-north"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "wall"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "b-north"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-b"
-            },
-            {
-              "name": "material",
-              "value": "wall"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "b-west"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-a"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        },
-        {
-          "properties": [
-            {
-              "name": "linedef",
-              "value": "b-west"
-            },
-            {
-              "name": "side",
-              "value": "front"
-            },
-            {
-              "name": "layer",
-              "value": "layer-b"
-            },
-            {
-              "name": "material",
-              "value": "floor"
-            },
-            {
-              "name": "texture_v0",
-              "value": 0
-            },
-            {
-              "name": "texture_v1",
-              "value": 64
-            }
-          ]
-        }
+        {"properties": [{"name": "linedef", "value": "a-rear"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "wall"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "a-ceiling"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "a-floor"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-a-b"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-a-b"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "b-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "b-step-0"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 20}]},
+        {"properties": [{"name": "linedef", "value": "b-step-1"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "wall"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 4}]},
+        {"properties": [{"name": "linedef", "value": "b-step-2"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 20}]},
+        {"properties": [{"name": "linedef", "value": "b-step-3"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "wall"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 4}]},
+        {"properties": [{"name": "linedef", "value": "b-step-4"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 20}]},
+        {"properties": [{"name": "linedef", "value": "b-step-5"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "wall"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 4}]},
+        {"properties": [{"name": "linedef", "value": "b-step-6"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 12}]},
+        {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "c-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "c-floor-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "d-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "d-floor-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "d-end"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "wall"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]}
       ]
     },
     {
       "type": "objectgroup",
       "name": "spawns",
       "objects": [
-        {
-          "name": "start",
-          "x": 4,
-          "y": 0,
-          "point": true,
-          "properties": [
-            {
-              "name": "x",
-              "value": 0
-            },
-            {
-              "name": "pitch_deg",
-              "value": 0
-            },
-            {
-              "name": "fov_deg",
-              "value": 60
-            }
-          ]
-        }
+        {"name": "start", "x": 4, "y": 0, "properties": [
+          {"name": "x", "value": 0}, {"name": "pitch_deg", "value": 0}, {"name": "fov_deg", "value": 60}
+        ]}
       ]
     },
     {
       "type": "objectgroup",
       "name": "camera-probes",
       "objects": [
-        {
-          "name": "probe-a",
-          "x": 12,
-          "y": 0,
-          "point": true,
-          "properties": [
-            {
-              "name": "x",
-              "value": 0
-            },
-            {
-              "name": "expect_sector",
-              "value": "A"
-            },
-            {
-              "name": "connection_linedef",
-              "value": "door-a-b"
-            },
-            {
-              "name": "connection_side",
-              "value": "front"
-            }
-          ]
-        },
-        {
-          "name": "probe-b",
-          "x": 20,
-          "y": 0,
-          "point": true,
-          "properties": [
-            {
-              "name": "x",
-              "value": 0
-            },
-            {
-              "name": "expect_sector",
-              "value": "B"
-            },
-            {
-              "name": "connection_linedef",
-              "value": "door-a-b"
-            },
-            {
-              "name": "connection_side",
-              "value": "back"
-            }
-          ]
-        }
+        {"name": "ab-front", "x": 14, "y": 0, "properties": [{"name": "x", "value": 0}, {"name": "expect_sector", "value": "A"}, {"name": "connection_linedef", "value": "door-a-b"}, {"name": "connection_side", "value": "front"}]},
+        {"name": "ab-back", "x": 18, "y": 0, "properties": [{"name": "x", "value": 0}, {"name": "expect_sector", "value": "B"}, {"name": "connection_linedef", "value": "door-a-b"}, {"name": "connection_side", "value": "back"}]},
+        {"name": "bc-front", "x": 32, "y": 0, "properties": [{"name": "x", "value": 0}, {"name": "expect_sector", "value": "B"}, {"name": "connection_linedef", "value": "door-b-c"}, {"name": "connection_side", "value": "front"}]},
+        {"name": "bc-back", "x": 36, "y": 0, "properties": [{"name": "x", "value": 0}, {"name": "expect_sector", "value": "C"}, {"name": "connection_linedef", "value": "door-b-c"}, {"name": "connection_side", "value": "back"}]},
+        {"name": "cd-front", "x": 48, "y": 0, "properties": [{"name": "x", "value": 0}, {"name": "expect_sector", "value": "C"}, {"name": "connection_linedef", "value": "door-c-d"}, {"name": "connection_side", "value": "front"}]},
+        {"name": "cd-back", "x": 52, "y": 0, "properties": [{"name": "x", "value": 0}, {"name": "expect_sector", "value": "D"}, {"name": "connection_linedef", "value": "door-c-d"}, {"name": "connection_side", "value": "back"}]}
       ]
     }
   ]

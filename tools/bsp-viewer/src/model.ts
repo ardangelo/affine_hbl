@@ -11,4 +11,17 @@ export function q8(raw:number):number{return raw/256}
 export function worldToThree(vertex:Vertex,x=0):[number,number,number]{return[x,q8(vertex.y),q8(vertex.z)]}
 export function initialCamera(map:CanonicalMap):Camera{const spawn=map.spawns[0];if(!spawn)throw new Error("canonical map has no spawn");return{x:q8(spawn.x),y:q8(spawn.y),z:q8(spawn.z),pitch:spawn.pitch*360/65536,fov:spawn.fov*360/65536}}
 export function resolveProvenance(map:CanonicalMap,kind:string,index:number):Record<string,string|number>{if(kind==="linedef"){const line=map.linedefs[index];if(!line)throw new Error("invalid linedef selection");return{Kind:"Linedef",Canonical:index,Source:line.id,Front:line.front_sector,Back:line.back_sector===65535?"exterior":line.back_sector}}if(kind==="sector"){const sector=map.sectors[index];if(!sector)throw new Error("invalid sector selection");return{Kind:"Sector",Canonical:index,Source:sector.id,"Stack entries":sector.stack_count}}if(kind==="layer"){const layer=map.layers[index];if(!layer)throw new Error("invalid layer selection");return{Kind:"Layer",Canonical:index,Source:layer.id,"X offset":q8(layer.x_offset),"X width":q8(layer.x_width)}}return{Kind:kind,Canonical:index}}
-export function traceRow(map:CanonicalMap,state:ViewerState):Record<string,string|number>{const sector=map.sectors[state.camera.z<16?0:Math.min(1,map.sectors.length-1)];return{row:state.scanline,sector:sector?.id??"exterior",stack:sector?map.layer_stacks.slice(sector.stack_offset,sector.stack_offset+sector.stack_count).map(i=>map.layers[i]?.id).join(" → "):"empty",pitch:state.camera.pitch,fov:state.camera.fov}}
+function contains(sector:Sector,map:CanonicalMap,y:number,z:number):boolean{
+ const ids=map.sector_polygon_vertices.slice(sector.polygon_offset,sector.polygon_offset+sector.polygon_count);let inside=false;
+ for(let i=0,j=ids.length-1;i<ids.length;j=i++){
+  const a=map.vertices[ids[i]!]!,b=map.vertices[ids[j]!]!,ay=q8(a.y),az=q8(a.z),by=q8(b.y),bz=q8(b.z);
+  const cross=(z-az)*(by-ay)-(y-ay)*(bz-az);
+  if(Math.abs(cross)<1e-9&&y>=Math.min(ay,by)&&y<=Math.max(ay,by)&&z>=Math.min(az,bz)&&z<=Math.max(az,bz))return true;
+  if((az>z)!==(bz>z)&&y<ay+(by-ay)*(z-az)/(bz-az))inside=!inside;
+ }
+ return inside;
+}
+export function traceRow(map:CanonicalMap,state:ViewerState):Record<string,string|number>{
+ const sector=map.sectors.find(candidate=>contains(candidate,map,state.camera.y,state.camera.z));
+ return{row:state.scanline,sector:sector?.id??"exterior",stack:sector?map.layer_stacks.slice(sector.stack_offset,sector.stack_offset+sector.stack_count).map(i=>map.layers[i]?.id).join(" → "):"empty",pitch:state.camera.pitch,fov:state.camera.fov};
+}

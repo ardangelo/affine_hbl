@@ -28,7 +28,7 @@ void World::Render(RenderFrame& frame) {
                 renderLeft(frame, row, 1) >= renderLeft(frame, row, 0) &&
                 renderRight(frame, row, 1) <= renderRight(frame, row, 0);
             if (contained) {
-                window.winIn = 0x0408;
+                window.winIn = 0x040c;
                 increment(diagnostics.primaryHits);
                 increment(diagnostics.secondaryHits);
             } else {

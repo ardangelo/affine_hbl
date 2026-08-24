@@ -215,14 +215,39 @@ struct ProjectedSegment {
     int64_t muNumerator;
     int64_t muStep;
     bsp::SegId seg;
-    bsp::SidedefId sidedef;
-    uint8_t layerMask;
     uint8_t firstRow;
     uint8_t lastRow;
 };
+struct PortalRow {
+    bsp::SectorId sector;
+    bsp::LinedefId enteredThrough;
+    uint8_t depth;
+    uint8_t clipLeft;
+    uint8_t clipRight;
+};
+struct PortalCandidate {
+    int32_t lambda;
+    int32_t localV;
+    bsp::SegId seg;
+    bsp::SidedefId sidedef;
+    bsp::SectorId destination;
+    uint8_t left;
+    uint8_t right;
+    bool valid;
+};
+constexpr bsp::SidedefId surfaceFor(const bsp::MapData& map,
+                                    const bsp::Linedef& line,
+                                    uint8_t side, bsp::LayerId layer) {
+    for (uint8_t index = 0; index < line.sidedefCount; ++index) {
+        const bsp::SidedefId id = uint16_t(line.sidedefOffset + index);
+        const auto& surface = map.renderSurfaces[id];
+        if (surface.side == side && surface.layer == layer) return id;
+    }
+    return bsp::InvalidId;
+}
 bool projectSegment(const bsp::MapData& map, const Camera& camera,
-                    const bsp::Sector& sector, const ViewProjection& view,
-                    bsp::SegId segId, ProjectedSegment& output) {
+                    const ViewProjection& view, bsp::SegId segId,
+                    ProjectedSegment& output) {
     if (segId >= map.segs.count) return false;
     const auto& seg = map.segs[segId];
     if (seg.v0 >= map.vertices.count || seg.v1 >= map.vertices.count ||
@@ -239,29 +264,6 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     output.muNumerator = cross(cy, cz, view.rayY, view.rayZ);
     output.muStep = cross(cy, cz, view.rayStepY, view.rayStepZ);
     output.seg = segId;
-    output.sidedef = bsp::InvalidId;
-    output.layerMask = 0;
-
-    const auto& line = map.linedefs[seg.linedef];
-    const auto& lv0 = map.vertices[line.v0];
-    const auto& lv1 = map.vertices[line.v1];
-    const int64_t cameraCross = cross(lv1.y - lv0.y, lv1.z - lv0.z,
-                                      camera.y.raw() - lv0.y, camera.z.raw() - lv0.z);
-    const uint8_t cameraSide = cameraCross <= 0 ? 0 : 1;
-    for (uint8_t sideIndex = 0; sideIndex < line.sidedefCount; ++sideIndex) {
-        const bsp::SidedefId sidedefId = uint16_t(line.sidedefOffset + sideIndex);
-        const auto& surface = map.renderSurfaces[sidedefId];
-        if (surface.side != cameraSide) continue;
-        for (uint8_t layerIndex = 0; layerIndex < sector.stackCount && layerIndex < 2;
-             ++layerIndex) {
-            if (surface.layer == map.layerStacks[sector.stackOffset + layerIndex]) {
-                output.sidedef = sidedefId;
-                output.layerMask |= uint8_t(1u << layerIndex);
-                break;
-            }
-        }
-    }
-    if (output.layerMask == 0) return false;
 
     uint8_t first = 0, last = 159;
     const int64_t numerator = output.lambdaNumerator;
@@ -290,9 +292,10 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     output.lastRow = last;
     return true;
 }
-void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
-                      const Camera& camera, RenderFrame& frame,
-                      uint16_t& rejectedHits) {
+void selectSegment(const bsp::MapData& map, const ProjectedSegment& segment,
+                   const Camera& camera, const bsp::Sector& rootSector,
+                   uint8_t renderDepth, const PortalRow (&rows)[160],
+                   PortalCandidate (&candidates)[160]) {
     int64_t denominator = segment.denominator +
         segment.denominatorStep * segment.firstRow;
     int64_t muNumerator = segment.muNumerator +
@@ -302,9 +305,11 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
     const int64_t orientedDenominatorStep =
         segment.lambdaNumerator > 0 ? segment.denominatorStep : -segment.denominatorStep;
     const uint64_t edgeDivisor = magnitude(segment.lambdaNumerator) * 262144u;
-    const auto& surface = map.renderSurfaces[segment.sidedef];
-    const int32_t leftDelta = surface.xLeftQ8 - camera.x.raw();
-    const int32_t rightDelta = surface.xRightQ8 - camera.x.raw();
+    const bsp::LayerId layerId =
+        map.layerStacks[uint16_t(rootSector.stackOffset + renderDepth)];
+    const auto& layer = map.layers[layerId];
+    const int32_t leftDelta = layer.xOffset - camera.x.raw();
+    const int32_t rightDelta = layer.xOffset + layer.xWidth - camera.x.raw();
     const bool symmetricEdges = int64_t(leftDelta) + rightDelta == 0;
     RationalStepper leftEdge{
         multiply32x64(leftDelta, orientedDenominator),
@@ -331,6 +336,8 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         normalizedRatioQ16(firstEndMuNumerator, firstEndDenominator),
         firstSpan
     };
+    const auto& seg = map.segs[segment.seg];
+    const auto& line = map.linedefs[seg.linedef];
     for (int row = segment.firstRow; row <= segment.lastRow; ++row) {
         const uint16_t rowOffset = uint16_t(row - segment.firstRow);
         if (rowOffset != 0 && (rowOffset & (AnchorRows - 1)) == 0) {
@@ -351,39 +358,93 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                 anchorSpan
             };
         }
+        const auto& state = rows[row];
         const int32_t lambda = lambdaStepper.current();
-        if (lambda >= 256) {
-            const uint8_t uncoveredMask =
-                segment.layerMask & uint8_t(~frame.flags[row]);
-            if (uncoveredMask != 0) {
-                const uint8_t left = windowCoordinate(leftEdge.floor());
-                const uint8_t right = windowCoordinate(
-                    symmetricEdges ? -leftEdge.floor() : rightEdge.ceil());
-                if (left < right) {
-                    const int32_t localV = fixed::clampI64(
-                        surface.textureV0Q8 +
-                        fixed::roundShiftAway(
-                            int64_t(surface.textureVDeltaQ8) * muStepper.current(), 16));
-                    AffineLayerLine output{};
-                    if (buildLayerLine(surface, camera, lambda, localV, left, right,
-                                       output)) {
-                        if (uncoveredMask & 1u)
-                            setRenderLayer(frame, uint16_t(row), 0, output);
-                        if (uncoveredMask & 2u)
-                            setRenderLayer(frame, uint16_t(row), 1, output);
-                        frame.flags[row] |= uncoveredMask;
-                    } else {
-                        increment(rejectedHits);
-                    }
-                }
+        if (lambda >= 256 && state.sector != bsp::InvalidId &&
+            state.depth == renderDepth && seg.linedef != state.enteredThrough) {
+            uint8_t side = 0;
+            bsp::SectorId destination = bsp::InvalidId;
+            if (line.frontSector == state.sector) {
+                destination = line.backSector;
+            } else if (line.backSector == state.sector) {
+                side = 1;
+                destination = line.frontSector;
+            } else {
+                goto advance;
             }
+            auto& candidate = candidates[row];
+            const bool nearer = !candidate.valid || lambda < candidate.lambda ||
+                (lambda == candidate.lambda &&
+                 seg.authoredOrder < map.segs[candidate.seg].authoredOrder);
+            if (!nearer) goto advance;
+
+            uint8_t left = windowCoordinate(leftEdge.floor());
+            uint8_t right = windowCoordinate(
+                symmetricEdges ? -leftEdge.floor() : rightEdge.ceil());
+            if (left < state.clipLeft) left = state.clipLeft;
+            if (right > state.clipRight) right = state.clipRight;
+            if (left >= right) goto advance;
+
+            const bsp::SidedefId sidedef = surfaceFor(map, line, side, layerId);
+            int32_t localV = 0;
+            if (sidedef != bsp::InvalidId) {
+                const auto& surface = map.renderSurfaces[sidedef];
+                int32_t mu = muStepper.current();
+                if (mu < 0) mu = 0;
+                if (mu > 65535) mu = 65535;
+                localV = fixed::clampI64(
+                    surface.textureV0Q8 +
+                    fixed::roundShiftAway(
+                        int64_t(surface.textureVDeltaQ8) * mu, 16));
+            }
+            candidate = {
+                lambda, localV, segment.seg, sidedef, destination,
+                left, right, true
+            };
         }
+advance:
         leftEdge.advance();
         if (!symmetricEdges) rightEdge.advance();
         denominator += segment.denominatorStep;
         muNumerator += segment.muStep;
         lambdaStepper.advance();
         muStepper.advance();
+    }
+}
+
+void publishDepth(const bsp::MapData& map, const Camera& camera,
+                  const bsp::Sector& rootSector, uint8_t renderDepth,
+                  PortalRow (&rows)[160],
+                  const PortalCandidate (&candidates)[160],
+                  RenderFrame& frame, uint16_t& rejectedHits) {
+    for (uint16_t row = 0; row < 160; ++row) {
+        auto& state = rows[row];
+        const auto& candidate = candidates[row];
+        if (!candidate.valid || state.sector == bsp::InvalidId ||
+            state.depth != renderDepth)
+            continue;
+        if (candidate.sidedef != bsp::InvalidId) {
+            AffineLayerLine output{};
+            if (buildLayerLine(map.renderSurfaces[candidate.sidedef], camera,
+                               candidate.lambda, candidate.localV,
+                               candidate.left, candidate.right, output)) {
+                setRenderLayer(frame, row, renderDepth, output);
+                frame.flags[row] |= uint8_t(1u << renderDepth);
+            } else {
+                increment(rejectedHits);
+            }
+        }
+        if (candidate.destination != bsp::InvalidId &&
+            candidate.destination != state.sector && renderDepth == 0 &&
+            rootSector.stackCount > 1) {
+            state.sector = candidate.destination;
+            state.enteredThrough = map.segs[candidate.seg].linedef;
+            state.depth = 1;
+            state.clipLeft = candidate.left;
+            state.clipRight = candidate.right;
+        } else {
+            state.sector = bsp::InvalidId;
+        }
     }
 }
 }
@@ -415,13 +476,20 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
 
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame) {
-    for (uint16_t row = 0; row < 161; ++row) frame.flags[row] = 0;
+    for (uint16_t row = 0; row < 161; ++row) {
+        frame.flags[row] = 0;
+        frame.window[row].win0H = 0;
+        frame.window[row].win1H = 0;
+    }
     frame.affine[160] = {};
     frame.window[160] = {};
     uint16_t rejectedHits = 0;
     if (sectorId >= map.sectors.count) return rejectedHits;
     const auto& sector = map.sectors[sectorId];
     if (sector.stackCount == 0) return rejectedHits;
+    PortalRow rows[160]{};
+    for (uint16_t row = 0; row < 160; ++row)
+        rows[row] = {sectorId, bsp::InvalidId, 0, 0, 240};
 
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
@@ -440,40 +508,47 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         uint8_t stage;
         uint8_t cameraFront;
     };
-    TraversalEntry stack[32]{};
-    uint8_t depth = 0;
-    if (map.root != bsp::InvalidId) stack[depth++] = {map.root, 0, 0};
-    while (depth != 0) {
-        auto& entry = stack[depth - 1];
-        const auto& node = map.nodes[entry.node];
-        if (entry.stage == 0) {
-            const int64_t cameraSide = cross(
-                node.dy, node.dz, camera.y.raw() - node.y, camera.z.raw() - node.z);
-            entry.cameraFront = cameraSide <= 0;
-            entry.stage = 1;
-            const bsp::NodeId near = entry.cameraFront ? node.front : node.back;
-            if (near != bsp::InvalidId) {
+    const uint8_t renderDepths = sector.stackCount < 2 ? sector.stackCount : 2;
+    for (uint8_t renderDepth = 0; renderDepth < renderDepths; ++renderDepth) {
+        PortalCandidate candidates[160]{};
+        TraversalEntry stack[32]{};
+        uint8_t depth = 0;
+        if (map.root != bsp::InvalidId) stack[depth++] = {map.root, 0, 0};
+        while (depth != 0) {
+            auto& entry = stack[depth - 1];
+            const auto& node = map.nodes[entry.node];
+            if (entry.stage == 0) {
+                const int64_t cameraSide = cross(
+                    node.dy, node.dz, camera.y.raw() - node.y, camera.z.raw() - node.z);
+                entry.cameraFront = cameraSide <= 0;
+                entry.stage = 1;
+                const bsp::NodeId near = entry.cameraFront ? node.front : node.back;
+                if (near != bsp::InvalidId) {
+                    if (depth >= 32) return rejectedHits;
+                    stack[depth++] = {near, 0, 0};
+                }
+                continue;
+            }
+            if (entry.stage == 1) {
+                entry.stage = 2;
+                for (uint8_t offset = 0; offset < node.segCount; ++offset) {
+                    const bsp::SegId seg = uint16_t(node.segOffset + offset);
+                    ProjectedSegment projected{};
+                    if (projectSegment(map, camera, view, seg, projected))
+                        selectSegment(map, projected, camera, sector, renderDepth,
+                                      rows, candidates);
+                }
+                continue;
+            }
+            const bsp::NodeId far = entry.cameraFront ? node.back : node.front;
+            --depth;
+            if (far != bsp::InvalidId) {
                 if (depth >= 32) return rejectedHits;
-                stack[depth++] = {near, 0, 0};
+                stack[depth++] = {far, 0, 0};
             }
-            continue;
         }
-        if (entry.stage == 1) {
-            entry.stage = 2;
-            for (uint8_t offset = 0; offset < node.segCount; ++offset) {
-                const bsp::SegId seg = uint16_t(node.segOffset + offset);
-                ProjectedSegment projected{};
-                if (projectSegment(map, camera, sector, view, seg, projected))
-                    rasterizeSegment(map, projected, camera, frame, rejectedHits);
-            }
-            continue;
-        }
-        const bsp::NodeId far = entry.cameraFront ? node.back : node.front;
-        --depth;
-        if (far != bsp::InvalidId) {
-            if (depth >= 32) return rejectedHits;
-            stack[depth++] = {far, 0, 0};
-        }
+        publishDepth(map, camera, sector, renderDepth, rows, candidates, frame,
+                     rejectedHits);
     }
     return rejectedHits;
 }

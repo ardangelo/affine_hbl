@@ -56,6 +56,7 @@ bool visibleAtRow(int64_t lambdaNumerator, int64_t denominator, int64_t muNumera
 struct ReferenceHit {
     int32_t lambda;
     int32_t localV;
+    int32_t mu;
     int32_t depthLambda;
     int64_t lambdaNumerator;
     int64_t denominator;
@@ -90,6 +91,9 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
     std::memset(rows, 0, sizeof(rows));
     assert(sectorId < map.sectors.count);
     const auto& sector = map.sectors[sectorId];
+    assert(map.segs.count <= 64);
+    ReferenceHit candidates[160][64]{};
+    uint8_t candidateCounts[160]{};
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardY) * dQ8, 8));
@@ -114,23 +118,6 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
         const int64_t muNumerator0 = cross(cy, cz, rayY, rayZ);
         const int64_t muStep = cross(cy, cz, rayStepY, rayStepZ);
 
-        bsp::SidedefId surface[2]{bsp::InvalidId, bsp::InvalidId};
-        const auto& line = map.linedefs[seg.linedef];
-        const auto& lv0 = map.vertices[line.v0];
-        const auto& lv1 = map.vertices[line.v1];
-        const int64_t cameraCross = cross(
-            lv1.y - lv0.y, lv1.z - lv0.z,
-            camera.y.raw() - lv0.y, camera.z.raw() - lv0.z);
-        const uint8_t cameraSide = cameraCross <= 0 ? 0 : 1;
-        for (uint8_t sideIndex = 0; sideIndex < line.sidedefCount; ++sideIndex) {
-            const bsp::SidedefId sideId = uint16_t(line.sidedefOffset + sideIndex);
-            const auto& side = map.sidedefs[sideId];
-            if (side.side != cameraSide) continue;
-            for (uint8_t layer = 0; layer < sector.stackCount && layer < 2; ++layer)
-                if (side.layer == map.layerStacks[sector.stackOffset + layer])
-                    surface[layer] = sideId;
-        }
-
         uint8_t firstVisible = 160;
         uint8_t lastVisible = 0;
         for (int row = 0; row < 160; ++row) {
@@ -154,8 +141,6 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             const int64_t endDenominator = anchorDenominator + denominatorStep * span;
             const int64_t anchorMuNumerator = muNumerator0 + muStep * anchor;
             const int64_t endMuNumerator = anchorMuNumerator + muStep * span;
-            const int32_t exactLambda =
-                referenceRatioQ16(lambdaNumerator * 1024, denominator);
             const int32_t lambda = interpolateRatio(
                 referenceRatioQ16(lambdaNumerator * 1024, anchorDenominator),
                 referenceRatioQ16(lambdaNumerator * 1024, endDenominator),
@@ -165,22 +150,63 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                 referenceRatioQ16(anchorMuNumerator, anchorDenominator),
                 referenceRatioQ16(endMuNumerator, endDenominator),
                 uint16_t(span), uint16_t(offset));
-            for (uint8_t layer = 0; layer < 2; ++layer) {
-                const bsp::SidedefId sideId = surface[layer];
-                if (sideId == bsp::InvalidId) continue;
-                const auto& side = map.sidedefs[sideId];
-                const int64_t delta = int64_t(side.textureV1) - side.textureV0;
-                const int32_t localV = fixed::clampI64(
-                    side.textureV0 + fixed::roundShiftAway(delta * mu, 16));
-                const auto& material = map.materials[side.material];
-                if (localV < 0 ||
-                    localV >= (int32_t(material.v1 - material.v0) << 8))
-                    continue;
-                const ReferenceHit candidate{
-                    lambda, localV, exactLambda, lambdaNumerator, denominator,
-                    seg.linedef, segId, sideId, firstVisible, true
-                };
-                if (better(candidate, rows[row][layer])) rows[row][layer] = candidate;
+            assert(candidateCounts[row] < 64);
+            candidates[row][candidateCounts[row]++] = {
+                lambda, 0, mu,
+                referenceRatioQ16(lambdaNumerator * 1024, denominator),
+                lambdaNumerator, denominator, seg.linedef, segId,
+                bsp::InvalidId, firstVisible, true
+            };
+        }
+    }
+
+    for (int row = 0; row < 160; ++row) {
+        for (uint8_t i = 1; i < candidateCounts[row]; ++i) {
+            const ReferenceHit candidate = candidates[row][i];
+            uint8_t position = i;
+            while (position != 0 && better(candidate, candidates[row][position - 1])) {
+                candidates[row][position] = candidates[row][position - 1];
+                --position;
+            }
+            candidates[row][position] = candidate;
+        }
+        bsp::SectorId active = sectorId;
+        uint8_t depth = 0;
+        for (uint8_t i = 0; i < candidateCounts[row]; ++i) {
+            ReferenceHit candidate = candidates[row][i];
+            const auto& line = map.linedefs[candidate.linedef];
+            uint8_t side = 0;
+            bsp::SectorId destination = bsp::InvalidId;
+            if (line.frontSector == active) {
+                destination = line.backSector;
+            } else if (line.backSector == active) {
+                side = 1;
+                destination = line.frontSector;
+            } else {
+                continue;
+            }
+            const bsp::LayerId layer =
+                map.layerStacks[uint16_t(sector.stackOffset + depth)];
+            for (uint8_t sideIndex = 0; sideIndex < line.sidedefCount; ++sideIndex) {
+                const bsp::SidedefId sideId = uint16_t(line.sidedefOffset + sideIndex);
+                const auto& surface = map.renderSurfaces[sideId];
+                if (surface.side != side || surface.layer != layer) continue;
+                int32_t mu = candidate.mu;
+                if (mu < 0) mu = 0;
+                if (mu > 65535) mu = 65535;
+                candidate.localV = fixed::clampI64(
+                    surface.textureV0Q8 +
+                    fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
+                candidate.sidedef = sideId;
+                rows[row][depth] = candidate;
+                break;
+            }
+            if (destination != bsp::InvalidId && destination != active &&
+                depth == 0 && sector.stackCount > 1) {
+                active = destination;
+                depth = 1;
+            } else {
+                break;
             }
         }
     }
@@ -242,6 +268,11 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             expectedRight[layerIndex] = uint8_t(right);
             expectedValid[layerIndex] = true;
         }
+        if (expectedValid[0] && expectedValid[1]) {
+            if (expectedLeft[1] < expectedLeft[0]) expectedLeft[1] = expectedLeft[0];
+            if (expectedRight[1] > expectedRight[0]) expectedRight[1] = expectedRight[0];
+            if (expectedLeft[1] >= expectedRight[1]) expectedValid[1] = false;
+        }
 
         uint16_t expectedFlags = 0;
         if (expectedValid[0] && expectedValid[1] &&
@@ -258,13 +289,19 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             assert(outputFront.left == expectedLeft[0]);
             assert(outputFront.right == expectedRight[0]);
             assert(outputWindow.win1H == packedWindow(expectedLeft[0], expectedRight[0]));
-            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x0408 : 0x0400));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x040c : 0x0400));
+        }
+        else {
+            assert(outputWindow.win1H == 0);
         }
         if (expectedFlags & 2) {
             assert(outputBack.left == expectedLeft[1]);
             assert(outputBack.right == expectedRight[1]);
             assert(outputWindow.win0H == packedWindow(expectedLeft[1], expectedRight[1]));
-            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x0408 : 0x0008));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x040c : 0x0008));
+        }
+        else {
+            assert(outputWindow.win0H == 0);
         }
         if (expectedFlags == 3) {
             assert(outputBack.left >= outputFront.left);
