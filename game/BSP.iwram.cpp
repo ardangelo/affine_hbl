@@ -336,13 +336,15 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
             const uint16_t anchorSpan = remaining < AnchorRows ? remaining : AnchorRows;
             const int64_t endDenominator = denominator + segment.denominatorStep * anchorSpan;
             const int64_t endMuNumerator = muNumerator + segment.muStep * anchorSpan;
+            const int32_t anchorLambda = lambdaStepper.current();
+            const int32_t anchorMu = muStepper.current();
             lambdaStepper = ParameterStepper{
-                normalizedRatioQ16(segment.lambdaNumerator * 1024, denominator),
+                anchorLambda,
                 normalizedRatioQ16(segment.lambdaNumerator * 1024, endDenominator),
                 anchorSpan
             };
             muStepper = ParameterStepper{
-                normalizedRatioQ16(muNumerator, denominator),
+                anchorMu,
                 normalizedRatioQ16(endMuNumerator, endDenominator),
                 anchorSpan
             };
