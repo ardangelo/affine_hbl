@@ -47,6 +47,9 @@ class AssetTests(unittest.TestCase):
         self.assertEqual({side["layer"] for side in sides}, {0})
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
+        self.assertEqual(door["schema"], 2)
+        self.assertEqual(door["analysis"]["max_depth"], 4)
+        self.assertEqual(door["analysis"]["splits"], 0)
 
     def test_checked_in_generation_is_deterministic(self):
         compiled = compile_map(ROOT / "maps/doorway.json")

@@ -13,7 +13,6 @@ using LinedefId = uint16_t;
 using SidedefId = uint16_t;
 using SegId = uint16_t;
 using NodeId = uint16_t;
-using SubsectorId = uint16_t;
 using SectorId = uint16_t;
 using LayerId = uint16_t;
 inline constexpr uint16_t InvalidId = 0xffffu;
@@ -52,22 +51,17 @@ struct Sidedef {
 struct Seg {
     VertexId v0, v1;
     LinedefId linedef;
-    uint16_t reserved;
+    uint16_t authoredOrder;
     int32_t textureV0, textureV1;
 };
-struct ChildRef {
-    uint16_t raw{0x8000u};
-    constexpr bool isSubsector() const { return (raw & 0x8000u) != 0; }
-    constexpr uint16_t index() const { return raw & 0x7fffu; }
-    static constexpr ChildRef node(NodeId id) { return ChildRef{id}; }
-    static constexpr ChildRef subsector(SubsectorId id) { return ChildRef{uint16_t(0x8000u | id)}; }
-};
 struct BspNode {
-    int32_t y, z, dy, dz;
-    uint16_t segOffset, segCount;
-    ChildRef front, back;
+    int32_t y, z;
+    int16_t dy, dz;
+    uint16_t segOffset;
+    uint8_t segCount;
+    uint8_t reserved;
+    NodeId front, back;
 };
-struct Subsector { SectorId sector; uint16_t stackOffset; uint8_t stackCount; uint8_t reserved; };
 struct Sector {
     uint32_t stableId;
     uint16_t polygonOffset, polygonCount;
@@ -93,23 +87,53 @@ struct MapData {
     Span<Sidedef> sidedefs;
     Span<Seg> segs;
     Span<BspNode> nodes;
-    Span<Subsector> subsectors;
     Span<Sector> sectors;
     Span<VertexId> sectorPolygonVertices;
     Span<LayerId> layerStacks;
     Span<Spawn> spawns;
     Span<Probe> probes;
-    ChildRef root;
+    NodeId root;
     uint32_t assetHash;
 };
 
 constexpr bool validRange(uint16_t offset, uint16_t count, uint16_t total) {
     return uint32_t(offset) + count <= total;
 }
+constexpr int64_t partitionCross(const BspNode& node, const Vertex& point) {
+    return int64_t(node.dy) * (point.z - node.z) -
+           int64_t(node.dz) * (point.y - node.y);
+}
+constexpr uint8_t countNodeVisits(const MapData& map, NodeId node, NodeId target,
+                                  uint8_t depth) {
+    if (node == InvalidId) return 0;
+    if (node >= map.nodes.count || depth > 32) return 2;
+    const auto& current = map.nodes[node];
+    uint8_t count = node == target ? 1 : 0;
+    count = uint8_t(count + countNodeVisits(map, current.front, target, uint8_t(depth + 1)));
+    if (count > 1) return 2;
+    count = uint8_t(count + countNodeVisits(map, current.back, target, uint8_t(depth + 1)));
+    return count > 1 ? 2 : count;
+}
+constexpr bool subtreeOnSide(const MapData& map, NodeId child,
+                             const BspNode& partition, bool front, uint8_t depth) {
+    if (child == InvalidId) return true;
+    if (child >= map.nodes.count || depth > 32) return false;
+    const auto& node = map.nodes[child];
+    if (!validRange(node.segOffset, node.segCount, map.segs.count)) return false;
+    for (uint16_t i = 0; i < node.segCount; ++i) {
+        const auto& seg = map.segs[uint16_t(node.segOffset + i)];
+        if (seg.v0 >= map.vertices.count || seg.v1 >= map.vertices.count) return false;
+        const int64_t side0 = partitionCross(partition, map.vertices[seg.v0]);
+        const int64_t side1 = partitionCross(partition, map.vertices[seg.v1]);
+        if (front ? (side0 > 0 || side1 > 0) : (side0 < 0 || side1 < 0))
+            return false;
+    }
+    return subtreeOnSide(map, node.front, partition, front, uint8_t(depth + 1)) &&
+           subtreeOnSide(map, node.back, partition, front, uint8_t(depth + 1));
+}
 constexpr bool validateMap(const MapData& map) {
-    if (map.nodes.count > 32767 || map.subsectors.count > 32767) return false;
-    if (!map.root.isSubsector() && map.root.index() >= map.nodes.count) return false;
-    if (map.root.isSubsector() && map.root.index() >= map.subsectors.count) return false;
+    if ((map.nodes.count == 0) != (map.root == InvalidId)) return false;
+    if (map.root != InvalidId && map.root >= map.nodes.count) return false;
     for (uint16_t i = 0; i < map.linedefs.count; ++i) {
         const auto& line = map.linedefs[i];
         if (line.v0 >= map.vertices.count || line.v1 >= map.vertices.count) return false;
@@ -120,18 +144,55 @@ constexpr bool validateMap(const MapData& map) {
         if (side.linedef >= map.linedefs.count || side.layer >= map.layers.count ||
             side.material >= map.materials.count || side.side > 1) return false;
     }
+    for (uint16_t i = 0; i < map.segs.count; ++i) {
+        const auto& seg = map.segs[i];
+        if (seg.v0 >= map.vertices.count || seg.v1 >= map.vertices.count ||
+            seg.linedef >= map.linedefs.count || seg.authoredOrder >= map.segs.count)
+            return false;
+        uint16_t owners = 0, authoredOwners = 0;
+        for (uint16_t nodeId = 0; nodeId < map.nodes.count; ++nodeId) {
+            const auto& node = map.nodes[nodeId];
+            if (i >= node.segOffset && i < uint32_t(node.segOffset) + node.segCount)
+                ++owners;
+        }
+        for (uint16_t other = 0; other < map.segs.count; ++other)
+            if (map.segs[other].authoredOrder == seg.authoredOrder) ++authoredOwners;
+        if (owners != 1 || authoredOwners != 1) return false;
+    }
     for (uint16_t i = 0; i < map.nodes.count; ++i) {
         const auto& node = map.nodes[i];
-        if (!validRange(node.segOffset, node.segCount, map.segs.count)) return false;
-        if ((node.front.isSubsector() ? node.front.index() >= map.subsectors.count
-                                      : node.front.index() >= map.nodes.count) ||
-            (node.back.isSubsector() ? node.back.index() >= map.subsectors.count
-                                     : node.back.index() >= map.nodes.count)) return false;
+        if (node.segCount == 0 || !validRange(node.segOffset, node.segCount, map.segs.count) ||
+            (node.front != InvalidId && node.front >= map.nodes.count) ||
+            (node.back != InvalidId && node.back >= map.nodes.count) ||
+            (node.dy == 0 && node.dz == 0))
+            return false;
+        for (uint16_t offset = 0; offset < node.segCount; ++offset) {
+            const auto& seg = map.segs[uint16_t(node.segOffset + offset)];
+            if (partitionCross(node, map.vertices[seg.v0]) != 0 ||
+                partitionCross(node, map.vertices[seg.v1]) != 0)
+                return false;
+        }
+        if (countNodeVisits(map, map.root, i, 1) != 1 ||
+            !subtreeOnSide(map, node.front, node, true, 1) ||
+            !subtreeOnSide(map, node.back, node, false, 1))
+            return false;
     }
     for (uint16_t i = 0; i < map.sectors.count; ++i) {
         const auto& sector = map.sectors[i];
-        if (!validRange(sector.polygonOffset, sector.polygonCount, map.sectorPolygonVertices.count) ||
-            !validRange(sector.stackOffset, sector.stackCount, map.layerStacks.count)) return false;
+        if (sector.polygonCount < 3 ||
+            !validRange(sector.polygonOffset, sector.polygonCount, map.sectorPolygonVertices.count) ||
+            !validRange(sector.stackOffset, sector.stackCount, map.layerStacks.count) ||
+            sector.stackCount < 1 || sector.stackCount > 2)
+            return false;
+        for (uint16_t vertex = 0; vertex < sector.polygonCount; ++vertex)
+            if (map.sectorPolygonVertices[uint16_t(sector.polygonOffset + vertex)] >= map.vertices.count)
+                return false;
+        for (uint8_t layer = 0; layer < sector.stackCount; ++layer) {
+            const LayerId id = map.layerStacks[uint16_t(sector.stackOffset + layer)];
+            if (id >= map.layers.count) return false;
+            for (uint8_t previous = 0; previous < layer; ++previous)
+                if (map.layerStacks[uint16_t(sector.stackOffset + previous)] == id) return false;
+        }
     }
     return true;
 }

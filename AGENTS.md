@@ -6,7 +6,7 @@ Build and maintain the freestanding C++17 Game Boy Advance renderer and its SDL/
 
 ## Architecture
 
-- Treat the world as one BSP-authored YZ profile extruded through logical X layers. `bsp::MapData` stores shared geometry, subsectors, and ordered layer stacks; do not introduce one BSP per layer.
+- Treat the world as one BSP-authored YZ profile extruded through logical X layers. `bsp::MapData` stores shared geometry, sectors, and ordered layer stacks; do not introduce one BSP per layer.
 - Keep the frame loop in `main.cpp`: `Game::Simulate()`, `Game::Render()`, then `Game::FlipAffineBuffer()`.
 - `World::Render()` produces one 160-row `RenderFrame`. HBlank publishes row `vcount + 1`; preserve the POD sizes and offsets asserted in `game/World.hpp`.
 - BG2 is the front layer and BG3 is the optional back layer. Window masks define their visible spans. Preserve coherent per-row publication through `frames::build` and `frames::published`.

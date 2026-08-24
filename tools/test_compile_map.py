@@ -59,8 +59,14 @@ class CompilerTests(unittest.TestCase):
         first = compile_map(self.path)
         second = compile_map(self.path)
         self.assertEqual(first, second)
-        self.assertEqual(first["subsectors"][0]["sector"], 0)
-        self.assertEqual(first["subsectors"][-1]["sector"], 0xffff)
+        self.assertEqual(first["schema"], 2)
+        self.assertNotIn("subsectors", first)
+        self.assertEqual(first["root"], 0)
+        self.assertEqual(first["nodes"][0]["front"], 0xffff)
+        self.assertEqual(first["nodes"][0]["back"], 0xffff)
+        self.assertEqual(first["segs"][0]["authored_order"], 0)
+        self.assertEqual(first["analysis"]["max_depth"], 1)
+        self.assertEqual(first["analysis"]["splits"], 0)
         self.assertEqual(first["sidedefs"][0]["texture_v1"], 16 * 256)
         self.assertEqual(first["analysis"]["third_layer_hits"], 0)
 
@@ -69,6 +75,23 @@ class CompilerTests(unittest.TestCase):
         self.map["layers"][3]["objects"].append(duplicate)
         self.path.write_text(json.dumps(self.map))
         with self.assertRaisesRegex(MapError, "duplicate sidedef"):
+            compile_map(self.path)
+
+    def test_crossing_linedefs_require_authored_splits(self):
+        self.map["layers"][2]["objects"].append({
+            "name": "crossing", "x": 8, "y": -8,
+            "polyline": [{"x": 0, "y": 0}, {"x": 0, "y": 16}],
+            "properties": [prop("front_sector", "room")],
+        })
+        self.map["layers"][3]["objects"].append({
+            "properties": [
+                prop("linedef", "crossing"), prop("side", "front"),
+                prop("layer", "layer0"), prop("material", "wall"),
+                prop("texture_v0", 0), prop("texture_v1", 16),
+            ],
+        })
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "BSP geometry must be pre-split at intersections"):
             compile_map(self.path)
 
     def test_clockwise_world_sector_rejected(self):

@@ -35,49 +35,49 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33601116,
+      "address": 33601052,
       "width": 16
     },
     {
       "op": "read",
-      "id": "subsector",
-      "address": 33601118,
+      "id": "sector",
+      "address": 33601054,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33601120,
+      "address": 33601056,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33601122,
+      "address": 33601058,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33601124,
+      "address": 33601060,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33601126,
+      "address": 33601062,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33601128,
+      "address": 33601064,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33601130,
+      "address": 33601066,
       "width": 16
     },
     {
@@ -92,7 +92,7 @@
       "max": 65535
     },
     {
-      "observation": "subsector",
+      "observation": "sector",
       "equals": 1
     },
     {

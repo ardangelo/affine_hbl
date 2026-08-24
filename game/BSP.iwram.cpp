@@ -111,7 +111,7 @@ bool visibleAtRow(int64_t lambdaNumerator, int64_t denominator, int64_t muNumera
         : muNumerator <= 0 && muNumerator >= denominator;
 }
 bool projectSegment(const bsp::MapData& map, const Camera& camera,
-                    const bsp::Subsector& subsector, const ViewProjection& view,
+                    const bsp::Sector& sector, const ViewProjection& view,
                     bsp::SegId segId, ProjectedSegment& output) {
     if (segId >= map.segs.count) return false;
     const auto& seg = map.segs[segId];
@@ -141,8 +141,8 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
         const bsp::SidedefId sidedefId = uint16_t(line.sidedefOffset + sideIndex);
         const auto& side = map.sidedefs[sidedefId];
         if (side.side != cameraSide) continue;
-        for (uint8_t layerIndex = 0; layerIndex < subsector.stackCount && layerIndex < 2; ++layerIndex) {
-            if (side.layer == map.layerStacks[subsector.stackOffset + layerIndex])
+        for (uint8_t layerIndex = 0; layerIndex < sector.stackCount && layerIndex < 2; ++layerIndex) {
+            if (side.layer == map.layerStacks[sector.stackOffset + layerIndex])
                 output.sidedefs[layerIndex] = sidedefId;
         }
     }
@@ -234,7 +234,7 @@ void rasterizeSegment(const bsp::MapData& map, const ProjectedSegment& segment,
 }
 }
 
-bsp::SubsectorId locateSubsector(const bsp::MapData& map, MapCoord y, MapCoord z) {
+bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {
         const auto& sector = map.sectors[sectorId];
         bool inside = false;
@@ -256,15 +256,15 @@ bsp::SubsectorId locateSubsector(const bsp::MapData& map, MapCoord y, MapCoord z
         }
         if (inside) return sectorId;
     }
-    return map.subsectors.count ? uint16_t(map.subsectors.count - 1) : bsp::InvalidId;
+    return bsp::InvalidId;
 }
 
 void rasterizeView(const bsp::MapData& map, const Camera& camera,
-                   bsp::SubsectorId subsectorId, RasterRow (&rows)[160]) {
+                   bsp::SectorId sectorId, RasterRow (&rows)[160]) {
     for (auto& row : rows) row = {};
-    if (subsectorId >= map.subsectors.count) return;
-    const auto& subsector = map.subsectors[subsectorId];
-    if (subsector.stackCount == 0) return;
+    if (sectorId >= map.sectors.count) return;
+    const auto& sector = map.sectors[sectorId];
+    if (sector.stackCount == 0) return;
 
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
@@ -280,7 +280,7 @@ void rasterizeView(const bsp::MapData& map, const Camera& camera,
 
     for (bsp::SegId seg = 0; seg < map.segs.count; ++seg) {
         ProjectedSegment projected{};
-        if (projectSegment(map, camera, subsector, view, seg, projected))
+        if (projectSegment(map, camera, sector, view, seg, projected))
             rasterizeSegment(map, projected, rows);
     }
 }

@@ -58,13 +58,13 @@ struct RasterRow { RasterHit layers[2]; };
 static_assert(sizeof(RasterHit) == 16);
 static_assert(sizeof(RasterRow) == 32);
 
-bsp::SubsectorId locateSubsector(const bsp::MapData&, MapCoord y, MapCoord z);
-void rasterizeView(const bsp::MapData&, const Camera&, bsp::SubsectorId,
+bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
+void rasterizeView(const bsp::MapData&, const Camera&, bsp::SectorId,
                    RasterRow (&rows)[160]);
 
 struct RendererDiagnostics {
     uint16_t frame;
-    uint16_t currentSubsector;
+    uint16_t currentSector;
     uint16_t primaryHits;
     uint16_t secondaryHits;
     uint16_t emptyRows;
@@ -78,7 +78,7 @@ struct RendererDiagnostics {
 static_assert(sizeof(RendererDiagnostics) == 22);
 
 class World {
-    bsp::SubsectorId currentSubsector_;
+    bsp::SectorId currentSector_;
     uint16_t heldKeys_;
     uint16_t previousHeldKeys_;
     uint16_t baselineStackHash_;

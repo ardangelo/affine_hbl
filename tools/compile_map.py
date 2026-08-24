@@ -132,6 +132,74 @@ def compile_assets(path: Path) -> tuple[list[dict[str, Any]], str]:
     canonical = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     return materials, hashlib.sha256(canonical).hexdigest()
 
+def build_segment_bsp(vertices: list[dict[str, int]], linedefs: list[dict[str, Any]],
+                      source_segs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
+    nodes: list[dict[str, Any]] = []
+    segs: list[dict[str, Any]] = []
+    max_depth = 0
+
+    def point_side(split: dict[str, int], vertex_id: int) -> int:
+        point = vertices[vertex_id]
+        return split["dy"] * (point["z"] - split["z"]) - split["dz"] * (point["y"] - split["y"])
+
+    def build(indices: list[int], depth: int) -> int:
+        nonlocal max_depth
+        if not indices:
+            return INVALID
+        if depth > 32:
+            raise MapError("runtime continuation depth exceeds 32")
+        max_depth = max(max_depth, depth)
+        candidates: list[tuple[int, int, int, dict[str, int], list[int], list[int], list[int]]] = []
+        for splitter_index in indices:
+            splitter_seg = source_segs[splitter_index]
+            a = vertices[splitter_seg["v0"]]
+            b = vertices[splitter_seg["v1"]]
+            split = {"y": a["y"], "z": a["z"], "dy": b["y"] - a["y"], "dz": b["z"] - a["z"]}
+            if not (-32768 <= split["dy"] <= 32767 and -32768 <= split["dz"] <= 32767):
+                raise MapError("BSP partition delta exceeds signed 16-bit range")
+            front: list[int] = []
+            back: list[int] = []
+            coplanar: list[int] = []
+            valid = True
+            for index in indices:
+                seg = source_segs[index]
+                side0 = point_side(split, seg["v0"])
+                side1 = point_side(split, seg["v1"])
+                if side0 and side1 and (side0 < 0) != (side1 < 0):
+                    valid = False
+                    break
+                if side0 == 0 and side1 == 0:
+                    coplanar.append(index)
+                elif side0 > 0 or side1 > 0:
+                    back.append(index)
+                else:
+                    front.append(index)
+            if valid:
+                candidates.append((
+                    abs(len(front) - len(back)),
+                    linedefs[splitter_seg["linedef"]]["stable_id"],
+                    splitter_index, split, coplanar, front, back,
+                ))
+        if not candidates:
+            raise MapError("BSP geometry must be pre-split at intersections")
+        _, _, _, split, coplanar, front, back = min(candidates, key=lambda item: item[:3])
+        node_id = len(nodes)
+        nodes.append({})
+        seg_offset = len(segs)
+        for index in sorted(coplanar):
+            segs.append(source_segs[index])
+        front_id = build(front, depth + 1)
+        back_id = build(back, depth + 1)
+        nodes[node_id] = {
+            **split, "seg_offset": seg_offset, "seg_count": len(coplanar),
+            "front": front_id, "back": back_id,
+        }
+        return node_id
+
+    root = build(list(range(len(source_segs))), 1)
+    return nodes, segs, root, max_depth
+
+
 def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = True) -> dict[str, Any]:
     doc = load_json(map_path)
     top = properties(doc)
@@ -223,24 +291,15 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         linedefs[line_id]["sidedef_offset"] = len(sidedefs); linedefs[line_id]["sidedef_count"] = len(group)
         sidedefs.extend(group)
 
-    segs = [{"v0": line["v0"], "v1": line["v1"], "linedef": i,
-             "texture_v0": 0, "texture_v1": 0} for i, line in enumerate(linedefs)]
-    for seg in segs:
+    source_segs = [{"v0": line["v0"], "v1": line["v1"], "linedef": i,
+                    "authored_order": i, "texture_v0": 0, "texture_v1": 0}
+                   for i, line in enumerate(linedefs)]
+    for seg in source_segs:
         candidates = [s for s in by_line[seg["linedef"]] if s["side"] == 0]
         if not candidates: candidates = by_line[seg["linedef"]]
         if candidates:
             seg["texture_v0"], seg["texture_v1"] = candidates[0]["texture_v0"], candidates[0]["texture_v1"]
-
-    subsectors = [{"sector": i, "stack_offset": s["stack_offset"], "stack_count": s["stack_count"]}
-                  for i, s in enumerate(sectors)]
-    exterior = len(subsectors); subsectors.append({"sector": INVALID, "stack_offset": len(stacks), "stack_count": 0})
-    nodes: list[dict[str, Any]] = []
-    for i, line in enumerate(linedefs):
-        a, b = vertices[line["v0"]], vertices[line["v1"]]
-        child = (0x8000 | exterior) if i + 1 == len(linedefs) else i + 1
-        nodes.append({"y": a["y"], "z": a["z"], "dy": b["y"] - a["y"], "dz": b["z"] - a["z"],
-                      "seg_offset": i, "seg_count": 1, "front": child, "back": child})
-    root = 0 if nodes else 0x8000 | exterior
+    nodes, segs, root, max_depth = build_segment_bsp(vertices, linedefs, source_segs)
 
     spawns: list[dict[str, Any]] = []
     for obj in layer_by_name(doc, "spawns").get("objects", []):
@@ -271,18 +330,18 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         if line["back_sector"] != INVALID and line["front_sector"] != line["back_sector"]:
             if connection_sides.get(i) != {0, 1}: raise MapError(f"connection {line['id']} needs front and back probes")
 
-    if max(len(nodes), len(subsectors)) > 32767: raise MapError("node/subsector ChildRef capacity exceeded")
+    if len(nodes) > 65535:
+        raise MapError("16-bit generated node capacity exceeded")
     if any(len(items) > 65535 for items in (vertices, materials, layers, linedefs, sidedefs, segs, sectors, stacks)):
         raise MapError("16-bit generated range capacity exceeded")
-    report = {"strict": strict, "max_depth": len(nodes), "splits": 0, "hits": len(segs),
+    report = {"strict": strict, "max_depth": max_depth, "splits": 0, "hits": len(segs),
               "third_layer_hits": 0, "out_of_stack_hits": 0, "missing_primary_hits": 0,
               "sector_transitions": sum(1 for line in linedefs if line["back_sector"] not in (INVALID, line["front_sector"])),
               "containment_violations": 0}
-    if strict and len(nodes) > 32: raise MapError("runtime continuation depth exceeds 32")
-    return {"schema": 1, "name": map_path.stem, "asset_hash": asset_hash,
+    return {"schema": 2, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
-            "segs": segs, "nodes": nodes, "subsectors": subsectors, "sectors": sectors,
+            "segs": segs, "nodes": nodes, "sectors": sectors,
             "sector_polygon_vertices": polygon_vertices, "layer_stacks": stacks,
             "spawns": spawns, "probes": probes, "root": root, "analysis": report}
 
@@ -298,9 +357,8 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("authored", "bsp::AuthoredLinedef", [f"{{{x['stable_id']}u, {x['canonical']}}}" for x in data["authored_linedefs"]]))
     p.append(cpp_array("linedefs", "bsp::Linedef", [f"{{{x['v0']}, {x['v1']}, {x['front_sector']}, {x['back_sector']}, {x['sidedef_offset']}, {x['sidedef_count']}, 0, {x['stable_id']}u}}" for x in data["linedefs"]]))
     p.append(cpp_array("sidedefs", "bsp::Sidedef", [f"{{{x['linedef']}, {x['layer']}, {x['material']}, {x['side']}, 0, {x['texture_v0']}, {x['texture_v1']}, {x['stable_id']}u}}" for x in data["sidedefs"]]))
-    p.append(cpp_array("segs", "bsp::Seg", [f"{{{x['v0']}, {x['v1']}, {x['linedef']}, 0, {x['texture_v0']}, {x['texture_v1']}}}" for x in data["segs"]]))
-    p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, {{{x['front']}}}, {{{x['back']}}}}}" for x in data["nodes"]]))
-    p.append(cpp_array("subsectors", "bsp::Subsector", [f"{{{x['sector']}, {x['stack_offset']}, {x['stack_count']}, 0}}" for x in data["subsectors"]]))
+    p.append(cpp_array("segs", "bsp::Seg", [f"{{{x['v0']}, {x['v1']}, {x['linedef']}, {x['authored_order']}, {x['texture_v0']}, {x['texture_v1']}}}" for x in data["segs"]]))
+    p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, 0, {x['front']}, {x['back']}}}" for x in data["nodes"]]))
     p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, 0}}" for x in data["sectors"]]))
     p.append(cpp_array("polygonVertices", "bsp::VertexId", [str(x) for x in data["sector_polygon_vertices"]]))
     p.append(cpp_array("stacks", "bsp::LayerId", [str(x) for x in data["layer_stacks"]]))
@@ -311,9 +369,9 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append("inline constexpr bsp::MapData map = {" + ", ".join([
         span("vertices", "vertices"), span("materials", "materials"), span("layers", "layers"),
         span("authored", "authored_linedefs"), span("linedefs", "linedefs"), span("sidedefs", "sidedefs"),
-        span("segs", "segs"), span("nodes", "nodes"), span("subsectors", "subsectors"), span("sectors", "sectors"),
+        span("segs", "segs"), span("nodes", "nodes"), span("sectors", "sectors"),
         span("polygonVertices", "sector_polygon_vertices"), span("stacks", "layer_stacks"), span("spawns", "spawns"),
-        span("probes", "probes"), f"{{{data['root']}}}", f"0x{h:08x}u"]) + "};\n")
+        span("probes", "probes"), str(data["root"]), f"0x{h:08x}u"]) + "};\n")
     p.append("static_assert(bsp::validateMap(map), \"invalid generated map\");\n}\n")
     return "".join(p)
 

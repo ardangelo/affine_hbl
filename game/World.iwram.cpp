@@ -82,11 +82,11 @@ void World::Render(RenderFrame& frame) {
     const uint16_t nextFrame = uint16_t(diagnostics.frame + 1);
     diagnostics = {};
     diagnostics.frame = nextFrame;
-    diagnostics.currentSubsector = currentSubsector_;
+    diagnostics.currentSector = currentSector_;
     diagnostics.stackTransitions = transitionCount;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
-    rasterizeView(generated::doorway::map, camera, currentSubsector_, rasterRows);
+    rasterizeView(generated::doorway::map, camera, currentSector_, rasterRows);
 
     for (int row = 0; row < 160; ++row) {
         frame.lines[row] = {};

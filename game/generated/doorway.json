@@ -2,7 +2,7 @@
   "analysis": {
     "containment_violations": 0,
     "hits": 7,
-    "max_depth": 7,
+    "max_depth": 4,
     "missing_primary_hits": 0,
     "out_of_stack_hits": 0,
     "sector_transitions": 1,
@@ -185,57 +185,57 @@
   "name": "doorway",
   "nodes": [
     {
-      "back": 1,
-      "dy": -4096,
+      "back": 4,
+      "dy": 4096,
       "dz": 0,
       "front": 1,
       "seg_count": 1,
       "seg_offset": 0,
-      "y": 2048,
-      "z": 0
+      "y": -2048,
+      "z": 4096
     },
     {
-      "back": 2,
+      "back": 65535,
       "dy": 0,
-      "dz": -4096,
+      "dz": 4096,
       "front": 2,
       "seg_count": 1,
       "seg_offset": 1,
-      "y": 2048,
-      "z": 4096
-    },
-    {
-      "back": 3,
-      "dy": 4096,
-      "dz": 0,
-      "front": 3,
-      "seg_count": 1,
-      "seg_offset": 2,
-      "y": -2048,
-      "z": 4096
-    },
-    {
-      "back": 4,
-      "dy": 0,
-      "dz": 4096,
-      "front": 4,
-      "seg_count": 1,
-      "seg_offset": 3,
       "y": -2048,
       "z": 0
     },
     {
-      "back": 5,
+      "back": 65535,
       "dy": 0,
       "dz": -4096,
+      "front": 3,
+      "seg_count": 1,
+      "seg_offset": 2,
+      "y": 2048,
+      "z": 4096
+    },
+    {
+      "back": 65535,
+      "dy": -4096,
+      "dz": 0,
+      "front": 65535,
+      "seg_count": 1,
+      "seg_offset": 3,
+      "y": 2048,
+      "z": 0
+    },
+    {
+      "back": 65535,
+      "dy": 0,
+      "dz": 4096,
       "front": 5,
       "seg_count": 1,
       "seg_offset": 4,
-      "y": 2048,
-      "z": 8192
+      "y": -2048,
+      "z": 4096
     },
     {
-      "back": 6,
+      "back": 65535,
       "dy": 4096,
       "dz": 0,
       "front": 6,
@@ -245,14 +245,14 @@
       "z": 8192
     },
     {
-      "back": 32770,
+      "back": 65535,
       "dy": 0,
-      "dz": 4096,
-      "front": 32770,
+      "dz": -4096,
+      "front": 65535,
       "seg_count": 1,
       "seg_offset": 6,
-      "y": -2048,
-      "z": 4096
+      "y": 2048,
+      "z": 8192
     }
   ],
   "probes": [
@@ -274,7 +274,7 @@
     }
   ],
   "root": 0,
-  "schema": 1,
+  "schema": 2,
   "sector_polygon_vertices": [
     0,
     1,
@@ -305,20 +305,7 @@
   ],
   "segs": [
     {
-      "linedef": 0,
-      "texture_v0": 0,
-      "texture_v1": 16384,
-      "v0": 1,
-      "v1": 0
-    },
-    {
-      "linedef": 1,
-      "texture_v0": 0,
-      "texture_v1": 16384,
-      "v0": 2,
-      "v1": 1
-    },
-    {
+      "authored_order": 2,
       "linedef": 2,
       "texture_v0": 0,
       "texture_v1": 2048,
@@ -326,6 +313,7 @@
       "v1": 2
     },
     {
+      "authored_order": 3,
       "linedef": 3,
       "texture_v0": 0,
       "texture_v1": 16384,
@@ -333,13 +321,31 @@
       "v1": 3
     },
     {
-      "linedef": 4,
+      "authored_order": 1,
+      "linedef": 1,
       "texture_v0": 0,
       "texture_v1": 16384,
-      "v0": 4,
-      "v1": 2
+      "v0": 2,
+      "v1": 1
     },
     {
+      "authored_order": 0,
+      "linedef": 0,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 1,
+      "v1": 0
+    },
+    {
+      "authored_order": 6,
+      "linedef": 6,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 3,
+      "v1": 5
+    },
+    {
+      "authored_order": 5,
       "linedef": 5,
       "texture_v0": 0,
       "texture_v1": 16384,
@@ -347,11 +353,12 @@
       "v1": 4
     },
     {
-      "linedef": 6,
+      "authored_order": 4,
+      "linedef": 4,
       "texture_v0": 0,
       "texture_v1": 16384,
-      "v0": 3,
-      "v1": 5
+      "v0": 4,
+      "v1": 2
     }
   ],
   "sidedefs": [
@@ -504,23 +511,6 @@
       "x": 0,
       "y": 0,
       "z": 1024
-    }
-  ],
-  "subsectors": [
-    {
-      "sector": 0,
-      "stack_count": 2,
-      "stack_offset": 0
-    },
-    {
-      "sector": 1,
-      "stack_count": 2,
-      "stack_offset": 2
-    },
-    {
-      "sector": 65535,
-      "stack_count": 0,
-      "stack_offset": 4
     }
   ],
   "vertices": [

@@ -43,7 +43,7 @@ def main():
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 2, "count": 8}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 4, "count": 8}},
             {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
-            {"op": "read", "id": "subsector", "address": diagnostics + 2, "width": 16},
+            {"op": "read", "id": "sector", "address": diagnostics + 2, "width": 16},
             {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
             {"op": "read", "id": "secondary", "address": diagnostics + 6, "width": 16},
             {"op": "read", "id": "empty", "address": diagnostics + 8, "width": 16},
@@ -54,7 +54,7 @@ def main():
         ],
         "expect": [
             {"observation": "frame", "min": 1, "max": 65535},
-            {"observation": "subsector", "equals": 1},
+            {"observation": "sector", "equals": 1},
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
             {"observation": "empty", "equals": 0},

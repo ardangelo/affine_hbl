@@ -54,27 +54,22 @@ inline constexpr bsp::Sidedef sidedefs[] = {
     {6, 1, 1, 0, 0, 0, 16384, 1730529394u},
 };
 inline constexpr bsp::Seg segs[] = {
+    {3, 2, 2, 2, 0, 2048},
+    {0, 3, 3, 3, 0, 16384},
+    {2, 1, 1, 1, 0, 16384},
     {1, 0, 0, 0, 0, 16384},
-    {2, 1, 1, 0, 0, 16384},
-    {3, 2, 2, 0, 0, 2048},
-    {0, 3, 3, 0, 0, 16384},
-    {4, 2, 4, 0, 0, 16384},
-    {5, 4, 5, 0, 0, 16384},
-    {3, 5, 6, 0, 0, 16384},
+    {3, 5, 6, 6, 0, 16384},
+    {5, 4, 5, 5, 0, 16384},
+    {4, 2, 4, 4, 0, 16384},
 };
 inline constexpr bsp::BspNode nodes[] = {
-    {2048, 0, -4096, 0, 0, 1, {1}, {1}},
-    {2048, 4096, 0, -4096, 1, 1, {2}, {2}},
-    {-2048, 4096, 4096, 0, 2, 1, {3}, {3}},
-    {-2048, 0, 0, 4096, 3, 1, {4}, {4}},
-    {2048, 8192, 0, -4096, 4, 1, {5}, {5}},
-    {-2048, 8192, 4096, 0, 5, 1, {6}, {6}},
-    {-2048, 4096, 0, 4096, 6, 1, {32770}, {32770}},
-};
-inline constexpr bsp::Subsector subsectors[] = {
-    {0, 0, 2, 0},
-    {1, 2, 2, 0},
-    {65535, 4, 0, 0},
+    {-2048, 4096, 4096, 0, 0, 1, 0, 1, 4},
+    {-2048, 0, 0, 4096, 1, 1, 0, 2, 65535},
+    {2048, 4096, 0, -4096, 2, 1, 0, 3, 65535},
+    {2048, 0, -4096, 0, 3, 1, 0, 65535, 65535},
+    {-2048, 4096, 0, 4096, 4, 1, 0, 5, 65535},
+    {-2048, 8192, 4096, 0, 5, 1, 0, 6, 65535},
+    {2048, 8192, 0, -4096, 6, 1, 0, 65535, 65535},
 };
 inline constexpr bsp::Sector sectors[] = {
     {3289118412u, 0, 4, 0, 2, 0},
@@ -103,6 +98,6 @@ inline constexpr bsp::Probe probes[] = {
     {0, 0, 3072, 0, 2, 0, 0},
     {0, 0, 5120, 1, 2, 1, 0},
 };
-inline constexpr bsp::MapData map = {{vertices, 6}, {materials, 3}, {layers, 2}, {authored, 7}, {linedefs, 7}, {sidedefs, 14}, {segs, 7}, {nodes, 7}, {subsectors, 3}, {sectors, 2}, {polygonVertices, 8}, {stacks, 4}, {spawns, 1}, {probes, 2}, {0}, 0x7bf5a37fu};
+inline constexpr bsp::MapData map = {{vertices, 6}, {materials, 3}, {layers, 2}, {authored, 7}, {linedefs, 7}, {sidedefs, 14}, {segs, 7}, {nodes, 7}, {sectors, 2}, {polygonVertices, 8}, {stacks, 4}, {spawns, 1}, {probes, 2}, 0, 0x7bf5a37fu};
 static_assert(bsp::validateMap(map), "invalid generated map");
 }

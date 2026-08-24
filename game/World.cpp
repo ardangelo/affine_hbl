@@ -10,12 +10,12 @@ namespace {
 int32_t roundShift(int64_t value, unsigned bits) {
     return fixed::clampI64(fixed::roundShiftAway(value, bits));
 }
-uint16_t stackHash(const bsp::MapData& map, bsp::SubsectorId id) {
-    if (id >= map.subsectors.count) return 0;
-    const auto& subsector = map.subsectors[id];
+uint16_t stackHash(const bsp::MapData& map, bsp::SectorId id) {
+    if (id >= map.sectors.count) return 0;
+    const auto& sector = map.sectors[id];
     uint16_t hash = 0x811c;
-    for (uint8_t i = 0; i < subsector.stackCount; ++i)
-        hash = uint16_t((hash ^ map.layerStacks[subsector.stackOffset + i]) * 257u);
+    for (uint8_t i = 0; i < sector.stackCount; ++i)
+        hash = uint16_t((hash ^ map.layerStacks[sector.stackOffset + i]) * 257u);
     return hash;
 }
 }
@@ -44,7 +44,7 @@ void Projection::setPitch(SignedAngle angle) {
 }
 
 World::World()
-    : currentSubsector_(0), heldKeys_(0), previousHeldKeys_(0),
+    : currentSector_(0), heldKeys_(0), previousHeldKeys_(0),
       baselineStackHash_(0), camera{}, diagnostics{} {
     reset();
 }
@@ -57,11 +57,11 @@ void World::reset() {
     camera.z = MapCoord::fromRaw(spawn.z);
     camera.projection.setPitch(SignedAngle{spawn.pitch});
     camera.projection.setVerticalFov(Angle{spawn.fov});
-    currentSubsector_ = locateSubsector(map, camera.y, camera.z);
+    currentSector_ = locateSector(map, camera.y, camera.z);
     heldKeys_ = previousHeldKeys_ = 0;
     diagnostics = {};
-    diagnostics.currentSubsector = currentSubsector_;
-    baselineStackHash_ = stackHash(map, currentSubsector_);
+    diagnostics.currentSector = currentSector_;
+    baselineStackHash_ = stackHash(map, currentSector_);
 }
 
 bool World::Respond(const event::Event& event) {
@@ -102,12 +102,12 @@ void World::Tick() {
     camera.y += MapCoord::fromRaw(vertical * 64);
 
     previousHeldKeys_ = heldKeys_;
-    const auto located = locateSubsector(generated::doorway::map, camera.y, camera.z);
+    const auto located = locateSector(generated::doorway::map, camera.y, camera.z);
     const uint16_t hash = stackHash(generated::doorway::map, located);
     if (hash != baselineStackHash_) {
         if (diagnostics.stackTransitions != 0xffffu) ++diagnostics.stackTransitions;
         baselineStackHash_ = hash;
     }
-    currentSubsector_ = located;
-    diagnostics.currentSubsector = located;
+    currentSector_ = located;
+    diagnostics.currentSector = located;
 }

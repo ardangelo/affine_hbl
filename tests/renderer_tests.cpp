@@ -83,10 +83,10 @@ int32_t interpolateRatio(int32_t first, int32_t last, uint16_t span, uint16_t of
 }
 
 void referenceRaster(const bsp::MapData& map, const Camera& camera,
-                     bsp::SubsectorId subsectorId, ReferenceHit (&rows)[160][2]) {
+                     bsp::SectorId sectorId, ReferenceHit (&rows)[160][2]) {
     std::memset(rows, 0, sizeof(rows));
-    assert(subsectorId < map.subsectors.count);
-    const auto& subsector = map.subsectors[subsectorId];
+    assert(sectorId < map.sectors.count);
+    const auto& sector = map.sectors[sectorId];
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardY) * dQ8, 8));
@@ -123,8 +123,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             const bsp::SidedefId sideId = uint16_t(line.sidedefOffset + sideIndex);
             const auto& side = map.sidedefs[sideId];
             if (side.side != cameraSide) continue;
-            for (uint8_t layer = 0; layer < subsector.stackCount && layer < 2; ++layer)
-                if (side.layer == map.layerStacks[subsector.stackOffset + layer])
+            for (uint8_t layer = 0; layer < sector.stackCount && layer < 2; ++layer)
+                if (side.layer == map.layerStacks[sector.stackOffset + layer])
                     surface[layer] = sideId;
         }
 
@@ -262,8 +262,8 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
 
 void assertDoorwayPose(const Camera& camera) {
     const auto& map = generated::doorway::map;
-    const auto sector = locateSubsector(map, camera.y, camera.z);
-    assert(sector < map.subsectors.count);
+    const auto sector = locateSector(map, camera.y, camera.z);
+    assert(sector < map.sectors.count);
     RasterRow actual[160]{};
     ReferenceHit reference[160][2]{};
     rasterizeView(map, camera, sector, actual);
@@ -323,8 +323,8 @@ int main() {
     RasterRow raster[160]{};
 
     const auto& door = generated::doorway::map;
-    assert(locateSubsector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
-    assert(locateSubsector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
+    assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
+    assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
     rasterizeView(door, camera, 0, raster);
     const auto& doorHits = raster[80].layers;
     assert(doorHits[0].valid && doorHits[1].valid);
@@ -373,7 +373,7 @@ int main() {
     assert(world.camera.z == MapCoord::fromInteger(19));
     for (int tick = 0; tick < 4; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(20));
-    assert(world.diagnostics.currentSubsector == 1);
+    assert(world.diagnostics.currentSector == 1);
     assert(world.diagnostics.stackTransitions == 1);
     world.Respond({event::EventType::KeyUp, event::Key::Up});
 
@@ -386,7 +386,7 @@ int main() {
     assert(world.camera.x == WorldX::fromInteger(0));
     assert(world.camera.y == MapCoord::fromInteger(0));
     assert(world.camera.z == MapCoord::fromInteger(4));
-    assert(world.diagnostics.currentSubsector == 0);
+    assert(world.diagnostics.currentSector == 0);
     world.Respond({event::EventType::KeyUp, event::Key::Start});
     world.Respond({event::EventType::KeyUp, event::Key::L});
     world.Respond({event::EventType::KeyUp, event::Key::R});
