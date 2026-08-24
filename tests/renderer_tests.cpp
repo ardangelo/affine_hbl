@@ -108,6 +108,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
 
     for (bsp::SegId segId = 0; segId < map.segs.count; ++segId) {
         const auto& seg = map.segs[segId];
+        const bool clipsNear =
+            map.linedefs[seg.linedef].backSector == bsp::InvalidId;
         const auto& a = map.vertices[seg.v0];
         const auto& b = map.vertices[seg.v1];
         const int32_t sy = b.y - a.y, sz = b.z - a.z;
@@ -124,7 +126,9 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             const int64_t denominator = denominator0 + denominatorStep * row;
             const int64_t muNumerator = muNumerator0 + muStep * row;
             if (!visibleAtRow(lambdaNumerator, denominator, muNumerator)) continue;
-            if (referenceRatioQ16(lambdaNumerator * 1024, denominator) < 256) continue;
+            const int32_t lambda =
+                referenceRatioQ16(lambdaNumerator * 1024, denominator);
+            if (clipsNear ? lambda < 256 : lambda <= 0) continue;
             if (firstVisible == 160) firstVisible = uint8_t(row);
             lastVisible = uint8_t(row);
         }
@@ -145,7 +149,7 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                 referenceRatioQ16(lambdaNumerator * 1024, anchorDenominator),
                 referenceRatioQ16(lambdaNumerator * 1024, endDenominator),
                 uint16_t(span), uint16_t(offset));
-            if (lambda < 256) continue;
+            if (clipsNear ? lambda < 256 : lambda <= 0) continue;
             const int32_t mu = interpolateRatio(
                 referenceRatioQ16(anchorMuNumerator, anchorDenominator),
                 referenceRatioQ16(endMuNumerator, endDenominator),
@@ -241,7 +245,9 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
         for (uint8_t layerIndex = 0; layerIndex < 2; ++layerIndex) {
             const auto& hit = reference[row][layerIndex];
             if (!hit.valid) continue;
-            assert(hit.lambda >= 256);
+            const auto& line = map.linedefs[hit.linedef];
+            assert(line.backSector != bsp::InvalidId
+                ? hit.lambda > 0 : hit.lambda >= 256);
             const auto& side = map.sidedefs[hit.sidedef];
             const auto& material = map.materials[side.material];
             if (hit.localV < 0 ||
@@ -504,13 +510,37 @@ int main() {
     assert(!queue.push({event::EventType::KeyDown, event::Key::B}));
 
     world.Respond({event::EventType::KeyDown, event::Key::Up});
-    for (int tick = 0; tick < 60; ++tick) world.Tick();
+    for (int tick = 0; tick < 47; ++tick) world.Tick();
+    assert(world.camera.z == MapCoord::fromRaw(4032));
+    world.Render(frame);
+    assert(world.diagnostics.emptyRows == 0);
+    world.Tick();
+    assert(world.camera.z == MapCoord::fromInteger(16));
+    assert(world.diagnostics.currentSector == 1);
+    world.Render(frame);
+    assert(world.diagnostics.emptyRows == 0);
+    for (int tick = 0; tick < 12; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(19));
     for (int tick = 0; tick < 4; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(20));
     assert(world.diagnostics.currentSector == 1);
     assert(world.diagnostics.stackTransitions == 1);
     world.Respond({event::EventType::KeyUp, event::Key::Up});
+    world.Respond({event::EventType::KeyDown, event::Key::Down});
+    for (int tick = 0; tick < 15; ++tick) world.Tick();
+    assert(world.camera.z == MapCoord::fromRaw(4160));
+    world.Render(frame);
+    assert(world.diagnostics.emptyRows == 0);
+    world.Tick();
+    assert(world.camera.z == MapCoord::fromInteger(16));
+    assert(world.diagnostics.currentSector == 0);
+    world.Render(frame);
+    assert(world.diagnostics.emptyRows == 0);
+    world.Tick();
+    assert(world.camera.z == MapCoord::fromRaw(4032));
+    world.Render(frame);
+    assert(world.diagnostics.emptyRows == 0);
+    world.Respond({event::EventType::KeyUp, event::Key::Down});
 
     world.Respond({event::EventType::KeyDown, event::Key::L});
     world.Tick();

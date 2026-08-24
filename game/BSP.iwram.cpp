@@ -253,6 +253,8 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
     if (seg.v0 >= map.vertices.count || seg.v1 >= map.vertices.count ||
         seg.linedef >= map.linedefs.count)
         return false;
+    const auto& line = map.linedefs[seg.linedef];
+    const bool clipsNear = line.backSector == bsp::InvalidId;
     const auto& a = map.vertices[seg.v0];
     const auto& b = map.vertices[seg.v1];
     const int32_t sy = b.y - a.y, sz = b.z - a.z;
@@ -274,16 +276,18 @@ bool projectSegment(const bsp::MapData& map, const Camera& camera,
             !clipAffineRows(first, last, output.muNumerator, output.muStep, false) ||
             !clipAffineRows(first, last, output.denominator - output.muNumerator,
                             output.denominatorStep - output.muStep, false) ||
-            !clipAffineRows(first, last, 4 * nearNumerator - output.denominator,
-                            -output.denominatorStep, false))
+            (clipsNear &&
+             !clipAffineRows(first, last, 4 * nearNumerator - output.denominator,
+                             -output.denominatorStep, false)))
             return false;
     } else if (numerator < 0) {
         if (!clipAffineRows(first, last, -output.denominator, -output.denominatorStep, true) ||
             !clipAffineRows(first, last, -output.muNumerator, -output.muStep, false) ||
             !clipAffineRows(first, last, output.muNumerator - output.denominator,
                             output.muStep - output.denominatorStep, false) ||
-            !clipAffineRows(first, last, output.denominator - 4 * nearNumerator,
-                            output.denominatorStep, false))
+            (clipsNear &&
+             !clipAffineRows(first, last, output.denominator - 4 * nearNumerator,
+                             output.denominatorStep, false)))
             return false;
     } else {
         return false;
@@ -360,7 +364,9 @@ void selectSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         }
         const auto& state = rows[row];
         const int32_t lambda = lambdaStepper.current();
-        if (lambda >= 256 && state.sector != bsp::InvalidId &&
+        const bool clearsNearPlane =
+            line.backSector != bsp::InvalidId ? lambda > 0 : lambda >= 256;
+        if (clearsNearPlane && state.sector != bsp::InvalidId &&
             state.depth == renderDepth && seg.linedef != state.enteredThrough) {
             uint8_t side = 0;
             bsp::SectorId destination = bsp::InvalidId;

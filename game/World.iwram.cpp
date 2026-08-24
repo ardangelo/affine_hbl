@@ -5,6 +5,9 @@
 
 namespace {
 void increment(uint16_t& value) { if (value != 0xffffu) ++value; }
+int32_t directionStep(int32_t value) {
+    return (value > 0) - (value < 0);
+}
 }
 
 void World::Render(RenderFrame& frame) {
@@ -16,8 +19,15 @@ void World::Render(RenderFrame& frame) {
     diagnostics.stackTransitions = transitionCount;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
+    bsp::SectorId renderSector = currentSector_;
+    const bsp::SectorId viewSector = locateSector(
+        generated::doorway::map,
+        camera.y + MapCoord::fromRaw(directionStep(camera.projection.forwardY)),
+        camera.z + MapCoord::fromRaw(directionStep(camera.projection.forwardZ)));
+    if (viewSector != bsp::InvalidId && viewSector != currentSector_)
+        renderSector = viewSector;
     diagnostics.rejectedHits =
-        rasterizeView(generated::doorway::map, camera, currentSector_, frame);
+        rasterizeView(generated::doorway::map, camera, renderSector, frame);
 
     for (uint16_t row = 0; row < 160; ++row) {
         auto& window = frame.window[row];

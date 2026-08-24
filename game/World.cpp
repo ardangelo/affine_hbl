@@ -91,6 +91,8 @@ void World::Tick() {
     if (held(event::Key::B)) pitch += 0x00b6;
     camera.projection.setPitch(SignedAngle{int16_t(pitch)});
 
+    const MapCoord previousY = camera.y;
+    const MapCoord previousZ = camera.z;
     const int32_t direction = (held(event::Key::Up) ? 1 : 0) - (held(event::Key::Down) ? 1 : 0);
     if (direction) {
         camera.y += MapCoord::fromRaw(roundShift(int64_t(camera.projection.forwardY * direction) << 6, 18));
@@ -102,7 +104,18 @@ void World::Tick() {
     camera.y += MapCoord::fromRaw(vertical * 64);
 
     previousHeldKeys_ = heldKeys_;
-    const auto located = locateSector(generated::doorway::map, camera.y, camera.z);
+    const int32_t yStep =
+        (camera.y.raw() > previousY.raw()) - (camera.y.raw() < previousY.raw());
+    const int32_t zStep =
+        (camera.z.raw() > previousZ.raw()) - (camera.z.raw() < previousZ.raw());
+    auto located = locateSector(generated::doorway::map, camera.y, camera.z);
+    if (yStep != 0 || zStep != 0) {
+        const auto ahead = locateSector(
+            generated::doorway::map,
+            camera.y + MapCoord::fromRaw(yStep),
+            camera.z + MapCoord::fromRaw(zStep));
+        if (ahead != bsp::InvalidId) located = ahead;
+    }
     const uint16_t hash = stackHash(generated::doorway::map, located);
     if (hash != baselineStackHash_) {
         if (diagnostics.stackTransitions != 0xffffu) ++diagnostics.stackTransitions;
