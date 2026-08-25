@@ -27,17 +27,33 @@ struct RenderFrame {
     WindowRegisters window[161];
     uint8_t flags[161];
 };
-inline constexpr uint8_t LightingLevelCount = 16;
+inline constexpr uint8_t LightingLevelCount = 32;
 inline constexpr uint8_t LightingPaletteColors = 11;
-inline constexpr uint8_t BackLayerDarkness = 6;
+inline constexpr uint8_t InvalidLightingGroup = 0xff;
+struct LayerLighting {
+    uint8_t group;
+    uint8_t lightLevel;
+};
+struct LightingLine {
+    LayerLighting front;
+    LayerLighting back;
+};
 struct LightingFrame {
-    uint8_t darkness[161];
+    LightingLine rows[161];
 };
 struct PaletteLine {
     uint16_t colors[LightingPaletteColors];
 };
 struct PaletteFrame {
     PaletteLine rows[161];
+};
+struct EffectLine {
+    uint16_t blendControl;
+    uint16_t blendAlpha;
+    uint16_t blendY;
+};
+struct EffectFrame {
+    EffectLine rows[161];
 };
 static_assert(sizeof(AffineLayerLine) == 12);
 static_assert(sizeof(AffineRegisters) == 32);
@@ -49,9 +65,15 @@ static_assert(offsetof(WindowRegisters, winIn) == 8);
 static_assert(offsetof(RenderFrame, window) == sizeof(AffineRegisters) * 161);
 static_assert(offsetof(RenderFrame, flags) ==
               sizeof(AffineRegisters) * 161 + sizeof(WindowRegisters) * 161);
-static_assert(sizeof(LightingFrame) == 161);
+static_assert(sizeof(LayerLighting) == 2);
+static_assert(sizeof(LightingLine) == 4);
+static_assert(sizeof(LightingFrame) == sizeof(LightingLine) * 161);
 static_assert(sizeof(PaletteLine) == LightingPaletteColors * sizeof(uint16_t));
 static_assert(sizeof(PaletteFrame) == sizeof(PaletteLine) * 161);
+static_assert(sizeof(EffectLine) == 3 * sizeof(uint16_t));
+static_assert(offsetof(EffectLine, blendAlpha) == 2);
+static_assert(offsetof(EffectLine, blendY) == 4);
+static_assert(sizeof(EffectFrame) == sizeof(EffectLine) * 161);
 
 constexpr uint8_t renderLeft(const RenderFrame& frame, uint16_t row, uint8_t layer) {
     const uint16_t packed = layer == 0
@@ -102,7 +124,16 @@ constexpr uint16_t darkenColor(uint16_t color, uint8_t darkness) {
         (green - ((green * amount) >> 4)) << 5 |
         (blue - ((blue * amount) >> 4)) << 10);
 }
-void buildPaletteFrame(const LightingFrame&, PaletteFrame&);
+constexpr uint16_t applyLightingEffect(uint16_t color, uint8_t layer,
+                                       const EffectLine& effect) {
+    const uint16_t target = uint16_t(1u << (2u + layer));
+    return (effect.blendControl & 0x00c0u) == 0x00c0u &&
+           (effect.blendControl & target) != 0
+        ? darkenColor(color, uint8_t(effect.blendY))
+        : color;
+}
+
+void buildLightingOutput(const LightingFrame&, PaletteFrame&, EffectFrame&);
 constexpr uint16_t paletteColor(const PaletteLine& palette, uint8_t index) {
     return index != 0 && index <= LightingPaletteColors
         ? palette.colors[index - 1] : 0;

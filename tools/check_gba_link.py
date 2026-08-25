@@ -78,8 +78,8 @@ def audit(args: argparse.Namespace) -> list[str]:
             errors.append(f"required symbol outside IWRAM: {pattern}")
 
     for pattern in (r"frames::buffers", r"frames::lightingBuffers",
-                    r"frames::paletteBuffers", r"frames::buildIndex",
-                    r"frames::displayIndex", r"gameStorage",
+                    r"frames::paletteBuffers", r"frames::effectBuffers",
+                    r"frames::buildIndex", r"frames::displayIndex", r"gameStorage",
                     r"rendererDiagnostics"):
         matches = [(address, section) for address, section, name in sym if re.search(pattern, name)]
         if not matches:

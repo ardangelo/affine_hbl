@@ -38,17 +38,18 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting) {
                 renderLeft(frame, row, 1) >= renderLeft(frame, row, 0) &&
                 renderRight(frame, row, 1) <= renderRight(frame, row, 0);
             if (contained) {
-                window.winIn = 0x042c;
+                window.winIn = 0x242c;
                 increment(diagnostics.primaryHits);
                 increment(diagnostics.secondaryHits);
             } else {
-                window.winIn = 0x0400;
+                window.winIn = 0x2400;
                 frame.flags[row] = 1;
+                lighting.rows[row].back = {InvalidLightingGroup, 0};
                 increment(diagnostics.primaryHits);
                 increment(diagnostics.compositionConflicts);
             }
         } else if (visible == 1) {
-            window.winIn = 0x0400;
+            window.winIn = 0x2400;
             increment(diagnostics.primaryHits);
         } else if (visible == 2) {
             window.winIn = 0x0028;

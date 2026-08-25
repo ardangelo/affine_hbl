@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "register.hpp"
+#include "game/World.hpp"
 
 namespace {
 template<class T, class = void> struct has_read : std::false_type {};
@@ -17,6 +18,8 @@ using RO = reg::Register<tonc::KeyInput>;
 using WO = reg::Register<tonc::Win0H>;
 using RW = reg::Register<tonc::DisplayControl>;
 using W1C = reg::Register<tonc::IrqFlags>;
+using BlendAlphaWO = reg::Register<tonc::BlendAlpha>;
+using Dma2RW = reg::Register<tonc::Dma2Control>;
 }
 
 int main() {
@@ -24,6 +27,9 @@ int main() {
     static_assert(!has_read<WO>::value && has_write_raw<WO>::value);
     static_assert(has_read<RW>::value && has_write_raw<RW>::value);
     static_assert(has_read<W1C>::value && !has_write_raw<W1C>::value && has_ack<W1C>::value);
+    static_assert(!has_read<BlendAlphaWO>::value &&
+                  has_write_raw<BlendAlphaWO>::value);
+    static_assert(has_read<Dma2RW>::value && has_write_raw<Dma2RW>::value);
 
     constexpr auto mode = tonc::DisplayMode::constant<2>();
     constexpr auto bg2 = tonc::DisplayBg2::constant<1>();
@@ -45,17 +51,28 @@ int main() {
     static_assert(tonc::Dma1Source::address == 0x040000bc);
     static_assert(tonc::Dma1Destination::address == 0x040000c0);
     static_assert(tonc::Dma1Control::address == 0x040000c4);
+    static_assert(tonc::Dma2Source::address == 0x040000c8);
+    static_assert(tonc::Dma2Destination::address == 0x040000cc);
+    static_assert(tonc::Dma2Control::address == 0x040000d0);
     static_assert(tonc::Dma3Source::address == 0x040000d4);
     static_assert(tonc::Dma3Destination::address == 0x040000d8);
     static_assert(tonc::Dma3Control::address == 0x040000dc);
     static_assert(tonc::Bg2Pa::address == 0x04000020);
     static_assert(tonc::Win0H::address == 0x04000040);
+    static_assert(tonc::BlendControl::address == 0x04000050);
+    static_assert(tonc::BlendAlpha::address == 0x04000052);
     static_assert(tonc::BlendY::address == 0x04000054);
     static_assert(tonc::BgPaletteEntry1::address == 0x05000002);
     static_assert((tonc::DMA_HBLANK_STREAM | 16u) == 0xa2600010u);
     static_assert((tonc::DMA_HBLANK_STREAM | 5u) == 0xa2600005u);
     static_assert((tonc::DMA_HBLANK_STREAM | 11u) == 0xa260000bu);
+    static_assert((tonc::DMA_HBLANK_STREAM | 3u) == 0xa2600003u);
+    static_assert(tonc::BLD_BG2_DARKEN == 0x00c4u);
     static_assert(tonc::BLD_BG3_DARKEN == 0x00c8u);
+    static_assert(sizeof(EffectLine) == 6);
+    static_assert(offsetof(EffectLine, blendControl) == 0);
+    static_assert(offsetof(EffectLine, blendAlpha) == 2);
+    static_assert(offsetof(EffectLine, blendY) == 4);
 
     auto bad = tonc::DisplayMode::checked(8);
     assert(!bad.ok && bad.value.raw() == 0);

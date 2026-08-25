@@ -16417,21 +16417,39 @@
           "x": 0,
           "y": 0,
           "width": 64,
-          "height": 64
+          "height": 64,
+          "properties": [
+            {
+              "name": "lighting",
+              "value": "ambient"
+            }
+          ]
         },
         {
           "name": "floor",
           "x": 64,
           "y": 0,
           "width": 64,
-          "height": 64
+          "height": 64,
+          "properties": [
+            {
+              "name": "lighting",
+              "value": "horizontal"
+            }
+          ]
         },
         {
           "name": "doorway",
           "x": 128,
           "y": 0,
           "width": 64,
-          "height": 64
+          "height": 64,
+          "properties": [
+            {
+              "name": "lighting",
+              "value": "ambient"
+            }
+          ]
         }
       ]
     }

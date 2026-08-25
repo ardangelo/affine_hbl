@@ -21,7 +21,8 @@ class CompilerTests(unittest.TestCase):
         assets = {
             "layers": [
                 {"type": "tilelayer", "name": "affine-map", "width": 128, "height": 128, "data": [0] * 16384},
-                objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 2, "height": 16}]),
+                objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 2, "height": 16,
+                                       "properties": [prop("lighting", "ambient")]}]),
             ],
             "tilesets": [{"firstgid": 1, "source": "demo.tsj"}],
         }
@@ -32,7 +33,7 @@ class CompilerTests(unittest.TestCase):
                 objects("affine-layers", [{"name": "layer0", "properties": [prop("x_offset", -1), prop("x_width", 2), prop("texels_per_unit", 1)]}]),
                 objects("sectors", [{"name": "room", "x": 0, "y": 0,
                     "polygon": [{"x": 0, "y": 0}, {"x": 16, "y": 0}, {"x": 16, "y": 16}, {"x": 0, "y": 16}],
-                    "properties": [prop("layer0", "layer0")]}]),
+                    "properties": [prop("light_level", 17), prop("layer0", "layer0")]}]),
                 objects("linedefs", [{"name": "edge", "x": 0, "y": 0,
                     "polyline": [{"x": 0, "y": 0}, {"x": 16, "y": 0}],
                     "properties": [prop("front_sector", "room")]}]),
@@ -59,7 +60,7 @@ class CompilerTests(unittest.TestCase):
         first = compile_map(self.path)
         second = compile_map(self.path)
         self.assertEqual(first, second)
-        self.assertEqual(first["schema"], 2)
+        self.assertEqual(first["schema"], 3)
         self.assertNotIn("subsectors", first)
         self.assertEqual(first["root"], 0)
         self.assertEqual(first["nodes"][0]["front"], 0xffff)
@@ -70,12 +71,52 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(first["sidedefs"][0]["texture_v1"], 16 * 256)
         self.assertEqual(first["analysis"]["third_layer_hits"], 0)
         self.assertEqual(len(first["render_surfaces"]), len(first["sidedefs"]))
+        self.assertEqual(first["sectors"][0]["light_level"], 17)
+        self.assertEqual(first["materials"][0]["lighting_group"], 1)
         self.assertEqual(first["render_surfaces"][0], {
-            "layer": 0, "side": 0, "x_left_q8": -256, "x_right_q8": 256,
+            "layer": 0, "side": 0, "lighting_group": 1,
+            "x_left_q8": -256, "x_right_q8": 256,
             "texels_per_unit_q8": 256, "material_u0": 0,
             "material_v0": 0, "material_v1": 16,
             "texture_v0_q8": 0, "texture_v_delta_q8": 4096,
         })
+
+    def test_sector_light_level_contract(self):
+        sector_props = self.map["layers"][1]["objects"][0]["properties"]
+        cases = [
+            (None, "integer"),
+            (True, "integer"),
+            (3.5, "integer"),
+            (-1, r"\[0, 31\]"),
+            (32, r"\[0, 31\]"),
+        ]
+        for value, message in cases:
+            with self.subTest(value=value):
+                original = list(sector_props)
+                sector_props[:] = [item for item in original if item["name"] != "light_level"]
+                if value is not None:
+                    sector_props.append(prop("light_level", value))
+                self.path.write_text(json.dumps(self.map))
+                with self.assertRaisesRegex(MapError, message):
+                    compile_map(self.path)
+                sector_props[:] = original
+
+    def test_material_lighting_contract(self):
+        assets_path = self.root / "assets.json"
+        for value, message in ((None, "nonempty string"), ("glow", "exactly ambient or horizontal")):
+            with self.subTest(value=value):
+                assets = json.loads(assets_path.read_text())
+                material = assets["layers"][1]["objects"][0]
+                material["properties"] = [] if value is None else [prop("lighting", value)]
+                assets_path.write_text(json.dumps(assets))
+                with self.assertRaisesRegex(MapError, message):
+                    compile_map(self.path)
+        assets = json.loads(assets_path.read_text())
+        assets["layers"][1]["objects"][0]["properties"] = [prop("lighting", "horizontal")]
+        assets_path.write_text(json.dumps(assets))
+        compiled = compile_map(self.path)
+        self.assertEqual(compiled["materials"][0]["lighting_group"], 0)
+        self.assertEqual(compiled["render_surfaces"][0]["lighting_group"], 0)
 
     def test_duplicate_sidedef_rejected(self):
         duplicate = self.map["layers"][3]["objects"][0].copy()

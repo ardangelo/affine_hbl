@@ -11,7 +11,8 @@ namespace {
 bool displayReady;
 
 IWRAM_CODE void programFrameStart(const RenderFrame& frame,
-                                  const PaletteFrame& palette) {
+                                  const PaletteFrame& palette,
+                                  const EffectFrame& effects) {
     const auto& affine = frame.affine[0];
     sys.bg2Pa.writeRaw(uint16_t(affine.bg2Pa));
     sys.bg2Pb.writeRaw(uint16_t(affine.bg2Pb));
@@ -33,6 +34,10 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame,
     sys.winIn.writeRaw(window.winIn);
     for (uint8_t color = 0; color < LightingPaletteColors; ++color)
         GBA::palette()[uint16_t(color + 1)] = palette.rows[0].colors[color];
+    const auto& effect = effects.rows[0];
+    sys.blendControl.writeRaw(effect.blendControl);
+    sys.blendAlpha.writeRaw(0);
+    sys.blendY.writeRaw(effect.blendY);
 }
 
 IWRAM_CODE void programDisplayedFrame() {
@@ -40,10 +45,12 @@ IWRAM_CODE void programDisplayedFrame() {
     sys.dma0Control.writeRaw(0);
     sys.dma3Control.writeRaw(0);
     sys.dma1Control.writeRaw(0);
+    sys.dma2Control.writeRaw(0);
     const uint8_t displayIndex = frames::displayIndex;
     const auto& display = frames::buffers[displayIndex];
     const auto& palette = frames::paletteBuffers[displayIndex];
-    programFrameStart(display, palette);
+    const auto& effects = frames::effectBuffers[displayIndex];
+    programFrameStart(display, palette, effects);
     sys.dma0Source.writeRaw(uint32_t(
         reinterpret_cast<uintptr_t>(&display.affine[1])));
     sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
@@ -53,6 +60,10 @@ IWRAM_CODE void programDisplayedFrame() {
     sys.dma1Destination.writeRaw(uint32_t(tonc::BgPaletteEntry1::address));
     sys.dma1Control.writeRaw(
         tonc::DMA_HBLANK_STREAM | LightingPaletteColors);
+    sys.dma2Source.writeRaw(uint32_t(
+        reinterpret_cast<uintptr_t>(&effects.rows[1])));
+    sys.dma2Destination.writeRaw(uint32_t(tonc::BlendControl::address));
+    sys.dma2Control.writeRaw(tonc::DMA_HBLANK_STREAM | 3u);
     sys.dma3Source.writeRaw(uint32_t(
         reinterpret_cast<uintptr_t>(&display.window[1])));
     sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
@@ -90,8 +101,9 @@ IWRAM_CODE uint32_t TicTimer::GetTime() {
 IWRAM_CODE void Game::Render() {
     const uint8_t buildIndex = frames::buildIndex;
     world.Render(frames::buffers[buildIndex], frames::lightingBuffers[buildIndex]);
-    buildPaletteFrame(frames::lightingBuffers[buildIndex],
-                      frames::paletteBuffers[buildIndex]);
+    buildLightingOutput(frames::lightingBuffers[buildIndex],
+                        frames::paletteBuffers[buildIndex],
+                        frames::effectBuffers[buildIndex]);
     rendererDiagnostics = world.diagnostics;
     frameReady_ = true;
 }
@@ -106,7 +118,8 @@ IWRAM_CODE void Game::FlipAffineBuffer() {
 #else
     const uint8_t displayIndex = frames::displayIndex;
     sys.PublishFrame(frames::buffers[displayIndex],
-                     frames::paletteBuffers[displayIndex]);
+                     frames::paletteBuffers[displayIndex],
+                     frames::effectBuffers[displayIndex]);
 #endif
     frameReady_ = false;
 }

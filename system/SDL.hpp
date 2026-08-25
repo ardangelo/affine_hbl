@@ -10,6 +10,7 @@
 
 struct RenderFrame;
 struct PaletteFrame;
+struct EffectFrame;
 
 class SDL {
     SDL_Window* window_{};
@@ -26,5 +27,6 @@ public:
     void VBlankIntrWait();
     void PumpEvents(event::Queue& queue);
     uint16_t Timer3Count() const;
-    void PublishFrame(const RenderFrame& frame, const PaletteFrame& palette);
+    void PublishFrame(const RenderFrame& frame, const PaletteFrame& palette,
+                      const EffectFrame& effects);
 };

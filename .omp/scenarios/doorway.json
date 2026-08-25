@@ -35,49 +35,49 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33595680,
+      "address": 33600936,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33595682,
+      "address": 33600938,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33595684,
+      "address": 33600940,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33595686,
+      "address": 33600942,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33595688,
+      "address": 33600944,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33595690,
+      "address": 33600946,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33595692,
+      "address": 33600948,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33595694,
+      "address": 33600950,
       "width": 16
     },
     {
@@ -124,7 +124,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "9a7bd2051a39a01e17738edb039a92471f803808614b9ac420e94beed22a298a"
+      "sha256": "eb137c737b5a36bb55ebaa26d206285954c2533bf0fb7215b48d7a8a7ae7243a"
     }
   ]
 }

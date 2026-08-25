@@ -12,6 +12,7 @@ from typing import Any
 
 Q = 256
 INVALID = 0xFFFF
+LIGHTING_GROUPS = {"horizontal": 0, "ambient": 1}
 
 class MapError(ValueError):
     pass
@@ -53,6 +54,14 @@ def require_string(props: dict[str, Any], name: str) -> str:
     if not isinstance(value, str) or not value:
         raise MapError(f"property {name} must be a nonempty string")
     return value
+def require_integer(props: dict[str, Any], name: str, low: int, high: int) -> int:
+    value = props.get(name)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise MapError(f"property {name} must be an integer in [{low}, {high}]")
+    if value < low or value > high:
+        raise MapError(f"property {name} must be in [{low}, {high}]")
+    return value
+
 
 def layer_by_name(doc: dict[str, Any], name: str) -> dict[str, Any]:
     matches = [layer for layer in doc.get("layers", []) if layer.get("name") == name]
@@ -127,8 +136,12 @@ def compile_assets(path: Path) -> tuple[list[dict[str, Any]], str]:
         w, h = q24(obj.get("width", 0), positive=True) // Q, q24(obj.get("height", 0), positive=True) // Q
         if min(x, y) < 0 or x + w > 1024 or y + h > 1024:
             raise MapError(f"material {name} exceeds affine map")
+        lighting = require_string(props, "lighting")
+        if lighting not in LIGHTING_GROUPS:
+            raise MapError("property lighting must be exactly ambient or horizontal")
         materials.append({"id": name, "stable_id": stable_id(name), "u0": x, "v0": y,
-                          "u1": x + w, "v1": y + h})
+                          "u1": x + w, "v1": y + h, "lighting": lighting,
+                          "lighting_group": LIGHTING_GROUPS[lighting]})
     canonical = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     return materials, hashlib.sha256(canonical).hexdigest()
 
@@ -252,7 +265,8 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         sector_ids[name] = len(sectors); sector_polygons.append(polygon)
         sectors.append({"id": name, "stable_id": stable_id(name), "polygon_offset": poly_offset,
                         "polygon_count": len(polygon), "stack_offset": stack_offset,
-                        "stack_count": len(stack_names)})
+                        "stack_count": len(stack_names),
+                        "light_level": require_integer(props, "light_level", 0, 31)})
 
     linedefs: list[dict[str, Any]] = []; linedef_ids: dict[str, int] = {}
     authored: list[dict[str, Any]] = []
@@ -333,6 +347,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
             raise MapError(f"sidedef {side['id']} layer width does not match its material")
         render_surfaces.append({
             "layer": side["layer"], "side": side["side"],
+            "lighting_group": material["lighting_group"],
             "x_left_q8": layer["x_offset"],
             "x_right_q8": layer["x_offset"] + layer["x_width"],
             "texels_per_unit_q8": layer["texels_per_unit"],
@@ -390,7 +405,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
               "third_layer_hits": 0, "out_of_stack_hits": 0, "missing_primary_hits": 0,
               "sector_transitions": sum(1 for line in linedefs if line["back_sector"] not in (INVALID, line["front_sector"])),
               "containment_violations": 0}
-    return {"schema": 2, "name": map_path.stem, "asset_hash": asset_hash,
+    return {"schema": 3, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
             "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes, "sectors": sectors,
@@ -403,16 +418,20 @@ def cpp_array(name: str, type_name: str, rows: list[str]) -> str:
 
 def emit_header(data: dict[str, Any], namespace: str) -> str:
     p: list[str] = ["#pragma once\n#include \"game/BSP.hpp\"\n\n", f"namespace generated::{namespace} {{\n"]
+    p.append(f"inline constexpr uint8_t lightingGroupHorizontal = {LIGHTING_GROUPS['horizontal']};\n")
+    p.append(f"inline constexpr uint8_t lightingGroupAmbient = {LIGHTING_GROUPS['ambient']};\n")
+    p.append("static_assert(lightingGroupHorizontal == uint8_t(bsp::LightingGroup::Horizontal));\n")
+    p.append("static_assert(lightingGroupAmbient == uint8_t(bsp::LightingGroup::Ambient));\n")
     p.append(cpp_array("vertices", "bsp::Vertex", [f"{{{x['y']}, {x['z']}}}" for x in data["vertices"]]))
     p.append(cpp_array("materials", "bsp::Material", [f"{{{x['stable_id']}u, {x['u0']}, {x['v0']}, {x['u1']}, {x['v1']}}}" for x in data["materials"]]))
     p.append(cpp_array("layers", "bsp::Layer", [f"{{{x['stable_id']}u, {x['x_offset']}, {x['x_width']}, {x['texels_per_unit']}}}" for x in data["layers"]]))
     p.append(cpp_array("authored", "bsp::AuthoredLinedef", [f"{{{x['stable_id']}u, {x['canonical']}}}" for x in data["authored_linedefs"]]))
     p.append(cpp_array("linedefs", "bsp::Linedef", [f"{{{x['v0']}, {x['v1']}, {x['front_sector']}, {x['back_sector']}, {x['sidedef_offset']}, {x['sidedef_count']}, 0, {x['stable_id']}u}}" for x in data["linedefs"]]))
     p.append(cpp_array("sidedefs", "bsp::Sidedef", [f"{{{x['linedef']}, {x['layer']}, {x['material']}, {x['side']}, 0, {x['texture_v0']}, {x['texture_v1']}, {x['stable_id']}u}}" for x in data["sidedefs"]]))
-    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, 0, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x['material_v0']}, {x['material_v1']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
+    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, {x['lighting_group']}, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x['material_v0']}, {x['material_v1']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
     p.append(cpp_array("segs", "bsp::Seg", [f"{{{x['v0']}, {x['v1']}, {x['linedef']}, {x['authored_order']}, {x['texture_v0']}, {x['texture_v1']}}}" for x in data["segs"]]))
     p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, 0, {x['front']}, {x['back']}}}" for x in data["nodes"]]))
-    p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, 0}}" for x in data["sectors"]]))
+    p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, {x['light_level']}}}" for x in data["sectors"]]))
     p.append(cpp_array("polygonVertices", "bsp::VertexId", [str(x) for x in data["sector_polygon_vertices"]]))
     p.append(cpp_array("stacks", "bsp::LayerId", [str(x) for x in data["layer_stacks"]]))
     p.append(cpp_array("spawns", "bsp::Spawn", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['pitch']}, {x['fov']}, {x['sector']}}}" for x in data["spawns"]]))

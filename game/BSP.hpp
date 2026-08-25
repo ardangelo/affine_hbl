@@ -16,6 +16,12 @@ using NodeId = uint16_t;
 using SectorId = uint16_t;
 using LayerId = uint16_t;
 inline constexpr uint16_t InvalidId = 0xffffu;
+enum class LightingGroup : uint8_t {
+    Horizontal = 0,
+    Ambient = 1,
+    Count = 2,
+};
+inline constexpr uint8_t LightingGroupCount = uint8_t(LightingGroup::Count);
 
 template<class T>
 struct Span {
@@ -51,7 +57,7 @@ struct Sidedef {
 struct RenderSurface {
     LayerId layer;
     uint8_t side;
-    uint8_t reserved;
+    uint8_t lightingGroup;
     int16_t xLeftQ8;
     int16_t xRightQ8;
     int16_t texelsPerUnitQ8;
@@ -80,7 +86,7 @@ struct Sector {
     uint16_t polygonOffset, polygonCount;
     uint16_t stackOffset;
     uint8_t stackCount;
-    uint8_t reserved;
+    uint8_t lightLevel;
 };
 struct Spawn { int32_t x, y, z; int16_t pitch; uint16_t fov; SectorId sector; };
 struct Probe {
@@ -162,6 +168,7 @@ constexpr bool validateMap(const MapData& map) {
     for (uint16_t i = 0; i < map.renderSurfaces.count; ++i) {
         const auto& surface = map.renderSurfaces[i];
         if (surface.layer >= map.layers.count || surface.side > 1 ||
+            surface.lightingGroup >= LightingGroupCount ||
             surface.layer != map.sidedefs[i].layer ||
             surface.side != map.sidedefs[i].side ||
             surface.xLeftQ8 >= surface.xRightQ8 ||
@@ -222,7 +229,7 @@ constexpr bool validateMap(const MapData& map) {
     }
     for (uint16_t i = 0; i < map.sectors.count; ++i) {
         const auto& sector = map.sectors[i];
-        if (sector.polygonCount < 3 ||
+        if (sector.lightLevel > 31 || sector.polygonCount < 3 ||
             !validRange(sector.polygonOffset, sector.polygonCount, map.sectorPolygonVertices.count) ||
             !validRange(sector.stackOffset, sector.stackCount, map.layerStacks.count) ||
             sector.stackCount < 1 || sector.stackCount > 2)

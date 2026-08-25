@@ -6,6 +6,10 @@ import zlib
 from pathlib import Path
 
 from tools.compile_map import compile_map, emit_header
+from tools.generate_demo_assets import (
+    allocate_grouped_assets, build_residual_effect, channel_errors,
+    darken_color, load_source_tiles, material_cells, shade_color,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,7 +90,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(door["analysis"]["sector_transitions"], 3)
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
-        self.assertEqual(door["schema"], 2)
+        self.assertEqual(door["schema"], 3)
         self.assertEqual(door["analysis"]["max_depth"], 6)
         self.assertEqual(door["analysis"]["splits"], 0)
         self.assertEqual(len(door["render_surfaces"]), len(door["sidedefs"]))
@@ -96,6 +100,73 @@ class AssetTests(unittest.TestCase):
             {(-2048, 2048, 1024)},
         )
 
+        self.assertEqual([sector["light_level"] for sector in door["sectors"]],
+                         [24, 10, 28, 14])
+        self.assertEqual([material["lighting_group"] for material in door["materials"]],
+                         [1, 0, 1])
+
+    def test_grouped_palette_tiles_and_lighting_tables(self):
+        compiled = compile_map(ROOT / "maps/doorway.json")
+        assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
+        tilemap = next(layer["data"] for layer in assets["layers"]
+                       if layer["name"] == "affine-map")
+        source_tiles, source_palette = load_source_tiles()
+        tiles, palette, output_map, offsets, counts = allocate_grouped_assets(
+            source_tiles, source_palette, tilemap, compiled["materials"])
+        self.assertEqual(offsets, [1, 5])
+        self.assertEqual(counts, [4, 7])
+        self.assertEqual(len(palette), 12)
+        self.assertLessEqual(len(tiles), 256)
+        self.assertEqual(tiles[0], [0] * 64)
+        for material in compiled["materials"]:
+            group = material["lighting_group"]
+            allowed = set(range(offsets[group], offsets[group] + counts[group]))
+            for cell in material_cells(material):
+                tile = tiles[output_map[cell]]
+                self.assertTrue(set(tile) - {0} <= allowed)
+        original_patterns = {bytes(tile) for tile in source_tiles}
+        self.assertEqual(len(tiles), 1 + sum(
+            len({bytes(source_tiles[tilemap[cell] - 1])
+                 for cell in material_cells(material)
+                 if any(source_tiles[tilemap[cell] - 1])})
+            for material in compiled["materials"]
+            if material["id"] != "doorway"
+        ))
+        self.assertTrue(all(bytes(tile) in original_patterns or tile == [0] * 64
+                            for tile in source_tiles))
+
+        base = [0] + [shade_color(
+            (index & 31) | ((index & 31) << 5) | ((index & 31) << 10), 31)
+            for index in range(1, 12)]
+        residual = build_residual_effect(base, offsets, counts)
+        self.assertEqual(len(residual), 2 * 32 * 32)
+        for color in base:
+            self.assertEqual(shade_color(color, 0), 0)
+            self.assertEqual(shade_color(color, 31), color)
+        for group, (offset, count) in enumerate(zip(offsets, counts)):
+            for bright in range(32):
+                for dark in range(bright + 1):
+                    coefficient = residual[group * 1024 + bright * 32 + dark]
+                    for color in base[offset:offset + count]:
+                        errors = channel_errors(
+                            darken_color(shade_color(color, bright), coefficient),
+                            shade_color(color, dark))
+                        self.assertLessEqual(max(errors), 1)
+
+    def test_shared_source_tile_gets_group_variants(self):
+        source_tiles = [[1] * 64]
+        source_palette = [(0, 0, 0), (248, 0, 0)]
+        tilemap = [1] * (128 * 128)
+        materials = [
+            {"u0": 0, "v0": 0, "u1": 8, "v1": 8, "lighting_group": 0},
+            {"u0": 8, "v0": 0, "u1": 16, "v1": 8, "lighting_group": 1},
+        ]
+        tiles, palette, output_map, offsets, counts = allocate_grouped_assets(
+            source_tiles, source_palette, tilemap, materials)
+        self.assertEqual((offsets, counts), ([1, 2], [1, 1]))
+        self.assertEqual(len(palette), 3)
+        self.assertEqual(len(tiles), 3)
+        self.assertNotEqual(output_map[0], output_map[1])
     def test_checked_in_generation_is_deterministic(self):
         compiled = compile_map(ROOT / "maps/doorway.json")
         expected_json = json.loads((ROOT / "game/generated/doorway.json").read_text())

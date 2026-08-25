@@ -28,6 +28,7 @@
           {"x": 0, "y": 8}, {"x": 0, "y": -8},
           {"x": 16, "y": -8}, {"x": 16, "y": 8}
         ], "properties": [
+          {"name": "light_level", "value": 24},
           {"name": "layer0", "value": "layer-a"},
           {"name": "layer1", "value": "layer-b"}
         ]},
@@ -38,6 +39,7 @@
           {"x": 26, "y": 7}, {"x": 26, "y": 7.5},
           {"x": 21, "y": 7.5}, {"x": 21, "y": 8}
         ], "properties": [
+          {"name": "light_level", "value": 10},
           {"name": "layer0", "value": "layer-b"},
           {"name": "layer1", "value": "layer-a"}
         ]},
@@ -45,6 +47,7 @@
           {"x": 34, "y": 6.5}, {"x": 34, "y": -7},
           {"x": 50, "y": -9}, {"x": 50, "y": 4}
         ], "properties": [
+          {"name": "light_level", "value": 28},
           {"name": "layer0", "value": "layer-a"},
           {"name": "layer1", "value": "layer-b"}
         ]},
@@ -52,6 +55,7 @@
           {"x": 50, "y": 4}, {"x": 50, "y": -9},
           {"x": 68, "y": -8}, {"x": 68, "y": 6}
         ], "properties": [
+          {"name": "light_level", "value": 14},
           {"name": "layer0", "value": "layer-b"},
           {"name": "layer1", "value": "layer-a"}
         ]}

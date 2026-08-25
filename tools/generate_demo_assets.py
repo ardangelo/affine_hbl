@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the indexed demo tiles, affine tilemap, and C++ asset header."""
+"""Generate grouped indexed demo tiles, affine tilemap, and lighting tables."""
 from __future__ import annotations
 
 import json
@@ -7,14 +7,23 @@ from pathlib import Path
 
 from PIL import Image
 
+try:
+    from .compile_map import LIGHTING_GROUPS, compile_assets
+except ImportError:
+    from compile_map import LIGHTING_GROUPS, compile_assets
+
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
 SOURCE_TEXTURE = ROOT / "gfx/bc1floor.png"
 PNG = ROOT / "maps/demo.png"
 HEADER = ROOT / "game/generated/demo_assets.gen.hpp"
+MAP_WIDTH = MAP_HEIGHT = 128
+TILE_SIZE = 8
+MAX_PALETTE_ENTRIES = 256
+MAX_TILES = 256
 
 
-def load_tiles() -> tuple[list[list[int]], list[tuple[int, int, int]]]:
+def load_source_tiles() -> tuple[list[list[int]], list[tuple[int, int, int]]]:
     source = Image.open(SOURCE_TEXTURE)
     if source.mode != "P" or source.size != (1024, 1024):
         raise ValueError("master texture must be a 1024×1024 indexed PNG")
@@ -26,57 +35,116 @@ def load_tiles() -> tuple[list[list[int]], list[tuple[int, int, int]]]:
     lava = [(16, 16), (24, 16)]
     coordinates = [wall[index & 1] for index in range(7)]
     coordinates += [lava[index & 1] for index in range(8)]
-    source_tiles = [
-        list(source.crop((x, y, x + 8, y + 8)).get_flattened_data())
+    tiles = [[0] * 64]
+    tiles += [
+        list(source.crop((x, y, x + TILE_SIZE, y + TILE_SIZE)).get_flattened_data())
         for x, y in coordinates
     ]
-    used_indices = sorted({pixel for tile in source_tiles for pixel in tile})
-    remap = {source_index: output_index + 1 for output_index, source_index in enumerate(used_indices)}
-    tiles = [[0] * 64]
-    tiles += [[remap[pixel] for pixel in tile] for tile in source_tiles]
-    palette = [(0, 0, 0)]
-    palette += [
-        tuple(source_palette[source_index * 3:source_index * 3 + 3])
-        for source_index in used_indices
+    palette = [
+        tuple(source_palette[index * 3:index * 3 + 3])
+        for index in range(256)
     ]
     return tiles, palette
-
-
-def write_png(tiles: list[list[int]], palette: list[tuple[int, int, int]]) -> None:
-    image = Image.new("P", (128, 8))
-    image.putpalette([component for color in palette for component in color] +
-                     [0] * ((256 - len(palette)) * 3))
-    image.putdata([
-        tiles[tile_x][y * 8 + x]
-        for y in range(8)
-        for tile_x in range(16)
-        for x in range(8)
-    ])
-    image.info["transparency"] = 0
-    image.save(PNG, optimize=False, compress_level=9)
 
 
 def update_asset_map() -> list[int]:
     doc = json.loads(ASSET_MAP.read_text())
     tile_layer = next(layer for layer in doc["layers"] if layer["name"] == "affine-map")
-    data = [1] * (128 * 128)
+    data = [1] * (MAP_WIDTH * MAP_HEIGHT)
     for tile_y in range(8):
         for tile_x in range(8):
-            data[tile_y * 128 + tile_x] = 2 + ((tile_x + tile_y) & 1)
+            data[tile_y * MAP_WIDTH + tile_x] = 2 + ((tile_x + tile_y) & 1)
         for tile_x in range(8, 16):
-            data[tile_y * 128 + tile_x] = 9 + ((tile_x + tile_y) & 1)
+            data[tile_y * MAP_WIDTH + tile_x] = 9 + ((tile_x + tile_y) & 1)
         for tile_x in range(16, 24):
             inside_opening = 18 <= tile_x <= 21 and tile_y <= 5
             if not inside_opening:
-                data[tile_y * 128 + tile_x] = 2 + ((tile_x + tile_y) & 1)
+                data[tile_y * MAP_WIDTH + tile_x] = 2 + ((tile_x + tile_y) & 1)
     tile_layer["data"] = data
-    materials = next(layer for layer in doc["layers"] if layer["name"] == "materials")["objects"]
-    for material in materials:
-        if material["name"] == "doorway":
-            material["width"] = 64
-            material["height"] = 64
     ASSET_MAP.write_text(json.dumps(doc, indent=2) + "\n")
     return data
+
+
+def material_cells(material: dict[str, object]):
+    left = int(material["u0"]) // TILE_SIZE
+    top = int(material["v0"]) // TILE_SIZE
+    right = int(material["u1"]) // TILE_SIZE
+    bottom = int(material["v1"]) // TILE_SIZE
+    for tile_y in range(top, bottom):
+        for tile_x in range(left, right):
+            yield tile_y * MAP_WIDTH + tile_x
+
+
+def allocate_grouped_assets(
+    source_tiles: list[list[int]], source_palette: list[tuple[int, int, int]],
+    tilemap: list[int], materials: list[dict[str, object]],
+) -> tuple[list[list[int]], list[tuple[int, int, int]], list[int], list[int], list[int]]:
+    if len(tilemap) != MAP_WIDTH * MAP_HEIGHT:
+        raise ValueError("affine tilemap must be 128×128")
+
+    cell_groups: dict[int, int] = {}
+    group_source_indices = [set() for _ in range(len(LIGHTING_GROUPS))]
+    for material in materials:
+        group = int(material["lighting_group"])
+        for cell in material_cells(material):
+            previous = cell_groups.setdefault(cell, group)
+            if previous != group:
+                raise ValueError("material rectangles with different lighting overlap")
+            gid = tilemap[cell]
+            if gid < 1 or gid > len(source_tiles):
+                raise ValueError(f"tile GID {gid} has no extracted source tile")
+            group_source_indices[group].update(pixel for pixel in source_tiles[gid - 1] if pixel)
+
+    palette = [(0, 0, 0)]
+    group_offsets: list[int] = []
+    group_counts: list[int] = []
+    remaps: list[dict[int, int]] = []
+    for group in range(len(LIGHTING_GROUPS)):
+        group_offsets.append(len(palette))
+        indices = sorted(group_source_indices[group])
+        group_counts.append(len(indices))
+        remaps.append({source: len(palette) + offset for offset, source in enumerate(indices)})
+        palette.extend(source_palette[source] for source in indices)
+    if len(palette) > MAX_PALETTE_ENTRIES:
+        raise ValueError("grouped palette exceeds 255 nontransparent entries")
+
+    tiles = [[0] * 64]
+    tile_ids = {bytes(tiles[0]): 0}
+    variants: dict[tuple[int, int], int] = {}
+    output_tilemap = [0] * len(tilemap)
+    for cell, group in cell_groups.items():
+        gid = tilemap[cell]
+        key = (gid, group)
+        tile_id = variants.get(key)
+        if tile_id is None:
+            remap = remaps[group]
+            tile = [0 if pixel == 0 else remap[pixel] for pixel in source_tiles[gid - 1]]
+            encoded = bytes(tile)
+            tile_id = tile_ids.get(encoded)
+            if tile_id is None:
+                tile_id = len(tiles)
+                tile_ids[encoded] = tile_id
+                tiles.append(tile)
+            variants[key] = tile_id
+        output_tilemap[cell] = tile_id
+    if len(tiles) > MAX_TILES:
+        raise ValueError("grouped affine tiles exceed 256 entries")
+    return tiles, palette, output_tilemap, group_offsets, group_counts
+
+
+def write_png(tiles: list[list[int]], palette: list[tuple[int, int, int]]) -> None:
+    width_tiles = max(16, len(tiles))
+    image = Image.new("P", (width_tiles * TILE_SIZE, TILE_SIZE))
+    image.putpalette([component for color in palette for component in color] +
+                     [0] * ((MAX_PALETTE_ENTRIES - len(palette)) * 3))
+    image.putdata([
+        tiles[tile_x][y * TILE_SIZE + x] if tile_x < len(tiles) else 0
+        for y in range(TILE_SIZE)
+        for tile_x in range(width_tiles)
+        for x in range(TILE_SIZE)
+    ])
+    image.info["transparency"] = 0
+    image.save(PNG, optimize=False, compress_level=9)
 
 
 def emit_array(name: str, ctype: str, values: list[int]) -> list[str]:
@@ -90,39 +158,102 @@ def emit_array(name: str, ctype: str, values: list[int]) -> list[str]:
 def gba_color(rgb: tuple[int, int, int]) -> int:
     r, g, b = (component >> 3 for component in rgb)
     return r | (g << 5) | (b << 10)
-def darken_color(color: int, darkness: int) -> int:
+
+
+def shade_color(color: int, light_level: int) -> int:
     channels = [(color >> shift) & 31 for shift in (0, 5, 10)]
-    shaded = [channel - channel * darkness // 16 for channel in channels]
+    shaded = [(channel * light_level + 15) // 31 for channel in channels]
     return shaded[0] | (shaded[1] << 5) | (shaded[2] << 10)
 
 
+def darken_color(color: int, coefficient: int) -> int:
+    channels = [(color >> shift) & 31 for shift in (0, 5, 10)]
+    shaded = [channel - channel * coefficient // 16 for channel in channels]
+    return shaded[0] | (shaded[1] << 5) | (shaded[2] << 10)
 
 
-def write_header(tiles: list[list[int]], tilemap: list[int],
-                 colors: list[tuple[int, int, int]]) -> None:
+def channel_errors(actual: int, expected: int) -> list[int]:
+    return [abs(((actual >> shift) & 31) - ((expected >> shift) & 31))
+            for shift in (0, 5, 10)]
+
+
+def build_residual_effect(
+    base_colors: list[int], group_offsets: list[int], group_counts: list[int],
+) -> list[int]:
+    residual: list[int] = []
+    worst_error = 0
+    for offset, count in zip(group_offsets, group_counts):
+        group_colors = base_colors[offset:offset + count]
+        for bright in range(32):
+            for dark in range(32):
+                if bright < dark or bright == dark:
+                    residual.append(0)
+                    continue
+                candidates: list[tuple[int, int, int]] = []
+                for coefficient in range(17):
+                    errors = [
+                        error
+                        for color in group_colors
+                        for error in channel_errors(
+                            darken_color(shade_color(color, bright), coefficient),
+                            shade_color(color, dark),
+                        )
+                    ]
+                    candidates.append((max(errors, default=0), sum(errors), coefficient))
+                error, _, coefficient = min(candidates)
+                worst_error = max(worst_error, error)
+                residual.append(coefficient)
+    if worst_error > 1:
+        raise ValueError(f"lighting residual exceeds one RGB5 step: {worst_error}")
+    return residual
+
+
+def write_header(
+    tiles: list[list[int]], tilemap: list[int], colors: list[tuple[int, int, int]],
+    group_offsets: list[int], group_counts: list[int], materials: list[dict[str, object]],
+) -> None:
     tile_bytes = [pixel for tile in tiles for pixel in tile]
     gba_colors = [gba_color(rgb) for rgb in colors]
-    palette = gba_colors + [0] * (256 - len(colors))
-    lighting_palette = [
-        darken_color(color, darkness)
-        for darkness in range(16)
+    palette = gba_colors + [0] * (MAX_PALETTE_ENTRIES - len(colors))
+    shade_palette = [
+        shade_color(color, level)
+        for level in range(32)
         for color in gba_colors[1:]
     ]
-    lines = ["#pragma once", "#include <cstdint>", "namespace generated::assets {",
-             f"inline constexpr uint8_t paletteColorCount = {len(colors) - 1};"]
+    residual = build_residual_effect(gba_colors, group_offsets, group_counts)
+    material_groups = [int(material["lighting_group"]) for material in materials]
+    lines = [
+        "#pragma once", "#include <cstdint>", "#include \"game/BSP.hpp\"",
+        "namespace generated::assets {",
+        f"inline constexpr uint8_t paletteColorCount = {len(colors) - 1};",
+        f"inline constexpr uint8_t lightingGroupCount = {len(LIGHTING_GROUPS)};",
+        f"inline constexpr uint8_t lightingGroupHorizontal = {LIGHTING_GROUPS['horizontal']};",
+        f"inline constexpr uint8_t lightingGroupAmbient = {LIGHTING_GROUPS['ambient']};",
+        "static_assert(lightingGroupCount == bsp::LightingGroupCount);",
+        "static_assert(lightingGroupHorizontal == uint8_t(bsp::LightingGroup::Horizontal));",
+        "static_assert(lightingGroupAmbient == uint8_t(bsp::LightingGroup::Ambient));",
+    ]
+    lines += emit_array("lightingGroupOffsets", "uint8_t", group_offsets)
+    lines += emit_array("lightingGroupCounts", "uint8_t", group_counts)
+    lines += emit_array("materialLightingGroups", "uint8_t", material_groups)
     lines += emit_array("tiles", "uint8_t", tile_bytes)
-    lines += emit_array("tilemap", "uint8_t", [gid - 1 for gid in tilemap])
+    lines += emit_array("tilemap", "uint8_t", tilemap)
     lines += emit_array("palette", "uint16_t", palette)
-    lines += emit_array("lightingPalette", "uint16_t", lighting_palette)
+    lines += emit_array("shadePalette", "uint16_t", shade_palette)
+    lines += emit_array("residualEffect", "uint8_t", residual)
     lines.append("}")
     HEADER.write_text("\n".join(lines) + "\n")
 
 
 def main() -> None:
-    tiles, palette = load_tiles()
-    write_png(tiles, palette)
     tilemap = update_asset_map()
-    write_header(tiles, tilemap, palette)
+    materials, _ = compile_assets(ASSET_MAP)
+    source_tiles, source_palette = load_source_tiles()
+    tiles, palette, remapped_tilemap, offsets, counts = allocate_grouped_assets(
+        source_tiles, source_palette, tilemap, materials,
+    )
+    write_png(tiles, palette)
+    write_header(tiles, remapped_tilemap, palette, offsets, counts, materials)
 
 
 if __name__ == "__main__":

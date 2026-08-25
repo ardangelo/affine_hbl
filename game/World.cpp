@@ -20,15 +20,63 @@ uint16_t stackHash(const bsp::MapData& map, bsp::SectorId id) {
     return hash;
 }
 }
-void buildPaletteFrame(const LightingFrame& lighting, PaletteFrame& palette) {
+void buildLightingOutput(const LightingFrame& lighting, PaletteFrame& palette,
+                         EffectFrame& effects) {
     static_assert(generated::assets::paletteColorCount == LightingPaletteColors);
     for (uint16_t row = 0; row < 161; ++row) {
-        const uint8_t darkness = lighting.darkness[row] < LightingLevelCount
-            ? lighting.darkness[row] : uint8_t(LightingLevelCount - 1);
-        const uint16_t* source = &generated::assets::lightingPalette[
-            uint16_t(darkness) * LightingPaletteColors];
+        auto& paletteLine = palette.rows[row];
+        auto& effect = effects.rows[row];
+        const uint16_t* full = &generated::assets::shadePalette[
+            uint16_t(LightingLevelCount - 1) * LightingPaletteColors];
         for (uint8_t color = 0; color < LightingPaletteColors; ++color)
-            palette.rows[row].colors[color] = source[color];
+            paletteLine.colors[color] = full[color];
+        effect = {};
+
+        const auto& line = lighting.rows[row];
+        const bool frontValid = line.front.group < bsp::LightingGroupCount;
+        const bool backValid = line.back.group < bsp::LightingGroupCount;
+        if (!frontValid && !backValid) continue;
+
+        const LayerLighting entries[2] = {line.front, line.back};
+        for (uint8_t depth = 0; depth < 2; ++depth) {
+            const auto& entry = entries[depth];
+            if (entry.group >= bsp::LightingGroupCount) continue;
+            const uint8_t offset =
+                uint8_t(generated::assets::lightingGroupOffsets[entry.group] - 1);
+            const uint8_t count =
+                generated::assets::lightingGroupCounts[entry.group];
+            const uint8_t level = entry.lightLevel < LightingLevelCount
+                ? entry.lightLevel : uint8_t(LightingLevelCount - 1);
+            const uint16_t* source =
+                &generated::assets::shadePalette[
+                    uint16_t(level) * LightingPaletteColors + offset];
+            for (uint8_t color = 0; color < count; ++color)
+                paletteLine.colors[uint8_t(offset + color)] = source[color];
+        }
+
+        if (!frontValid || !backValid ||
+            line.front.group != line.back.group ||
+            line.front.lightLevel == line.back.lightLevel)
+            continue;
+        const uint8_t bright = line.front.lightLevel > line.back.lightLevel
+            ? line.front.lightLevel : line.back.lightLevel;
+        const uint8_t dark = line.front.lightLevel < line.back.lightLevel
+            ? line.front.lightLevel : line.back.lightLevel;
+        const uint8_t group = line.front.group;
+        const uint8_t offset =
+            uint8_t(generated::assets::lightingGroupOffsets[group] - 1);
+        const uint8_t count = generated::assets::lightingGroupCounts[group];
+        const uint16_t* source =
+            &generated::assets::shadePalette[
+                uint16_t(bright) * LightingPaletteColors + offset];
+        for (uint8_t color = 0; color < count; ++color)
+            paletteLine.colors[uint8_t(offset + color)] = source[color];
+        effect.blendControl =
+            line.front.lightLevel < line.back.lightLevel ? 0x00c4 : 0x00c8;
+        effect.blendAlpha = 0;
+        effect.blendY = generated::assets::residualEffect[
+            uint16_t(group) * LightingLevelCount * LightingLevelCount +
+            uint16_t(bright) * LightingLevelCount + dark];
     }
 }
 

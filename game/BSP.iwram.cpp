@@ -171,10 +171,6 @@ uint8_t windowCoordinate(int64_t offset) {
 void increment(uint16_t& value) {
     if (value != 0xffffu) ++value;
 }
-uint8_t scanlineDarkness(uint16_t row) {
-    if (row >= 160) return 0;
-    return uint8_t((uint16_t(159 - row) * 13u) >> 8);
-}
 bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
     const int64_t value = a + b;
     if (value < INT32_MIN || value > INT32_MAX) return false;
@@ -249,6 +245,21 @@ constexpr bsp::SidedefId surfaceFor(const bsp::MapData& map,
     }
     return bsp::InvalidId;
 }
+uint8_t surfaceLightLevel(const bsp::RenderSurface& surface,
+                          const bsp::Sector& sector, uint16_t row,
+                          uint8_t horizonRow) {
+    uint8_t level = sector.lightLevel;
+    if (surface.lightingGroup == uint8_t(bsp::LightingGroup::Horizontal)) {
+        const uint16_t distance = row > horizonRow
+            ? uint16_t(row - horizonRow) : uint16_t(horizonRow - row);
+        const uint8_t boost = uint8_t(distance / 10u) < 8
+            ? uint8_t(distance / 10u) : 8;
+        level = uint8_t(level + boost) < 31
+            ? uint8_t(level + boost) : 31;
+    }
+    return level;
+}
+
 bool projectSegment(const bsp::MapData& map, const Camera& camera,
                     const ViewProjection& view, bsp::SegId segId,
                     ProjectedSegment& output) {
@@ -424,22 +435,31 @@ advance:
 
 void publishDepth(const bsp::MapData& map, const Camera& camera,
                   const bsp::Sector& rootSector, uint8_t renderDepth,
-                  PortalRow (&rows)[160],
+                  uint8_t horizonRow, PortalRow (&rows)[160],
                   const PortalCandidate (&candidates)[160],
-                  RenderFrame& frame, uint16_t& rejectedHits) {
+                  RenderFrame& frame, LightingFrame& lighting,
+                  uint16_t& rejectedHits) {
     for (uint16_t row = 0; row < 160; ++row) {
         auto& state = rows[row];
         const auto& candidate = candidates[row];
+        const bsp::SectorId publishedSector = state.sector;
         if (!candidate.valid || state.sector == bsp::InvalidId ||
             state.depth != renderDepth)
             continue;
         if (candidate.sidedef != bsp::InvalidId) {
             AffineLayerLine output{};
-            if (buildLayerLine(map.renderSurfaces[candidate.sidedef], camera,
-                               candidate.lambda, candidate.localV,
+            const auto& surface = map.renderSurfaces[candidate.sidedef];
+            if (buildLayerLine(surface, camera, candidate.lambda, candidate.localV,
                                candidate.left, candidate.right, output)) {
                 setRenderLayer(frame, row, renderDepth, output);
                 frame.flags[row] |= uint8_t(1u << renderDepth);
+                LayerLighting& outputLighting = renderDepth == 0
+                    ? lighting.rows[row].front : lighting.rows[row].back;
+                outputLighting = {
+                    surface.lightingGroup,
+                    surfaceLightLevel(surface, map.sectors[publishedSector],
+                                      row, horizonRow)
+                };
             } else {
                 increment(rejectedHits);
             }
@@ -489,7 +509,9 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        LightingFrame& lighting) {
     for (uint16_t row = 0; row < 161; ++row) {
         frame.flags[row] = 0;
-        lighting.darkness[row] = scanlineDarkness(row);
+        lighting.rows[row] = {
+            {InvalidLightingGroup, 0}, {InvalidLightingGroup, 0}
+        };
         frame.window[row].win0H = 0;
         frame.window[row].win1H = 0;
     }
@@ -508,6 +530,11 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         int64_t(camera.projection.forwardY) * dQ8, 8));
     const int32_t baseZ = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardZ) * dQ8, 8));
+    int32_t horizon = 80 + fixed::roundShiftAway(
+        normalizedRatioQ16(baseY, camera.projection.upY), 16);
+    if (horizon < 0) horizon = 0;
+    if (horizon > 159) horizon = 159;
+    const uint8_t horizonRow = uint8_t(horizon);
     const ViewProjection view{
         fixed::clampI64(int64_t(baseY) + int64_t(camera.projection.upY) * 80),
         fixed::clampI64(int64_t(baseZ) + int64_t(camera.projection.upZ) * 80),
@@ -559,8 +586,8 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                 stack[depth++] = {far, 0, 0};
             }
         }
-        publishDepth(map, camera, sector, renderDepth, rows, candidates, frame,
-                     rejectedHits);
+        publishDepth(map, camera, sector, renderDepth, horizonRow, rows, candidates,
+                     frame, lighting, rejectedHits);
     }
     return rejectedHits;
 }

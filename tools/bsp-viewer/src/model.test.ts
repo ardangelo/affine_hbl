@@ -5,7 +5,7 @@ import {decodeCanonical,initialCamera,resolveProvenance,traceRow,worldToThree,Vi
 describe("canonical BSP viewer model",()=>{
   const map=decodeCanonical(doorway);
   test("decodes generated arrays without requantization",()=>{
-    expect(map.schema).toBe(2);expect(map.layer_stacks).toEqual([0,1,1,0,0,1,1,0]);
+    expect(map.schema).toBe(3);expect(map.layer_stacks).toEqual([0,1,1,0,0,1,1,0]);
     expect(worldToThree({y:-256,z:512},3)).toEqual([3,-1,2]);
   });
   test("resolves canonical and source picking IDs",()=>{

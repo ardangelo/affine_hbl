@@ -66,7 +66,8 @@ uint16_t SDL::Timer3Count() const {
     const auto elapsed = std::chrono::steady_clock::now() - timerEpoch_;
     return uint16_t(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() * 30 / 1000);
 }
-void SDL::PublishFrame(const RenderFrame& frame, const PaletteFrame& palette) {
+void SDL::PublishFrame(const RenderFrame& frame, const PaletteFrame& palette,
+                       const EffectFrame& effects) {
     for (int y = 0; y < screenHeight; ++y) {
         const auto back = renderLayer(frame, uint16_t(y), 1);
         const auto front = renderLayer(frame, uint16_t(y), 0);
@@ -74,15 +75,18 @@ void SDL::PublishFrame(const RenderFrame& frame, const PaletteFrame& palette) {
         const auto& paletteLine = palette.rows[y];
         for (int x = 0; x < screenWidth; ++x) {
             uint8_t index = 0;
-            bool sampledBack = false;
-            if ((flags & 1u) && x >= front.left && x < front.right)
+            uint8_t sampledLayer = 0xff;
+            if ((flags & 1u) && x >= front.left && x < front.right) {
                 index = sample(front, x);
+                if (index != 0) sampledLayer = 0;
+            }
             if (index == 0 && (flags & 2u) && x >= back.left && x < back.right) {
                 index = sample(back, x);
-                sampledBack = index != 0;
+                if (index != 0) sampledLayer = 1;
             }
             uint16_t color = paletteColor(paletteLine, index);
-            if (sampledBack) color = darkenColor(color, BackLayerDarkness);
+            if (sampledLayer < 2)
+                color = applyLightingEffect(color, sampledLayer, effects.rows[y]);
             pixels_[y * screenWidth + x] = rgba(color);
         }
     }
