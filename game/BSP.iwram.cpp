@@ -315,6 +315,18 @@ void selectSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                    const Camera& camera, const bsp::Sector& rootSector,
                    uint8_t renderDepth, const PortalRow (&rows)[160],
                    PortalCandidate (&candidates)[160]) {
+    const auto& seg = map.segs[segment.seg];
+    const auto& line = map.linedefs[seg.linedef];
+    bool relevant = false;
+    for (uint16_t row = segment.firstRow; row <= segment.lastRow; ++row) {
+        const auto& state = rows[row];
+        if (state.depth == renderDepth && seg.linedef != state.enteredThrough &&
+            (line.frontSector == state.sector || line.backSector == state.sector)) {
+            relevant = true;
+            break;
+        }
+    }
+    if (!relevant) return;
     int64_t denominator = segment.denominator +
         segment.denominatorStep * segment.firstRow;
     int64_t muNumerator = segment.muNumerator +
@@ -355,8 +367,6 @@ void selectSegment(const bsp::MapData& map, const ProjectedSegment& segment,
         normalizedRatioQ16(firstEndMuNumerator, firstEndDenominator),
         firstSpan
     };
-    const auto& seg = map.segs[segment.seg];
-    const auto& line = map.linedefs[seg.linedef];
     for (int row = segment.firstRow; row <= segment.lastRow; ++row) {
         const uint16_t rowOffset = uint16_t(row - segment.firstRow);
         if (rowOffset != 0 && (rowOffset & (AnchorRows - 1)) == 0) {
@@ -547,45 +557,51 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         uint8_t stage;
         uint8_t cameraFront;
     };
+    if (map.segs.count > bsp::MaxRenderSegments) return 1;
+    ProjectedSegment projectedSegments[bsp::MaxRenderSegments];
+    uint8_t projectedCount = 0;
+    TraversalEntry stack[32]{};
+    uint8_t depth = 0;
+    if (map.root != bsp::InvalidId) stack[depth++] = {map.root, 0, 0};
+    while (depth != 0) {
+        auto& entry = stack[depth - 1];
+        const auto& node = map.nodes[entry.node];
+        if (entry.stage == 0) {
+            const int64_t cameraSide = cross(
+                node.dy, node.dz, camera.y.raw() - node.y, camera.z.raw() - node.z);
+            entry.cameraFront = cameraSide <= 0;
+            entry.stage = 1;
+            const bsp::NodeId near = entry.cameraFront ? node.front : node.back;
+            if (near != bsp::InvalidId) {
+                if (depth >= 32) return rejectedHits;
+                stack[depth++] = {near, 0, 0};
+            }
+            continue;
+        }
+        if (entry.stage == 1) {
+            entry.stage = 2;
+            for (uint8_t offset = 0; offset < node.segCount; ++offset) {
+                const bsp::SegId seg = uint16_t(node.segOffset + offset);
+                auto& projected = projectedSegments[projectedCount];
+                if (projectSegment(map, camera, view, seg, projected))
+                    ++projectedCount;
+            }
+            continue;
+        }
+        const bsp::NodeId far = entry.cameraFront ? node.back : node.front;
+        --depth;
+        if (far != bsp::InvalidId) {
+            if (depth >= 32) return rejectedHits;
+            stack[depth++] = {far, 0, 0};
+        }
+    }
+
     const uint8_t renderDepths = sector.stackCount < 2 ? sector.stackCount : 2;
     for (uint8_t renderDepth = 0; renderDepth < renderDepths; ++renderDepth) {
         PortalCandidate candidates[160]{};
-        TraversalEntry stack[32]{};
-        uint8_t depth = 0;
-        if (map.root != bsp::InvalidId) stack[depth++] = {map.root, 0, 0};
-        while (depth != 0) {
-            auto& entry = stack[depth - 1];
-            const auto& node = map.nodes[entry.node];
-            if (entry.stage == 0) {
-                const int64_t cameraSide = cross(
-                    node.dy, node.dz, camera.y.raw() - node.y, camera.z.raw() - node.z);
-                entry.cameraFront = cameraSide <= 0;
-                entry.stage = 1;
-                const bsp::NodeId near = entry.cameraFront ? node.front : node.back;
-                if (near != bsp::InvalidId) {
-                    if (depth >= 32) return rejectedHits;
-                    stack[depth++] = {near, 0, 0};
-                }
-                continue;
-            }
-            if (entry.stage == 1) {
-                entry.stage = 2;
-                for (uint8_t offset = 0; offset < node.segCount; ++offset) {
-                    const bsp::SegId seg = uint16_t(node.segOffset + offset);
-                    ProjectedSegment projected{};
-                    if (projectSegment(map, camera, view, seg, projected))
-                        selectSegment(map, projected, camera, sector, renderDepth,
-                                      rows, candidates);
-                }
-                continue;
-            }
-            const bsp::NodeId far = entry.cameraFront ? node.back : node.front;
-            --depth;
-            if (far != bsp::InvalidId) {
-                if (depth >= 32) return rejectedHits;
-                stack[depth++] = {far, 0, 0};
-            }
-        }
+        for (uint8_t index = 0; index < projectedCount; ++index)
+            selectSegment(map, projectedSegments[index], camera, sector, renderDepth,
+                          rows, candidates);
         publishDepth(map, camera, sector, renderDepth, horizonRow, rows, candidates,
                      frame, lighting, rejectedHits);
     }

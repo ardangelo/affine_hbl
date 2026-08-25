@@ -13,6 +13,7 @@ from typing import Any
 Q = 256
 INVALID = 0xFFFF
 LIGHTING_GROUPS = {"horizontal": 0, "ambient": 1}
+MAX_RENDER_SEGMENTS = 64
 
 class MapError(ValueError):
     pass
@@ -397,6 +398,8 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         if line["back_sector"] != INVALID and line["front_sector"] != line["back_sector"]:
             if connection_sides.get(i) != {0, 1}: raise MapError(f"connection {line['id']} needs front and back probes")
 
+    if len(segs) > MAX_RENDER_SEGMENTS:
+        raise MapError(f"renderer segment capacity {MAX_RENDER_SEGMENTS} exceeded")
     if len(nodes) > 65535:
         raise MapError("16-bit generated node capacity exceeded")
     if any(len(items) > 65535 for items in (vertices, materials, layers, linedefs, sidedefs, render_surfaces, segs, sectors, stacks)):

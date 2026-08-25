@@ -26,13 +26,25 @@ void buildLightingOutput(const LightingFrame& lighting, PaletteFrame& palette,
     for (uint16_t row = 0; row < 161; ++row) {
         auto& paletteLine = palette.rows[row];
         auto& effect = effects.rows[row];
+        const auto& line = lighting.rows[row];
+        if (row != 0) {
+            const auto& previous = lighting.rows[row - 1];
+            if (line.front.group == previous.front.group &&
+                line.front.lightLevel == previous.front.lightLevel &&
+                line.back.group == previous.back.group &&
+                line.back.lightLevel == previous.back.lightLevel) {
+                for (uint8_t color = 0; color < LightingPaletteColors; ++color)
+                    paletteLine.colors[color] = palette.rows[row - 1].colors[color];
+                effect = effects.rows[row - 1];
+                continue;
+            }
+        }
         const uint16_t* full = &generated::assets::shadePalette[
             uint16_t(LightingLevelCount - 1) * LightingPaletteColors];
         for (uint8_t color = 0; color < LightingPaletteColors; ++color)
             paletteLine.colors[color] = full[color];
         effect = {};
 
-        const auto& line = lighting.rows[row];
         const bool frontValid = line.front.group < bsp::LightingGroupCount;
         const bool backValid = line.back.group < bsp::LightingGroupCount;
         if (!frontValid && !backValid) continue;

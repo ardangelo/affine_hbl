@@ -16,6 +16,7 @@ using NodeId = uint16_t;
 using SectorId = uint16_t;
 using LayerId = uint16_t;
 inline constexpr uint16_t InvalidId = 0xffffu;
+inline constexpr uint16_t MaxRenderSegments = 64;
 enum class LightingGroup : uint8_t {
     Horizontal = 0,
     Ambient = 1,
@@ -152,7 +153,9 @@ constexpr bool subtreeOnSide(const MapData& map, NodeId child,
            subtreeOnSide(map, node.back, partition, front, uint8_t(depth + 1));
 }
 constexpr bool validateMap(const MapData& map) {
-    if ((map.nodes.count == 0) != (map.root == InvalidId)) return false;
+    if (map.segs.count > MaxRenderSegments ||
+        (map.nodes.count == 0) != (map.root == InvalidId))
+        return false;
     if (map.root != InvalidId && map.root >= map.nodes.count) return false;
     for (uint16_t i = 0; i < map.linedefs.count; ++i) {
         const auto& line = map.linedefs[i];
