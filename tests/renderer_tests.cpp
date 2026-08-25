@@ -265,7 +265,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             if (right < 0) right = 0;
             if (right > 240) right = 240;
             if (left >= right) continue;
-            const int32_t expectedPa = fixed::clampI64(fixed::roundShiftAway(
+            int32_t expectedPa = fixed::clampI64(shiftTowardZero(
                 int64_t(hit.lambda) * surface.texelsPerUnitQ8, 16));
             const int32_t expectedCenter = fixed::clampI64(
                 (int64_t(surface.materialU0) << 8) +
@@ -273,23 +273,24 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
                     (int64_t(camera.x.raw()) - surface.xLeftQ8) *
                         surface.texelsPerUnitQ8,
                     8));
-            const int32_t expectedX = fixed::clampI64(
-                int64_t(expectedCenter) - int64_t(expectedPa) * 120);
             const int32_t uBegin = int32_t(material.u0) << 8;
             const int32_t uEnd = int32_t(material.u1) << 8;
-            while (left < right &&
-                   int64_t(expectedX) + int64_t(expectedPa) * left < uBegin)
-                ++left;
-            while (left < right &&
-                   int64_t(expectedX) + int64_t(expectedPa) * (right - 1) >= uEnd)
-                --right;
-            if (left >= right) continue;
+            const int32_t sampleSpan = int32_t(right - left - 1);
+            while (expectedPa > 0 &&
+                   expectedPa * sampleSpan >= uEnd - uBegin)
+                --expectedPa;
+            int32_t expectedX = fixed::clampI64(
+                int64_t(expectedCenter) - int64_t(expectedPa) * 120);
+            const int32_t xMinimum = uBegin - expectedPa * int32_t(left);
+            const int32_t xMaximum =
+                uEnd - 1 - expectedPa * int32_t(right - 1);
+            if (expectedX < xMinimum) expectedX = xMinimum;
+            if (expectedX > xMaximum) expectedX = xMaximum;
             expectedLeft[layerIndex] = uint8_t(left);
             expectedRight[layerIndex] = uint8_t(right);
             const auto output = renderLayer(frame, uint16_t(row), layerIndex);
             assert(output.PA == expectedPa);
             assert(output.X == expectedX);
-            assert(output.X + int32_t(output.PA) * 120 == expectedCenter);
             for (int x = output.left; x < output.right; ++x) {
                 const int32_t u = output.X + int32_t(output.PA) * x;
                 assert(u >= uBegin && u < uEnd);
@@ -696,6 +697,13 @@ int main() {
                         pose.projection.setPitch(pitch);
                         assertDoorwayPose(pose);
                     }
+    Camera lastRoomPose{
+        WorldX::fromInteger(0), MapCoord::fromInteger(0),
+        MapCoord::fromInteger(56), Projection{}
+    };
+    lastRoomPose.projection.setVerticalFov(angle60);
+    lastRoomPose.projection.setPitch(SignedAngle{int16_t(-4551)});
+    assertDoorwayPose(lastRoomPose);
 
     World world;
     RenderFrame frame{};

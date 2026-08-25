@@ -134,32 +134,38 @@ struct RationalStepper {
     int64_t remainderStep;
     int64_t divisor;
     int16_t quotient;
+    int16_t quotientStep;
 
     RationalStepper(int64_t first, int64_t step, uint64_t denominator)
         : remainder(first), remainderStep(step),
-          divisor(int64_t(denominator)), quotient(0) {
-        normalize();
+          divisor(int64_t(denominator)), quotient(0), quotientStep(0) {
+        normalize(remainder, quotient, 120);
+        normalize(remainderStep, quotientStep, 240);
     }
 
-    void normalize() {
-        while (quotient > -120 && remainder < 0) {
-            --quotient;
-            remainder += divisor;
+    void normalize(int64_t& value, int16_t& whole, int16_t limit) {
+        const int16_t minimum = int16_t(-limit);
+        const int16_t maximum = limit;
+        while (whole > minimum && value < 0) {
+            --whole;
+            value += divisor;
         }
-        while (quotient < 120 && remainder >= divisor) {
-            ++quotient;
-            remainder -= divisor;
+        while (whole < maximum && value >= divisor) {
+            ++whole;
+            value -= divisor;
         }
     }
-    int64_t floor() const { return quotient; }
-    int64_t ceil() const {
+    int32_t floor() const { return quotient; }
+    int32_t ceil() const {
         if (quotient == -120) return quotient + (remainder > 0);
         if (quotient == 120) return quotient;
         return quotient + (remainder != 0);
     }
     void advance() {
+        quotient = int16_t(quotient + quotientStep);
         remainder += remainderStep;
-        normalize();
+        if (remainder < 0 || remainder >= divisor)
+            normalize(remainder, quotient, 120);
     }
 };
 uint8_t windowCoordinate(int64_t offset) {
@@ -181,7 +187,7 @@ bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
 bool buildLayerLine(const bsp::RenderSurface& surface, const Camera& camera,
                     int32_t lambda, int32_t localV, uint8_t left, uint8_t right,
                     AffineLayerLine& output) {
-    const int32_t pa = fixed::clampI64(fixed::roundShiftAway(
+    int32_t pa = fixed::clampI64(shiftTowardZero(
         int64_t(lambda) * surface.texelsPerUnitQ8, 16));
     if (pa < INT16_MIN || pa > INT16_MAX ||
         localV < 0 ||
@@ -194,7 +200,6 @@ bool buildLayerLine(const bsp::RenderSurface& surface, const Camera& camera,
     int32_t xBase, x, y, uEnd;
     if (!checkedAdd(int64_t(surface.materialU0) << 8,
                     cameraOffsetScaled, xBase) ||
-        !checkedAdd(xBase, -int64_t(pa) * 120, x) ||
         !checkedAdd(int64_t(surface.materialV0) << 8, localV, y) ||
         !checkedAdd(
             int64_t(surface.materialU0) << 8,
@@ -205,18 +210,13 @@ bool buildLayerLine(const bsp::RenderSurface& surface, const Camera& camera,
             uEnd))
         return false;
     const int32_t uBegin = int32_t(surface.materialU0) << 8;
-    int64_t u = int64_t(x) + int64_t(pa) * left;
-    while (left < right && u < uBegin) {
-        ++left;
-        u += pa;
-    }
-    if (left >= right) return false;
-    u = int64_t(x) + int64_t(pa) * (right - 1);
-    while (left < right && u >= uEnd) {
-        --right;
-        u -= pa;
-    }
-    if (left >= right) return false;
+    const int32_t sampleSpan = int32_t(right - left - 1);
+    while (pa > 0 && pa * sampleSpan >= uEnd - uBegin) --pa;
+    if (!checkedAdd(xBase, -int64_t(pa) * 120, x)) return false;
+    const int32_t xMinimum = uBegin - pa * int32_t(left);
+    const int32_t xMaximum = uEnd - 1 - pa * int32_t(right - 1);
+    if (x < xMinimum) x = xMinimum;
+    if (x > xMaximum) x = xMaximum;
     const auto affineX = AffineReference::fromRaw(x);
     const auto affineY = AffineReference::fromRaw(y);
     if (!affineX.ok || !affineY.ok) return false;
