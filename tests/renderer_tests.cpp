@@ -217,12 +217,6 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
     }
 }
 
-int64_t floorDivide(int64_t numerator, int64_t denominator) {
-    assert(denominator > 0);
-    int64_t quotient = numerator / denominator;
-    if (numerator < 0 && numerator % denominator != 0) --quotient;
-    return quotient;
-}
 
 int64_t ceilDivide(int64_t numerator, int64_t denominator) {
     assert(denominator > 0);
@@ -260,7 +254,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             const int64_t edgeDivisor =
                 int64_t(hit.lambdaNumerator > 0
                     ? hit.lambdaNumerator : -hit.lambdaNumerator) * 262144;
-            int64_t left = 120 + floorDivide(
+            int64_t left = 120 + ceilDivide(
                 int64_t(surface.xLeftQ8 - camera.x.raw()) * orientedDenominator,
                 edgeDivisor);
             int64_t right = 120 + ceilDivide(
@@ -271,8 +265,35 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             if (right < 0) right = 0;
             if (right > 240) right = 240;
             if (left >= right) continue;
+            const int32_t expectedPa = fixed::clampI64(fixed::roundShiftAway(
+                int64_t(hit.lambda) * surface.texelsPerUnitQ8, 16));
+            const int32_t expectedCenter = fixed::clampI64(
+                (int64_t(surface.materialU0) << 8) +
+                fixed::roundShiftAway(
+                    (int64_t(camera.x.raw()) - surface.xLeftQ8) *
+                        surface.texelsPerUnitQ8,
+                    8));
+            const int32_t expectedX = fixed::clampI64(
+                int64_t(expectedCenter) - int64_t(expectedPa) * 120);
+            const int32_t uBegin = int32_t(material.u0) << 8;
+            const int32_t uEnd = int32_t(material.u1) << 8;
+            while (left < right &&
+                   int64_t(expectedX) + int64_t(expectedPa) * left < uBegin)
+                ++left;
+            while (left < right &&
+                   int64_t(expectedX) + int64_t(expectedPa) * (right - 1) >= uEnd)
+                --right;
+            if (left >= right) continue;
             expectedLeft[layerIndex] = uint8_t(left);
             expectedRight[layerIndex] = uint8_t(right);
+            const auto output = renderLayer(frame, uint16_t(row), layerIndex);
+            assert(output.PA == expectedPa);
+            assert(output.X == expectedX);
+            assert(output.X + int32_t(output.PA) * 120 == expectedCenter);
+            for (int x = output.left; x < output.right; ++x) {
+                const int32_t u = output.X + int32_t(output.PA) * x;
+                assert(u >= uBegin && u < uEnd);
+            }
             expectedValid[layerIndex] = true;
         }
         if (expectedValid[0] && expectedValid[1]) {

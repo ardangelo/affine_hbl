@@ -153,7 +153,8 @@ struct RationalStepper {
     }
     int64_t floor() const { return quotient; }
     int64_t ceil() const {
-        if (quotient == -120 || quotient == 120) return quotient;
+        if (quotient == -120) return quotient + (remainder > 0);
+        if (quotient == 120) return quotient;
         return quotient + (remainder != 0);
     }
     void advance() {
@@ -186,18 +187,36 @@ bool buildLayerLine(const bsp::RenderSurface& surface, const Camera& camera,
         localV < 0 ||
         localV >= (int32_t(surface.materialV1 - surface.materialV0) << 8))
         return false;
-    const int32_t lambda120Q8 = fixed::clampI64(
-        fixed::roundShiftAway(int64_t(lambda) * 120, 8));
-    int32_t relative;
-    if (!checkedAdd(int64_t(camera.x.raw()) - surface.xLeftQ8,
-                    -lambda120Q8, relative))
+    const int64_t cameraOffsetScaled = fixed::roundShiftAway(
+        (int64_t(camera.x.raw()) - surface.xLeftQ8) *
+            surface.texelsPerUnitQ8,
+        8);
+    int32_t xBase, x, y, uEnd;
+    if (!checkedAdd(int64_t(surface.materialU0) << 8,
+                    cameraOffsetScaled, xBase) ||
+        !checkedAdd(xBase, -int64_t(pa) * 120, x) ||
+        !checkedAdd(int64_t(surface.materialV0) << 8, localV, y) ||
+        !checkedAdd(
+            int64_t(surface.materialU0) << 8,
+            fixed::roundShiftAway(
+                int64_t(surface.xRightQ8 - surface.xLeftQ8) *
+                    surface.texelsPerUnitQ8,
+                8),
+            uEnd))
         return false;
-    const int64_t xScaled = fixed::roundShiftAway(
-        int64_t(relative) * surface.texelsPerUnitQ8, 8);
-    int32_t x, y;
-    if (!checkedAdd(int64_t(surface.materialU0) << 8, xScaled, x) ||
-        !checkedAdd(int64_t(surface.materialV0) << 8, localV, y))
-        return false;
+    const int32_t uBegin = int32_t(surface.materialU0) << 8;
+    int64_t u = int64_t(x) + int64_t(pa) * left;
+    while (left < right && u < uBegin) {
+        ++left;
+        u += pa;
+    }
+    if (left >= right) return false;
+    u = int64_t(x) + int64_t(pa) * (right - 1);
+    while (left < right && u >= uEnd) {
+        --right;
+        u -= pa;
+    }
+    if (left >= right) return false;
     const auto affineX = AffineReference::fromRaw(x);
     const auto affineY = AffineReference::fromRaw(y);
     if (!affineX.ok || !affineY.ok) return false;
@@ -409,7 +428,7 @@ void selectSegment(const bsp::MapData& map, const ProjectedSegment& segment,
                  seg.authoredOrder < map.segs[candidate.seg].authoredOrder);
             if (!nearer) goto advance;
 
-            uint8_t left = windowCoordinate(leftEdge.floor());
+            uint8_t left = windowCoordinate(leftEdge.ceil());
             uint8_t right = windowCoordinate(
                 symmetricEdges ? -leftEdge.floor() : rightEdge.ceil());
             if (left < state.clipLeft) left = state.clipLeft;
@@ -456,12 +475,16 @@ void publishDepth(const bsp::MapData& map, const Camera& camera,
         if (!candidate.valid || state.sector == bsp::InvalidId ||
             state.depth != renderDepth)
             continue;
+        uint8_t publishedLeft = candidate.left;
+        uint8_t publishedRight = candidate.right;
         if (candidate.sidedef != bsp::InvalidId) {
             AffineLayerLine output{};
             const auto& surface = map.renderSurfaces[candidate.sidedef];
             if (buildLayerLine(surface, camera, candidate.lambda, candidate.localV,
                                candidate.left, candidate.right, output)) {
                 setRenderLayer(frame, row, renderDepth, output);
+                publishedLeft = output.left;
+                publishedRight = output.right;
                 frame.flags[row] |= uint8_t(1u << renderDepth);
                 LayerLighting& outputLighting = renderDepth == 0
                     ? lighting.rows[row].front : lighting.rows[row].back;
@@ -480,8 +503,8 @@ void publishDepth(const bsp::MapData& map, const Camera& camera,
             state.sector = candidate.destination;
             state.enteredThrough = map.segs[candidate.seg].linedef;
             state.depth = 1;
-            state.clipLeft = candidate.left;
-            state.clipRight = candidate.right;
+            state.clipLeft = publishedLeft;
+            state.clipRight = publishedRight;
         } else {
             state.sector = bsp::InvalidId;
         }
