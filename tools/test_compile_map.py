@@ -34,9 +34,20 @@ class CompilerTests(unittest.TestCase):
                 objects("sectors", [{"name": "room", "x": 0, "y": 0,
                     "polygon": [{"x": 0, "y": 0}, {"x": 16, "y": 0}, {"x": 16, "y": 16}, {"x": 0, "y": 16}],
                     "properties": [prop("light_level", 17), prop("layer0", "layer0")]}]),
-                objects("linedefs", [{"name": "edge", "x": 0, "y": 0,
-                    "polyline": [{"x": 0, "y": 0}, {"x": 16, "y": 0}],
-                    "properties": [prop("front_sector", "room")]}]),
+                objects("linedefs", [
+                    {"name": "edge", "x": 0, "y": 0,
+                     "polyline": [{"x": 0, "y": 0}, {"x": 16, "y": 0}],
+                     "properties": [prop("front_sector", "room")]},
+                    {"name": "right", "x": 0, "y": 0,
+                     "polyline": [{"x": 16, "y": 0}, {"x": 16, "y": 16}],
+                     "properties": [prop("front_sector", "room")]},
+                    {"name": "bottom", "x": 0, "y": 0,
+                     "polyline": [{"x": 16, "y": 16}, {"x": 0, "y": 16}],
+                     "properties": [prop("front_sector", "room")]},
+                    {"name": "left", "x": 0, "y": 0,
+                     "polyline": [{"x": 0, "y": 16}, {"x": 0, "y": 0}],
+                     "properties": [prop("front_sector", "room")]},
+                ]),
                 objects("sidedefs", [{"properties": [prop("linedef", "edge"), prop("side", "front"),
                     prop("layer", "layer0"), prop("material", "wall"), prop("texture_v0", 0), prop("texture_v1", 16)]}]),
                 objects("spawns", [{"x": 8, "y": 8, "properties": [prop("x", 0), prop("pitch_deg", 0), prop("fov_deg", 60)]}]),
@@ -60,14 +71,17 @@ class CompilerTests(unittest.TestCase):
         first = compile_map(self.path)
         second = compile_map(self.path)
         self.assertEqual(first, second)
-        self.assertEqual(first["schema"], 3)
+        self.assertEqual(first["schema"], 4)
         self.assertNotIn("subsectors", first)
-        self.assertEqual(first["root"], 0)
-        self.assertEqual(first["nodes"][0]["front"], 0xffff)
-        self.assertEqual(first["nodes"][0]["back"], 0xffff)
-        self.assertEqual(first["segs"][0]["authored_order"], 0)
-        self.assertEqual(first["analysis"]["max_depth"], 1)
+        self.assertNotEqual(first["root"], 0xffff)
+        self.assertEqual(
+            sorted(seg["authored_order"] for seg in first["segs"]),
+            [0, 1, 2, 3])
+        self.assertGreaterEqual(first["analysis"]["max_depth"], 1)
         self.assertEqual(first["analysis"]["splits"], 0)
+        self.assertEqual(first["sector_boundary_linedefs"], [0, 1, 2, 3])
+        self.assertEqual(first["analysis"]["sector_boundary_edges"], 4)
+        self.assertEqual(first["analysis"]["max_sector_boundary_edges"], 4)
         self.assertEqual(first["sidedefs"][0]["texture_v1"], 16 * 256)
         self.assertEqual(first["analysis"]["third_layer_hits"], 0)
         self.assertEqual(len(first["render_surfaces"]), len(first["sidedefs"]))
@@ -139,7 +153,7 @@ class CompilerTests(unittest.TestCase):
             ],
         })
         self.path.write_text(json.dumps(self.map))
-        with self.assertRaisesRegex(MapError, "BSP geometry must be pre-split at intersections"):
+        with self.assertRaisesRegex(MapError, "incident linedef outside polygon"):
             compile_map(self.path)
 
     def test_render_surface_q8_range_rejected(self):
@@ -160,6 +174,21 @@ class CompilerTests(unittest.TestCase):
         self.map["layers"][1]["objects"][0]["polygon"].reverse()
         self.path.write_text(json.dumps(self.map))
         with self.assertRaisesRegex(MapError, "CCW"):
+            compile_map(self.path)
+
+    def test_missing_boundary_linedef_rejected(self):
+        self.map["layers"][2]["objects"].pop()
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "matches 0 incident linedefs"):
+            compile_map(self.path)
+
+    def test_self_intersecting_sector_rejected(self):
+        self.map["layers"][1]["objects"][0]["polygon"] = [
+            {"x": 0, "y": 0}, {"x": 16, "y": 16},
+            {"x": 0, "y": 16}, {"x": 16, "y": 0},
+        ]
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "CCW|not simple"):
             compile_map(self.path)
 
 

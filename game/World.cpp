@@ -3,7 +3,6 @@
 #include <climits>
 
 #include "game/generated/doorway_map.gen.hpp"
-#include "game/generated/demo_assets.gen.hpp"
 #include "math/division.hpp"
 #include "math/trig.hpp"
 
@@ -19,77 +18,6 @@ uint16_t stackHash(const bsp::MapData& map, bsp::SectorId id) {
         hash = uint16_t((hash ^ map.layerStacks[sector.stackOffset + i]) * 257u);
     return hash;
 }
-}
-void buildLightingOutput(const LightingFrame& lighting, PaletteFrame& palette,
-                         EffectFrame& effects) {
-    static_assert(generated::assets::paletteColorCount == LightingPaletteColors);
-    for (uint16_t row = 0; row < 161; ++row) {
-        auto& paletteLine = palette.rows[row];
-        auto& effect = effects.rows[row];
-        const auto& line = lighting.rows[row];
-        if (row != 0) {
-            const auto& previous = lighting.rows[row - 1];
-            if (line.front.group == previous.front.group &&
-                line.front.lightLevel == previous.front.lightLevel &&
-                line.back.group == previous.back.group &&
-                line.back.lightLevel == previous.back.lightLevel) {
-                for (uint8_t color = 0; color < LightingPaletteColors; ++color)
-                    paletteLine.colors[color] = palette.rows[row - 1].colors[color];
-                effect = effects.rows[row - 1];
-                continue;
-            }
-        }
-        const uint16_t* full = &generated::assets::shadePalette[
-            uint16_t(LightingLevelCount - 1) * LightingPaletteColors];
-        for (uint8_t color = 0; color < LightingPaletteColors; ++color)
-            paletteLine.colors[color] = full[color];
-        effect = {};
-
-        const bool frontValid = line.front.group < bsp::LightingGroupCount;
-        const bool backValid = line.back.group < bsp::LightingGroupCount;
-        if (!frontValid && !backValid) continue;
-
-        const LayerLighting entries[2] = {line.front, line.back};
-        for (uint8_t depth = 0; depth < 2; ++depth) {
-            const auto& entry = entries[depth];
-            if (entry.group >= bsp::LightingGroupCount) continue;
-            const uint8_t offset =
-                uint8_t(generated::assets::lightingGroupOffsets[entry.group] - 1);
-            const uint8_t count =
-                generated::assets::lightingGroupCounts[entry.group];
-            const uint8_t level = entry.lightLevel < LightingLevelCount
-                ? entry.lightLevel : uint8_t(LightingLevelCount - 1);
-            const uint16_t* source =
-                &generated::assets::shadePalette[
-                    uint16_t(level) * LightingPaletteColors + offset];
-            for (uint8_t color = 0; color < count; ++color)
-                paletteLine.colors[uint8_t(offset + color)] = source[color];
-        }
-
-        if (!frontValid || !backValid ||
-            line.front.group != line.back.group ||
-            line.front.lightLevel == line.back.lightLevel)
-            continue;
-        const uint8_t bright = line.front.lightLevel > line.back.lightLevel
-            ? line.front.lightLevel : line.back.lightLevel;
-        const uint8_t dark = line.front.lightLevel < line.back.lightLevel
-            ? line.front.lightLevel : line.back.lightLevel;
-        const uint8_t group = line.front.group;
-        const uint8_t offset =
-            uint8_t(generated::assets::lightingGroupOffsets[group] - 1);
-        const uint8_t count = generated::assets::lightingGroupCounts[group];
-        const uint16_t* source =
-            &generated::assets::shadePalette[
-                uint16_t(bright) * LightingPaletteColors + offset];
-        for (uint8_t color = 0; color < count; ++color)
-            paletteLine.colors[uint8_t(offset + color)] = source[color];
-        effect.blendControl =
-            line.front.lightLevel < line.back.lightLevel ? 0x00c4 : 0x00c8;
-        effect.blendAlpha = 0;
-        effect.blendY = generated::assets::residualEffect[
-            uint16_t(group) * LightingLevelCount * LightingLevelCount +
-            uint16_t(bright) * LightingLevelCount + dark];
-    }
 }
 
 

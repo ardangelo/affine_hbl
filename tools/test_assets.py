@@ -90,7 +90,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(door["analysis"]["sector_transitions"], 3)
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
-        self.assertEqual(door["schema"], 3)
+        self.assertEqual(door["schema"], 4)
         self.assertEqual(door["analysis"]["max_depth"], 6)
         self.assertEqual(door["analysis"]["splits"], 0)
         self.assertEqual(len(door["render_surfaces"]), len(door["sidedefs"]))

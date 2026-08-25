@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <type_traits>
 
@@ -62,6 +63,34 @@ int main() {
         const int32_t denominator = int32_t(divisionState);
         assert(fixedRatioQ16(numerator, denominator) ==
                referenceRatioQ16(numerator, denominator));
+    }
+    for (unsigned power = 0; power < 31; ++power) {
+        const int64_t base = int64_t{1} << power;
+        for (int delta = -2; delta <= 2; ++delta) {
+            const int64_t candidate = base + delta;
+            if (candidate <= 0 || candidate > INT32_MAX) continue;
+            const int32_t denominator = int32_t(candidate);
+            for (int32_t numerator : {
+                    INT32_MIN, -denominator, -1, 1, denominator, INT32_MAX})
+                assert(fixedRatioQ16(numerator, denominator) ==
+                       referenceRatioQ16(numerator, denominator));
+        }
+    }
+    for (int32_t denominator : {
+            1, 2, 3, 7, 255, 256, 257, 65535, 65536, 65537, 1 << 20,
+            INT32_MAX}) {
+        for (int32_t quotient : {
+                0, 1, 2, 0x7fff, 0xffff, INT32_MAX}) {
+            for (int delta = -1; delta <= 1; ++delta) {
+                const int64_t numerator =
+                    int64_t(quotient) * denominator + delta;
+                if (numerator < INT32_MIN || numerator > INT32_MAX) continue;
+                assert(fixedRatioQ16(int32_t(numerator), denominator) ==
+                       referenceRatioQ16(int32_t(numerator), denominator));
+                assert(fixedRatioQ16(-int32_t(numerator), denominator) ==
+                       referenceRatioQ16(-int32_t(numerator), denominator));
+            }
+        }
     }
 
     assert(AffineReference::fromRaw(-0x08000000).ok);

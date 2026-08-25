@@ -17,6 +17,7 @@ using SectorId = uint16_t;
 using LayerId = uint16_t;
 inline constexpr uint16_t InvalidId = 0xffffu;
 inline constexpr uint16_t MaxRenderSegments = 64;
+inline constexpr uint16_t MaxSectorBoundaryEdges = 16;
 enum class LightingGroup : uint8_t {
     Horizontal = 0,
     Ambient = 1,
@@ -110,6 +111,7 @@ struct MapData {
     Span<BspNode> nodes;
     Span<Sector> sectors;
     Span<VertexId> sectorPolygonVertices;
+    Span<LinedefId> sectorBoundaryLinedefs;
     Span<LayerId> layerStacks;
     Span<Spawn> spawns;
     Span<Probe> probes;
@@ -233,13 +235,31 @@ constexpr bool validateMap(const MapData& map) {
     for (uint16_t i = 0; i < map.sectors.count; ++i) {
         const auto& sector = map.sectors[i];
         if (sector.lightLevel > 31 || sector.polygonCount < 3 ||
+            sector.polygonCount > MaxSectorBoundaryEdges ||
             !validRange(sector.polygonOffset, sector.polygonCount, map.sectorPolygonVertices.count) ||
+            !validRange(sector.polygonOffset, sector.polygonCount, map.sectorBoundaryLinedefs.count) ||
             !validRange(sector.stackOffset, sector.stackCount, map.layerStacks.count) ||
             sector.stackCount < 1 || sector.stackCount > 2)
             return false;
-        for (uint16_t vertex = 0; vertex < sector.polygonCount; ++vertex)
-            if (map.sectorPolygonVertices[uint16_t(sector.polygonOffset + vertex)] >= map.vertices.count)
+        for (uint16_t edge = 0; edge < sector.polygonCount; ++edge) {
+            const uint16_t offset = uint16_t(sector.polygonOffset + edge);
+            const VertexId start = map.sectorPolygonVertices[offset];
+            const VertexId end = map.sectorPolygonVertices[uint16_t(
+                sector.polygonOffset + (edge + 1) % sector.polygonCount)];
+            const LinedefId lineId = map.sectorBoundaryLinedefs[offset];
+            if (start >= map.vertices.count || end >= map.vertices.count ||
+                lineId >= map.linedefs.count)
                 return false;
+            const auto& line = map.linedefs[lineId];
+            if (!((line.v0 == start && line.v1 == end) ||
+                  (line.v0 == end && line.v1 == start)) ||
+                (line.frontSector != i && line.backSector != i))
+                return false;
+            for (uint16_t previous = 0; previous < edge; ++previous)
+                if (map.sectorBoundaryLinedefs[
+                        uint16_t(sector.polygonOffset + previous)] == lineId)
+                    return false;
+        }
         for (uint8_t layer = 0; layer < sector.stackCount; ++layer) {
             const LayerId id = map.layerStacks[uint16_t(sector.stackOffset + layer)];
             if (id >= map.layers.count) return false;

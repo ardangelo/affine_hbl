@@ -1,6 +1,7 @@
 #include <cassert>
 #include <climits>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "game/Game.hpp"
@@ -58,21 +59,35 @@ struct ReferenceHit {
     int32_t lambda;
     int32_t localV;
     int32_t mu;
-    int32_t depthLambda;
     int64_t lambdaNumerator;
     int64_t denominator;
     bsp::LinedefId linedef;
     bsp::SegId seg;
     bsp::SidedefId sidedef;
-    uint8_t firstVisibleRow;
+    uint8_t left;
+    uint8_t right;
     bool valid;
 };
 
-bool better(const ReferenceHit& candidate, const ReferenceHit& current) {
+bool better(
+        const ReferenceHit& candidate,
+        const ReferenceHit& current) {
     if (!current.valid) return true;
-    if (candidate.depthLambda != current.depthLambda)
-        return candidate.depthLambda < current.depthLambda;
-    if (candidate.linedef != current.linedef) return candidate.linedef < current.linedef;
+    const unsigned __int128 candidateDepth =
+        static_cast<unsigned __int128>(
+            magnitude(
+                candidate.lambdaNumerator)) *
+        magnitude(current.denominator);
+    const unsigned __int128 currentDepth =
+        static_cast<unsigned __int128>(
+            magnitude(
+                current.lambdaNumerator)) *
+        magnitude(candidate.denominator);
+    if (candidateDepth != currentDepth)
+        return candidateDepth < currentDepth;
+    if (candidate.linedef != current.linedef)
+        return candidate.linedef <
+            current.linedef;
     return candidate.seg < current.seg;
 }
 
@@ -87,6 +102,9 @@ int32_t interpolateRatio(int32_t first, int32_t last, uint16_t span, uint16_t of
     return negative ? first - delta : first + delta;
 }
 
+int64_t ceilDivide(
+    int64_t numerator,
+    int64_t denominator);
 void referenceRaster(const bsp::MapData& map, const Camera& camera,
                      bsp::SectorId sectorId, ReferenceHit (&rows)[160][2]) {
     std::memset(rows, 0, sizeof(rows));
@@ -156,11 +174,12 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                 referenceRatioQ16(endMuNumerator, endDenominator),
                 uint16_t(span), uint16_t(offset));
             assert(candidateCounts[row] < 64);
-            candidates[row][candidateCounts[row]++] = {
+            candidates[row][
+                candidateCounts[row]++] = {
                 lambda, 0, mu,
-                referenceRatioQ16(lambdaNumerator * 1024, denominator),
-                lambdaNumerator, denominator, seg.linedef, segId,
-                bsp::InvalidId, firstVisible, true
+                lambdaNumerator, denominator,
+                seg.linedef, segId,
+                bsp::InvalidId, 0, 0, true
             };
         }
     }
@@ -177,6 +196,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
         }
         bsp::SectorId active = sectorId;
         uint8_t depth = 0;
+        uint8_t clipLeft = 0;
+        uint8_t clipRight = 240;
         for (uint8_t i = 0; i < candidateCounts[row]; ++i) {
             ReferenceHit candidate = candidates[row][i];
             const auto& line = map.linedefs[candidate.linedef];
@@ -192,6 +213,36 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             }
             const bsp::LayerId layer =
                 map.layerStacks[uint16_t(sector.stackOffset + depth)];
+            const auto& layerData =
+                map.layers[layer];
+            const int64_t orientedDenominator =
+                candidate.lambdaNumerator > 0
+                    ? candidate.denominator
+                    : -candidate.denominator;
+            const int64_t edgeDivisor =
+                int64_t(magnitude(
+                    candidate.lambdaNumerator)) *
+                262144;
+            int64_t left = 120 + ceilDivide(
+                int64_t(
+                    layerData.xOffset -
+                    camera.x.raw()) *
+                    orientedDenominator,
+                edgeDivisor);
+            int64_t right = 120 + ceilDivide(
+                int64_t(
+                    layerData.xOffset +
+                    layerData.xWidth -
+                    camera.x.raw()) *
+                    orientedDenominator,
+                edgeDivisor);
+            if (left < clipLeft)
+                left = clipLeft;
+            if (right > clipRight)
+                right = clipRight;
+            if (left >= right) continue;
+            candidate.left = uint8_t(left);
+            candidate.right = uint8_t(right);
             for (uint8_t sideIndex = 0; sideIndex < line.sidedefCount; ++sideIndex) {
                 const bsp::SidedefId sideId = uint16_t(line.sidedefOffset + sideIndex);
                 const auto& surface = map.renderSurfaces[sideId];
@@ -209,6 +260,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             if (destination != bsp::InvalidId && destination != active &&
                 depth == 0 && sector.stackCount > 1) {
                 active = destination;
+                clipLeft = uint8_t(left);
+                clipRight = uint8_t(right);
                 depth = 1;
             } else {
                 break;
@@ -245,54 +298,91 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
                 ? hit.lambda > 0 : hit.lambda >= 256);
             const auto& side = map.sidedefs[hit.sidedef];
             const auto& material = map.materials[side.material];
+            const int32_t uBegin =
+                int32_t(material.u0) << 8;
+            const int32_t uEnd =
+                int32_t(material.u1) << 8;
             if (hit.localV < 0 ||
                 hit.localV >= (int32_t(material.v1 - material.v0) << 8))
                 continue;
             const auto& surface = map.renderSurfaces[hit.sidedef];
-            const int64_t orientedDenominator =
-                hit.lambdaNumerator > 0 ? hit.denominator : -hit.denominator;
-            const int64_t edgeDivisor =
-                int64_t(hit.lambdaNumerator > 0
-                    ? hit.lambdaNumerator : -hit.lambdaNumerator) * 262144;
-            int64_t left = 120 + ceilDivide(
-                int64_t(surface.xLeftQ8 - camera.x.raw()) * orientedDenominator,
-                edgeDivisor);
-            int64_t right = 120 + ceilDivide(
-                int64_t(surface.xRightQ8 - camera.x.raw()) * orientedDenominator,
-                edgeDivisor);
-            if (left < 0) left = 0;
-            if (left > 240) left = 240;
-            if (right < 0) right = 0;
-            if (right > 240) right = 240;
-            if (left >= right) continue;
-            int32_t expectedPa = fixed::clampI64(shiftTowardZero(
-                int64_t(hit.lambda) * surface.texelsPerUnitQ8, 16));
-            const int32_t expectedCenter = fixed::clampI64(
-                (int64_t(surface.materialU0) << 8) +
-                fixed::roundShiftAway(
-                    (int64_t(camera.x.raw()) - surface.xLeftQ8) *
-                        surface.texelsPerUnitQ8,
-                    8));
-            const int32_t uBegin = int32_t(material.u0) << 8;
-            const int32_t uEnd = int32_t(material.u1) << 8;
-            const int32_t sampleSpan = int32_t(right - left - 1);
-            while (expectedPa > 0 &&
-                   expectedPa * sampleSpan >= uEnd - uBegin)
-                --expectedPa;
-            int32_t expectedX = fixed::clampI64(
-                int64_t(expectedCenter) - int64_t(expectedPa) * 120);
-            const int32_t xMinimum = uBegin - expectedPa * int32_t(left);
-            const int32_t xMaximum =
-                uEnd - 1 - expectedPa * int32_t(right - 1);
-            if (expectedX < xMinimum) expectedX = xMinimum;
-            if (expectedX > xMaximum) expectedX = xMaximum;
+            const int64_t left = hit.left;
+            const int64_t right = hit.right;
             expectedLeft[layerIndex] = uint8_t(left);
             expectedRight[layerIndex] = uint8_t(right);
-            const auto output = renderLayer(frame, uint16_t(row), layerIndex);
-            assert(output.PA == expectedPa);
+            int32_t expectedPA = fixed::clampI64(
+                shiftTowardZero(
+                    int64_t(hit.lambda) *
+                        surface.texelsPerUnitQ8,
+                    16));
+            const int32_t sampleSpan =
+                int32_t(right - left - 1);
+            const int32_t surfaceUEnd =
+                uBegin + fixed::roundShiftAway(
+                    int64_t(
+                        surface.xRightQ8 -
+                        surface.xLeftQ8) *
+                        surface.texelsPerUnitQ8,
+                    8);
+            while (expectedPA > 0 &&
+                   expectedPA * sampleSpan >=
+                       surfaceUEnd - uBegin)
+                --expectedPA;
+            int64_t expectedX =
+                int64_t(uBegin) +
+                fixed::roundShiftAway(
+                    int64_t(
+                        camera.x.raw() -
+                        surface.xLeftQ8) *
+                        surface.texelsPerUnitQ8,
+                    8) -
+                int64_t(expectedPA) * 120;
+            const int32_t xMinimum =
+                uBegin -
+                expectedPA * int32_t(left);
+            const int32_t xMaximum =
+                surfaceUEnd - 1 -
+                expectedPA *
+                    int32_t(right - 1);
+            if (expectedX < xMinimum)
+                expectedX = xMinimum;
+            if (expectedX > xMaximum)
+                expectedX = xMaximum;
+            const int32_t expectedY =
+                (int32_t(surface.materialV0) << 8) +
+                hit.localV;
+            const auto output =
+                renderLayer(
+                    frame, uint16_t(row),
+                    layerIndex);
+            if (output.PA != expectedPA ||
+                output.X != expectedX ||
+                output.Y != expectedY)
+                std::fprintf(
+                    stderr,
+                    "cameraX=%d row=%d layer=%u PA=%d/%d X=%d/%lld Y=%d/%d window=[%u,%u) expected=[%lld,%lld)\n",
+                    camera.x.raw(), row,
+                    layerIndex, output.PA,
+                    expectedPA, output.X,
+                    static_cast<long long>(
+                        expectedX),
+                    output.Y, expectedY,
+                    output.left, output.right,
+                    static_cast<long long>(left),
+                    static_cast<long long>(
+                        right));
+            assert(output.PA == expectedPA);
             assert(output.X == expectedX);
+            assert(output.Y == expectedY);
             for (int x = output.left; x < output.right; ++x) {
                 const int32_t u = output.X + int32_t(output.PA) * x;
+                if (!(u >= uBegin && u < uEnd))
+                    std::fprintf(
+                        stderr,
+                        "row=%d layer=%u x=%d u=%d range=[%d,%d) PA=%d X=%d window=[%u,%u)\n",
+                        row, layerIndex, x, u, uBegin,
+                        uEnd, output.PA, output.X,
+                        output.left, output.right);
                 assert(u >= uBegin && u < uEnd);
             }
             expectedValid[layerIndex] = true;
@@ -606,8 +696,8 @@ void assertHorizontalResponse() {
                 if (light.group != uint8_t(bsp::LightingGroup::Horizontal))
                     continue;
                 const uint8_t base = depth == 0 ? 24 : 10;
-                const int distance = int(row) > horizon
-                    ? int(row) - horizon : horizon - int(row);
+                const int distance = row > horizon
+                    ? row - horizon : horizon - row;
                 const uint8_t expected = uint8_t(base + distance / 10) < 31
                     ? uint8_t(base + distance / 10) : 31;
                 assert(light.lightLevel == expected);
@@ -677,7 +767,8 @@ int main() {
     assert(rasterFrame.flags[80] == 3);
     assert(doorFront.PA < doorBack.PA);
 
-    const int xPositions[] = {-8, 0, 8};
+    const int xPositions[] = {
+        -16, -8, 0, 8, 16};
     const int yPositions[] = {-7, 0, 7};
     const int zPositions[] = {4, 15, 17, 28};
     const Angle fovs[] = {angle30, angle60, angle90};

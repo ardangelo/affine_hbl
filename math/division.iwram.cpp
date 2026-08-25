@@ -94,35 +94,19 @@ uint32_t restoringRatio(uint32_t numerator, uint32_t denominator)
 }
 
 struct LinearSeed { uint16_t intercept; int16_t slope; };
-struct LinearSeeds { LinearSeed values[64]; };
-constexpr uint64_t roundedQuotient(uint64_t numerator, uint64_t denominator)
-{
-	return (numerator + denominator / 2) / denominator;
-}
-constexpr LinearSeeds makeLinearSeeds()
-{
-	LinearSeeds result{};
-	for (uint32_t index = 0; index < 64; ++index) {
-		const uint64_t left = 0x80000000ull + (uint64_t(index) << 25);
-		const uint64_t right = left + (1ull << 25);
-		const uint64_t midpoint = (left + right) / 2;
-		const int32_t leftValue = int32_t(roundedQuotient(1ull << 47, left));
-		const int32_t rightValue = int32_t(roundedQuotient(1ull << 47, right));
-		result.values[index] = {
-			uint16_t(roundedQuotient(1ull << 47, midpoint)),
-			int16_t(rightValue - leftValue)
-		};
-	}
-	return result;
-}
-constexpr LinearSeeds linearSeeds = makeLinearSeeds();
-static_assert(sizeof(linearSeeds) == 256);
+constexpr LinearSeed linearSeeds[] = {
+	{63577, -3854}, {59941, -3427}, {56698, -3067}, {53789, -2760},
+	{51163, -2495}, {48782, -2270}, {46613, -2073}, {44628, -1898},
+	{42806, -1748}, {41126, -1612}, {39574, -1493}, {38134, -1386},
+	{36796, -1290}, {35548, -1205}, {34382, -1127}, {33290, -1057},
+};
+static_assert(sizeof(linearSeeds) == 64);
 uint32_t reciprocalRatio(uint32_t numerator, uint32_t denominator)
 {
 	const unsigned normalization = 32 - bitLength(denominator);
 	const uint32_t mantissa = denominator << normalization;
-	const auto seed = linearSeeds.values[(mantissa >> 25) - 64];
-	const int32_t local = int32_t((mantissa & 0x01ffffffu) >> 17) - 128;
+	const auto seed = linearSeeds[(mantissa >> 27) - 16];
+	const int32_t local = int32_t((mantissa & 0x07ffffffu) >> 19) - 128;
 	const int32_t interpolation = int32_t(seed.slope) * local;
 	const int32_t adjustment = interpolation < 0
 		? -int32_t((uint32_t(-interpolation) + 128) >> 8)

@@ -12,6 +12,7 @@ extern PaletteFrame paletteBuffers[2];
 extern EffectFrame effectBuffers[2];
 extern uint8_t buildIndex;
 extern uint8_t displayIndex;
+extern uint8_t paletteDisplayIndex;
 }
 inline void swapFrameIndices(uint8_t& build, uint8_t& display) {
     const uint8_t previousDisplay = display;
@@ -38,6 +39,8 @@ class Game {
     uint32_t lastTicSimulated_{};
     event::Queue events_;
     bool frameReady_{};
+    uint8_t pendingPaletteIndex_{};
+    bool paletteDisplayReady_{};
 public:
     World world;
     Game();

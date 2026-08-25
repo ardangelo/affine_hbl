@@ -1,0 +1,3 @@
+[submodule "external/tangent_remez"]
+	path = external/tangent_remez
+	url = git@github.com:ardangelo/tangent_remez.git

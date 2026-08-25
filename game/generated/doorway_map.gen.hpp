@@ -195,6 +195,30 @@ inline constexpr bsp::VertexId polygonVertices[] = {
     14,
     15,
 };
+inline constexpr bsp::LinedefId boundaryLinedefs[] = {
+    0,
+    1,
+    3,
+    2,
+    3,
+    4,
+    12,
+    11,
+    10,
+    9,
+    8,
+    7,
+    6,
+    5,
+    12,
+    13,
+    15,
+    14,
+    15,
+    16,
+    18,
+    17,
+};
 inline constexpr bsp::LayerId stacks[] = {
     0,
     1,
@@ -216,6 +240,6 @@ inline constexpr bsp::Probe probes[] = {
     {0, 0, 12288, 2, 15, 0, 0},
     {0, 0, 13312, 3, 15, 1, 0},
 };
-inline constexpr bsp::MapData map = {{vertices, 16}, {materials, 3}, {layers, 2}, {authored, 19}, {linedefs, 19}, {sidedefs, 22}, {renderSurfaces, 22}, {segs, 19}, {nodes, 19}, {sectors, 4}, {polygonVertices, 22}, {stacks, 8}, {spawns, 1}, {probes, 6}, 0, 0xdfd8164eu};
+inline constexpr bsp::MapData map = {{vertices, 16}, {materials, 3}, {layers, 2}, {authored, 19}, {linedefs, 19}, {sidedefs, 22}, {renderSurfaces, 22}, {segs, 19}, {nodes, 19}, {sectors, 4}, {polygonVertices, 22}, {boundaryLinedefs, 22}, {stacks, 8}, {spawns, 1}, {probes, 6}, 0, 0xdfd8164eu};
 static_assert(bsp::validateMap(map), "invalid generated map");
 }

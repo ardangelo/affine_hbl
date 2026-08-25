@@ -60,7 +60,7 @@ def main():
             {"observation": "rejected", "equals": 0},
             {"observation": "conflicts", "equals": 0},
             {"observation": "transitions", "min": 1, "max": 65535},
-            {"artifact": "screenshots/doorway.png", "sha256": "20087e67431c4fe9919bfa7cd374683a3f09047a7349544cf9903af3d71d89e4"},
+            {"artifact": "screenshots/doorway.png", "sha256": "625305f923681fd6b0f50fcc7dd022f6611edc15369ad954829f81dbd6441e0f"},
         ],
     })
     if "trigSelfTestFailures" in table:

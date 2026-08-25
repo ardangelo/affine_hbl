@@ -14,6 +14,7 @@ Q = 256
 INVALID = 0xFFFF
 LIGHTING_GROUPS = {"horizontal": 0, "ambient": 1}
 MAX_RENDER_SEGMENTS = 64
+MAX_SECTOR_BOUNDARY_EDGES = 16
 
 class MapError(ValueError):
     pass
@@ -85,6 +86,43 @@ def world_point(obj: dict[str, Any], local: dict[str, Any] | None = None) -> tup
 def signed_area(points: list[tuple[int, int]]) -> int:
     # Coordinates are (world Y, world Z); orientation is evaluated in the YZ plane.
     return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))
+
+def orientation(a: tuple[int, int], b: tuple[int, int],
+                c: tuple[int, int]) -> int:
+    return (b[0] - a[0]) * (c[1] - a[1]) - \
+           (b[1] - a[1]) * (c[0] - a[0])
+
+def point_on_segment(a: tuple[int, int], b: tuple[int, int],
+                     point: tuple[int, int]) -> bool:
+    return orientation(a, b, point) == 0 and \
+           min(a[0], b[0]) <= point[0] <= max(a[0], b[0]) and \
+           min(a[1], b[1]) <= point[1] <= max(a[1], b[1])
+
+def segments_intersect(a: tuple[int, int], b: tuple[int, int],
+                       c: tuple[int, int], d: tuple[int, int]) -> bool:
+    ab_c, ab_d = orientation(a, b, c), orientation(a, b, d)
+    cd_a, cd_b = orientation(c, d, a), orientation(c, d, b)
+    if ((ab_c > 0) != (ab_d > 0)) and ((cd_a > 0) != (cd_b > 0)):
+        return True
+    return (ab_c == 0 and point_on_segment(a, b, c)) or \
+           (ab_d == 0 and point_on_segment(a, b, d)) or \
+           (cd_a == 0 and point_on_segment(c, d, a)) or \
+           (cd_b == 0 and point_on_segment(c, d, b))
+
+def validate_simple_polygon(name: str,
+                            polygon: list[tuple[int, int]]) -> None:
+    if len(set(polygon)) != len(polygon):
+        raise MapError(f"sector {name} polygon repeats a vertex")
+    count = len(polygon)
+    for first in range(count):
+        a, b = polygon[first], polygon[(first + 1) % count]
+        for second in range(first + 1, count):
+            if second == first or second == (first + 1) % count or \
+               first == (second + 1) % count:
+                continue
+            c, d = polygon[second], polygon[(second + 1) % count]
+            if segments_intersect(a, b, c, d):
+                raise MapError(f"sector {name} polygon is not simple")
 
 def point_in_polygon(point: tuple[int, int], polygon: list[tuple[int, int]]) -> bool:
     y, z = point
@@ -258,6 +296,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         polygon = [world_point(obj, p) for p in obj.get("polygon", [])]
         if len(polygon) < 3 or signed_area(polygon) <= 0:
             raise MapError(f"sector {name} polygon must be CCW in world YZ")
+        validate_simple_polygon(name, polygon)
         stack_names = [require_string(props, "layer0")]
         if "layer1" in props: stack_names.append(require_string(props, "layer1"))
         if any(item not in layer_ids for item in stack_names): raise MapError(f"sector {name} references unknown layer")
@@ -289,6 +328,35 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
                          "sidedef_offset": 0, "sidedef_count": 0,
                          "special": props.get("special"), "tag": props.get("tag")})
         authored.append({"id": name, "stable_id": stable_id(name), "canonical": line_id})
+
+    boundary_linedefs: list[int] = []
+    for sector_id, polygon in enumerate(sector_polygons):
+        sector = sectors[sector_id]
+        if len(polygon) > MAX_SECTOR_BOUNDARY_EDGES:
+            raise MapError(
+                f"sector {sector['id']} boundary exceeds "
+                f"{MAX_SECTOR_BOUNDARY_EDGES} edges")
+        chain: list[int] = []
+        for start, end in zip(polygon, polygon[1:] + polygon[:1]):
+            start_id, end_id = vertex_ids[start], vertex_ids[end]
+            matches = [
+                line_id for line_id, line in enumerate(linedefs)
+                if {line["v0"], line["v1"]} == {start_id, end_id} and
+                sector_id in (line["front_sector"], line["back_sector"])
+            ]
+            if len(matches) != 1:
+                raise MapError(
+                    f"sector {sector['id']} boundary edge {start}->{end} "
+                    f"matches {len(matches)} incident linedefs")
+            chain.append(matches[0])
+        incident = [
+            line_id for line_id, line in enumerate(linedefs)
+            if sector_id in (line["front_sector"], line["back_sector"])
+        ]
+        if len(incident) != len(chain) or set(incident) != set(chain):
+            raise MapError(
+                f"sector {sector['id']} has incident linedef outside polygon")
+        boundary_linedefs.extend(chain)
 
     sidedefs: list[dict[str, Any]] = []; side_keys: set[tuple[int, int, int]] = set()
     by_line: list[list[dict[str, Any]]] = [[] for _ in linedefs]
@@ -402,18 +470,25 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         raise MapError(f"renderer segment capacity {MAX_RENDER_SEGMENTS} exceeded")
     if len(nodes) > 65535:
         raise MapError("16-bit generated node capacity exceeded")
-    if any(len(items) > 65535 for items in (vertices, materials, layers, linedefs, sidedefs, render_surfaces, segs, sectors, stacks)):
+    if any(len(items) > 65535 for items in (
+            vertices, materials, layers, linedefs, sidedefs, render_surfaces,
+            segs, sectors, stacks, polygon_vertices, boundary_linedefs)):
         raise MapError("16-bit generated range capacity exceeded")
     report = {"strict": strict, "max_depth": max_depth, "splits": 0, "hits": len(segs),
               "third_layer_hits": 0, "out_of_stack_hits": 0, "missing_primary_hits": 0,
               "sector_transitions": sum(1 for line in linedefs if line["back_sector"] not in (INVALID, line["front_sector"])),
-              "containment_violations": 0}
-    return {"schema": 3, "name": map_path.stem, "asset_hash": asset_hash,
+              "containment_violations": 0,
+              "sector_boundary_edges": len(boundary_linedefs),
+              "max_sector_boundary_edges": max(
+                  sector["polygon_count"] for sector in sectors)}
+    return {"schema": 4, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
             "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes, "sectors": sectors,
-            "sector_polygon_vertices": polygon_vertices, "layer_stacks": stacks,
-            "spawns": spawns, "probes": probes, "root": root, "analysis": report}
+            "sector_polygon_vertices": polygon_vertices,
+            "sector_boundary_linedefs": boundary_linedefs,
+            "layer_stacks": stacks, "spawns": spawns, "probes": probes,
+            "root": root, "analysis": report}
 
 def cpp_array(name: str, type_name: str, rows: list[str]) -> str:
     if not rows: return f"inline constexpr {type_name} {name}[1]{{}};\n"
@@ -436,6 +511,7 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, 0, {x['front']}, {x['back']}}}" for x in data["nodes"]]))
     p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, {x['light_level']}}}" for x in data["sectors"]]))
     p.append(cpp_array("polygonVertices", "bsp::VertexId", [str(x) for x in data["sector_polygon_vertices"]]))
+    p.append(cpp_array("boundaryLinedefs", "bsp::LinedefId", [str(x) for x in data["sector_boundary_linedefs"]]))
     p.append(cpp_array("stacks", "bsp::LayerId", [str(x) for x in data["layer_stacks"]]))
     p.append(cpp_array("spawns", "bsp::Spawn", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['pitch']}, {x['fov']}, {x['sector']}}}" for x in data["spawns"]]))
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
@@ -445,7 +521,8 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         span("vertices", "vertices"), span("materials", "materials"), span("layers", "layers"),
         span("authored", "authored_linedefs"), span("linedefs", "linedefs"), span("sidedefs", "sidedefs"), span("renderSurfaces", "render_surfaces"),
         span("segs", "segs"), span("nodes", "nodes"), span("sectors", "sectors"),
-        span("polygonVertices", "sector_polygon_vertices"), span("stacks", "layer_stacks"), span("spawns", "spawns"),
+        span("polygonVertices", "sector_polygon_vertices"), span("boundaryLinedefs", "sector_boundary_linedefs"),
+        span("stacks", "layer_stacks"), span("spawns", "spawns"),
         span("probes", "probes"), str(data["root"]), f"0x{h:08x}u"]) + "};\n")
     p.append("static_assert(bsp::validateMap(map), \"invalid generated map\");\n}\n")
     return "".join(p)

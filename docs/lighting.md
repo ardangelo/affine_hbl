@@ -79,7 +79,7 @@ Equal levels select zero. Generation rejects the current assets if any selected 
 
 ## Runtime path
 
-1. `rasterizeView()` traverses the shared BSP and publishes at most two depths per scanline.
+1. `rasterizeView()` projects the current sector's generated, ordered boundary and follows contiguous nearest-surface runs, publishing at most two depths per scanline.
 2. A successful surface publication captures the pre-portal sector, then writes the surface group and computed light level into the matching `LightingLine.front` or `.back` entry.
 3. `World::Render()` resolves window overlap. If composition hides BG3, it also invalidates the back lighting entry.
 4. `buildLightingOutput()` initializes all palette groups to level 31, then emits one `PaletteLine` and one `EffectLine` per row:

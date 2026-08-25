@@ -8,6 +8,7 @@ EWRAM_DATA PaletteFrame frames::paletteBuffers[2]{};
 EWRAM_DATA EffectFrame frames::effectBuffers[2]{};
 EWRAM_DATA uint8_t frames::buildIndex = 0;
 EWRAM_DATA uint8_t frames::displayIndex = 1;
+EWRAM_DATA uint8_t frames::paletteDisplayIndex = 1;
 extern "C" { EWRAM_DATA RendererDiagnostics rendererDiagnostics{}; }
 
 TicTimer::TicTimer() {
@@ -22,7 +23,12 @@ TicTimer::TicTimer() {
 #endif
 }
 
-Game::Game() : ticTimer_{}, lastTicSimulated_{0}, events_{}, frameReady_(false), world{} {
+Game::Game()
+    : ticTimer_{}, lastTicSimulated_{0},
+      events_{}, frameReady_(false),
+      pendingPaletteIndex_(0),
+      paletteDisplayReady_(false),
+      world{} {
 #ifdef SYS_GBA
     sys.irqMaster.writeRaw(0);
     sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_BG2 | tonc::DCNT_BG3 |
