@@ -131,12 +131,29 @@ IWRAM_CODE void Game::Render() {
             uint8_t(
                 frames::paletteDisplayIndex ^
                 1u);
-        buildLightingOutput(
-            lighting,
+        const uint8_t paletteBit =
+            uint8_t(1u << pendingPaletteIndex_);
+        auto& palette =
             frames::paletteBuffers[
-                pendingPaletteIndex_],
+                pendingPaletteIndex_];
+        auto& effects =
             frames::effectBuffers[
-                pendingPaletteIndex_]);
+                pendingPaletteIndex_];
+        if ((frames::paletteLightingReadyMask &
+             paletteBit) != 0) {
+            updateLightingOutput(
+                lighting,
+                frames::paletteLightingBuffers[
+                    pendingPaletteIndex_],
+                palette, effects);
+        } else {
+            buildLightingOutput(
+                lighting, palette, effects);
+        }
+        frames::paletteLightingBuffers[
+            pendingPaletteIndex_] = lighting;
+        frames::paletteLightingReadyMask |=
+            paletteBit;
     }
     rendererDiagnostics =
         world.diagnostics;

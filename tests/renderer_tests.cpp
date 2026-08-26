@@ -633,6 +633,32 @@ void assertLightingBuilderContracts() {
         assert(applyLightingEffect(bright, 1, effects.rows[4]) == bright);
     }
     assert(paletteColor(palette.rows[4], 0) == 0);
+
+    LightingFrame changedLighting = lighting;
+    changedLighting.rows[0] = {
+        {uint8_t(bsp::LightingGroup::Horizontal), 17},
+        {uint8_t(bsp::LightingGroup::Ambient), 9}
+    };
+    changedLighting.rows[4] = {
+        {uint8_t(bsp::LightingGroup::Ambient), 22},
+        {uint8_t(bsp::LightingGroup::Ambient), 11}
+    };
+    PaletteFrame incrementalPalette = palette;
+    EffectFrame incrementalEffects = effects;
+    updateLightingOutput(
+        changedLighting, lighting,
+        incrementalPalette, incrementalEffects);
+    PaletteFrame rebuiltPalette{};
+    EffectFrame rebuiltEffects{};
+    buildLightingOutput(
+        changedLighting,
+        rebuiltPalette, rebuiltEffects);
+    assert(std::memcmp(
+        &incrementalPalette, &rebuiltPalette,
+        sizeof(rebuiltPalette)) == 0);
+    assert(std::memcmp(
+        &incrementalEffects, &rebuiltEffects,
+        sizeof(rebuiltEffects)) == 0);
 }
 
 void assertPortalLighting(int cameraZ, bsp::SectorId sector,

@@ -134,6 +134,9 @@ constexpr uint16_t applyLightingEffect(uint16_t color, uint8_t layer,
 }
 
 void buildLightingOutput(const LightingFrame&, PaletteFrame&, EffectFrame&);
+void updateLightingOutput(
+    const LightingFrame&, const LightingFrame&,
+    PaletteFrame&, EffectFrame&);
 constexpr uint16_t paletteColor(const PaletteLine& palette, uint8_t index) {
     return index != 0 && index <= LightingPaletteColors
         ? palette.colors[index - 1] : 0;

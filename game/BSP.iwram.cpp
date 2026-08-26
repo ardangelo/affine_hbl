@@ -986,15 +986,15 @@ void renderVisibleChains(
     const int32_t cameraX =
         camera.x.raw();
     const bool cameraInsideLayer =
-        cameraX > layer.xOffset &&
-        cameraX <
+        cameraX >= layer.xOffset &&
+        cameraX <=
             layer.xOffset + layer.xWidth;
     const auto& rootLayer =
         map.layers[map.layerStacks[
             rootSector.stackOffset]];
     const bool cameraInsideRootLayer =
-        cameraX > rootLayer.xOffset &&
-        cameraX < rootLayer.xOffset +
+        cameraX >= rootLayer.xOffset &&
+        cameraX <= rootLayer.xOffset +
             rootLayer.xWidth;
     const bool windowEligibilityGuaranteed =
         cameraInsideLayer &&

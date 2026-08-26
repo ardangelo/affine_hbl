@@ -4,6 +4,8 @@
 
 EWRAM_DATA RenderFrame frames::buffers[2]{};
 EWRAM_DATA LightingFrame frames::lightingBuffers[2]{};
+EWRAM_DATA LightingFrame frames::paletteLightingBuffers[2]{};
+EWRAM_DATA uint8_t frames::paletteLightingReadyMask = 0;
 EWRAM_DATA PaletteFrame frames::paletteBuffers[2]{};
 EWRAM_DATA EffectFrame frames::effectBuffers[2]{};
 EWRAM_DATA uint8_t frames::buildIndex = 0;

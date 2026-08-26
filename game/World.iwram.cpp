@@ -11,8 +11,10 @@ int32_t directionStep(int32_t value) {
 }
 }
 
-void buildLightingOutput(
+namespace {
+void buildLightingOutputImpl(
         const LightingFrame& lighting,
+        const LightingFrame* previousLighting,
         PaletteFrame& palette,
         EffectFrame& effects) {
     static_assert(
@@ -22,6 +24,12 @@ void buildLightingOutput(
         auto& paletteLine = palette.rows[row];
         auto& effect = effects.rows[row];
         const auto& line = lighting.rows[row];
+        if (previousLighting != nullptr &&
+            __builtin_memcmp(
+                &line,
+                &previousLighting->rows[row],
+                sizeof(line)) == 0)
+            continue;
         if (row != 0) {
             const auto& previous =
                 lighting.rows[row - 1];
@@ -136,6 +144,25 @@ void buildLightingOutput(
                     LightingLevelCount +
                 dark];
     }
+}
+}
+
+void buildLightingOutput(
+        const LightingFrame& lighting,
+        PaletteFrame& palette,
+        EffectFrame& effects) {
+    buildLightingOutputImpl(
+        lighting, nullptr, palette, effects);
+}
+
+void updateLightingOutput(
+        const LightingFrame& lighting,
+        const LightingFrame& previousLighting,
+        PaletteFrame& palette,
+        EffectFrame& effects) {
+    buildLightingOutputImpl(
+        lighting, &previousLighting,
+        palette, effects);
 }
 
 void World::Render(RenderFrame& frame, LightingFrame& lighting) {
