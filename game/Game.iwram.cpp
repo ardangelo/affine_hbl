@@ -1,4 +1,5 @@
 #include "Game.hpp"
+#include "Benchmark.hpp"
 #ifdef SYS_GBA
 #undef IWRAM_DATA
 #undef EWRAM_DATA
@@ -106,12 +107,78 @@ namespace {
 bool lightingFramesEqual(
         const LightingFrame& first,
         const LightingFrame& second) {
+#ifdef SYS_GBA
+    const auto* firstWords =
+        reinterpret_cast<const uint32_t*>(&first);
+    const auto* secondWords =
+        reinterpret_cast<const uint32_t*>(&second);
+    constexpr uint16_t wordCount =
+        sizeof(LightingFrame) /
+        sizeof(uint32_t);
+    for (uint16_t index = 0;
+         index + 4 <= wordCount;
+         index += 4) {
+        const uint32_t different =
+            (firstWords[index] ^
+             secondWords[index]) |
+            (firstWords[index + 1] ^
+             secondWords[index + 1]) |
+            (firstWords[index + 2] ^
+             secondWords[index + 2]) |
+            (firstWords[index + 3] ^
+             secondWords[index + 3]);
+        if (different != 0) return false;
+    }
+    return firstWords[wordCount - 1] ==
+        secondWords[wordCount - 1];
+#else
     return __builtin_memcmp(
         &first, &second,
         sizeof(first)) == 0;
+#endif
+}
+__attribute__((always_inline)) inline void copyLightingFrame(
+        LightingFrame& destination,
+        const LightingFrame& source) {
+#ifdef SYS_GBA
+    static_assert(sizeof(LightingFrame) == 644);
+    auto* output =
+        reinterpret_cast<uint32_t*>(&destination);
+    const auto* input =
+        reinterpret_cast<const uint32_t*>(&source);
+    uint32_t blocks = 20;
+    asm volatile(
+        "1:\n\t"
+        "ldmia %[input]!, {r3-r10}\n\t"
+        "stmia %[output]!, {r3-r10}\n\t"
+        "subs %[blocks], %[blocks], #1\n\t"
+        "bne 1b"
+        : [output] "+r"(output),
+          [input] "+r"(input),
+          [blocks] "+r"(blocks)
+        :
+        : "r3", "r4", "r5", "r6",
+          "r7", "r8", "r9", "r10",
+          "cc", "memory");
+    *output = *input;
+#else
+    destination = source;
+#endif
 }
 }
 IWRAM_CODE void Game::Render() {
+#ifdef RENDER_BENCHMARK
+    if (rendererBenchmarkControl.apply != 0) {
+        world.SetBenchmarkPose(
+            WorldX::fromRaw(rendererBenchmarkControl.xQ8),
+            MapCoord::fromRaw(rendererBenchmarkControl.yQ8),
+            MapCoord::fromRaw(rendererBenchmarkControl.zQ8),
+            SignedAngle{rendererBenchmarkControl.pitchRaw},
+            Angle{rendererBenchmarkControl.fovRaw});
+        rendererBenchmarkControl.apply = 0;
+    }
+    beginRendererBenchmark(world);
+#endif
     const uint8_t buildIndex =
         frames::buildIndex;
     auto& lighting =
@@ -150,13 +217,18 @@ IWRAM_CODE void Game::Render() {
             buildLightingOutput(
                 lighting, palette, effects);
         }
-        frames::paletteLightingBuffers[
-            pendingPaletteIndex_] = lighting;
+        copyLightingFrame(
+            frames::paletteLightingBuffers[
+                pendingPaletteIndex_],
+            lighting);
         frames::paletteLightingReadyMask |=
             paletteBit;
     }
     rendererDiagnostics =
         world.diagnostics;
+#ifdef RENDER_BENCHMARK
+    endRendererBenchmark(world);
+#endif
     frameReady_ = true;
 }
 

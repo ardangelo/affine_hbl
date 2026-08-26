@@ -1,5 +1,11 @@
 #include <cstdint>
 #include <cstddef>
+#include "division.hpp"
+
+#ifdef DIVISION_TRACE
+#include "system/System.hpp"
+extern "C" { EWRAM_DATA DivisionTrace divisionTrace{}; }
+#endif
 
 template <size_t result_bits>
 uint32_t _udiv(uint32_t a, uint32_t b)
@@ -66,6 +72,27 @@ template uint32_t _fracudiv<0>(uint32_t, uint32_t);
 template uint32_t _fracudiv<8>(uint32_t, uint32_t);
 
 namespace {
+#ifndef SYS_GBA
+uint64_t magnitude64(int64_t value)
+{
+	return value < 0 ? uint64_t(-(value + 1)) + 1u : uint64_t(value);
+}
+unsigned bitLength64(uint64_t value)
+{
+	unsigned bits = 0;
+	if (value >> 32) { value >>= 32; bits += 32; }
+	if (value >= (1u << 16)) { value >>= 16; bits += 16; }
+	if (value >= (1u << 8)) { value >>= 8; bits += 8; }
+	if (value >= (1u << 4)) { value >>= 4; bits += 4; }
+	if (value >= (1u << 2)) { value >>= 2; bits += 2; }
+	if (value >= (1u << 1)) bits += 1;
+	return bits + unsigned(value != 0);
+}
+int64_t shiftTowardZero64(int64_t value, unsigned shift)
+{
+	const uint64_t shifted = magnitude64(value) >> shift;
+	return value < 0 ? -int64_t(shifted) : int64_t(shifted);
+}
 unsigned bitLength(uint32_t value)
 {
 	unsigned bits = 0;
@@ -124,9 +151,15 @@ uint32_t reciprocalRatio(uint32_t numerator, uint32_t denominator)
 	uint64_t product = uint64_t(quotient) * denominator;
 	for (unsigned correction = 0; correction < 2; ++correction) {
 		if (product > dividend) {
+#ifdef DIVISION_TRACE
+			++divisionTrace.correctionDown;
+#endif
 			--quotient;
 			product -= denominator;
 		} else if (dividend - product >= denominator) {
+#ifdef DIVISION_TRACE
+			++divisionTrace.correctionUp;
+#endif
 			++quotient;
 			product += denominator;
 		} else {
@@ -134,12 +167,20 @@ uint32_t reciprocalRatio(uint32_t numerator, uint32_t denominator)
 		}
 	}
 	if (product <= dividend && dividend - product < denominator) return quotient;
+#ifdef DIVISION_TRACE
+	++divisionTrace.restoringFallbacks;
+#endif
 	return restoringRatio(numerator, denominator);
 }
+#endif
 }
 
-int32_t fixedRatioQ16(int32_t numQ16, int32_t denQ16)
+#ifndef SYS_GBA
+extern "C" int32_t fixedRatioQ16(int32_t numQ16, int32_t denQ16)
 {
+#ifdef DIVISION_TRACE
+	++divisionTrace.fixedCalls;
+#endif
 	if (numQ16 == 0) return 0;
 	if (denQ16 == 0) return numQ16 < 0 ? INT32_MIN : INT32_MAX;
 
@@ -157,6 +198,47 @@ int32_t fixedRatioQ16(int32_t numQ16, int32_t denQ16)
 		return negative ? INT32_MIN : INT32_MAX;
 	return negative ? -int32_t(quotient) : int32_t(quotient);
 }
+#endif
+
+#ifndef SYS_GBA
+extern "C" int32_t normalizedRatioQ16(int64_t numerator, int64_t denominator)
+{
+#ifdef DIVISION_TRACE
+	++divisionTrace.normalizedCalls;
+#endif
+	if (denominator == 0)
+		return numerator == 0 ? 0 : numerator < 0 ? INT32_MIN : INT32_MAX;
+	const uint64_t numeratorMagnitude = magnitude64(numerator);
+	const uint64_t denominatorMagnitude = magnitude64(denominator);
+	const uint64_t largest = numeratorMagnitude > denominatorMagnitude
+		? numeratorMagnitude : denominatorMagnitude;
+	const unsigned bits = bitLength64(largest);
+	if (bits > 30) {
+		const unsigned shift = bits - 30;
+		numerator = shiftTowardZero64(numerator, shift);
+		denominator = shiftTowardZero64(denominator, shift);
+	}
+	return fixedRatioQ16(int32_t(numerator), int32_t(denominator));
+}
+#endif
+
+#ifndef SYS_GBA
+extern "C" int32_t compareScaled64(
+		int64_t value, int32_t factor, uint64_t divisor)
+{
+	const __int128 scaled = __int128(factor) * divisor;
+	return __int128(value) < scaled ? -1 : __int128(value) > scaled ? 1 : 0;
+}
+#endif
+#ifndef SYS_GBA
+extern "C" uint32_t divideSpan16(uint32_t numerator, uint16_t span)
+{
+#ifdef DIVISION_TRACE
+	++divisionTrace.spanCalls;
+#endif
+	return numerator / span;
+}
+#endif
 
 int64_t multiplyWide(int32_t left, int32_t right)
 {

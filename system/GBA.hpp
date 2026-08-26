@@ -46,6 +46,7 @@ struct GBA {
     reg::Register<tonc::Dma3Destination> dma3Destination;
     reg::Register<tonc::Dma3Control> dma3Control;
     reg::Register<tonc::Timer0Data> timer0Data; reg::Register<tonc::Timer0Control> timer0Control;
+    reg::Register<tonc::Timer1Data> timer1Data; reg::Register<tonc::Timer1Control> timer1Control;
     reg::Register<tonc::Timer2Data> timer2Data; reg::Register<tonc::Timer2Control> timer2Control;
     reg::Register<tonc::Timer3Data> timer3Data; reg::Register<tonc::Timer3Control> timer3Control;
     reg::Register<tonc::KeyInput> keyInput;

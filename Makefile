@@ -19,30 +19,41 @@ endif
 ifneq (,$(SELF_TEST))
 GBA_CXXFLAGS += -DSELF_TEST
 endif
+ifneq (,$(BENCHMARK))
+GBA_CXXFLAGS += -DRENDER_BENCHMARK
+endif
+ifneq (,$(DIVISION_TRACE))
+GBA_CXXFLAGS += -DDIVISION_TRACE
+endif
+ifneq (,$(DIVISION_BENCHMARK))
+GBA_CXXFLAGS += -DDIVISION_BENCHMARK
+endif
+ifneq (,$(STACK_USAGE))
+GBA_CXXFLAGS += -fstack-usage
+endif
 
 HEADERS := event.hpp register.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/World.hpp game/Game.hpp \
-	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
-COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/World.cpp game/World.iwram.cpp \
-	game/BSP.iwram.cpp math/division.iwram.cpp math/trig_self_test.cpp
-GBA_OBJS := $(COMMON_SOURCES:%.cpp=%.gba.o) math/trig.asm.gba.o
+	game/Benchmark.hpp game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
+COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
+	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp \
+	math/division.iwram.cpp math/division_benchmark.iwram.cpp \
+	math/division_self_test.cpp math/trig_self_test.cpp
+GBA_OBJS := $(COMMON_SOURCES:%.cpp=%.gba.o) math/trig.asm.gba.o math/division.asm.gba.o
 SDL_OBJS := $(COMMON_SOURCES:%.cpp=%.sdl.o) system/SDL.sdl.o
 
 .PHONY: all check clean check-gba-link generate viewer viewer-test
-all: $(TARGETS)
-
 %.sdl.o: %.cpp $(HEADERS) system/SDL.hpp
 	g++ $(CXXFLAGS) $(SDL_CXXFLAGS) -c $< -o $@
 
 $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	g++ $(SDL_OBJS) $(SDL_LDFLAGS) -o $@
-
 %.iwram.gba.o: %.iwram.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
 %.gba.o: %.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c $< -o $@
 %.asm.gba.o: %.gba.s
-	arm-none-eabi-g++ $(GBA_IARCH) -c $< -o $@
+	arm-none-eabi-g++ $(GBA_CXXFLAGS) $(GBA_IARCH) -x assembler-with-cpp -c $< -o $@
 
 $(ROMNAME).elf: $(GBA_OBJS)
 	arm-none-eabi-g++ $(GBA_OBJS) $(GBA_RARCH) $(GBA_LDFLAGS) -o $@

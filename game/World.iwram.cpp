@@ -5,13 +5,36 @@
 #include "game/generated/demo_assets.gen.hpp"
 
 namespace {
-void increment(uint16_t& value) { if (value != 0xffffu) ++value; }
 int32_t directionStep(int32_t value) {
     return (value > 0) - (value < 0);
 }
 }
 
 namespace {
+__attribute__((always_inline)) inline void copyPaletteLine(
+        PaletteLine& destination,
+        const uint16_t* source) {
+    destination.colors[0] = source[0];
+    destination.colors[1] = source[1];
+    destination.colors[2] = source[2];
+    destination.colors[3] = source[3];
+    destination.colors[4] = source[4];
+    destination.colors[5] = source[5];
+    destination.colors[6] = source[6];
+    destination.colors[7] = source[7];
+    destination.colors[8] = source[8];
+    destination.colors[9] = source[9];
+    destination.colors[10] = source[10];
+}
+__attribute__((always_inline)) inline void copyEffectLine(
+        EffectLine& destination,
+        const EffectLine& source) {
+    destination.blendControl =
+        source.blendControl;
+    destination.blendAlpha =
+        source.blendAlpha;
+    destination.blendY = source.blendY;
+}
 void buildLightingOutputImpl(
         const LightingFrame& lighting,
         const LightingFrame* previousLighting,
@@ -41,9 +64,11 @@ void buildLightingOutputImpl(
                     previous.back.group &&
                 line.back.lightLevel ==
                     previous.back.lightLevel) {
-                paletteLine =
-                    palette.rows[row - 1];
-                effect = effects.rows[row - 1];
+                copyPaletteLine(
+                    paletteLine,
+                    palette.rows[row - 1].colors);
+                copyEffectLine(
+                    effect, effects.rows[row - 1]);
                 continue;
             }
         }
@@ -51,9 +76,7 @@ void buildLightingOutputImpl(
             &generated::assets::shadePalette[
                 uint16_t(LightingLevelCount - 1) *
                 LightingPaletteColors];
-        __builtin_memcpy(
-            &paletteLine, full,
-            sizeof(paletteLine));
+        copyPaletteLine(paletteLine, full);
         effect = {};
 
         const bool frontValid =
@@ -63,6 +86,53 @@ void buildLightingOutputImpl(
             line.back.group <
             bsp::LightingGroupCount;
         if (!frontValid && !backValid) continue;
+        if (frontValid && backValid &&
+            line.front.group == line.back.group) {
+            const uint8_t bright =
+                line.front.lightLevel >
+                        line.back.lightLevel
+                    ? line.front.lightLevel
+                    : line.back.lightLevel;
+            const uint8_t dark =
+                line.front.lightLevel <
+                        line.back.lightLevel
+                    ? line.front.lightLevel
+                    : line.back.lightLevel;
+            const uint8_t group =
+                line.front.group;
+            const uint8_t offset = uint8_t(
+                generated::assets::
+                    lightingGroupOffsets[group] - 1);
+            const uint8_t count =
+                generated::assets::
+                    lightingGroupCounts[group];
+            const uint16_t* source =
+                &generated::assets::shadePalette[
+                    uint16_t(bright) *
+                        LightingPaletteColors +
+                    offset];
+            for (uint8_t color = 0;
+                 color < count; ++color)
+                paletteLine.colors[
+                    uint8_t(offset + color)] =
+                    source[color];
+            if (bright != dark) {
+                effect.blendControl =
+                    line.front.lightLevel <
+                            line.back.lightLevel
+                        ? 0x00c4 : 0x00c8;
+                effect.blendAlpha = 0;
+                effect.blendY =
+                    generated::assets::residualEffect[
+                        uint16_t(group) *
+                            LightingLevelCount *
+                            LightingLevelCount +
+                        uint16_t(bright) *
+                            LightingLevelCount +
+                        dark];
+            }
+            continue;
+        }
 
         const LayerLighting entries[2] = {
             line.front, line.back};
@@ -98,51 +168,6 @@ void buildLightingOutputImpl(
                     source[color];
         }
 
-        if (!frontValid || !backValid ||
-            line.front.group != line.back.group ||
-            line.front.lightLevel ==
-                line.back.lightLevel)
-            continue;
-        const uint8_t bright =
-            line.front.lightLevel >
-                line.back.lightLevel
-            ? line.front.lightLevel
-            : line.back.lightLevel;
-        const uint8_t dark =
-            line.front.lightLevel <
-                line.back.lightLevel
-            ? line.front.lightLevel
-            : line.back.lightLevel;
-        const uint8_t group = line.front.group;
-        const uint8_t offset = uint8_t(
-            generated::assets::
-                lightingGroupOffsets[group] - 1);
-        const uint8_t count =
-            generated::assets::
-                lightingGroupCounts[group];
-        const uint16_t* source =
-            &generated::assets::shadePalette[
-                uint16_t(bright) *
-                    LightingPaletteColors +
-                offset];
-        for (uint8_t color = 0;
-             color < count; ++color)
-            paletteLine.colors[
-                uint8_t(offset + color)] =
-                source[color];
-        effect.blendControl =
-            line.front.lightLevel <
-                line.back.lightLevel
-            ? 0x00c4 : 0x00c8;
-        effect.blendAlpha = 0;
-        effect.blendY =
-            generated::assets::residualEffect[
-                uint16_t(group) *
-                    LightingLevelCount *
-                    LightingLevelCount +
-                uint16_t(bright) *
-                    LightingLevelCount +
-                dark];
     }
 }
 }
@@ -165,13 +190,28 @@ void updateLightingOutput(
         palette, effects);
 }
 
+void initializeFrameConstants(RenderFrame& frame) {
+    if (frame.window[0].win0V == 0x00a0 &&
+        frame.window[0].win1V == 0x00a0)
+        return;
+    for (uint16_t row = 0; row < 160; ++row) {
+        frame.window[row].win0V = 0x00a0;
+        frame.window[row].win1V = 0x00a0;
+    }
+    frame.affine[160] = {};
+    frame.window[160] = {};
+    frame.flags[160] = 0;
+}
+
 void World::Render(RenderFrame& frame, LightingFrame& lighting) {
-    const uint16_t transitionCount = diagnostics.stackTransitions;
+    initializeFrameConstants(frame);
+    const uint16_t transitionCount =
+        diagnostics.stackTransitions;
     const uint16_t nextFrame = uint16_t(diagnostics.frame + 1);
-    diagnostics = {};
     diagnostics.frame = nextFrame;
     diagnostics.currentSector = currentSector_;
     diagnostics.stackTransitions = transitionCount;
+    diagnostics.reserved = 0;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
     bsp::SectorId renderSector = currentSector_;
@@ -184,34 +224,62 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting) {
     diagnostics.rejectedHits =
         rasterizeView(generated::doorway::map, camera, renderSector, frame, lighting);
 
+    uint16_t primaryHits = 0;
+    uint16_t secondaryHits = 0;
+    uint16_t emptyRows = 0;
+    uint16_t compositionConflicts = 0;
     for (uint16_t row = 0; row < 160; ++row) {
         auto& window = frame.window[row];
-        window.win0V = window.win1V = 0x00a0;
         const uint8_t visible = frame.flags[row];
         if (visible == 3) {
+            const uint16_t front = window.win1H;
+            const uint16_t back = window.win0H;
+            const int32_t leftDelta =
+                int32_t(uint8_t(back >> 8)) -
+                int32_t(uint8_t(front >> 8));
+            const int32_t rightDelta =
+                int32_t(uint8_t(front)) -
+                int32_t(uint8_t(back));
             const bool contained =
-                renderLeft(frame, row, 1) >= renderLeft(frame, row, 0) &&
-                renderRight(frame, row, 1) <= renderRight(frame, row, 0);
+                (leftDelta | rightDelta) >= 0;
             if (contained) {
                 window.winIn = 0x242c;
-                increment(diagnostics.primaryHits);
-                increment(diagnostics.secondaryHits);
+                ++primaryHits;
+                ++secondaryHits;
             } else {
                 window.winIn = 0x2400;
                 frame.flags[row] = 1;
-                lighting.rows[row].back = {InvalidLightingGroup, 0};
-                increment(diagnostics.primaryHits);
-                increment(diagnostics.compositionConflicts);
+                lighting.rows[row].back =
+                    {InvalidLightingGroup, 0};
+                ++primaryHits;
+                ++compositionConflicts;
             }
         } else if (visible == 1) {
             window.winIn = 0x2400;
-            increment(diagnostics.primaryHits);
+            window.win0H = 0;
+            lighting.rows[row].back =
+                {InvalidLightingGroup, 0};
+            ++primaryHits;
         } else if (visible == 2) {
             window.winIn = 0x0028;
-            increment(diagnostics.secondaryHits);
+            window.win1H = 0;
+            lighting.rows[row].front =
+                {InvalidLightingGroup, 0};
+            ++secondaryHits;
         } else {
             window.winIn = 0;
-            increment(diagnostics.emptyRows);
+            window.win0H = 0;
+            window.win1H = 0;
+            lighting.rows[row] = {
+                {InvalidLightingGroup, 0},
+                {InvalidLightingGroup, 0}
+            };
+            ++emptyRows;
         }
     }
+    diagnostics.primaryHits = primaryHits;
+    diagnostics.secondaryHits = secondaryHits;
+    diagnostics.emptyRows = emptyRows;
+    diagnostics.compositionConflicts =
+        compositionConflicts;
 }

@@ -38,7 +38,7 @@ struct LightingLine {
     LayerLighting front;
     LayerLighting back;
 };
-struct LightingFrame {
+struct alignas(4) LightingFrame {
     LightingLine rows[161];
 };
 struct PaletteLine {
@@ -96,22 +96,22 @@ constexpr AffineLayerLine renderLayer(const RenderFrame& frame,
             affine.bg3Pa, renderLeft(frame, row, layer),
             renderRight(frame, row, layer), affine.bg3X, affine.bg3Y};
 }
-inline void setRenderLayer(RenderFrame& frame, uint16_t row, uint8_t layer,
+inline void setRenderLayer(AffineRegisters& affine,
+                           WindowRegisters& window,
+                           uint8_t layer,
                            const AffineLayerLine& value) {
-    auto& affine = frame.affine[row];
-    const uint16_t packed = uint16_t(uint16_t(value.left) << 8 | value.right);
+    const uint16_t packed =
+        uint16_t(uint16_t(value.left) << 8 | value.right);
     if (layer == 0) {
         affine.bg2Pa = value.PA;
-        affine.bg2Pb = affine.bg2Pc = affine.bg2Pd = 0;
         affine.bg2X = value.X;
         affine.bg2Y = value.Y;
-        frame.window[row].win1H = packed;
+        window.win1H = packed;
     } else {
         affine.bg3Pa = value.PA;
-        affine.bg3Pb = affine.bg3Pc = affine.bg3Pd = 0;
         affine.bg3X = value.X;
         affine.bg3Y = value.Y;
-        frame.window[row].win0H = packed;
+        window.win0H = packed;
     }
 }
 constexpr uint16_t darkenColor(uint16_t color, uint8_t darkness) {
@@ -161,6 +161,7 @@ struct Camera {
 };
 
 
+
 bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive);
 bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
@@ -196,4 +197,9 @@ public:
     bool Respond(const event::Event& event);
     void Tick();
     void Render(RenderFrame& frame, LightingFrame& lighting);
+#ifdef RENDER_BENCHMARK
+    void SetBenchmarkPose(
+        WorldX x, MapCoord y, MapCoord z,
+        SignedAngle pitch, Angle fov);
+#endif
 };

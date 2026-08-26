@@ -718,6 +718,9 @@ void assertHorizontalResponse() {
                 firstLighting.rows[row].front, firstLighting.rows[row].back
             };
             for (uint8_t depth = 0; depth < 2; ++depth) {
+                if ((first.flags[row] &
+                     uint8_t(1u << depth)) == 0)
+                    continue;
                 const auto& light = entries[depth];
                 if (light.group != uint8_t(bsp::LightingGroup::Horizontal))
                     continue;

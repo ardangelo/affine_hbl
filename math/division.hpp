@@ -40,5 +40,41 @@ inline uint32_t fracudiv24(uint32_t a, uint32_t b) {
 }
 
 // Signed Q16/Q16 ratio returned as Q16, with exact truncation and saturation.
-int32_t fixedRatioQ16(int32_t numQ16, int32_t denQ16);
+extern "C" int32_t fixedRatioQ16(int32_t numerator, int32_t denominator);
+extern "C" int32_t normalizedRatioQ16(int64_t numerator, int64_t denominator);
+extern "C" uint32_t divideSpan16(uint32_t numerator, uint16_t span);
+extern "C" int32_t compareScaled64(
+    int64_t value, int32_t factor, uint64_t divisor);
 int64_t multiplyWide(int32_t left, int32_t right);
+
+#ifdef DIVISION_TRACE
+struct alignas(4) DivisionTrace {
+    uint32_t fixedCalls;
+    uint32_t normalizedCalls;
+    uint32_t spanCalls;
+    uint32_t correctionDown;
+    uint32_t correctionUp;
+    uint32_t restoringFallbacks;
+};
+static_assert(sizeof(DivisionTrace) == 24);
+extern "C" DivisionTrace divisionTrace;
+#endif
+
+#ifdef DIVISION_BENCHMARK
+struct alignas(4) DivisionBenchmarkResult {
+    uint32_t caseId;
+    uint32_t iterations;
+    uint32_t totalCycles;
+    uint32_t emptyCycles;
+    uint32_t checksum;
+};
+static_assert(sizeof(DivisionBenchmarkResult) == 20);
+extern "C" {
+extern DivisionBenchmarkResult divisionBenchmarkResults[32];
+extern uint16_t divisionBenchmarkResultCount;
+extern uint16_t divisionBenchmarkCompleted;
+}
+#endif
+
+void runDivisionBenchmark();
+void runDivisionSelfTest();

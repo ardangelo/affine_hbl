@@ -75,6 +75,25 @@ def main():
             ],
             "expect": [{"observation": "failures", "equals": 0}],
         })
+    division_failures = table.get("divisionSelfTestFailures")
+    division_completed = table.get("divisionSelfTestCompleted")
+    if division_failures is not None and division_completed is not None:
+        write(args.out / "division.json", {
+            **common,
+            "name": "division-self-test",
+            "frame_budget": 600,
+            "actions": [
+                {"op": "run_frames", "count": 600},
+                {"op": "read", "id": "failures",
+                 "address": division_failures, "width": 16},
+                {"op": "read", "id": "completed",
+                 "address": division_completed, "width": 16},
+            ],
+            "expect": [
+                {"observation": "failures", "equals": 0},
+                {"observation": "completed", "equals": 1},
+            ],
+        })
 
 
 if __name__ == "__main__":

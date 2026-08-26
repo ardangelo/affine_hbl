@@ -15,7 +15,9 @@ FORBIDDEN = (
     r"\b(?:malloc|calloc|realloc|free|_Zn[aw]|_Zd[al]|operator new|operator delete)\b",
     r"\b(?:printf|fprintf|sprintf|snprintf|puts|putchar|iostream|locale|vformat)\b",
 )
-REQUIRED_IWRAM = (r"^tan_approx$", r"^sec_approx$", r"^_cordic_atan2$", r"World::Render")
+REQUIRED_IWRAM = (r"^tan_approx$", r"^sec_approx$", r"^_cordic_atan2$",
+                  r"^fixedRatioQ16$", r"^normalizedRatioQ16$",
+                  r"^divideSpan16$", r"World::Render")
 
 
 def run(*argv: str) -> str:

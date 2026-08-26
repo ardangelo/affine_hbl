@@ -64,6 +64,27 @@ void World::reset() {
     diagnostics.currentSector = currentSector_;
     baselineStackHash_ = stackHash(map, currentSector_);
 }
+#ifdef RENDER_BENCHMARK
+void World::SetBenchmarkPose(
+        WorldX x, MapCoord y, MapCoord z,
+        SignedAngle pitch, Angle fov) {
+    camera.x = x;
+    camera.y = y;
+    camera.z = z;
+    camera.projection.setPitch(pitch);
+    camera.projection.setVerticalFov(fov);
+    currentSector_ = locateSector(
+        generated::doorway::map, y, z);
+    diagnostics = {};
+    diagnostics.currentSector = currentSector_;
+    diagnostics.verticalFov =
+        camera.projection.verticalFov.raw();
+    diagnostics.pitch =
+        camera.projection.pitch.raw();
+    baselineStackHash_ =
+        stackHash(generated::doorway::map, currentSector_);
+}
+#endif
 
 bool World::Respond(const event::Event& event) {
     const uint16_t bit = event::mask(event.key);
