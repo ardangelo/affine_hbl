@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
 SOURCE_TEXTURE = ROOT / "gfx/bc1floor.png"
 PNG = ROOT / "maps/demo.png"
+VIEWER_ATLAS = ROOT / "maps/demo-atlas.png"
 HEADER = ROOT / "game/generated/demo_assets.gen.hpp"
 MAP_WIDTH = MAP_HEIGHT = 128
 TILE_SIZE = 8
@@ -58,6 +59,15 @@ def update_asset_map() -> list[int]:
             data[tile_y * MAP_WIDTH + tile_x] = 9 + ((tile_x + tile_y) & 1)
         for tile_x in range(16, 24):
             inside_opening = 18 <= tile_x <= 21 and tile_y <= 5
+            if not inside_opening:
+                data[tile_y * MAP_WIDTH + tile_x] = 2 + ((tile_x + tile_y) & 1)
+    for tile_y in range(8, 16):
+        for tile_x in range(16):
+            data[tile_y * MAP_WIDTH + tile_x] = 2 + ((tile_x + tile_y) & 1)
+        for tile_x in range(16, 32):
+            data[tile_y * MAP_WIDTH + tile_x] = 9 + ((tile_x + tile_y) & 1)
+        for tile_x in range(32, 48):
+            inside_opening = 36 <= tile_x <= 43 and tile_y <= 13
             if not inside_opening:
                 data[tile_y * MAP_WIDTH + tile_x] = 2 + ((tile_x + tile_y) & 1)
     tile_layer["data"] = data
@@ -145,6 +155,32 @@ def write_png(tiles: list[list[int]], palette: list[tuple[int, int, int]]) -> No
     ])
     image.info["transparency"] = 0
     image.save(PNG, optimize=False, compress_level=9)
+def write_viewer_atlas(
+    tilemap: list[int],
+    source_tiles: list[list[int]],
+    palette: list[tuple[int, int, int]],
+) -> None:
+    width = MAP_WIDTH * TILE_SIZE
+    pixels = [0] * (width * MAP_HEIGHT * TILE_SIZE)
+    for cell, gid in enumerate(tilemap):
+        tile = source_tiles[gid - 1]
+        tile_x = cell % MAP_WIDTH * TILE_SIZE
+        tile_y = cell // MAP_WIDTH * TILE_SIZE
+        for row in range(TILE_SIZE):
+            destination = (tile_y + row) * width + tile_x
+            source = row * TILE_SIZE
+            pixels[destination:destination + TILE_SIZE] = \
+                tile[source:source + TILE_SIZE]
+    image = Image.new("P", (width, MAP_HEIGHT * TILE_SIZE))
+    image.putpalette([
+        component
+        for color in palette
+        for component in color
+    ])
+    image.putdata(pixels)
+    image.info["transparency"] = 0
+    image.save(VIEWER_ATLAS, optimize=False, compress_level=9)
+
 
 
 def emit_array(name: str, ctype: str, values: list[int]) -> list[str]:
@@ -249,6 +285,7 @@ def main() -> None:
     tilemap = update_asset_map()
     materials, _ = compile_assets(ASSET_MAP)
     source_tiles, source_palette = load_source_tiles()
+    write_viewer_atlas(tilemap, source_tiles, source_palette)
     tiles, palette, remapped_tilemap, offsets, counts = allocate_grouped_assets(
         source_tiles, source_palette, tilemap, materials,
     )

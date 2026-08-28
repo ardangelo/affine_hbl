@@ -42,6 +42,23 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(palette[:3], b"\0\0\0")
         self.assertEqual(alpha[0], 0)
 
+    def test_viewer_atlas_contains_authored_materials(self):
+        width, height, pixels, _, alpha = decode_indexed_png(
+            ROOT / "maps/demo-atlas.png")
+        self.assertEqual((width, height), (1024, 1024))
+        pixel = lambda x, y: pixels[y * width + x]
+        for x, y in ((4, 4), (68, 4), (132, 68), (260, 68)):
+            self.assertNotEqual(pixel(x, y), 0)
+        self.assertEqual(pixel(148, 4), 0)
+        self.assertEqual(pixel(292, 68), 0)
+        self.assertEqual(alpha[0], 0)
+        assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
+        properties = {
+            item["name"]: item["value"]
+            for item in assets["properties"]
+        }
+        self.assertEqual(properties["viewer_atlas"], "demo-atlas.png")
+
     def test_doorway_assets_and_stacks(self):
         door = compile_map(ROOT / "maps/doorway.json")
         self.assertEqual(door["layer_stacks"], [0, 1, 1, 0, 0, 1, 1, 0])
@@ -69,10 +86,13 @@ class AssetTests(unittest.TestCase):
         self.assertGreaterEqual(len(slopes), 4)
         steps = [line for line in door["linedefs"] if line["id"].startswith("b-step-")]
         self.assertEqual(len(steps), 7)
-        doorway = next(material for material in door["materials"]
-                       if material["id"] == "doorway")
-        self.assertEqual((doorway["u1"] - doorway["u0"],
-                          doorway["v1"] - doorway["v0"]), (64, 64))
+        material_sizes = {
+            material["id"]: (material["u1"] - material["u0"],
+                             material["v1"] - material["v0"])
+            for material in door["materials"]
+        }
+        self.assertEqual(material_sizes["doorway"], (64, 64))
+        self.assertEqual(material_sizes["doorway-wide"], (128, 64))
         assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
         tilemap = next(layer["data"] for layer in assets["layers"]
                        if layer["name"] == "affine-map")
@@ -87,6 +107,17 @@ class AssetTests(unittest.TestCase):
         }
         self.assertEqual(opening, {1})
         self.assertEqual(frame, {2, 3})
+        wide_opening = {
+            tilemap[y * 128 + x]
+            for y in range(8, 14) for x in range(36, 44)
+        }
+        wide_frame = {
+            tilemap[y * 128 + x]
+            for y in range(8, 16) for x in range(32, 48)
+            if not (y < 14 and 36 <= x < 44)
+        }
+        self.assertEqual(wide_opening, {1})
+        self.assertEqual(wide_frame, {2, 3})
         self.assertEqual(door["analysis"]["sector_transitions"], 3)
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
@@ -97,13 +128,15 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(
             {(surface["x_left_q8"], surface["x_right_q8"],
               surface["texels_per_unit_q8"]) for surface in door["render_surfaces"]},
-            {(-2048, 2048, 1024)},
+            {(-2048, 2048, 1024), (-4096, 4096, 1024)},
         )
 
         self.assertEqual([sector["light_level"] for sector in door["sectors"]],
                          [24, 10, 28, 14])
-        self.assertEqual([material["lighting_group"] for material in door["materials"]],
-                         [1, 0, 1])
+        self.assertEqual(
+            [material["lighting_group"] for material in door["materials"]],
+            [1, 0, 1, 1, 0, 1],
+        )
 
     def test_grouped_palette_tiles_and_lighting_tables(self):
         compiled = compile_map(ROOT / "maps/doorway.json")
@@ -125,13 +158,14 @@ class AssetTests(unittest.TestCase):
                 tile = tiles[output_map[cell]]
                 self.assertTrue(set(tile) - {0} <= allowed)
         original_patterns = {bytes(tile) for tile in source_tiles}
-        self.assertEqual(len(tiles), 1 + sum(
-            len({bytes(source_tiles[tilemap[cell] - 1])
-                 for cell in material_cells(material)
-                 if any(source_tiles[tilemap[cell] - 1])})
+        variants = {
+            (material["lighting_group"],
+             bytes(source_tiles[tilemap[cell] - 1]))
             for material in compiled["materials"]
-            if material["id"] != "doorway"
-        ))
+            for cell in material_cells(material)
+            if any(source_tiles[tilemap[cell] - 1])
+        }
+        self.assertEqual(len(tiles), 1 + len(variants))
         self.assertTrue(all(bytes(tile) in original_patterns or tile == [0] * 64
                             for tile in source_tiles))
 

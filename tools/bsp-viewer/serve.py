@@ -14,6 +14,24 @@ sys.path.insert(0, str(ROOT))
 from tools.compile_map import MapError, compile_map  # noqa: E402
 
 
+def load_asset_atlas(assets: Path) -> bytes:
+    document = json.loads(assets.read_text())
+    atlas_name = next(
+        (item.get("value") for item in document.get("properties", [])
+         if item.get("name") == "viewer_atlas"),
+        None,
+    )
+    if not isinstance(atlas_name, str) or not atlas_name:
+        raise MapError("asset map requires a viewer_atlas property")
+    atlas = assets.parent / atlas_name
+    if not atlas.is_file():
+        raise MapError(f"viewer atlas {atlas_name} is missing; run `make generate`")
+    payload = atlas.read_bytes()
+    if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise MapError(f"viewer atlas {atlas_name} is not a PNG")
+    return payload
+
+
 class Handler(SimpleHTTPRequestHandler):
     server: "ViewerServer"
 
@@ -34,6 +52,15 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_response(422); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload))); self.end_headers(); self.wfile.write(payload)
             return
+        if parsed.path == "/api/atlas":
+            payload = self.server.atlas
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if parsed.path != "/" and not (Path(self.directory) / parsed.path.lstrip("/")).is_file():
             self.path = "/index.html"
         super().do_GET()
@@ -41,7 +68,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 class ViewerServer(ThreadingHTTPServer):
     def __init__(self, address, handler, default_map: Path, assets: Path):
-        super().__init__(address, handler); self.default_map = default_map; self.assets = assets
+        super().__init__(address, handler); self.default_map = default_map; self.assets = assets; self.atlas = load_asset_atlas(assets)
 
 
 def main():

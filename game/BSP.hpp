@@ -181,24 +181,6 @@ constexpr bool validateMap(const MapData& map) {
             surface.materialV0 >= surface.materialV1)
             return false;
     }
-    for (uint16_t i = 0; i < map.linedefs.count; ++i) {
-        const auto& line = map.linedefs[i];
-        if (line.sidedefCount == 0) continue;
-        const auto& edgeSurface = map.renderSurfaces[line.sidedefOffset];
-        for (uint8_t sideIndex = 1; sideIndex < line.sidedefCount; ++sideIndex) {
-            const auto& surface =
-                map.renderSurfaces[uint16_t(line.sidedefOffset + sideIndex)];
-            if (surface.xLeftQ8 != edgeSurface.xLeftQ8 ||
-                surface.xRightQ8 != edgeSurface.xRightQ8 ||
-                surface.texelsPerUnitQ8 != edgeSurface.texelsPerUnitQ8 ||
-                surface.materialU0 != edgeSurface.materialU0 ||
-                surface.materialV0 != edgeSurface.materialV0 ||
-                surface.materialV1 != edgeSurface.materialV1 ||
-                surface.textureV0Q8 != edgeSurface.textureV0Q8 ||
-                surface.textureVDeltaQ8 != edgeSurface.textureVDeltaQ8)
-                return false;
-        }
-    }
     for (uint16_t i = 0; i < map.segs.count; ++i) {
         const auto& seg = map.segs[i];
         if (seg.v0 >= map.vertices.count || seg.v1 >= map.vertices.count ||

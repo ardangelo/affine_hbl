@@ -1,12 +1,23 @@
 import {describe,expect,test} from "bun:test";
 import doorway from "../../../game/generated/doorway.json";
-import {decodeCanonical,initialCamera,resolveProvenance,traceRow,worldToThree,ViewerState} from "./model";
+import {decodeCanonical,initialCamera,resolveProvenance,structuralSurface,traceRow,worldToThree,ViewerState} from "./model";
 
 describe("canonical BSP viewer model",()=>{
   const map=decodeCanonical(doorway);
   test("decodes generated arrays without requantization",()=>{
     expect(map.schema).toBe(4);expect(map.layer_stacks).toEqual([0,1,1,0,0,1,1,0]);
     expect(worldToThree({y:-256,z:512},3)).toEqual([3,-1,2]);
+  });
+  test("builds room widths and atlas coordinates from render surfaces",()=>{
+    expect(map.layers.map(layer=>[layer.x_offset,layer.x_width])).toEqual([[-2048,4096],[-4096,8192]]);
+    expect(map.layers.map(layer=>layer.texels_per_unit)).toEqual([1024,1024]);
+    const narrow=structuralSurface(map,map.sidedefs.findIndex(side=>side.id==="a-rear:front:layer-a"),1024,1024);
+    const wide=structuralSurface(map,map.sidedefs.findIndex(side=>side.id==="b-ceiling-slope:front:layer-b"),1024,1024);
+    const floor=structuralSurface(map,map.sidedefs.findIndex(side=>side.id==="a-floor:front:layer-a"),1024,1024);
+    expect([narrow.kind,wide.kind,floor.kind]).toEqual(["wall","ceiling","floor"]);
+    expect([...narrow.positions].filter((_,index)=>index%3===0)).toEqual([-8,8,8,-8,8,-8]);
+    expect([...wide.positions].filter((_,index)=>index%3===0)).toEqual([-16,16,16,-16,16,-16]);
+    expect([...wide.uvs].filter((_,index)=>index%2===0)).toEqual([.125,.25,.25,.125,.25,.125]);
   });
   test("resolves canonical and source picking IDs",()=>{
     const index=map.linedefs.findIndex(line=>line.id==="door-a-b");
