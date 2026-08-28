@@ -148,6 +148,7 @@ struct Projection {
     int32_t upY, upZ;
     Angle verticalFov;
     SignedAngle pitch;
+    int16_t horizon;
 
     Projection();
     void setVerticalFov(Angle fov);
@@ -187,6 +188,11 @@ class World {
     uint16_t heldKeys_;
     uint16_t previousHeldKeys_;
     uint16_t baselineStackHash_;
+    int32_t renderProbeY_;
+    int32_t renderProbeZ_;
+    bsp::SectorId renderProbeCurrentSector_;
+    bsp::SectorId renderSectorCache_;
+    bool renderSectorCacheValid_;
     void reset();
 
 public:

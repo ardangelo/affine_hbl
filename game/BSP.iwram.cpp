@@ -400,13 +400,9 @@ bool buildUnitSurfaceLine(const SurfaceBuildContext& context,
                           int32_t lambda, int32_t mu,
                           uint8_t left, uint8_t right,
                           AffineLayerLine& output) {
-    const uint32_t lambdaMagnitude = lambda < 0
-        ? uint32_t(-(lambda + 1)) + 1u
-        : uint32_t(lambda);
-    int32_t pa = int32_t(lambdaMagnitude >> 6);
-    if (lambda < 0) pa = -pa;
+    int32_t pa = lambda >> 6;
     const int32_t localV = (mu + 2) >> 2;
-    if (pa < INT16_MIN || pa > INT16_MAX ||
+    if (pa > INT16_MAX ||
         localV >= context.vLimit)
         return false;
     const int32_t sampleSpan =
@@ -775,6 +771,17 @@ struct ProjectedWindowContext {
     bool symmetricEdges;
     bool negativeLambda;
 };
+__attribute__((noinline)) int32_t compareWindowScaled(
+        int64_t value, int32_t factor, uint64_t divisor) {
+    constexpr uint64_t FastDivisorLimit =
+        uint64_t(INT64_MAX) / 121u;
+    if (divisor <= FastDivisorLimit) {
+        const int64_t scaled =
+            multiply32x64(factor, int64_t(divisor));
+        return value < scaled ? -1 : value > scaled ? 1 : 0;
+    }
+    return compareScaled64(value, factor, divisor);
+}
 __attribute__((noinline))
 bool projectedWindowIntersects(
         const ProjectedWindowContext& context,
@@ -788,17 +795,17 @@ bool projectedWindowIntersects(
         multiply32x64(
             context.leftDelta,
             orientedDenominator);
-    if (compareScaled64(
+    if (compareWindowScaled(
             leftNumerator,
             int32_t(clipRight) - 121,
             context.edgeDivisor) > 0)
         return false;
     if (context.symmetricEdges)
-        return compareScaled64(
+        return compareWindowScaled(
             leftNumerator,
             120 - int32_t(clipLeft),
             context.edgeDivisor) < 0;
-    return compareScaled64(
+    return compareWindowScaled(
         multiply32x64(
             context.rightDelta,
             orientedDenominator),
@@ -1360,8 +1367,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         int64_t(camera.projection.forwardY) * dQ8, 8));
     const int32_t baseZ = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardZ) * dQ8, 8));
-    int32_t horizon = 80 + fixed::roundShiftAway(
-        normalizedRatioQ16(baseY, camera.projection.upY), 16);
+    int32_t horizon = camera.projection.horizon;
     if (horizon < 0) horizon = 0;
     if (horizon > 159) horizon = 159;
     const uint8_t horizonRow = uint8_t(horizon);

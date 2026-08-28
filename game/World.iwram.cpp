@@ -35,7 +35,8 @@ __attribute__((always_inline)) inline void copyEffectLine(
         source.blendAlpha;
     destination.blendY = source.blendY;
 }
-void buildLightingOutputImpl(
+}
+__attribute__((noinline)) void buildLightingOutputImpl(
         const LightingFrame& lighting,
         const LightingFrame* previousLighting,
         PaletteFrame& palette,
@@ -170,25 +171,7 @@ void buildLightingOutputImpl(
 
     }
 }
-}
 
-void buildLightingOutput(
-        const LightingFrame& lighting,
-        PaletteFrame& palette,
-        EffectFrame& effects) {
-    buildLightingOutputImpl(
-        lighting, nullptr, palette, effects);
-}
-
-void updateLightingOutput(
-        const LightingFrame& lighting,
-        const LightingFrame& previousLighting,
-        PaletteFrame& palette,
-        EffectFrame& effects) {
-    buildLightingOutputImpl(
-        lighting, &previousLighting,
-        palette, effects);
-}
 
 void initializeFrameConstants(RenderFrame& frame) {
     if (frame.window[0].win0V == 0x00a0 &&
@@ -214,13 +197,31 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting) {
     diagnostics.reserved = 0;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
-    bsp::SectorId renderSector = currentSector_;
-    const bsp::SectorId viewSector = locateSector(
-        generated::doorway::map,
-        camera.y + MapCoord::fromRaw(directionStep(camera.projection.forwardY)),
-        camera.z + MapCoord::fromRaw(directionStep(camera.projection.forwardZ)));
-    if (viewSector != bsp::InvalidId && viewSector != currentSector_)
-        renderSector = viewSector;
+    const int32_t probeY =
+        camera.y.raw() +
+        directionStep(camera.projection.forwardY);
+    const int32_t probeZ =
+        camera.z.raw() +
+        directionStep(camera.projection.forwardZ);
+    if (!renderSectorCacheValid_ ||
+        probeY != renderProbeY_ ||
+        probeZ != renderProbeZ_ ||
+        currentSector_ != renderProbeCurrentSector_) {
+        const bsp::SectorId viewSector = locateSector(
+            generated::doorway::map,
+            MapCoord::fromRaw(probeY),
+            MapCoord::fromRaw(probeZ));
+        renderSectorCache_ =
+            viewSector != bsp::InvalidId &&
+            viewSector != currentSector_
+            ? viewSector
+            : currentSector_;
+        renderProbeY_ = probeY;
+        renderProbeZ_ = probeZ;
+        renderProbeCurrentSector_ = currentSector_;
+        renderSectorCacheValid_ = true;
+    }
+    const bsp::SectorId renderSector = renderSectorCache_;
     diagnostics.rejectedHits =
         rasterizeView(generated::doorway::map, camera, renderSector, frame, lighting);
 

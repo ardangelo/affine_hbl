@@ -18,12 +18,23 @@ uint16_t stackHash(const bsp::MapData& map, bsp::SectorId id) {
         hash = uint16_t((hash ^ map.layerStacks[sector.stackOffset + i]) * 257u);
     return hash;
 }
+void updateProjectionHorizon(Projection& projection) {
+    const int32_t baseY = roundShift(
+        multiplyWide(
+            projection.forwardY,
+            projection.focalDistance),
+        8);
+    projection.horizon = int16_t(
+        80 + fixed::roundShiftAway(
+            normalizedRatioQ16(baseY, projection.upY),
+            16));
+}
 }
 
 
 Projection::Projection()
     : focalDistance(80 << 8), forwardY(0), forwardZ(1 << 18),
-      upY(1 << 18), upZ(0), verticalFov(angle90), pitch() {}
+      upY(1 << 18), upZ(0), verticalFov(angle90), pitch(), horizon(80) {}
 
 void Projection::setVerticalFov(Angle fov) {
     verticalFov = clampVerticalFov(fov);
@@ -31,6 +42,7 @@ void Projection::setVerticalFov(Angle fov) {
     const int32_t tangentQ18 = tanKernel(half);
     const int32_t focalQ16 = fixedRatioQ16(80 << 16, tangentQ18 >> 2);
     focalDistance = roundShift(focalQ16, 8);
+    updateProjectionHorizon(*this);
 }
 
 void Projection::setPitch(SignedAngle angle) {
@@ -42,11 +54,36 @@ void Projection::setPitch(SignedAngle angle) {
     const int32_t sineQ18 = roundShift(multiplyWide(tangentQ18, cosineQ18), 18);
     forwardY = sineQ18; forwardZ = cosineQ18;
     upY = cosineQ18; upZ = -sineQ18;
+    updateProjectionHorizon(*this);
+}
+void buildLightingOutputImpl(
+    const LightingFrame&, const LightingFrame*,
+    PaletteFrame&, EffectFrame&);
+
+void buildLightingOutput(
+        const LightingFrame& lighting,
+        PaletteFrame& palette,
+        EffectFrame& effects) {
+    buildLightingOutputImpl(
+        lighting, nullptr, palette, effects);
+}
+
+void updateLightingOutput(
+        const LightingFrame& lighting,
+        const LightingFrame& previousLighting,
+        PaletteFrame& palette,
+        EffectFrame& effects) {
+    buildLightingOutputImpl(
+        lighting, &previousLighting,
+        palette, effects);
 }
 
 World::World()
     : currentSector_(0), heldKeys_(0), previousHeldKeys_(0),
-      baselineStackHash_(0), camera{}, diagnostics{} {
+      baselineStackHash_(0), renderProbeY_(0), renderProbeZ_(0),
+      renderProbeCurrentSector_(bsp::InvalidId),
+      renderSectorCache_(bsp::InvalidId),
+      renderSectorCacheValid_(false), camera{}, diagnostics{} {
     reset();
 }
 
@@ -63,6 +100,7 @@ void World::reset() {
     diagnostics = {};
     diagnostics.currentSector = currentSector_;
     baselineStackHash_ = stackHash(map, currentSector_);
+    renderSectorCacheValid_ = false;
 }
 #ifdef RENDER_BENCHMARK
 void World::SetBenchmarkPose(
