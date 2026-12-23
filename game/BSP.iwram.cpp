@@ -511,11 +511,9 @@ __attribute__((noinline)) bool projectedHitAt(
     }
     return clipGrazingSpan(line, segment, row, eligibilityLast);
 }
-bool projectedDepthBefore(
-        const ProjectedEdge& candidate,
-        int64_t candidateDenominator,
-        const ProjectedEdge& current,
-        int64_t currentDenominator) {
+GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
+                                        int64_t candidateDenominator, const ProjectedEdge& current,
+                                        int64_t currentDenominator) {
     const uint64_t candidateNumerator =
         magnitude(
             candidate.lambdaNumerator);
@@ -729,6 +727,20 @@ struct Span {
     LightingFrame* lighting;
     MapDepthFrame* depth;
 };
+// Maximum 8.8 texture step across a 128-texel wall. Halving
+// the entry gives the exact bound for 64 texels too.
+constexpr auto paBounds() {
+    std::array<uint16_t, 240> table{};
+    for (int w = 1; w < 240; ++w)
+        table[w] = 32767 / w;
+    return table;
+}
+constexpr auto maxPa = paBounds();
+inline int boundPa(int width, int size) {
+    return size == 32768   ? maxPa[width]
+           : size == 16384 ? maxPa[width] >> 1
+                           : fixedRatioQ16(size - 1, width << 16);
+}
 // With level sight the front and back door planes have constant depth
 // and screen bounds. Advance just the V coordinate between anchor rows.
 template <unsigned k>
@@ -743,8 +755,7 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
     if (pa > 32767)
         return end - row;
     const int width = r - l - 1;
-    if (pa * width >= ctx.uEnd - ctx.uBegin)
-        pa = fixedRatioQ16(ctx.uEnd - ctx.uBegin - 1, width << 16);
+    if (pa * width >= ctx.uEnd - ctx.uBegin) pa = boundPa(width, ctx.uEnd - ctx.uBegin);
     int x = ctx.xBase - pa * 120;
     const int lo = ctx.uBegin - pa * l;
     const int hi = ctx.uEnd - 1 - pa * (r - 1);
@@ -797,6 +808,14 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     auto& depth = *span.depth;
     auto& lighting = *span.lighting;
     const auto& bounds = windows[k];
+    // Hoist the constant portion of the lighting ramp out of the row loop.
+    static_assert(lighting::farDepthQ8 == 4096);
+    const int base = (span.level + lighting::nearBoost) << 4;
+    const int loss = base - span.level * lighting::farSixteenths;
+    const unsigned maxDepth = lighting::farDepthQ8;
+    const int add = span.group == 0 ? lighting::lavaBoost : 0;
+    const unsigned group = span.group;
+    const unsigned focal = span.focalQ8;
     for (; row < end; ++row, lambda.advance(), mu.advance()) {
         int l = bounds.left[row], r = bounds.right[row];
         if (l >= r) continue;
@@ -823,8 +842,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
             continue;
         }
         int width = r - l - 1;
-        if (pa * width >= ctx.uEnd - ctx.uBegin)
-            pa = fixedRatioQ16(ctx.uEnd - ctx.uBegin - 1, width << 16);
+        if (pa * width >= ctx.uEnd - ctx.uBegin) pa = boundPa(width, ctx.uEnd - ctx.uBegin);
         int x = ctx.xBase - pa * 120;
         int lo = ctx.uBegin - pa * l;
         int hi = ctx.uEnd - 1 - pa * (r - 1);
@@ -837,7 +855,12 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
         MapDepthLine& d = depth.rows[row];
         (k ? d.backQ16 : d.frontQ16) = dist;
         auto& light = lighting.rows[row];
-        (k ? light.back : light.front) = span.light(dist);
+        const unsigned z = (unsigned(dist) * focal + 32768) >> 16;
+        unsigned shade =
+            (((base << 12) + 32768 - loss * (z > maxDepth ? maxDepth : z)) >> 16) + add;
+        if (shade > 31) shade = 31;
+        (k ? light.back : light.front) =
+            __builtin_bit_cast(LayerLighting, uint16_t(group + (shade << 8)));
     }
     return rejected;
 }
@@ -1017,7 +1040,22 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
     const unsigned start = openingRow(edge, first, last);
     if (start > last)
         return false;
-    if (!fullWidth) {
+    if (layer && camera.projection.verticalFov.raw() != angle30.raw()) {
+        auto& span = view.portalRun.span;
+        // Measured admission bounds for the Doorway experiment. Reject
+        // before cutting the lintel so the usual plane plan is still valid.
+        if ((camera.projection.forwardY && z > 12 * 256) ||
+            (x && camera.projection.verticalFov.raw() > angle60.raw() &&
+             view.portalRun.objects->primitiveCount >= (camera.y.raw() < 0 ? 3 : 4)))
+            return false;
+        span.seamStart = start;
+        span.wallStart = first;
+        span.seamEnd = last + 1;
+        if (!appendWalls(*view.portalRun.objects, camera, view.portalRun.wallRoot, span)) {
+            span.seamEnd = 0;
+            return false;
+        }
+    } else if (!fullWidth) {
         // A can hide the closer jamb of B. Compare the slopes of
         // the two jambs in XZ with a half-texel margin at either end.
         const auto& front = map.openings[view.root.opening];
@@ -1101,7 +1139,6 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         const unsigned after = last + 1;
         const bool reuse = destination != bsp::InvalidId && view.portalRun.objects &&
                            !view.portalRun.span.thirdRoomOnBg &&
-                           (!k || camera.projection.verticalFov.raw() == angle30.raw()) &&
                            advanceRows(view, e, row, last, k, cut);
         if (reuse) {
             if (cut.first == row) {
@@ -1312,7 +1349,17 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     drawSector(ctx, {sectorId, entered, 0, 159}, 0);
     auto& span = run.span;
     if (rejectedHits) span.surface = bsp::InvalidId;
-    if (objects && appendWalls(*objects, camera, run.wallRoot, span)) {
+    bool live = false;
+    if (span.seamEnd) {
+        PortalBackdrop back;
+        if (span.surface != bsp::InvalidId && appendPortalPlanes(*objects, camera, span, back)) {
+            --objects->matrixCount;
+            back.emit(*objects);
+            live = true;
+        }
+    } else if (objects)
+        live = appendWalls(*objects, camera, run.wallRoot, span);
+    if (live) {
         for (unsigned row = span.first; row < span.end; ++row)
             if (frame.flags[row] & 2) {
                 frame.affine[row].bg3Y -= run.offset;

@@ -43,7 +43,7 @@ extern uint16_t rendererBenchmarkOverflow;
 extern RendererBenchmarkControl rendererBenchmarkControl;
 }
 
-void beginRendererBenchmark(const World& world);
+void beginRendererBenchmark(World& world);
 void beginRasterBenchmark();
 void endRasterBenchmark();
 void endRendererBenchmark(const World& world);

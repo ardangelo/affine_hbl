@@ -197,15 +197,6 @@ __attribute__((always_inline)) inline void copyLightingFrame(
 }
 IWRAM_CODE void Game::Render() {
 #ifdef RENDER_BENCHMARK
-    if (rendererBenchmarkControl.apply != 0) {
-        world.SetBenchmarkPose(
-            WorldX::fromRaw(rendererBenchmarkControl.xQ8),
-            MapCoord::fromRaw(rendererBenchmarkControl.yQ8),
-            MapCoord::fromRaw(rendererBenchmarkControl.zQ8),
-            SignedAngle{rendererBenchmarkControl.pitchRaw},
-            Angle{rendererBenchmarkControl.fovRaw});
-        rendererBenchmarkControl.apply = 0;
-    }
     beginRendererBenchmark(world);
 #endif
     const uint8_t buildIndex =

@@ -34,7 +34,16 @@ uint32_t timerCycles() {
 }
 }
 
-void beginRendererBenchmark(const World& world) {
+void beginRendererBenchmark(World& world) {
+    if (rendererBenchmarkControl.apply != 0) {
+        world.SetBenchmarkPose(
+            WorldX::fromRaw(rendererBenchmarkControl.xQ8),
+            MapCoord::fromRaw(rendererBenchmarkControl.yQ8),
+            MapCoord::fromRaw(rendererBenchmarkControl.zQ8),
+            SignedAngle{rendererBenchmarkControl.pitchRaw},
+            Angle{rendererBenchmarkControl.fovRaw});
+        rendererBenchmarkControl.apply = 0;
+    }
     if (rendererBenchmarkSampleCount >= 512) {
         rendererBenchmarkOverflow = 1;
         activeSample = nullptr;

@@ -110,10 +110,13 @@ struct PortalBackdrop {
 
 // BG3 can carry C directly while A remains on BG2. In this case C's
 // sidewalls are required even if D's backdrop does not fit.
+inline constexpr int JoinedBackdropCycles = 10 + 2 * 64;
 struct PortalSpan {
     bsp::SidedefId surface = bsp::InvalidId;
     uint16_t first = 0, end = 0;
     bool thirdRoomOnBg = false;
+    // Nonempty after B and C have committed their shared strip.
+    uint8_t seamStart = 0, seamEnd = 0, wallStart = 0;
 };
 
 bool appendDoorJambs(ObjFrame&, const Camera&, const bsp::Opening& front,

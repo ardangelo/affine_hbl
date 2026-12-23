@@ -32,7 +32,7 @@ ifneq (,$(STACK_USAGE))
 GBA_CXXFLAGS += -fstack-usage
 endif
 
-HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
+HEADERS := gfx/panel.hpp event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp \
 	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
 	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp game/generated/wall_runs.gen.hpp

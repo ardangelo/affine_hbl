@@ -1,3 +1,4 @@
+#include "gfx/panel.hpp"
 #include "World.hpp"
 #include "Lighting.hpp"
 #include "system/Optimize.hpp"
@@ -120,6 +121,7 @@ inline uint32_t stoneWord(uint32_t n, unsigned bias) {
 // center of the first 16 screen rows in Q8 and unit basis in Q12.
 struct View {
     int y, z, by, bz, cos, sin, focal, light;
+    int panel = 0; // -1 on the right, +1 on the left, zero for procedural masonry
 };
 // On a vertical side plane f * D / |u| is constant down each column,
 // even with pitch. Scale is Q12, focal length is Q8.
@@ -127,6 +129,32 @@ inline unsigned lightBias(const View& v, unsigned scale) {
     const unsigned depthQ8 = (scale * unsigned(v.focal) + 2048) >> 12;
     const unsigned level = lighting::level(v.light, depthQ8);
     return stoneBias.words[level];
+}
+// Two columns at a time, with a 4x4 screen footprint. Each byte
+// holds two copies of the same palette offset for adjacent Y samples.
+IWRAM_CODE GBA_OPTIMIZE("O2")
+    __attribute__((noinline)) void panelColumn(uint32_t* dst, const View& v, int scale, int stride,
+                                               bool pair) {
+    const bool right = v.panel < 0;
+    const unsigned bias = lightBias(v, scale);
+    const int dy = (scale * v.cos + 1024) >> 11, dz = (scale * v.sin + 1024) >> 11;
+    unsigned a = v.y + 32768 - ((scale * v.by + 128) >> 8) - 3 * dy;
+    unsigned b = v.z + ((scale * v.bz + 128) >> 8) - 3 * dz;
+    if (right) b = 65535 - b;
+    const unsigned step = right ? -2 * dz : 2 * dz;
+    for (int k = 0; k < 10; ++k) {
+        unsigned n = 0;
+#pragma GCC unroll 4
+        for (int i = 0; i < 4; i++) {
+            unsigned pos = ((a >> 4) & 0xfc0) | ((b >> 10) & 63);
+            n |= unsigned(bulkhead::panel[pos]) << (i * 8);
+            a += dy * 2;
+            b += step;
+        }
+        int off = stride < 0 ? k * 8 - (k / 2) * stride : k * 8 + ((k >= 3) + (k >= 7)) * stride;
+        dst[off] = bias + n;
+        if (pair) dst[off + 1] = bias + n;
+    }
 }
 IWRAM_CODE __attribute__((noinline)) void column(uint32_t* dst, const View& v, int scale,
                                                  int stride) {
@@ -165,7 +193,7 @@ IWRAM_CODE __attribute__((noinline)) void column(uint32_t* dst, const View& v, i
         }
         return;
     }
-#pragma GCC unroll 10
+#pragma GCC unroll 1
     for (int block = 0; block < 10; ++block) {
         if (block == 3 || block == 7) dst += stride;
         dst[block * 8] = stoneWord(y[py >> 26] & z[pz >> 26], bias);
@@ -192,7 +220,7 @@ IWRAM_CODE __attribute__((noinline)) void level(uint32_t* dst, const View& v, in
         unsigned py = unsigned(a) << 18;
         // At level pitch dy = 2 * scale.
         const unsigned stepY = unsigned(scale) << 22;
-#pragma GCC unroll 10
+#pragma GCC unroll 1
         for (int k = 0; k < 10; ++k) {
             if (k == 3 || k == 7) out += stride;
             out[k * 8] = stoneWord(y[py >> 26] & mask, bias);
@@ -200,13 +228,20 @@ IWRAM_CODE __attribute__((noinline)) void level(uint32_t* dst, const View& v, in
         }
     }
 }
-IWRAM_CODE __attribute__((noinline)) void draw(uint32_t* dst, const View& v, int d, int offset,
-                                               int stride, int end, int first) {
+IWRAM_CODE GBA_OPTIMIZE("Os")
+    __attribute__((noinline)) void draw(uint32_t* dst, const View& v, int d, int offset, int stride,
+                                        int end, int first) {
     for (int u = offset; u < end; u += 2) {
         const int i = (u - offset) / 2 + first;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = stride < 0 ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
-        column(out, v, scale > 4096 ? 4096 : scale, stride);
+        if (v.panel) {
+            const bool pair = u + 2 < end;
+            const int middle = pair ? int((d * reciprocals.factors[u + 1] + 32768u) >> 16) : scale;
+            panelColumn(out, v, middle > 4096 ? 4096 : middle, stride, pair);
+            if (pair) u += 2;
+        } else
+            column(out, v, scale > 4096 ? 4096 : scale, stride);
     }
 }
 
@@ -248,11 +283,87 @@ __attribute__((noinline)) void trim(uint32_t* dst, const Strip& strip, const Vie
         }
     }
 }
+// One continuous OAM strip spans the body of C, the jamb at the B/C
+// boundary and the visible side of B. The two side planes use their
+// own depth and light. Project the jamb once per 16-row tile word.
+struct Seam {
+    int first, last, wallStart, width, light;
+    int ratio, step, scale;
+};
+IWRAM_CODE GBA_OPTIMIZE("Os")
+    __attribute__((noinline)) void overlay(uint32_t* dst, const View& v, const Strip& strip,
+                                           const Seam& s) {
+    const int d = strip.distance, inner = d - s.width;
+    const int first = s.first >> 4, last = (s.last - 1) >> 4;
+    const int skip = strip.slim() ? 4 : 0;
+    int r = s.ratio + s.step * first;
+    const auto clamp = [&](int n) {
+        return n < strip.left ? strip.left : n > strip.end ? strip.end : n;
+    };
+    const int scale = s.scale;
+    // Doorway B has eight courses across 13.5 units of height.
+    // Scale the two-unit stone profile by 16/13.5 (1214 in Q10).
+    const int sy = scale > 1050 ? 40 : (scale * 1214 + 16384) >> 15;
+    const auto* y = masonry::course + sy * 64;
+    for (int k = first; k <= last; ++k, r += s.step) {
+        const int jamb = int((int64_t(inner) * r) >> 24);
+        const int start = clamp((jamb + 1) & ~1);
+        const int stop = clamp((int((int64_t(d) * r) >> 24) + 1) & ~1);
+        if (start >= stop) continue;
+        const int gap = strip.stride - 32;
+        const int off = strip.small ? k * 8 + (k / 2) * 16
+                                    : 8 + k * 8 + (k >= 3 ? gap : 0) + (k >= 7 ? gap : 0);
+        const int a =
+            (((v.y - 26624 - ((scale * (v.by - k * v.cos) + 128) >> 8)) * 1214) >> 10) + 1152;
+        const unsigned course = y[(a >> 8) & 63];
+        const unsigned mask = course & 0x33333333u;
+        const unsigned fg = 0x55555555u + mask;
+        const unsigned bg = 0x55555555u + (mask & 0x22222222u);
+        const unsigned joint = 0x55555555u + (mask & 0x11111111u);
+        unsigned phase = (unsigned((start - jamb) * scale) << 18) + (1u << 28);
+        int i = (start - strip.left) / 2 + skip;
+        const int n = i + (stop - start) / 2;
+        for (; i < n; ++i) {
+            const int idx = strip.small ? (i / 8) * 16 + i % 8 : (i / 8) * 32 + i % 8;
+            dst[off + idx] = phase < (1u << 29) ? bg : phase >= 7u << 29 ? joint : fg;
+            phase += unsigned(scale) << 19;
+        }
+    }
+}
+__attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip& strip,
+                                      const Seam& s) {
+    const int d = strip.distance, inner = d - s.width;
+    const auto clamp = [&](int n) {
+        return n < strip.left ? strip.left : n > strip.end ? strip.end : n;
+    };
+    const int first = s.first >> 4, last = (s.last - 1) >> 4;
+    int r = s.ratio + s.step * first;
+    int end = s.ratio + s.step * last;
+    const int near = clamp((int((int64_t(inner) * (r > end ? r : end)) >> 24) + 1) & ~1);
+    // B's sidewall can also show beside the lintel. Cover its
+    // entire span plus one block of rounding slack.
+    const int outer = v.sin > 0 ? (s.wallStart >> 4) - 1 : last + 1;
+    const int far = clamp((int((int64_t(d) * (s.ratio + s.step * outer)) >> 24) - 2) & ~1);
+    const int stride = strip.small ? -16 : strip.stride - 32;
+    const int skip = strip.slim() ? 4 : 0;
+    if (strip.left < near) {
+        View c = v;
+        c.light = s.light;
+        draw(dst, c, inner, strip.left, stride, near, skip);
+    }
+    if (far < strip.end) draw(dst, v, d, far, stride, strip.end, skip + (far - strip.left) / 2);
+    if ((int64_t(d) * (r > end ? r : end) >> 24) < strip.left ||
+        (int64_t(inner) * (r < end ? r : end) >> 24) >= strip.end)
+        return;
+    overlay(dst, v, strip, s);
+}
+
 struct Plan {
+    Seam seam{};
     // Three visible rooms, two sides, up to two strips on each side.
     Strip strips[12];
     int count = 0;
-    bool centered, wideView;
+    bool centered, wideView, panelRoom;
     int frontCount = 0, frontDepth = 0;
     const View* view;
 
@@ -275,8 +386,7 @@ struct Plan {
             }
         }
         if (upper == excess) {
-            if (frame.matrixCount - frame.primitiveCount < 3)
-                return false;
+            if (seam.last || frame.matrixCount - frame.primitiveCount < 3) return false;
             const auto& floor = frame.oam[frame.primitiveCount + 1];
             split = floor.attr0 & 255;
             // Only a 64x32 slope earns this credit. A pair of door
@@ -296,8 +406,8 @@ struct Plan {
         }
         return upper <= 0 && lower <= 0;
     }
-    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
-    void add(int side, int distance, int light, int lo, int end) {
+    __attribute__((noinline)) GBA_OPTIMIZE("Os") void add(int side, int distance, int light, int lo,
+                                                          int end) {
         // Overlap by one sample to account for the half-open edge of a
         // flipped sprite. Every column stays on the same screen grid.
         int u = lo > 1 ? (lo & ~1) - 2 : 0;
@@ -346,7 +456,7 @@ struct Plan {
         unsigned words = 0;
         for (int i = 0; i < count; ++i) {
             auto& strip = strips[i];
-            if (centered && strip.side) {
+            if (centered && strip.side && !(panelRoom && i < frontCount)) {
                 strip.tile = strips[i - 1].tile;
                 continue;
             }
@@ -392,8 +502,7 @@ struct Plan {
                 matrix[2].affine = strip.side ? 128 : (slim ? -127 : -128);
                 matrix[3].affine = 0;
             }
-            if (centered && strip.side)
-                continue;
+            if (centered && strip.side && !(panelRoom && j < frontCount)) continue;
             // A single-size 16x32 sprite samples source rows 12..19.
             // Skip one 16-word tile row and start four samples into
             // the next. The doubled 16x16 format starts at row zero.
@@ -401,7 +510,11 @@ struct Plan {
             auto* dst = frame.wallWords + frame.wallWordCount;
             frame.wallWordCount += length * stride;
             v.light = strip.light;
-            if (!v.sin && !strip.small)
+            // A's lettering needs distinct data even when centered.
+            v.panel = panelRoom && j < frontCount ? (strip.side ? -1 : 1) : 0;
+            if (seam.last && j >= frontCount)
+                joined(dst, v, strip, seam);
+            else if (!v.sin && !strip.small && !v.panel)
                 level(dst, v, strip.distance, strip.left, stride - 32, strip.end);
             else
                 draw(dst, v, strip.distance, strip.left, strip.small ? -16 : stride - 32,
@@ -440,10 +553,11 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
     PortalBackdrop back;
     bool live = span.surface != bsp::InvalidId && appendPortalPlanes(frame, camera, span, back);
     const bool chain = live && span.surface == generated::assets::roomPlanes::surface;
-    const int layers = (span.thirdRoomOnBg || chain) ? 3 : 2;
+    const int layers = (span.thirdRoomOnBg || chain) && !span.seamEnd ? 3 : 2;
     Plan plan;
     plan.view = &v;
     plan.centered = x == 0;
+    plan.panelRoom = id == 0;
     plan.wideView = chain && p.verticalFov.raw() > angle60.raw();
     // The leftmost pixel is 120 pixels from center. Its two-pixel
     // sample extends to the exclusive offset 122.
@@ -457,19 +571,33 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         const int depth = area.farZ - z;
         if (depth <= 0)
             break;
-        int ratio = fixedRatioQ16(ray - tilt, depth);
-        if (sine) {
-            // Extreme camera depth on the far wall. Only vertices at the
-            // far Z can win for the slopes and pitch range of Doorway.
-            const auto& edge = map.linedefs[map.visibilityChains[room.polygonOffset + 1].linedef];
-            const int a = map.vertices[edge.v0].y, b = map.vertices[edge.v1].y;
-            const int farY = ((a > b) == (sine > 0)) ? a : b;
-            const int maxD = (depth * cosine + (farY - y) * sine + 4095) >> 12;
-            if (maxD <= 0)
-                break;
-            int reach = fixedRatioQ16(p.focalDistance, maxD);
-            if (reach > ratio)
-                ratio = reach;
+        int ratio;
+        if (k != 1 || !span.seamEnd) {
+            ratio = fixedRatioQ16(ray - tilt, depth);
+            if (sine) {
+                // Extreme camera depth on the far wall. Only vertices at the
+                // far Z can win for the slopes and pitch range of Doorway.
+                const auto& edge =
+                    map.linedefs[map.visibilityChains[room.polygonOffset + 1].linedef];
+                const int a = map.vertices[edge.v0].y, b = map.vertices[edge.v1].y;
+                const int farY = ((a > b) == (sine > 0)) ? a : b;
+                const int maxD = (depth * cosine + (farY - y) * sine + 4095) >> 12;
+                if (maxD <= 0) break;
+                int reach = fixedRatioQ16(p.focalDistance, maxD);
+                if (reach > ratio) ratio = reach;
+            }
+        } else {
+            const auto& gate = map.openings[room.opening];
+            const auto& next = map.sectors[gate.next];
+            const auto& exit = map.openings[next.opening];
+            const int edge = sine < 0 ? span.seamEnd - 1 : span.seamStart;
+            ratio = fixedRatioQ16(ray + (((edge - 80) * sine) >> 4), exit.z - z);
+            const int inv = fixedRatioQ16(4096, depth);
+            const int mid = v.bz + (((span.seamStart + span.seamEnd - 16) * sine) >> 5);
+            plan.seam = {span.seamStart,     span.seamEnd,
+                         span.wallStart,     gate.right,
+                         next.lightLevel,    int((int64_t(v.bz) * inv) >> 12),
+                         (sine * inv) >> 12, fixedRatioQ16(depth, mid) >> 4};
         }
         const int begin = plan.count;
         for (int side = 0; side < 2; ++side) {
@@ -478,15 +606,15 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
                 continue;
             // Allow another 2-pixel sample of overlap where
             // the third strip meets the independently rounded OBJ wall.
-            const int lo = project(d, ratio) - (k == 2 ? 2 : 0);
+            const int lo =
+                project(plan.seam.last ? d - plan.seam.width : d, ratio) - (k == 2 ? 2 : 0);
             if (lo >= end[side] || lo > 120)
                 continue;
             // With pitch the widest doorway and the innermost wall column
             // can occur on different rows. A ray reaching this wall must
             // still pass the preceding jamb in XZ. Allow a texel of slack
             // for the affine doorway edge, and keep testing deeper rooms.
-            if (entryZ && d * entryZ > (entryWidth[side] + 64) * depth)
-                continue;
+            if (entryZ && !plan.seam.last && d * entryZ > (entryWidth[side] + 64) * depth) continue;
             plan.add(side, d, room.lightLevel, lo, end[side]);
         }
         // Pair matching strips before allocating the shared tiles.
@@ -522,7 +650,10 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         for (int side = 0; side < 2; ++side) {
             int w = side ? gate.right - x : x - gate.left;
             entryWidth[side] = w;
-            int limit = w > 0 ? project(w, gateScale) + (x || !chain ? 3 : 2) : 0;
+            int limit = w > 0 ? project(w, gateScale) + (span.seamEnd  ? 5
+                                                         : x || !chain ? 3
+                                                                       : 2)
+                              : 0;
             if (limit < end[side])
                 end[side] = limit;
             if (sine && end[side] > 0) {
@@ -539,8 +670,21 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         if (end[0] <= 0 && end[1] <= 0)
             break;
     }
-    // Roll back only the optional room objects. Keep every strip needed
-    // by the physical layers, including C if it replaced B on BG3.
+    if (span.seamEnd) {
+        // Reserve one 64-pixel OBJ for D before releasing BG3.
+        const int reserve = JoinedBackdropCycles;
+        if (savedCost > ObjScanlineCycles - reserve || savedCount >= MaxObjAffineMatrices)
+            return false;
+        frame.spriteCycleBound += reserve;
+        ++frame.matrixCount;
+        const bool ok = plan.fit(frame);
+        frame.spriteCycleBound = savedCost;
+        frame.matrixCount = savedCount;
+        if (!ok) return false;
+        plan.emit(frame, v);
+        return true;
+    }
+    // Only the optional planes may be rolled back after rasterization.
     if (live && !plan.fit(frame)) {
         plan.count = visibleCount;
         for (int i = 0; i < plan.count; ++i)

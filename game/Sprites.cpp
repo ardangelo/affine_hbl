@@ -697,7 +697,8 @@ bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, const PortalSpan&
         return false;
 
     int cost = frame.spriteCycleBound;
-    if (!projectBackdrop(camera, chain, span, back, cost))
+    if (!projectBackdrop(camera, chain, span, back, cost) ||
+        (span.seamEnd && cost > frame.spriteCycleBound + JoinedBackdropCycles))
         return false;
     if (chain) {
         const auto nt = projectSection(camera, vertices[planes::nearTop]);

@@ -1174,12 +1174,12 @@ void assertSideWalls() {
             }
         }
     }
-    // Camera movement is 1/8 unit per refresh. Track the rendered
-    // stonework along a strip that stays outside both BG windows.
-    // At this distance a four-unit material repeat is 32 refreshes.
+    // Four world units only cover a quarter of the industrial panel.
+    // Compare the two independently oriented walls outside both windows.
     world.camera.projection.setPitch(SignedAngle{0});
     world.camera.x = WorldX::fromInteger(0);
-    uint32_t first[160][12]{}, previous[160][12]{};
+    uint32_t first[160][12]{};
+    unsigned asymmetric = 0, changed = 0;
     for (int step = 0; step <= 32; ++step) {
         world.camera.z = MapCoord::fromRaw(4 * 256 + step * 32);
         world.BuildSprites(objects);
@@ -1188,37 +1188,18 @@ void assertSideWalls() {
         checkObjBudget(objects);
         buildLightingOutput(lighting, palette, effects);
         renderSoftwareFrame(frame, palette, effects, objects, pixels);
-        bool moved = false;
         for (unsigned y = 24; y < 136; ++y) {
             for (unsigned col = 0; col < 12; ++col) {
                 unsigned x = 4 + col;
                 assert(x < renderLeft(frame, y, 0));
                 uint32_t sample = pixels[y * 240 + x];
-                assert(sample == pixels[y * 240 + 240 - x]);
+                asymmetric += sample != pixels[y * 240 + 240 - x];
                 if (!step) first[y][col] = sample;
-                if (step == 32) assert(sample == first[y][col]);
-                moved |= sample != previous[y][col];
-                previous[y][col] = sample;
+                if (step == 32) changed += sample != first[y][col];
             }
         }
-        assert(moved);
     }
-    // Looking down at 90° FOV, the ray through the center of the
-    // (34,28) sample hits Z = 12.17 at X = -8, inside the joint at
-    // Z = 12..12.1875. One step forward moves it to column 32.
-    world.camera.projection.setPitch(SignedAngle{-2000});
-    for (int step = 0; step < 2; ++step) {
-        world.camera.z = MapCoord::fromRaw(4 * 256 + step * 32);
-        world.BuildSprites(objects);
-        world.Render(frame, lighting, depth, &objects);
-        finalizeObjPriorities(frame, depth, objects);
-        buildLightingOutput(lighting, palette, effects);
-        renderSoftwareFrame(frame, palette, effects, objects, pixels);
-        const auto* row = pixels + 28 * 240;
-        int joint = 34 - step * 2;
-        assert(joint + 2 < renderLeft(frame, 28, 0));
-        assert(row[joint] < row[joint - 2] && row[joint] < row[joint + 2]);
-    }
+    assert(changed > 100 && asymmetric > 100);
     // Near the first handoff, the two windows show a wide entrance and
     // a narrower room. Its inner wall must be visible through both.
     world.camera.projection.setVerticalFov(angle60);
@@ -1283,9 +1264,9 @@ void assertDoorwaySeams() {
         world.Render(frame, lights, depth, &objects);
         assert(hasRoomPlanes(objects));
         checkObjBudget(objects);
-        assert((objects.oam[objects.primitiveCount].attr2 >> 12) == lighting::farWallBank);
+        assert((objects.oam[objects.matrixCount - 1].attr2 >> 12) == lighting::farWallBank);
         assert(lights.rows[80].front.lightLevel == 26);
-        assert(lights.rows[80].back.lightLevel == 9);
+        assert(lights.rows[80].back.lightLevel == 25);
     }
     // The same brick under baked B and C has two sector-specific
     // intensities, independent of either dynamic palette group.
@@ -1372,8 +1353,7 @@ void assertForwardHandoff() {
         RenderFrame frame{};
         LightingFrame lights{};
         MapDepthFrame depth{};
-        unsigned floor = 0;
-        bool handedOff = false;
+        // C stays on BG3 as B takes over from A on BG2.
         for (int step = 32; step <= 97; ++step) {
             if (!(step & 1)) world.TickObjects();
             world.camera.z = MapCoord::fromRaw(step * 32);
@@ -1382,18 +1362,9 @@ void assertForwardHandoff() {
             checkObjBudget(objects);
             assert(hasRoomPlanes(objects));
             assert(lights.rows[80].back.group != lighting::vistaGroup);
-            if (frame.affine[80].bg3Y >= 64 * 256) {
-                assert(!handedOff);
-                const auto entry = objects.oam[objects.primitiveCount + 1];
-                assert(entry.attr0 & 0x100);
-                if (!floor) floor = entry.attr2;
-                assert(entry.attr2 == floor);
-            } else {
-                assert(lights.rows[80].back.lightLevel == 25);
-                handedOff = true;
-            }
+            assert(frame.affine[80].bg3Y < 64 * 256);
+            assert(lights.rows[80].back.lightLevel == 25);
         }
-        assert(floor && handedOff);
     }
 }
 
@@ -1426,12 +1397,19 @@ void assertPortalPlanes() {
     }
     assert(baked.affine[80].bg3Y >= 128 * 256);
     assert(frame.affine[80].bg3Y < 128 * 256);
-    assert(frame.affine[80].bg3Y >= 64 * 256);
-    assert(std::memcmp(frame.window, baked.window, sizeof(frame.window)) == 0);
+    assert(frame.affine[80].bg3Y < 64 * 256);
+    assert(lighting.rows[80].back.lightLevel == 25);
+    assert(frame.window[80].win1H == baked.window[80].win1H);
+    assert(frame.window[80].win0H != baked.window[80].win0H);
 
     // An incomplete set of room planes must never punch a hole in BG3.
     objects = actors;
     objects.spriteCycleBound = ObjScanlineCycles - 300;
+    world.Render(frame, lighting, depth, &objects);
+    assert(hasRoomPlanes(objects));
+    checkObjBudget(objects);
+    objects = actors;
+    objects.spriteCycleBound = ObjScanlineCycles;
     world.Render(frame, lighting, depth, &objects);
     assert(!hasRoomPlanes(objects));
     checkObjBudget(objects);

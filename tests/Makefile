@@ -17,7 +17,7 @@ math_tests.exe: math_tests.cpp $(SRC)/math/division.iwram.cpp \
 register_tests.exe: register_tests.cpp $(SRC)/register.hpp $(SRC)/math/Fp.hpp
 	$(CXX) $(CXXFLAGS) register_tests.cpp -o $@
 
-renderer_tests.exe: renderer_tests.cpp $(SRC)/game/World.cpp $(SRC)/game/World.iwram.cpp \
+renderer_tests.exe: renderer_tests.cpp $(SRC)/gfx/panel.hpp $(SRC)/game/World.cpp $(SRC)/game/World.iwram.cpp \
 	$(SRC)/game/BSP.iwram.cpp $(SRC)/game/Sprites.cpp $(SRC)/game/SideWalls.cpp \
 	$(SRC)/game/SoftwareRenderer.cpp $(SRC)/math/division.iwram.cpp \
 	$(SRC)/system/Optimize.hpp $(SRC)/game/Sprites.hpp $(SRC)/game/SoftwareRenderer.hpp $(SRC)/game/Lighting.hpp $(SRC)/game/VistaPalette.hpp $(SRC)/game/TileStream.hpp \
