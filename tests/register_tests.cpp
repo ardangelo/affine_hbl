@@ -40,6 +40,7 @@ int main() {
     constexpr auto win1 = tonc::DisplayWin1::constant<1>();
     constexpr auto display = mode | bg2 | bg3 | win0 | win1;
     static_assert(display.raw() == 0x6c02);
+    static_assert((tonc::BG_AFF_64x64 | tonc::BG_SBB8 | tonc::BG_8BPP) == 0x8880);
     static_assert((tonc::BG_AFF_128x128 | tonc::BG_SBB8 | tonc::BG_8BPP) == 0xc880);
     static_assert((tonc::BG_AFF_128x128 | tonc::BG_SBB8 | tonc::BG_8BPP | 1) == 0xc881);
     static_assert((uint16_t(12) << 8 | 230) == 0x0ce6);

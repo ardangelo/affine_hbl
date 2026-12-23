@@ -11,9 +11,10 @@ uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX) {
     const int32_t v = affine.Y;
     const int32_t x = u >> 8;
     const int32_t y = v >> 8;
-    if (x < 0 || x >= 1024 || y < 0 || y >= 1024) return 0;
+    constexpr int size = generated::assets::affineMapSize;
+    if (x < 0 || x >= size * 8 || y < 0 || y >= size * 8) return 0;
     const uint8_t tile = generated::assets::tilemap[
-        (y >> 3) * 128 + (x >> 3)];
+        (y >> 3) * size + (x >> 3)];
     return generated::assets::tiles[
         tile * 64 + (y & 7) * 8 + (x & 7)];
 }

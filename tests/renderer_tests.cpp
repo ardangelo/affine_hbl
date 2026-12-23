@@ -297,7 +297,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                     const int v = material.v0 + (front.localV >> 8);
                     bool open = false;
                     for (int u = material.u0; u < material.u1; ++u) {
-                        const auto tile = generated::assets::tilemap[(v >> 3) * 128 + (u >> 3)];
+                        const auto tile = generated::assets::tilemap[
+                            (v >> 3) * generated::assets::affineMapSize + (u >> 3)];
                         open |= generated::assets::tiles[tile * 64 + (v & 7) * 8 + (u & 7)] == 0;
                     }
                     if (!open) break;

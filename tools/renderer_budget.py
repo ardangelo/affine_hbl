@@ -12,6 +12,7 @@ def packed(words):
 
 
 def bg_cost(tiles, tilemap):
+    _, tilemap = assets.compact_affine_map(tilemap)
     return (packed(assets.halfwords([v for t in tiles for v in t])),
             packed(assets.halfwords(tilemap)))
 
@@ -25,6 +26,64 @@ def views(world, tilemap):
         start = (view["v"] // 8) * 128 + mat["u0"] // 8
         yield [[tilemap[start + (i * height + y) * 128 + x]
                 for y in range(height) for x in range(width)] for i in range(3)]
+
+
+def compare_dictionaries(world, tiles, tilemap, base, palette):
+    """Estimate lossy tile sharing. Never change an opaque jamb or a region label."""
+    fixed = set(range(base))
+    for view, stations in zip(world["portal_views"], views(world, tilemap)):
+        side = world["sidedefs"][view["surface"]]
+        mat = world["materials"][side["material"]]
+        width = (mat["u1"] - mat["u0"]) // 8
+        for station in stations:
+            for i, tile in enumerate(station):
+                cell = (mat["v0"] // 8 + i // width) * 128 + mat["u0"] // 8 + i % width
+                if any(tiles[tilemap[cell]]):
+                    fixed.add(tile)
+    if len(fixed) == len(tiles):
+        return
+    # Use palette distance before lighting. Keep the sector and the
+    # lava/stone split. Two stone surfaces may still exchange shades.
+    def region(color):
+        return color >> 4, (color & 15) <= 4
+
+    rgb = [assets.gba_color(c) for c in palette]
+    distance = [[sum((((a >> k) & 31) - ((b >> k) & 31)) ** 2 for k in (0, 5, 10))
+                 for b in rgb] for a in rgb]
+    groups = {}
+    for i, tile in enumerate(tiles):
+        if i not in fixed:
+            groups.setdefault(tuple(map(region, tile)), []).append(i)
+    weights = Counter(tilemap)
+    # Weighted farthest-first traversal, using real tiles as representatives.
+    best = {}
+    error = {}
+    differences = {}
+    for group in groups.values():
+        for i in group:
+            for j in group:
+                differences[i, j] = sum(distance[a & 15][b & 15]
+                                        for a, b in zip(tiles[i], tiles[j]))
+            best[i] = max(group, key=weights.get)
+            error[i] = differences[i, best[i]]
+    print("BG total   packed BG + map(B)   changed aperture indices    RGB5 channel RMS")
+    for _ in range(len(best) + 1):
+        active = sorted(fixed.union(best.values()))
+        if len(active) in {len(fixed) + len(groups), 64, 80, 96, 128, 160, len(tiles)}:
+            ids = {i: n for n, i in enumerate(active)}
+            mapped = [ids[best.get(i, i)] for i in tilemap]
+            cost = sum(bg_cost([tiles[i] for i in active], mapped))
+            changed = sum(weights[i] * sum(a != b for a, b in zip(tiles[i], tiles[j]))
+                          for i, j in best.items())
+            total = 64 * sum(weights[i] for i in best)
+            rms = (sum(weights[i] * e for i, e in error.items()) / (3 * total)) ** .5
+            print(f"{len(active):8}   {cost:18}   {changed:8}/{total:<8}             {rms:.3f}")
+        pick = max(error, key=lambda i: weights[i] * error[i])
+        if not error[pick]:
+            break
+        for i in groups[tuple(map(region, tiles[pick]))]:
+            if differences[i, pick] < error[i]:
+                error[i], best[i] = differences[i, pick], pick
 
 
 def report():
@@ -60,6 +119,11 @@ def report():
     print("Fixed-slot BG tiles including base", base + len(slots))
     print("Changed slots L-C/C-R/L-R", changes, "transfer bytes", [n * 64 for n in changes])
 
+    compare_dictionaries(world, tiles, tilemap, base, palette)
+    size, emitted = assets.compact_affine_map(tilemap)
+    print(f"{size}x{size} physical tilemap uses {len(emitted)} bytes in VRAM")
+    print("Packed full-size map for comparison", packed(assets.halfwords(tilemap)), "bytes")
+
     actors = len(obj) // 16
     _, params = assets.build_room_planes(world, tiles, tilemap, palette, obj)
     # Patch order and dimensions from build_room_planes.
@@ -73,11 +137,11 @@ def report():
         start = end
         end += 16 * count
         next_cost = packed(obj[:end])
-        hist = Counter(tuple(obj[i:i+16]) for i in range(start, end, 16))
-        print(f"{name:28} {count:7} {count*32:9} {next_cost-cost:16} {len(hist):7}")
+        hist = Counter(tuple(obj[i:i + 16]) for i in range(start, end, 16))
+        print(f"{name:28} {count:7} {count*32:9} {next_cost - cost:16} {len(hist):7}")
         cost = next_cost
     print("Total packed graphics incl. map", tex + indices + cost)
-    print("Unassigned BG indices", 256-len(tiles), "OBJ slots before streaming", 1024-end//16)
+    print("Unassigned BG indices", 256 - len(tiles), "OBJ slots before streaming", 1024 - end // 16)
 
 
 if __name__ == "__main__":

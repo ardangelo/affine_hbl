@@ -940,7 +940,8 @@ struct DoorRows {
             auto& interval = rows[gate.linedef];
             for (int v = material.v0; v < material.v1; ++v) {
                 for (int u = material.u0; u < material.u1; ++u) {
-                    const auto tile = assets::tilemap[(v >> 3) * 128 + (u >> 3)];
+                    const auto tile = assets::tilemap[
+                        (v >> 3) * assets::affineMapSize + (u >> 3)];
                     if (assets::tiles[tile * 64 + (v & 7) * 8 + (u & 7)] == 0) {
                         if (!interval.end) interval.first = v * 256;
                         interval.end = (v + 1) * 256;

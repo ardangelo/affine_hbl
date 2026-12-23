@@ -351,12 +351,23 @@ def halfwords(data: list[int]) -> list[int]:
     return [a | b << 8 for a, b in zip(data[::2], data[1::2])]
 
 
+def compact_affine_map(tilemap: list[int]) -> tuple[int, list[int]]:
+    """Keep UV coordinates fixed. Crop only transparent outer atlas cells."""
+    if len(tilemap) != MAP_WIDTH * MAP_HEIGHT:
+        raise ValueError("expected the full authored atlas")
+    for i, tile in enumerate(tilemap):
+        if tile and (i % MAP_WIDTH >= 64 or i // MAP_WIDTH >= 64):
+            return MAP_WIDTH, tilemap
+    return 64, [tilemap[y * MAP_WIDTH + x] for y in range(64) for x in range(64)]
+
+
 def write_header(
     tiles: list[list[int]], tilemap: list[int], colors: list[tuple[int, int, int]],
     group_offsets: list[int], group_counts: list[int],
     materials: list[dict[str, object]], obj_tiles: list[int],
     obj_palette: list[int], room_planes,
 ) -> None:
+    map_size, tilemap = compact_affine_map(tilemap)
     tile_bytes = [pixel for tile in tiles for pixel in tile]
     gba_colors = [gba_color(rgb) for rgb in colors]
     palette = gba_colors + [0] * (MAX_PALETTE_ENTRIES - len(colors))
@@ -370,6 +381,7 @@ def write_header(
     lines = [
         "#pragma once", "#include <cstdint>", "#include \"game/BSP.hpp\"",
         "namespace generated::assets {",
+        f"inline constexpr unsigned affineMapSize = {map_size};",
         f"inline constexpr uint8_t paletteColorCount = {len(colors) - 1};",
         f"inline constexpr uint8_t lightingGroupCount = {len(LIGHTING_GROUPS)};",
         f"inline constexpr uint8_t lightingGroupHorizontal = {LIGHTING_GROUPS['horizontal']};",

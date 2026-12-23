@@ -11,7 +11,7 @@ from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.side_walls import joint
 from tools.portal_views import bake_portal_views, build_room_planes
 from tools.generate_demo_assets import (
-    allocate_grouped_assets, build_residual_effect, channel_errors,
+    allocate_grouped_assets, build_residual_effect, channel_errors, compact_affine_map,
     darken_color, load_obj_assets, load_source_tiles, material_cells,
     shade_color,
 )
@@ -40,6 +40,16 @@ def decode_indexed_png(path):
 
 
 class AssetTests(unittest.TestCase):
+    def test_affine_map_crops_only_transparent_cells(self):
+        source = [0] * (128 * 128)
+        source[63 * 128 + 63] = 7
+        size, cropped = compact_affine_map(source)
+        self.assertEqual((size, len(cropped), cropped[-1]), (64, 4096, 7))
+        for outside in [64, 64 * 128]:
+            full = source.copy()
+            full[outside] = 3
+            self.assertEqual(compact_affine_map(full), (128, full))
+
     def test_wall_joint_is_symmetric_for_negative_pitch(self):
         for z in range(128):
             self.assertEqual(joint(z), joint(6 - z))

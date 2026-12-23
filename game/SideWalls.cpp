@@ -137,31 +137,7 @@ namespace panelRuns {
 // so that every four-shade elevation can share the same lookup.
 constexpr int slopes = 10;
 constexpr int phases = 16;
-// Many slope/phase combinations visit the same sequence of rows.
-// Group them at compile time. Only the shade combinations expand at boot.
-struct Patterns {
-    uint8_t index[slopes + 1][phases]{};
-    unsigned key[(slopes + 1) * phases]{};
-    unsigned count = 0;
-    constexpr Patterns() {
-        for (int s = 0; s <= slopes; ++s) {
-            for (int phase = 0; phase < phases; ++phase) {
-                unsigned pattern = 0;
-                for (int i = 0; i < 8; ++i) {
-                    const int y = phase * 256 + (2 * i - 7) * s * 56;
-                    pattern |= (y < 0 ? 0u : y < 4096 ? 1u : 2u) << (2 * i);
-                }
-                unsigned n = 0;
-                while (n < count && key[n] != pattern) ++n;
-                if (n == count) key[count++] = pattern;
-                index[s][phase] = n;
-            }
-        }
-    }
-};
-constexpr Patterns patterns;
-constexpr auto& selectors = patterns.index;
-EWRAM_BSS unsigned runs[patterns.count][64];
+EWRAM_BSS unsigned runs[slopes + 1][64 * phases];
 EWRAM_BSS unsigned masks[13][64];
 struct Elevation {
     uint8_t triples[17 * 16]{};
@@ -176,13 +152,17 @@ struct Elevation {
 constexpr Elevation art;
 
 void expand() {
-    for (unsigned n = 0; n < patterns.count; ++n) {
-        unsigned weight[3]{};
-        for (unsigned i = 0; i < 8; ++i)
-            weight[(patterns.key[n] >> (2 * i)) & 3] |= 2u << (4 * i);
-        for (unsigned code = 0; code < 64; ++code)
-            runs[n][code] = weight[0] * (code & 3) +
-                            weight[1] * ((code >> 2) & 3) + weight[2] * (code >> 4);
+    for (int s = 0; s <= slopes; ++s) {
+        for (int phase = 0; phase < phases; ++phase) {
+            unsigned prev = 0, mid = 0, next = 0;
+            for (int i = 0; i < 8; ++i) {
+                int y = phase * 256 + (2 * i - 7) * s * 56;
+                (y < 0 ? prev : y < 4096 ? mid : next) |= 2u << (4 * i);
+            }
+            for (unsigned code = 0; code < 64; ++code)
+                runs[s][phase * 64 + code] =
+                    prev * (code & 3) + mid * ((code >> 2) & 3) + next * (code >> 4);
+        }
     }
     for (int s = -6; s <= 6; ++s) {
         for (int z = 0; z < 64; ++z) {
@@ -209,7 +189,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     // Round to a step of 112 in Q12. Re-anchor each 16-pixel
     // word at full precision to bound the effect of quantization.
     const int sy = (dy * 73 + 4096) >> 13;
-    const auto* table = panelRuns::selectors[sy > 10 ? 10 : sy];
+    const auto* table = panelRuns::runs[sy > 10 ? 10 : sy];
     // Word destinations for the five small squares or three larger
     // squares with zero through three spare tile rows between them.
     static constexpr uint16_t offsets[5][10] = {
@@ -228,7 +208,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     if ((startZ >> 12) == (endZ >> 12)) {
         tex += ((z >> 12) & 15) * 16;
         for (int k = 0; k < 10; ++k) {
-            dst[off[k]] = bias + panelRuns::runs[table[(a >> 24) & 15]][tex[a >> 28]];
+            dst[off[k]] = bias + table[((a >> 18) & 960) | tex[a >> 28]];
             a += unsigned(dy) << 19;
         }
         return;
@@ -241,7 +221,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     for (int k = 0; k < 10; ++k) {
         const unsigned pos = ((b >> 24) & 240) | (a >> 28);
         const unsigned mask = masks[(b >> 22) & 63];
-        const auto* samples = panelRuns::runs[table[(a >> 24) & 15]];
+        const auto* samples = table + ((a >> 18) & 960);
         unsigned word;
         if (!mask)
             word = samples[tex[pos]];
@@ -388,7 +368,7 @@ struct Seam {
     int first, last, wallStart, width, light;
     int ratio, step, scale;
 };
-GBA_OPTIMIZE("Os")
+IWRAM_CODE GBA_OPTIMIZE("Os")
     __attribute__((noinline)) void overlay(uint32_t* dst, const View& v, const Strip& strip,
                                            const Seam& s) {
     const int d = strip.distance, inner = d - s.width;
@@ -454,77 +434,6 @@ __attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip&
         (int64_t(inner) * (r < end ? r : end) >> 24) >= strip.end)
         return;
     overlay(dst, v, strip, s);
-}
-
-IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
-void shearBody(const Strip& strip, const View& v, uint32_t* dst, const int* shear) {
-    const int middle = strip.left + 32;
-    for (int u = strip.left; u < strip.end; u += 2) {
-        const int i = (u - strip.left) >> 1;
-        auto* col = dst + (i >> 3) * 32 + (i & 7);
-        int scale = int((strip.distance * reciprocals.factors[u] + 32768u) >> 16);
-        if (scale > 4096) scale = 4096;
-        const unsigned bias = lightBias(v, scale);
-        // Q12 increments per source pixel (four output rows).
-        const int dy = (scale * v.cos + 512) >> 10;
-        int dz = (scale * v.sin + 512) >> 10;
-        const int y = v.y + 32768 - ((scale * v.by + 128) >> 8);
-        int z = v.z + ((scale * v.bz + 128) >> 8);
-        if (strip.side) {
-            dz = -dz;
-            z = 65535 - z;
-        }
-        const auto* index = panelRuns::selectors[dy > 1120 ? 10 : (dy * 73 + 4096) >> 13];
-        const auto* maskTable = panelRuns::masks[dz > 672 ? 12 : dz < -672 ? 0 : 6 + ((dz * 73 + 4096) >> 13)];
-        const auto* tex = panelRuns::art.triples;
-        for (int k = 0; k < 3; ++k) {
-            const int dx2 = 2 * (u - middle) + 1;
-            const int shift = shear[k] * dx2;
-            // Source X = 16 + (row - center)/4 + shift/512.
-            // Quantize the min and max addressed texels outward.
-            const int pad = shear[k] < 0 ? -shear[k] : shear[k];
-            const int lo = ((k ? 4096 : 6144) + shift - pad) >> 12;
-            const int hi = ((k == 2 ? 10112 : 12160) + shift + pad) >> 12;
-            const int first = lo, last = hi;
-            // Shift in 1/128 screen pixels measured from row 7.5.
-            const int origin = (128 * k * 64 + 1088) - shift;
-            for (int word = first; word <= last; ++word) {
-                const int at = origin + (word * 32 - 48) * 128;
-                const int a = y + ((dy * at + 256) >> 9);
-                const int b = z + ((dz * at + 256) >> 9);
-                const auto* row = panelRuns::runs[index[((a + 128) >> 8) & 15]];
-                const unsigned iy = ((a + 128) >> 12) & 15;
-                unsigned packed;
-                if (!dz) {
-                    packed = row[tex[iy | ((b >> 8) & 240)]];
-                } else {
-                    const unsigned pos = iy | (((b - 2016) >> 8) & 240);
-                    const unsigned mask = maskTable[((b - 2016) >> 6) & 63];
-                    packed = (row[tex[pos]] & ~mask) | (row[tex[pos + 16]] & mask);
-                }
-                col[word * 8] = packed + bias;
-            }
-            col += strip.stride;
-        }
-    }
-}
-
-// Vertical samples live in the OBJ's source X axis. For each band,
-// shear that axis along the projected wall courses. Evaluate Y and Z
-// at the inverse-transformed sample centers, not the old screen grid.
-GBA_OPTIMIZE("Os") __attribute__((noinline))
-void shearPanel(ObjFrame& frame, const Strip& strip, const View& v, uint32_t* dst) {
-    const int middle = strip.left + 32;
-    int shear[3];
-    for (int k = 0; k < 3; ++k) {
-        int ry = v.by - (((17 + k * 128) * v.cos + 16) >> 5);
-        int pa = fixedRatioQ16(ry, middle * v.cos) >> 6;
-        shear[k] = pa < -64 ? -64 : pa > 64 ? 64 : pa;
-        auto* m = frame.oam + 4 * (frame.matrixCount - 3 + k);
-        m[0].affine = strip.side ? shear[k] : -shear[k];
-        m[1].affine = 64;
-    }
-    shearBody(strip, v, dst, shear);
 }
 
 struct Plan {
@@ -681,9 +590,7 @@ struct Plan {
             v.light = strip.light;
             // A's lettering needs distinct data even when centered.
             v.panel = panelRoom && j < frontCount ? (strip.side ? -1 : 1) : 0;
-            if (v.panel && !strip.small && !strip.clipEnd)
-                shearPanel(frame, strip, v, dst);
-            else if (seam.last && j >= frontCount)
+            if (seam.last && j >= frontCount)
                 joined(dst, v, strip, seam);
             else if (!v.sin && !strip.small && !v.panel)
                 level(dst, v, strip.distance, strip.left, stride - 32, strip.end);
