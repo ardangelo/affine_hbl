@@ -278,6 +278,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                 candidate.localV = fixed::clampI64(
                     surface.textureV0Q8 +
                     fixed::roundShiftAway(int64_t(surface.textureVDeltaQ8) * mu, 16));
+                const int32_t endV = (surface.materialV1 - surface.materialV0) << 8;
+                if (candidate.localV == endV) --candidate.localV;
                 candidate.sidedef = sideId;
                 rows[row][depth] = candidate;
                 break;
@@ -989,6 +991,23 @@ void assertSoftwareObjSemantics() {
     renderSoftwareFrame(mapFrame, palette, effects, objects, baseline);
     identityObject(objects, 0, 0, 0, 0, 0, 1, 15);
     renderSoftwareFrame(mapFrame, palette, effects, objects, pixels);
+    // Identity projection must reproduce each of the eight rows of a
+    // 4bpp tile, including rows that approach the following tile.
+    for (unsigned y = 0; y < 32; ++y) {
+        for (unsigned x = 0; x < 32; ++x) {
+            const unsigned tile = (y / 8) * 4 + x / 8;
+            const unsigned pixel = tile * 64 + (y % 8) * 8 + x % 8;
+            const auto packed = generated::assets::objTiles[pixel / 4];
+            const unsigned index = (packed >> ((pixel % 4) * 4)) & 15;
+            const auto color = generated::assets::objPalette[240 + index];
+            const auto channel = [](unsigned component) {
+                return (component & 31u) * 255u / 31u;
+            };
+            const auto expected = 0xff000000u | channel(color) |
+                (channel(color >> 5) << 8) | (channel(color >> 10) << 16);
+            assert(pixels[y * 240 + x] == (index ? expected : baseline[0]));
+        }
+    }
     assert(pixels[0] == baseline[0]);
     assert(pixels[16 * 240 + 16] != baseline[16 * 240 + 16]);
 
@@ -1023,6 +1042,62 @@ void assertSoftwareObjSemantics() {
         for (uint16_t x = 0; x < 16; ++x)
             any = any || wrappedPixels[y * 240 + x] != baseline[0];
     assert(any);
+}
+
+void assertPortalPlanes() {
+    World world;
+    ObjFrame objects{};
+    RenderFrame frame{}, baked{};
+    LightingFrame lighting{};
+    MapDepthFrame depth{};
+    world.BuildSprites(objects);
+    const auto actors = objects;
+    world.Render(baked, lighting, depth);
+    world.Render(frame, lighting, depth, &objects);
+    assert(objects.matrixCount == actors.matrixCount + 3);
+    assert(objects.primitiveCount == actors.primitiveCount);
+    for (unsigned i = 0; i < actors.primitiveCount; ++i) {
+        assert(objects.oam[i].attr0 == actors.oam[i].attr0);
+        assert(objects.oam[i].attr1 == actors.oam[i].attr1);
+        assert(objects.oam[i].attr2 == actors.oam[i].attr2);
+        for (unsigned k = 0; k < 4; ++k)
+            assert(objects.oam[4 * i + k].affine == actors.oam[4 * i + k].affine);
+    }
+    finalizeObjPriorities(frame, depth, objects);
+    for (unsigned i = actors.matrixCount; i < objects.matrixCount; ++i) {
+        const auto& obj = objects.oam[i];
+        assert(obj.attr0 & 0x100);
+        assert(((obj.attr2 >> 10) & 3) == 3);
+        assert((obj.attr2 & 1023) >= generated::assets::roomPlanes::tile);
+    }
+    assert(baked.affine[80].bg3Y >= 128 * 256);
+    assert(frame.affine[80].bg3Y < 128 * 256);
+    assert(frame.affine[80].bg3Y >= 64 * 256);
+    assert(std::memcmp(frame.window, baked.window, sizeof(frame.window)) == 0);
+
+    // An incomplete set of room planes must never punch a hole in BG3.
+    objects = actors;
+    objects.spriteCycleBound = ObjScanlineCycles - 300;
+    world.Render(frame, lighting, depth, &objects);
+    assert(objects.matrixCount == actors.matrixCount);
+    for (unsigned i = actors.primitiveCount; i < MaxObjEntries; ++i)
+        assert((objects.oam[i].attr0 & 0x300) == 0x200);
+    assert(std::memcmp(frame.affine, baked.affine, sizeof(frame.affine)) == 0);
+
+    // Sample every movement step until the first doorway fills the screen.
+    for (int z = 4 * 256; z <= 12 * 256; z += 32) {
+        world.camera.z = MapCoord::fromRaw(z);
+        world.BuildSprites(objects);
+        world.Render(frame, lighting, depth, &objects);
+        assert(world.diagnostics.rejectedHits == 0);
+        assert(objects.matrixCount == objects.primitiveCount + (z < 12 * 256 ? 3 : 0));
+    }
+    world.camera.z = MapCoord::fromInteger(4);
+    world.camera.projection.setVerticalFov(angle30);
+    world.BuildSprites(objects);
+    world.Render(frame, lighting, depth, &objects);
+    assert(objects.matrixCount == objects.primitiveCount);
+    assert(frame.affine[80].bg3Y >= 128 * 256);
 }
 
 void assertResourceDrops() {
@@ -1118,6 +1193,7 @@ int main() {
     assertWorldMobjTiming();
     assertObjPriorityBands();
     assertSoftwareObjSemantics();
+    assertPortalPlanes();
     assertResourceDrops();
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(16));

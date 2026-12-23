@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33641268,
+      "address": 33656092,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33641270,
+      "address": 33656094,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33641272,
+      "address": 33656096,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33641274,
+      "address": 33656098,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33641276,
+      "address": 33656100,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33641278,
+      "address": 33656102,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33641280,
+      "address": 33656104,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33641282,
+      "address": 33656106,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33641256,
+      "address": 33656080,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33641258,
+      "address": 33656082,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33641260,
+      "address": 33656084,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33641262,
+      "address": 33656086,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33641264,
+      "address": 33656088,
       "width": 16
     },
     {

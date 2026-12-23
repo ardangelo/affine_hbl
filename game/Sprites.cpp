@@ -3,6 +3,8 @@
 #include <climits>
 
 #include "World.hpp"
+#include "game/generated/demo_assets.gen.hpp"
+#include "game/generated/doorway_map.gen.hpp"
 #include "math/division.hpp"
 #include "math/trig.hpp"
 #if defined(SYS_GBA)
@@ -246,7 +248,8 @@ struct LineBudget {
         return i;
     }
     // All three faces must fit together. Roll back earlier charges on failure.
-    IWRAM_CODE __attribute__((noinline)) bool reserve(const VisiblePrimitive* p, int n) {
+    // The uncommon over-budget path can run from ROM.
+    __attribute__((noinline)) bool reserve(const VisiblePrimitive* p, int n) {
         for (int i = 0; i < n; ++i) {
             const auto& a = p[i];
             const int y0 = a.top < 0 ? 0 : a.top;
@@ -395,7 +398,6 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
     diagnostics = {};
     frame.primitiveCount = 0;
     frame.matrixCount = 0;
-    frame.reserved = 0;
     for (auto& entry : frame.oam) entry = {0x0200, 0, 0, 0};
     unsigned maxCycles = 0;
 
@@ -433,6 +435,7 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
 
     // The sum of unclipped widths is an upper bound for any one row.
     // Construct the interval budget only when that proof fails.
+    frame.spriteCycleBound = uint16_t(maxCycles);
     const bool guaranteed = maxCycles <= ObjScanlineCycles;
     if (!guaranteed) {
         budget.last = 1;
@@ -515,4 +518,109 @@ void finalizeObjPriorities(const RenderFrame& mapFrame,
         entry.attr2 = uint16_t((entry.attr2 & ~(3u << 10)) |
                                (uint16_t(priority) << 10));
     }
+}
+
+namespace {
+namespace planes = generated::assets::roomPlanes;
+// Project the center and half-width of a 16-unit cross-section in Q8.
+struct Section {
+    int x, y, half;
+};
+
+Section projectSection(const Camera& camera, const bsp::Vertex& v) {
+    const auto& p = camera.projection;
+    const int dy = v.y - camera.y.raw(), dz = v.z - camera.z.raw();
+    const int depth = roundShift((int64_t(dy) * p.forwardY) + (int64_t(dz) * p.forwardZ), 18);
+    const int up = roundShift((int64_t(dy) * p.upY) + (int64_t(dz) * p.upZ), 18);
+    if (depth <= ObjNearDepthQ8)
+        return {};
+    const int scale = fixedRatioQ16(p.focalDistance, depth);
+    return {(120 << 8) - roundShift((int64_t(camera.x.raw()) * scale), 16),
+            (80 << 8) - roundShift((int64_t(up) * scale), 16), scale >> 5};
+}
+
+// a and b are the top and bottom of a texture in screen space, Q8.
+// Map the center line with shear, and let prewarped texels give the slope
+// its taper. Both sloped patches have the near edge at texture V = 0.
+bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall, int& cost) {
+    int delta = b.y - a.y;
+    int height = delta < 0 ? -delta : delta;
+    int width = wall ? a.half + b.half : a.half * 2;
+    int dx = b.x - a.x;
+    if (height < 256 || width < 256)
+        return false;
+    int x = (a.x + b.x + 256) >> 9;
+    int y = (a.y + b.y + 256) >> 9;
+    // A pixel of overdraw underneath the wall hides independent OBJ rounding.
+    height += wall ? 128 : 512;
+    int bound = wall ? 64 : 32;
+    int extent = width + (dx < 0 ? -dx : dx) + 512;
+    bool twice = extent > (64 << 8) || height > (bound << 8);
+    if (extent > (128 << 8) || height > (bound << 9))
+        return false;
+    int halfW = twice ? 64 : 32;
+    int halfH = twice ? bound : bound / 2;
+    if (y + halfH <= 0 || y - halfH >= 160)
+        return true;
+    if (halfH == 64 && (y < 32 || y > 192))
+        return false;
+    cost += 10 + 4 * halfW;
+    if (cost > ObjScanlineCycles)
+        return false;
+    int pa = fixedRatioQ16(64, width);
+    int pd = fixedRatioQ16(bound, height);
+    int pb = dx == 0 ? 0 : -roundShift((int64_t(pa) * fixedRatioQ16(dx, delta)), 16);
+    if (pb < -32768 || pb > 32767)
+        return false;
+    auto& entry = frame.oam[index];
+    entry.attr0 =
+        uint16_t(((y - halfH) & 255) | 0x100 | (twice ? 0x200 : 0) | (wall ? 0 : 0x4000));
+    entry.attr1 = uint16_t(((x - halfW) & 511) | (index << 9) | 0xc000);
+    entry.attr2 =
+        uint16_t(tile | (3 << 10) | ((wall ? planes::light / 2 : (planes::light + 2) / 3) << 12));
+    frame.oam[4 * index].affine = int16_t(pa);
+    frame.oam[4 * index + 1].affine = int16_t(pb);
+    frame.oam[4 * index + 2].affine = 0;
+    frame.oam[4 * index + 3].affine = int16_t(delta < 0 ? -pd : pd);
+    return true;
+}
+} // namespace
+
+bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id) {
+    const int x = camera.x.raw(), y = camera.y.raw();
+    // The wider second doorway masks the projected room only near the
+    // center of Doorway's first room. Keep the baked version at narrow
+    // FOV, on the flanks, or when actors need the hardware resources.
+    if (id != planes::surface || x < -4 * 256 || x > 4 * 256 || y < -5 * 256 || y > 5 * 256 ||
+        camera.projection.verticalFov.raw() < angle60.raw() || camera.z.raw() > 16 * 256 ||
+        camera.z.raw() < 0 || frame.spriteCycleBound > ObjScanlineCycles - 138 ||
+        frame.matrixCount + 3 > MaxObjAffineMatrices)
+        return false;
+    using generated::doorway::vertices;
+    const auto nt = projectSection(camera, vertices[planes::nearTop]);
+    const auto nb = projectSection(camera, vertices[planes::nearBottom]);
+    const auto ft = projectSection(camera, vertices[planes::farTop]);
+    const auto fb = projectSection(camera, vertices[planes::farBottom]);
+    if (!nt.half || !nb.half || !ft.half || !fb.half)
+        return false;
+    const int i = frame.matrixCount;
+    const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
+    // Three 64x64 wall views, then three 64x32 tapers per slope.
+    constexpr int floor = planes::tile + 3 * 64;
+    constexpr int ceiling = floor + 3 * 32;
+    const auto taper = [](Section a, Section b) {
+        return (b.half * 16 < a.half * 9 ? 0 : b.half * 16 < a.half * 11 ? 1 : 2) * 32;
+    };
+    int cost = frame.spriteCycleBound;
+    if (!place(frame, i, ft, fb, planes::tile + 64 * station, true, cost) ||
+        !place(frame, i + 1, nb, fb, floor + taper(nb, fb), false, cost) ||
+        !place(frame, i + 2, nt, ft, ceiling + taper(nt, ft), false, cost)) {
+        // OAM matrix words are interleaved with entries. Only disable the
+        // tentative OBJ attributes, preserving all earlier affine matrices.
+        for (int j = i; j < i + 3; ++j)
+            frame.oam[j].attr0 = 0x200;
+        return false;
+    }
+    frame.matrixCount += 3;
+    return true;
 }

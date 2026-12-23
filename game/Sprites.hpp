@@ -58,9 +58,9 @@ struct ObjPrimitiveMeta {
 struct ObjFrame {
     OamEntry oam[MaxObjEntries];
     ObjPrimitiveMeta primitives[MaxVisiblePrimitives];
-    uint8_t primitiveCount;
-    uint8_t matrixCount;
-    uint16_t reserved;
+    uint8_t primitiveCount;  // Actor primitives requiring a depth test.
+    uint8_t matrixCount;     // Includes priority-3 room planes for publication.
+    uint16_t spriteCycleBound;
 };
 
 struct SpriteDiagnostics {
@@ -92,3 +92,5 @@ uint8_t billboardRotation(const Camera&, const Mobj&);
 void buildObjFrame(const bsp::MapData&, const Camera&,
                    const Mobj (&)[MaxMobjs], ObjFrame&, SpriteDiagnostics&);
 void finalizeObjPriorities(const RenderFrame&, const MapDepthFrame&, ObjFrame&);
+
+bool appendPortalPlanes(ObjFrame&, const Camera&, bsp::SidedefId);

@@ -19,7 +19,7 @@ When the foreground frame is visible, two independently transformed door frames 
 
 Doorway uses eye Z of 8 for B→C and 25 for C→D. The three samples use Y = 0 and X = −6, 0, +6, switching at ±3. These are art choices. The distant image can step during strafing or when live rendering takes over. It inherits the second slot's lighting and depth, with no independent moving objects or occlusion in the baked area. The build uses 184 of 256 affine tiles, up from 5, with unchanged DMA and OBJ requirements. Run `make generate` after changing either the map or the materials.
 
-### Measured tradeoffs
+### Baked baseline measurements (a8ba754)
 
 Cycle counts below are mGBA measurements to the VBlank wait on six scripted camera paths, with 1,535 measured samples per build. Each row adds one change. The fixed pair includes the actor and crate without game ticks.
 
@@ -37,7 +37,40 @@ A separate interactive replay covered 108 input sequences with simulation and bo
 
 A host pass sampled all 1,536 scripted poses with the final windows and indexed tiles before OBJ composition. It counted a distant pixel only when the front sample and original back door were transparent and the baked sample was opaque. Of 29,375 rows with distant pixels, 22,169 also showed opaque parts of both frames. A continuous floor can share a transform across aligned rooms on free rows. A fixed floor assignment would still leave only one wall transform on those three-contributor rows.
 
-The next experiment should compare a small rear OBJ behind both transparent frames against the current bake. In 402 of 494 poses with three contributors, the distant pixels on those rows fit a 64×64 screen rectangle. This is a coverage bound only. A live implementation still needs clipping, tile production, transfer time and an OBJ budget. Keep the static view for large openings until the live handoff. A second option is to precompute more eye stations and stream only changed tiles on station changes, trading upload time for reduced parallax steps.
+In 402 of 494 poses with three contributors, the distant pixels on those rows fit a 64×64 screen rectangle. This measures screen coverage. It says nothing about the cost of redrawing the pixels.
+
+## Astra experiment with affine OBJ planes
+
+The renderer projects three static textured planes for room C when looking from A through B. The wall, sloping floor and ceiling have independent affine matrices. This avoids CPU rasterization and uploading new tile pixels during play. The far door in C still shows a baked D. There is no independently simulated third-room scene or third depth buffer.
+
+The asset generator finds a four-edge room bounded by two compatible views. It uses the compiled vertices, materials and texture coordinates to build these 4bpp OBJ patches in 1D order.
+
+- Three 64×64 wall views contain the next room at the existing lateral eye stations.
+- Each slope uses three 64×32 trapezoids with far/near width ratios 1/2, 5/8 and 3/4. At runtime the endpoint projections determine the nearest taper and affine shear.
+- The patches use 384 tiles, or 12 KiB, beyond the 352 existing sprite tiles. The combined OBJ allocation is 23 of 32 KiB. Seven extra shades share indices 9 through 15 of each actor lighting bank. The generator checks that actor pixels leave those indices free.
+
+`World::Render` takes the current build's optional OBJ buffer after `BuildSprites`. With a single contiguous eligible back-door span and no rejected hits, the renderer attempts to append all three priority-3 entries behind the actor entries. It charges actual transformed bounds to a conservative sprite scanline budget. Only successful admission restores the transparent BG3 door texture. This keeps the original baked image intact on failure. The game and browser viewer pass the same buffer. Map-only calls retain the baked result.
+
+`primitiveCount` counts actor entries for depth tests. `matrixCount` includes the room entries for OAM publication. Disabled entries are retired on the next flip. RenderFrame, windows, HBlank streams and the four DMA allocations are unchanged. The 4bpp software sampler reads two halfwords per eight-pixel tile row.
+
+### Scope and tradeoffs
+
+The live path is tuned for Doorway's first room with |X| ≤ 4, |Y| ≤ 5, Z between 0 and 16, and vertical FOV of at least 60°. It retains the bake outside this region, for oversized or degenerate projections and under sprite pressure. On the centered 60° approach, every 1/8-unit step from spawn up to Z = 12 uses the planes. At Z = 12 the normal two-background handoff takes over. The approximate slopes and palette can step when the view changes. Pitch and the taper approximation can produce differences at the side edges. Room D remains static from this viewpoint. Changes to the room shape, layers or camera range require a new clipping sweep.
+
+100,000 randomized host poses in A exercised the live path 15,890 times. The host probe checked the original texture samples in both BG windows before actor composition. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment, not pixel equivalence to a full third affine transform.
+
+### Interactive mGBA timing
+
+Each row includes simulation, two demo objects, lighting, publication and waiting-call timing after startup. The matched control uses identical assets and passes no OBJ buffer to the map. Its boot time matches the plane build. The first 10 refreshes per case are excluded.
+
+| Build and paths | Samples | Median | p95 | Peak | Missed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baked baseline, 108 paths | 70,560 | 167,031 | 209,101 | 243,488 | 0 |
+| Matched control, 108 paths | 70,560 | 168,168 | 210,231 | 244,663 | 0 |
+| Affine planes, 108 paths | 70,560 | 168,260 | 212,382 | 255,485 | 0 |
+| Affine planes, 144 lateral paths | 90,336 | 173,403 | 222,656 | 256,022 | 0 |
+
+The 6,027 matched samples using the live path cost an additional 11,809 cycles at median, 12,678 at p95 and 12,897 at peak. The lateral sweep used the planes on 20,163 samples. The slowest measured frame leaves 24,874 cycles to the hardware refresh interval and 3,978 cycles to the 260,000 target. Production IWRAM totals 27,984 bytes, leaving 688 audited bytes after moving the infrequent sprite budget reservation routine to ROM. A larger crowd could pay more for this change. There is little margin for sidewalls on the heaviest frames. Retain the baked option as a resource fallback and measure simultaneous sidewall and actor workloads before expanding the live region.
 
 ## Fixed-point hot path
 

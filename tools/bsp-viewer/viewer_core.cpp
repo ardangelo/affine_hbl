@@ -37,7 +37,7 @@ extern "C" EXPORT Address renderPreview(
     world->camera.projection.setVerticalFov(Angle{fov});
     world->Tick();
     world->BuildSprites(objects);
-    world->Render(frame, lighting, depth);
+    world->Render(frame, lighting, depth, &objects);
     finalizeObjPriorities(frame, depth, objects);
     buildLightingOutput(lighting, palette, effects);
     latestDiagnostics = world->diagnostics;

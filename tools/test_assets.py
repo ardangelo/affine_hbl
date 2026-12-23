@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from tools.compile_map import compile_assets, compile_map, emit_header
-from tools.portal_views import bake_portal_views
+from tools.portal_views import bake_portal_views, build_room_planes
 from tools.generate_demo_assets import (
     allocate_grouped_assets, build_residual_effect, channel_errors,
     darken_color, load_obj_assets, load_source_tiles, material_cells,
@@ -198,6 +198,29 @@ class AssetTests(unittest.TestCase):
                 self.assertTrue(any(inside))
                 views.add(bytes(inside))
             self.assertEqual(len(views), 3)
+
+    def test_room_planes_share_obj_storage(self):
+        world = compile_map(ROOT / "maps/doorway.json")
+        assets, _ = compile_assets(ROOT / "maps/demo-assets.json")
+        src, colors = load_source_tiles()
+        tiles, palette, table, _, _ = allocate_grouped_assets(
+            src, colors, assets["tilemap"], assets["materials"])
+        bake_portal_views(world, tiles, table)
+        words, _ = load_obj_assets(assets)
+        original = words.copy()
+        colors, params = build_room_planes(world, tiles, table, palette, words)
+        self.assertEqual(7, len(colors))
+        self.assertEqual(original, words[:len(original)])
+        self.assertEqual(params["tile"] * 16, len(original))
+        self.assertEqual(params["surface"], world["portal_views"][0]["surface"])
+        self.assertEqual(len(words) - len(original), (3 * 64 + 6 * 32) * 16)
+        self.assertLessEqual(len(words), 16384)
+        indices = {(w >> shift) & 15 for w in words[len(original):]
+                   for shift in (0, 4, 8, 12)}
+        self.assertEqual(indices, {0, 9, 10, 11, 12, 13, 14, 15})
+        original[0] = 0x9000
+        with self.assertRaisesRegex(ValueError, "palette entries"):
+            build_room_planes(world, tiles, table, palette, original)
 
     def test_obj_sheet_tiles_and_lit_palette(self):
         width, height, pixels, palette, alpha = decode_indexed_png(

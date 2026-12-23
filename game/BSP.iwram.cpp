@@ -807,6 +807,9 @@ __attribute__((noinline)) unsigned emit(const Span& span, unsigned row, unsigned
         }
         int dist = lambda.current();
         int pa = int((int64_t(dist) * texels) >> 16);
+        // Quantizing the last in-range Q16 fraction may round to the
+        // exclusive edge. Keep its last texel instead of losing a whole row.
+        if (localV == ctx.vLimit) --localV;
         if (localV < 0 || localV >= ctx.vLimit || pa > 32767) {
             ++rejected;
             continue;
@@ -877,6 +880,11 @@ __attribute__((noinline)) bool fillsScreen(const bsp::Opening& gate, const Camer
 }
 
 // Walk each sector only where the previous pass actually opened a portal.
+struct PortalRun {
+    bsp::SidedefId surface = bsp::InvalidId;
+    uint16_t first = 0, end = 0;
+    int32_t offset = 0;
+};
 struct View {
     const bsp::MapData& map;
     const Camera& camera;
@@ -887,6 +895,7 @@ struct View {
     MapDepthFrame& depth;
     uint16_t& rejected;
     uint8_t horizon;
+    PortalRun& portalRun;
 };
 struct Portal {
     bsp::SectorId id;
@@ -1001,7 +1010,20 @@ static void drawSector(const View& view, Portal range, unsigned k) {
                     // generated views differ only inside the transparent cut.
                     const int x = camera.x.raw();
                     const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
-                    span.context.vBase = (surface.vistaV << 8) + station * span.context.vLimit;
+                    const int32_t offset = (int(surface.vistaV) << 8) +
+                        station * span.context.vLimit - span.context.vBase;
+                    span.context.vBase += offset;
+                    // A single uninterrupted run can be switched atomically
+                    // to the original transparent material after rasterization.
+                    auto& run = view.portalRun;
+                    if (!run.end) {
+                        run.surface = id;
+                        run.first = row;
+                        run.offset = offset;
+                    } else if (run.end != row || run.surface != id) {
+                        run.surface = bsp::InvalidId;
+                    }
+                    run.end = last + 1;
                 }
                 draw(span, e, winner, row, last, view.rejected);
             }
@@ -1064,7 +1086,7 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
 
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame,
-                       LightingFrame& lighting, MapDepthFrame& depth) {
+                       LightingFrame& lighting, MapDepthFrame& depth, ObjFrame* objects) {
 #ifdef RENDER_BENCHMARK
     beginRasterBenchmark();
 #endif
@@ -1120,9 +1142,15 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
             entered = gate.linedef;
         }
     }
+    PortalRun run;
     const View ctx{map, camera, view, map.sectors[sectorId], frame, lighting, depth,
-                   rejectedHits, horizonRow};
+                   rejectedHits, horizonRow, run};
     drawSector(ctx, {sectorId, entered, 0, 159}, 0);
+    if (objects && !rejectedHits && run.surface != bsp::InvalidId &&
+        appendPortalPlanes(*objects, camera, run.surface)) {
+        for (unsigned row = run.first; row < run.end; ++row)
+            if (frame.flags[row] & 2) frame.affine[row].bg3Y -= run.offset;
+    }
 #ifdef RENDER_BENCHMARK
     endRasterBenchmark();
 #endif

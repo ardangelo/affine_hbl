@@ -50,7 +50,7 @@ IWRAM_CODE void programDisplayedFrame() {
         const auto* source = reinterpret_cast<const uint16_t*>(
             frames::objBuffers[displayIndex].oam);
         volatile uint16_t* destination = GBA::oam();
-        const unsigned count = frames::objBuffers[displayIndex].primitiveCount;
+        const unsigned count = frames::objBuffers[displayIndex].matrixCount;
         // Matrix n lives in entries 4n through 4n+3. Retire stale entries.
         const unsigned halfwords = 4 * (previousCount > 4 * count ? previousCount : 4 * count);
         for (unsigned h = 0; h < halfwords; ++h) destination[h] = source[h];
@@ -197,7 +197,7 @@ IWRAM_CODE void Game::Render() {
     auto& lighting =
         frames::lightingBuffers[buildIndex];
     world.Render(frames::buffers[buildIndex], lighting,
-                 frames::depthBuffers[buildIndex]);
+                 frames::depthBuffers[buildIndex], &frames::objBuffers[buildIndex]);
     finalizeObjPriorities(frames::buffers[buildIndex],
                           frames::depthBuffers[buildIndex],
                           frames::objBuffers[buildIndex]);

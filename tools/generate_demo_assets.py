@@ -9,10 +9,10 @@ from PIL import Image
 
 try:
     from .compile_map import LIGHTING_GROUPS, compile_assets, compile_map
-    from .portal_views import bake_portal_views
+    from .portal_views import bake_portal_views, build_room_planes
 except ImportError:
     from compile_map import LIGHTING_GROUPS, compile_assets, compile_map
-    from portal_views import bake_portal_views
+    from portal_views import bake_portal_views, build_room_planes
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
@@ -301,7 +301,7 @@ def write_header(
     tiles: list[list[int]], tilemap: list[int], colors: list[tuple[int, int, int]],
     group_offsets: list[int], group_counts: list[int],
     materials: list[dict[str, object]], obj_tiles: list[int],
-    obj_palette: list[int],
+    obj_palette: list[int], room_planes,
 ) -> None:
     tile_bytes = [pixel for tile in tiles for pixel in tile]
     gba_colors = [gba_color(rgb) for rgb in colors]
@@ -332,6 +332,19 @@ def write_header(
     lines += emit_array("palette", "uint16_t", palette)
     lines += emit_array("shadePalette", "uint16_t", shade_palette)
     lines += emit_array("residualEffect", "uint8_t", residual)
+    if room_planes:
+        colors, params = room_planes
+        for bank in range(16):
+            for index, rgb in enumerate(colors):
+                obj_palette[16 * bank + 9 + index] = shade_color(
+                    gba_color(rgb), (bank * 31 + 7) // 15)
+    else:
+        params = dict(surface=0xffff, tile=0, light=0, nearTop=0, nearBottom=0,
+                      farTop=0, farBottom=0)
+    lines.append("namespace roomPlanes {")
+    for key, value in params.items():
+        lines.append(f"inline constexpr uint16_t {key} = {value};")
+    lines.append("}")
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     lines += emit_array("objPalette", "uint16_t", obj_palette)
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
@@ -356,8 +369,9 @@ def main() -> None:
     # precomposed distant views, which are also sampled by SDL and Wasm.
     world = compile_map(ROOT / "maps/doorway.json", ASSET_MAP)
     bake_portal_views(world, tiles, remapped_tilemap)
+    planes = build_room_planes(world, tiles, remapped_tilemap, palette, obj_tiles)
     write_header(tiles, remapped_tilemap, palette, offsets, counts, materials,
-                 obj_tiles, obj_palette)
+                 obj_tiles, obj_palette, planes)
 
 
 if __name__ == "__main__":

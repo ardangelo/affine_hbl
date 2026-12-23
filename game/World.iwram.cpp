@@ -187,7 +187,7 @@ void initializeFrameConstants(RenderFrame& frame) {
 }
 
 void World::Render(RenderFrame& frame, LightingFrame& lighting,
-                   MapDepthFrame& depth) {
+                   MapDepthFrame& depth, ObjFrame* objects) {
     initializeFrameConstants(frame);
     const uint16_t transitionCount =
         diagnostics.stackTransitions;
@@ -224,7 +224,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
     }
     const bsp::SectorId renderSector = renderSectorCache_;
     diagnostics.rejectedHits = rasterizeView(
-        generated::doorway::map, camera, renderSector, frame, lighting, depth);
+        generated::doorway::map, camera, renderSector, frame, lighting, depth, objects);
 
     uint16_t primaryHits = 0;
     uint16_t secondaryHits = 0;

@@ -91,3 +91,102 @@ def bake_portal_views(world, tiles, tilemap):
                         indices[tile] = len(tiles)
                         tiles.append(list(tile))
                     tilemap[((base + y) // 8) * 128 + (mat["u0"] + x) // 8] = indices[tile]
+
+
+def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
+    """Append Doorway's rear wall and two slopes in GBA 1D OBJ tile order.
+
+    A four-edge room bounded by two compiled portal views can be drawn with
+    three independently projected patches. Keep the baked view as a fallback.
+    """
+    by_surface = {v["surface"]: v for v in world["portal_views"]}
+    for entrance in world["portal_views"]:
+        room = world["sectors"][entrance["destination"]]
+        if room["polygon_count"] != 4 or room["opening"] == INVALID:
+            continue
+        first = room["polygon_offset"]
+        edges = world["visibility_chains"][first:first + 4]
+        exits = [e for e in edges if e["surface"] in by_surface]
+        if len(exits) != 1:
+            continue
+        exit_view = by_surface[exits[0]["surface"]]
+        break
+    else:
+        return None
+
+    def endpoints(view):
+        line = world["linedefs"][world["sidedefs"][view["surface"]]["linedef"]]
+        return line["v0"], line["v1"]
+
+    nb, nt = endpoints(entrance)
+    fb, ft = endpoints(exit_view)
+    verts = world["vertices"]
+    if not (verts[nb]["y"] < verts[nt]["y"] and verts[fb]["y"] < verts[ft]["y"]
+            and verts[nb]["z"] < verts[fb]["z"]):
+        return None
+
+    def surface(start, end):
+        for edge in edges:
+            line = world["linedefs"][edge["linedef"]]
+            if (line["v0"], line["v1"]) == (start, end) and edge["surface"] != INVALID:
+                return world["render_surfaces"][edge["surface"]]
+        return None
+
+    wall, floor, ceiling = surface(fb, ft), surface(nb, fb), surface(ft, nt)
+    for face in (wall, floor, ceiling):
+        if (not face or face["x_left_q8"] != -8 * Q or face["x_right_q8"] != 8 * Q
+                or face["texels_per_unit_q8"] != 4 * Q or face["texture_v0_q8"]
+                or face["texture_v_delta_q8"] != 64 * Q
+                or face["material_v1"] - face["material_v0"] != 64):
+            return None
+
+    # Share all 16 lighting banks with the existing sprites. Keep three lava
+    # and four brick shades in their unused entries, remapping by RGB distance.
+    if any((word >> shift) & 15 > 8 for word in obj_tiles for shift in (0, 4, 8, 12)):
+        raise ValueError("room planes require sprite palette entries 9 through 15")
+    if len(palette) != 12:
+        raise ValueError("room planes require Doorway's four lava and seven brick shades")
+    colors = [palette[i] for i in (1, 3, 4, 5, 7, 9, 11)]
+
+    def closest(rgb):
+        return 9 + min(range(len(colors)), key=lambda j: sum(
+            (a - b) ** 2 for a, b in zip(rgb, colors[j])))
+
+    remap = [0] + [closest(rgb) for rgb in palette[1:]]
+
+    def sample(u, v):
+        tile = tilemap[v // 8 * 128 + u // 8]
+        return remap[tiles[tile][(v % 8) * 8 + u % 8]]
+
+    def patch(height, pixel):
+        for ty in range(0, height, 8):
+            for tx in range(0, 64, 8):
+                for y in range(ty, ty + 8):
+                    for x in range(tx, tx + 8, 4):
+                        obj_tiles.append(sum(pixel(x + j, y) << (j * 4) for j in range(4)))
+
+    base = len(obj_tiles) // 16
+    for station in range(3):
+        top = exit_view["v"] + 64 * station
+        patch(64, lambda x, y: sample(wall["material_u0"] + x, top + 63 - y))
+
+    # Three far/near width ratios. For each row, invert the projected
+    # trapezoid at pixel centers and resample the original material.
+    for face in (floor, ceiling):
+        for ratio in (4, 5, 6):
+            def plane(x, y):
+                t = 2 * y + 1
+                width = 512 - t * (8 - ratio)
+                u = 32 + (2 * x - 63) * 256 // width
+                if not 0 <= u < 64:
+                    return 0
+                v = t * ratio * 64 // width
+                if face is ceiling:
+                    v = 63 - v
+                return sample(face["material_u0"] + u, face["material_v0"] + v)
+            patch(32, plane)
+
+    if len(obj_tiles) > 16384:
+        raise ValueError("room planes exceed 32 KiB OBJ storage")
+    return colors, dict(surface=entrance["surface"], tile=base, light=room["light_level"],
+                        nearTop=nt, nearBottom=nb, farTop=ft, farBottom=fb)

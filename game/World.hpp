@@ -168,7 +168,7 @@ bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive);
 bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
 uint16_t rasterizeView(const bsp::MapData&, const Camera&, bsp::SectorId,
-                       RenderFrame&, LightingFrame&, MapDepthFrame&);
+                       RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame* = nullptr);
 struct RendererDiagnostics {
     uint16_t frame;
     uint16_t currentSector;
@@ -208,7 +208,7 @@ public:
     enum class CameraStep { Refresh, Tic };
     bool MoveCamera(CameraStep mode);
     void TickObjects();
-    void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth);
+    void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth, ObjFrame* objects = nullptr);
     void BuildSprites(ObjFrame& frame);
 #ifdef RENDER_BENCHMARK
     void SetBenchmarkPose(

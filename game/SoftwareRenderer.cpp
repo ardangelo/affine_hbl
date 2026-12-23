@@ -89,7 +89,7 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
             uint32_t(sourceY >> 3) * uint32_t(sourceWidth >> 3) +
             uint32_t(sourceX >> 3);
         const uint32_t wordIndex = tile * 16u +
-            uint32_t(sourceY & 7) * 4u + uint32_t((sourceX & 7) >> 2);
+            uint32_t(sourceY & 7) * 2u + uint32_t((sourceX & 7) >> 2);
         if (wordIndex >= sizeof(generated::assets::objTiles) / sizeof(uint16_t))
             continue;
         const uint16_t word = generated::assets::objTiles[wordIndex];
