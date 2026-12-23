@@ -9,7 +9,7 @@ Each refresh, `Game::Simulate()` processes input, moves the camera, runs any pen
 ## Compiled portal spans
 
 - The compiler resolves each primary edge's sidedef, neighbor, direction and farthest Z. The current camera's pitch and FOV keep all rays moving toward increasing Z. Descending far Z lets the runtime stop at the first edge behind the camera. It still compares overlapping depth ranges at runtime. Changing the allowed camera range requires revisiting this condition.
-- The renderer projects candidate edges, finds runs with a common nearest hit and emits BG2 with its X window. It queues only the row intervals of portals with nonempty windows. BG3 draws the corresponding neighbor, clipped to the parent's window. Children reuse the root's scratch storage. There is no per-layer BSP.
+- The renderer projects candidate edges, finds runs with a common nearest hit and emits BG2 with its X window. It retains the parent bounds for clipping BG3. A compile-time scan of each doorway material finds the first and last transparent texture rows. The renderer uses the actual sampled BG2 V coordinates to skip opaque rows at either end of a portal before drawing the neighbor. Children reuse the root's projected edge storage. There is no per-layer BSP.
 - Anchor pairs share a normalized reciprocal. The compiler also detects a common texture scale and whether all texture V deltas fit unsigned 16 bits. The emitter keeps the general arithmetic for maps that fail these checks.
 - The compiler recognizes a rectangular opening made from the demo tileset's blank GID 1 in a unique far wall. It preserves the full aperture for sidewall coverage. Only the test for skipping an entire room in its last convex section uses a half-unit inset for sampling error. If the whole viewport fits, it advances the render root once, skips the entry face and spends both backgrounds in the next rooms. Gameplay sector membership stays unchanged.
 
@@ -57,7 +57,7 @@ The asset generator finds a four-edge room bounded by two compatible views. It u
 
 The live path is tuned for Doorway's first room with |X| ≤ 6, |Y| ≤ 5, Z between 0 and 16, and vertical FOV of at least 60°. It retains the bake outside this region, for oversized or degenerate projections and under sprite pressure. On the centered 60° approach, every 1/8-unit step from spawn up to Z = 12 uses the planes. At Z = 12 the normal two-background handoff takes over. The fixed taper is approximate away from its reference pose. Switching to full affine sampling can still change individual texels. Pitch and the taper approximation can produce differences at the side edges. Room D remains static from this viewpoint. Changes to the room shape, layers or camera range require a new clipping sweep.
 
-In 100,000 randomized host poses in A, the renderer admitted live planes 7,819 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
+In 100,000 randomized host poses in A, the renderer admitted live planes 9,941 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
 
 ### Interactive mGBA timing
 
@@ -111,13 +111,38 @@ With a raised eye looking down at −18.5°, the widest part of the A doorway an
 
 The startup material expansion drops the two grain bits in stages when the sample spacing along either material axis reaches 12/64 and 16/64 of a world unit. Mortar and course shades remain. Over 32 forward steps from Z = 16 at X = Y = 0 and 90° FOV, mean absolute red-channel change fell from 4.80 to 1.19 in the visible left sidewall sample (columns 0..29, rows 36..123, outside BG2 in both frames). The same sample starting at Z = 4 was unchanged. This measures temporal variation, including normal movement of the joints.
 
+### Lower approach and rendering budget
+
+At X = 0, vertical FOV 60° and pitch −2821 BAM, the camera moves from (Y, Z) = (−884, 3151) to (−947, 3368) in Q8 over seven refreshes. C's ceiling is above the screen. Its wall needs a 128-row affine OBJ centered around row 16. The old rejection at center Y < 32 was overly conservative. A top coordinate of −96 still wraps to row 160, outside the visible display. The renderer now skips fully offscreen surfaces before allocating their scanline cost and accepts a wall centered as high as −32. In mGBA the floor edge at X = 116 moved from row 34 to 41 in one refresh before this fix. Its largest step through the handoff is now one pixel.
+
+Each background writes its own window scratch array directly. Lighting output groups consecutive changed rows with the same key, loads the eleven colors once, and stops at the first unchanged row. The window containment check remains enabled. In 2,400 randomized software views, the composed frames matched the projection fix alone pixel for pixel. The mGBA golden capture now draws 56 secondary rows instead of 136 with an identical screenshot hash.
+
 | Production mGBA replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| General | 69,912 | 158,402 | 209,866 | 247,391 | 33,505 | 0 |
-| Lateral | 89,472 | 177,906 | 218,796 | 258,724 | 22,172 | 0 |
-| Mixed | 55,206 | 177,906 | 224,662 | 274,109 | 6,787 | 0 |
+| General | 69,912 | 145,578 | 195,007 | 238,762 | 42,134 | 0 |
+| Lateral | 89,472 | 160,498 | 204,186 | 238,578 | 42,318 | 0 |
+| Mixed | 55,206 | 162,275 | 208,293 | 254,301 | 26,595 | 0 |
 
-The run excludes the first 16 refreshes per sequence. The image is 64,992 bytes with 130,204 bytes of EWRAM free. Hardware timing remains unverified.
+The run excludes the first 16 refreshes per sequence. Compared with c4f1c53, the mixed peak fell by 19,808 cycles. At 60° FOV the highest sampled cost was 213,696 cycles. The image is 65,472 bytes with 129,732 bytes of EWRAM free. The production and benchmark builds use 28,496 and 28,652 bytes of the 28,672-byte IWRAM allowance. Hardware timing remains unverified.
+
+### What replacing the distant views requires
+
+Removing the BG3 composite alone on c4f1c53 left 6,418 and 1,346 uncovered pixels at the two lower approach poses with the billboard advanced 1,800 ticks. Peak mixed cost fell only from 274,109 to 274,058 cycles. A failed projection usually costs time before selecting the bake. The composite itself is just a texture base and lighting group.
+
+A separate host sweep used 30,000 poses in A and B with |X| ≤ 6, |Y| ≤ 5 and the two initial actors. It counted visible apertures through both background masks before actor occlusion. Rows are grouped by the room behind BG3, even when the render root moved ahead of the camera. A live view of C still embeds a static D in C's wall.
+
+| Destination | Vertical FOV | Visible apertures | Baked in current build | Baked with soft limits removed | Largest current baked pixel count |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C | 30° | 3,315 | 3,315 | 3,315 | 30,543 |
+| C | 60° | 4,547 | 2,042 | 1,825 | 9,884 |
+| C | 90° | 4,717 | 4,442 | 1,474 | 4,813 |
+| D | 30° | 3,843 | 3,843 | 3,843 | 21,477 |
+| D | 60° | 4,593 | 4,593 | 4,593 | 6,085 |
+| D | 90° | 4,729 | 4,729 | 4,729 | 2,746 |
+
+Removing the four-strip and wide-view upload and slot cutoffs retained the hardware checks. The same 214,590-refresh replay had zero repeats, but 13 mixed frames exceeded 260,000 cycles and the peak rose to 265,346. The working build retains the cutoffs.
+
+The next experiment should replace D first. At 60° its aperture fit a 64×64 rectangle in 3,991 of 4,593 views and a 128×128 rectangle in all of them. Those bounds describe coverage only. Project D's wall and visible slopes separately behind a transparent C door, and reserve sidewall strips only over the exposed rows. Then test both B→C→D and A→B→C→D. Replacing C's three wall stations with one transparent wall would free 128 OBJ tiles. At 30° the C opening can span 240 pixels, so the renderer also needs to reuse backgrounds on rows where the foreground is clear or split the projection across multiple objects. Check actual per-row OBJ costs against the 1,210-cycle limit before removing either fallback.
 
 ### Doorway checks (3a1021b)
 

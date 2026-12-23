@@ -544,6 +544,10 @@ Section projectSection(const Camera& camera, const bsp::Vertex& v) {
 // Map the center line with shear, and let prewarped texels give the slope
 // its taper. Both sloped patches have the near edge at texture V = 0.
 bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall, int& cost) {
+    // Test the projected surface before rounding up to the hardware
+    // bounding box. A fully hidden slope needs no scanline reservation.
+    if ((a.y < -256 && b.y < -256) || (a.y > 161 * 256 && b.y > 161 * 256))
+        return true;
     int delta = b.y - a.y;
     int height = delta < 0 ? -delta : delta;
     int width = wall ? a.half + b.half : a.half * 2;
@@ -564,7 +568,9 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
     int halfH = twice ? bound : bound / 2;
     if (y + halfH <= 0 || y - halfH >= 160)
         return true;
-    if (halfH == 64 && (y < 32 || y > 192))
+    // A 128-row OBJ starting above the screen wraps safely as long
+    // as its encoded top is in [160,255]. Below -96 it appears twice.
+    if (halfH == 64 && (y < -32 || y > 192))
         return false;
     cost += 10 + 4 * halfW;
     if (cost > ObjScanlineCycles)

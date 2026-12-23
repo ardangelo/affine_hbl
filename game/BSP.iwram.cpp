@@ -3,6 +3,7 @@
 #include "World.hpp"
 #include "Benchmark.hpp"
 #include "generated/doorway_map.gen.hpp"
+#include "generated/demo_assets.gen.hpp"
 
 #include <climits>
 #include <array>
@@ -566,8 +567,9 @@ struct Windows {
 #ifdef SYS_GBA
 __attribute__((section(".iwram")))
 #endif
-Windows clips,
-    bounds;
+// Each level retains its own bounds. The outer window is already the
+// exact clipping interval needed by the deferred children.
+Windows windows[2];
 
 __attribute__((noinline)) GBA_OPTIMIZE("no-tree-loop-distribute-patterns")
 void projectBound(uint8_t* out, unsigned n, int64_t first,
@@ -611,7 +613,7 @@ struct ProjectedWindowContext {
     bool symmetricEdges;
     bool negativeLambda;
 };
-__attribute__((noinline)) int32_t compareWindowScaled(
+GBA_COLD_CODE int32_t compareWindowScaled(
         int64_t value, int32_t factor, uint64_t divisor) {
     constexpr uint64_t FastDivisorLimit =
         uint64_t(INT64_MAX) / 121u;
@@ -671,7 +673,7 @@ bool projectedWindowInterval(const ProjectedEdge& segment,
         segment.lambdaNumerator < 0
     };
     const bool intersects = projectedWindowIntersects(
-        context, denominator, k ? clips.left[row] : 0, k ? clips.right[row] : 240);
+        context, denominator, k ? windows[0].left[row] : 0, k ? windows[0].right[row] : 240);
     int64_t probeDenominator = denominator;
     if (intersects) {
         if (row < intervalLast) {
@@ -680,16 +682,16 @@ bool projectedWindowInterval(const ProjectedEdge& segment,
                 segment.denominatorStep *
                     uint16_t(intervalLast - row);
             if (projectedWindowIntersects(context, lastDenominator,
-                                          k ? clips.left[intervalLast] : 0,
-                                          k ? clips.right[intervalLast] : 240))
+                                          k ? windows[0].left[intervalLast] : 0,
+                                          k ? windows[0].right[intervalLast] : 240))
                 return true;
         }
         while (row < intervalLast) {
             ++row;
             probeDenominator +=
                 segment.denominatorStep;
-            if (!projectedWindowIntersects(context, probeDenominator, k ? clips.left[row] : 0,
-                                           k ? clips.right[row] : 240)) {
+            if (!projectedWindowIntersects(context, probeDenominator, k ? windows[0].left[row] : 0,
+                                           k ? windows[0].right[row] : 240)) {
                 intervalLast =
                     uint16_t(row - 1);
                 break;
@@ -701,8 +703,8 @@ bool projectedWindowInterval(const ProjectedEdge& segment,
         ++row;
         probeDenominator +=
             segment.denominatorStep;
-        if (projectedWindowIntersects(context, probeDenominator, k ? clips.left[row] : 0,
-                                      k ? clips.right[row] : 240)) {
+        if (projectedWindowIntersects(context, probeDenominator, k ? windows[0].left[row] : 0,
+                                      k ? windows[0].right[row] : 240)) {
             intervalLast = uint16_t(row - 1);
             break;
         }
@@ -733,6 +735,7 @@ template <unsigned k>
 __attribute__((noinline)) GBA_OPTIMIZE("Os") unsigned
 repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStepper mu) {
     const auto& ctx = span.context;
+    const auto& bounds = windows[k];
     const int l = bounds.left[row], r = bounds.right[row];
     if (l >= r)
         return 0;
@@ -785,7 +788,7 @@ constexpr bool compactSurfaceMapping() {
 template <unsigned k>
 __attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-im", "no-ivopts") unsigned
 emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, ParameterStepper mu) {
-    const auto ctx = span.context;
+    const auto& ctx = span.context;
     const auto& surf = *span.surface;
     unsigned rejected = 0;
 
@@ -793,6 +796,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     auto& frame = *span.frame;
     auto& depth = *span.depth;
     auto& lighting = *span.lighting;
+    const auto& bounds = windows[k];
     for (; row < end; ++row, lambda.advance(), mu.advance()) {
         int l = bounds.left[row], r = bounds.right[row];
         if (l >= r) continue;
@@ -843,6 +847,7 @@ __attribute__((noinline)) GBA_OPTIMIZE("O2") void draw(const Span& span, const P
     unsigned anchor = edge.firstRow + ((row - edge.firstRow) & ~15u);
     int32_t startL, startT;
     geometryRatiosAt(edge, anchor, startL, startT);
+    const auto& bounds = windows[span.layer];
     const bool flat = generated::doorway::uniformScaleQ8 == 1024 && !edge.denominatorStep &&
                       span.group != unsigned(bsp::LightingGroup::Horizontal) &&
                       span.surface->textureVDeltaQ8 == 16384 && !span.surface->textureV0Q8 &&
@@ -896,7 +901,35 @@ __attribute__((noinline)) bool fillsScreen(const bsp::Opening& gate, const Camer
     return true;
 }
 
-// Walk each sector only where the previous pass actually opened a portal.
+// Trim the child to rows where BG2 can actually be transparent. Compile
+// the interval in texture coordinates, so clipping agrees with the sampled
+// V even when perspective interpolation rounds a lintel by a pixel.
+struct DoorRows {
+    struct Interval { int first = 0, end = 0; };
+    Interval rows[std::size(generated::doorway::linedefs)]{};
+
+    constexpr DoorRows() {
+        using namespace generated;
+        for (const auto& gate : doorway::openings) {
+            const auto& line = doorway::linedefs[gate.linedef];
+            const auto& side = doorway::sidedefs[line.sidedefOffset];
+            const auto& material = doorway::materials[side.material];
+            auto& interval = rows[gate.linedef];
+            for (int v = material.v0; v < material.v1; ++v) {
+                for (int u = material.u0; u < material.u1; ++u) {
+                    const auto tile = assets::tilemap[(v >> 3) * 128 + (u >> 3)];
+                    if (assets::tiles[tile * 64 + (v & 7) * 8 + (u & 7)] == 0) {
+                        if (!interval.end) interval.first = v * 256;
+                        interval.end = (v + 1) * 256;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+};
+constexpr DoorRows doorRows;
+
 struct PortalRun {
     bsp::SidedefId surface = bsp::InvalidId;
     uint16_t first = 0, end = 0;
@@ -985,21 +1018,24 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         const uint64_t divisor = magnitude(e.lambdaNumerator) * 262144;
         int64_t d = e.lambdaNumerator > 0 ? bestD : -bestD;
         int64_t step = e.lambdaNumerator > 0 ? e.denominatorStep : -e.denominatorStep;
+        auto& bounds = windows[k];
         projectBound(bounds.left + row, last - row + 1, leftDelta * d, leftDelta * step,
                      divisor);
         projectBound(bounds.right + row, last - row + 1, rightDelta * d, rightDelta * step,
                      divisor);
         if (k) {
             for (unsigned j = row; j <= last; j++) {
-                if (bounds.left[j] < clips.left[j]) bounds.left[j] = clips.left[j];
-                if (bounds.right[j] > clips.right[j]) bounds.right[j] = clips.right[j];
+                if (bounds.left[j] < windows[0].left[j]) bounds.left[j] = windows[0].left[j];
+                if (bounds.right[j] > windows[0].right[j]) bounds.right[j] = windows[0].right[j];
             }
+        } else if (portal && inside) {
+            // With the eye inside the layer, the projected interval
+            // contains the center pixel throughout the run.
+            children[n++] = {destination, e.linedef, uint8_t(row), uint8_t(last)};
         } else if (portal) {
             bool open = false;
             for (unsigned j = row; j <= last; ++j) {
-                clips.left[j] = bounds.left[j];
-                clips.right[j] = bounds.right[j];
-                if (clips.left[j] >= clips.right[j]) {
+                if (windows[0].left[j] >= windows[0].right[j]) {
                     open = false;
                     continue;
                 }
@@ -1041,7 +1077,23 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         }
         row = last + 1;
     }
-    for (unsigned j = 0; j < n; ++j) drawSector(view, children[j], 1);
+    for (unsigned j = 0; j < n; ++j) {
+        auto child = children[j];
+        const auto span = doorRows.rows[child.line];
+        if (span.end && !view.rejected) {
+            unsigned first = child.first, end = child.last + 1;
+            const auto solid = [&](unsigned r) {
+                const auto v = view.frame.affine[r].bg2Y;
+                return unsigned(v - span.first) >= unsigned(span.end - span.first);
+            };
+            while (first < end && solid(first)) ++first;
+            while (first < end && solid(end - 1)) --end;
+            if (first == end) continue;
+            child.first = uint8_t(first);
+            child.last = uint8_t(end - 1);
+        }
+        drawSector(view, child, 1);
+    }
 }
 }
 bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
@@ -1129,7 +1181,8 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         clearOutput();
         return rejectedHits;
     }
-    clearOutput();
+    // World::Render clears inactive depth slots when finalizing windows.
+    for (unsigned row = 0; row < 160; ++row) frame.flags[row] = 0;
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardY) * dQ8, 8));

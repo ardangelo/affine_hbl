@@ -288,6 +288,20 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             }
             if (destination != bsp::InvalidId && destination != active &&
                 depth == 0 && sector.stackCount > 1) {
+                // Check the artwork independently of the runtime's
+                // precomputed aperture. Opaque rows terminate the ray.
+                const auto& front = rows[row][0];
+                if (front.valid && sector.opening != bsp::InvalidId &&
+                    map.openings[sector.opening].linedef == front.linedef) {
+                    const auto& material = map.materials[map.sidedefs[front.sidedef].material];
+                    const int v = material.v0 + (front.localV >> 8);
+                    bool open = false;
+                    for (int u = material.u0; u < material.u1; ++u) {
+                        const auto tile = generated::assets::tilemap[(v >> 3) * 128 + (u >> 3)];
+                        open |= generated::assets::tiles[tile * 64 + (v & 7) * 8 + (u & 7)] == 0;
+                    }
+                    if (!open) break;
+                }
                 active = destination;
                 clipLeft = uint8_t(left);
                 clipRight = uint8_t(right);
@@ -1311,6 +1325,29 @@ void assertPitchedFloorContinuity() {
             if ((pixel & 255) > ((pixel >> 8) & 255) + 60) break;
         }
         assert(edge < 90);
+        if (lastEdge >= 0) assert(edge >= lastEdge - 2 && edge <= lastEdge + 2);
+        lastEdge = edge;
+    }
+    // A lower approach. C's wall crosses the top of the display and
+    // its ceiling is offscreen before the BG handoff. The wall/floor
+    // boundary must stay continuous even when it changes hardware layer.
+    world.camera.projection.setPitch(SignedAngle{-2821});
+    lastEdge = -1;
+    for (int step = -6; step <= 7; ++step) {
+        world.camera.y = MapCoord::fromRaw(-884 - 9 * step);
+        world.camera.z = MapCoord::fromRaw(3151 + 31 * step);
+        world.BuildSprites(objects);
+        world.Render(frame, lights, depth, &objects);
+        checkObjBudget(objects);
+        finalizeObjPriorities(frame, depth, objects);
+        buildLightingOutput(lights, palette, effects);
+        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        int edge = 24;
+        for (; edge < 60; ++edge) {
+            const auto pixel = pixels[240 * edge + 116];
+            if ((pixel & 255) > ((pixel >> 8) & 255) + 60) break;
+        }
+        assert(edge < 60);
         if (lastEdge >= 0) assert(edge >= lastEdge - 2 && edge <= lastEdge + 2);
         lastEdge = edge;
     }

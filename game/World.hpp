@@ -31,7 +31,7 @@ struct RenderFrame {
 inline constexpr uint8_t LightingLevelCount = 32;
 inline constexpr uint8_t LightingPaletteColors = 11;
 inline constexpr uint8_t InvalidLightingGroup = 0xff;
-struct LayerLighting {
+struct alignas(2) LayerLighting {
     uint8_t group;
     uint8_t lightLevel;
 };

@@ -13,30 +13,7 @@ inline uint32_t lightKey(const LightingLine& line) {
     // LightingLine is exactly one aligned word with no padding.
     return __builtin_bit_cast(uint32_t, line);
 }
-__attribute__((always_inline)) inline void copyPaletteLine(
-        PaletteLine& destination,
-        const uint16_t* source) {
-    destination.colors[0] = source[0];
-    destination.colors[1] = source[1];
-    destination.colors[2] = source[2];
-    destination.colors[3] = source[3];
-    destination.colors[4] = source[4];
-    destination.colors[5] = source[5];
-    destination.colors[6] = source[6];
-    destination.colors[7] = source[7];
-    destination.colors[8] = source[8];
-    destination.colors[9] = source[9];
-    destination.colors[10] = source[10];
-}
-__attribute__((always_inline)) inline void copyEffectLine(
-        EffectLine& destination,
-        const EffectLine& source) {
-    destination.blendControl =
-        source.blendControl;
-    destination.blendAlpha =
-        source.blendAlpha;
-    destination.blendY = source.blendY;
-}
+
 }
 __attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
 void buildLightingOutputImpl(
@@ -47,18 +24,18 @@ void buildLightingOutputImpl(
     static_assert(
         generated::assets::paletteColorCount ==
         LightingPaletteColors);
-    for (uint16_t row = 0; row < 161; ++row) {
-        auto& paletteLine = palette.rows[row];
-        auto& effect = effects.rows[row];
+    for (unsigned row = 0; row < 161; ++row) {
         const auto& line = lighting.rows[row];
         const uint32_t key = lightKey(line);
         if (previousLighting && key == lightKey(previousLighting->rows[row]))
             continue;
-        if (row && key == lightKey(lighting.rows[row - 1])) {
-            copyPaletteLine(paletteLine, palette.rows[row - 1].colors);
-            copyEffectLine(effect, effects.rows[row - 1]);
-            continue;
-        }
+        // Resolve a run of identical dirty rows once. Stop at clean
+        // rows so a moving boundary never rewrites an entire flat wall.
+        const unsigned start = row;
+        while (row < 160 && key == lightKey(lighting.rows[row + 1]) &&
+               (!previousLighting || key != lightKey(previousLighting->rows[row + 1])))
+            ++row;
+        EffectLine effect{};
         using namespace generated::assets;
         constexpr unsigned split = lightingGroupCounts[0];
         static_assert(lightingGroupCount == 2 && lightingGroupOffsets[0] == 1 &&
@@ -68,7 +45,6 @@ void buildLightingOutputImpl(
         // color is written once, even when both layers use the same group.
         constexpr unsigned full = LightingLevelCount - 1;
         unsigned levels[lightingGroupCount] = {full, full};
-        effect = {};
         const auto a = line.front, b = line.back;
         if (a.group == b.group && a.group < lightingGroupCount) {
             const bool frontDarker = a.lightLevel < b.lightLevel;
@@ -88,12 +64,14 @@ void buildLightingOutputImpl(
         }
         const auto* floor = shadePalette + levels[0] * LightingPaletteColors;
         const auto* wall = shadePalette + levels[1] * LightingPaletteColors;
-#pragma GCC unroll 11
-        for (unsigned i = 0; i < split; ++i)
-            paletteLine.colors[i] = floor[i];
-#pragma GCC unroll 11
-        for (unsigned i = split; i < LightingPaletteColors; ++i)
-            paletteLine.colors[i] = wall[i];
+        // Load the two palette ranges before writing any of the rows.
+        static_assert(split == 4 && LightingPaletteColors == 11);
+        const PaletteLine colors{{floor[0], floor[1], floor[2], floor[3],
+                                  wall[4], wall[5], wall[6], wall[7], wall[8], wall[9], wall[10]}};
+        for (unsigned i = start; i <= row; ++i) {
+            palette.rows[i] = colors;
+            effects.rows[i] = effect;
+        }
     }
 }
 
