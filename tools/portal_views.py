@@ -115,10 +115,10 @@ def bake_portal_views(world, tiles, tilemap):
 
 
 def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
-    """Append Doorway's rear wall and two slopes in GBA 1D OBJ tile order.
+    """Append two adjoining rooms in GBA 1D OBJ tile order.
 
     A four-edge room bounded by two compiled portal views can be drawn with
-    three independently projected patches. Keep the baked view as a fallback.
+    three independently projected patches. The last room shares one transform.
     """
     by_surface = {v["surface"]: v for v in world["portal_views"]}
     for entrance in world["portal_views"]:
@@ -146,22 +146,38 @@ def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
             and verts[nb]["z"] < verts[fb]["z"]):
         return None
 
-    def surface(start, end):
+    def surface(edges, start, end):
         for edge in edges:
             line = world["linedefs"][edge["linedef"]]
             if (line["v0"], line["v1"]) == (start, end) and edge["surface"] != INVALID:
                 return world["render_surfaces"][edge["surface"]]
         return None
 
-    wall, floor, ceiling = surface(fb, ft), surface(nb, fb), surface(ft, nt)
-    for face in (wall, floor, ceiling):
-        if (not face or face["x_left_q8"] != -8 * Q or face["x_right_q8"] != 8 * Q
+    wall, floor, ceiling = surface(edges, fb, ft), surface(edges, nb, fb), surface(edges, ft, nt)
+    last = world["sectors"][exit_view["destination"]]
+    gate = world["openings"][room["opening"]]
+    if (last["polygon_count"] != 4 or last["opening"] != INVALID
+            or gate["left"] != -4 * Q or gate["right"] != 4 * Q):
+        return None
+    first = last["polygon_offset"]
+    edges = world["visibility_chains"][first:first + 4]
+    end = max(edges, key=lambda e: (e["far_z"], abs(e["dy"])))
+    line = world["linedefs"][end["linedef"]]
+    bottom, top = line["v0"], line["v1"]
+    if (verts[bottom]["z"] != verts[top]["z"] or verts[top]["z"] <= verts[ft]["z"]
+            or verts[bottom]["y"] >= verts[top]["y"]):
+        return None
+    rear = surface(edges, bottom, top)
+    low, high = surface(edges, fb, bottom), surface(edges, top, ft)
+    for face, half in ((wall, 8), (floor, 8), (ceiling, 8),
+                       (rear, 16), (low, 16), (high, 16)):
+        if (not face or face["x_left_q8"] != -half * Q or face["x_right_q8"] != half * Q
                 or face["texels_per_unit_q8"] != 4 * Q or face["texture_v0_q8"]
                 or face["texture_v_delta_q8"] != 64 * Q
                 or face["material_v1"] - face["material_v0"] != 64):
             return None
 
-    # The back wall shows two rooms at once. Preserve all seven local
+    # Both walls share one bank. Preserve all seven local
     # brick tones, four distant brick tones and four distant lava tones.
     # Each value addresses the same prelit BG color as the full view.
     if any((word >> shift) & 15 > 8 for word in obj_tiles for shift in (0, 4, 8, 12)):
@@ -174,28 +190,20 @@ def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
               [distant + i for i in (5, 7, 9, 11, 1, 2, 3, 4)] +
               [local + i for i in range(1, 5)])
 
-    def sample(u, v):
-        tile = tilemap[v // 8 * 128 + u // 8]
-        pixel = tiles[tile][(v % 8) * 8 + u % 8]
-        if not pixel:
-            return 0
-        if pixel <= 4:  # Unbaked slopes use free colors in an actor bank.
-            return 8 + pixel
-        if distant + 5 <= pixel <= distant + 11:
-            return 8 + (pixel - distant - 5) // 2
-        return colors.index(pixel, 0, 15) + 1
-
-    def patch(height, pixel):
+    def patch(height, pixel, width=64):
         for ty in range(0, height, 8):
-            for tx in range(0, 64, 8):
+            for tx in range(0, width, 8):
                 for y in range(ty, ty + 8):
                     for x in range(tx, tx + 8, 4):
                         obj_tiles.append(sum(pixel(x + j, y) << (j * 4) for j in range(4)))
 
+    def raw(face, x, y):
+        u, v = face["material_u0"] + x, face["material_v0"] + y
+        return tiles[tilemap[v // 8 * 128 + u // 8]][(v % 8) * 8 + u % 8]
+
     base = len(obj_tiles) // 16
-    for station in range(3):
-        top = exit_view["v"] + 64 * station
-        patch(64, lambda x, y: sample(wall["material_u0"] + x, top + 63 - y))
+    # Keep the unfilled opening. Its transparent texels reveal D.
+    patch(64, lambda x, y: max(0, raw(wall, x, 63 - y) - 4))
 
     # Project a continuous trapezoid at the handoff to BG3. The same
     # texture remains attached to the slope at all camera positions.
@@ -215,10 +223,48 @@ def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
             v = t * near * 64 // width
             if face is ceiling:
                 v = 63 - v
-            return sample(face["material_u0"] + u, face["material_v0"] + v)
+            return 8 + raw(face, u, v)
         patch(32, plane)
 
+    # Center the rear wall on the OBJ origin. Pad both ends with slope
+    # material so a single transform can fill the view through the jambs.
+    rows = 24
+    margin = (64 - rows) // 2
+
+    def terminal(x, y):
+        if y < margin:
+            return 11 + raw(high, 2 * x, (margin - 1 - y) * 3)
+        if y >= margin + rows:
+            return 11 + raw(low, 2 * x, 63 - (y - margin - rows) * 3)
+        # Resolve each eight-row course into three rows. Retain the
+        # light and dark mortar edges and average pairs horizontally
+        # before quantizing the seven gray levels to four.
+        v = 63 - (y - margin) // 3 * 8
+        samples = ((0, 0, 1), (2, 3, 4, 5), (6, 7, 7))[(y - margin) % 3]
+        total = sum(raw(rear, 2 * x + u, v - t) - 5 for t in samples for u in range(2))
+        return 8 + (total + 2 * len(samples)) // (4 * len(samples))
+
+    patch(64, terminal)
+    # A 32-wide OBJ has a different 1D tile stride. Repack the very
+    # same texels so changing size never changes their screen phase.
+    patch(64, lambda x, y: terminal(x + 16, y), 32)
+    # The two B jambs share one mirrored patch. Keep the opaque edge
+    # one texel past column 22 to cover independent BG/OBJ rounding.
+    jamb_tile = len(obj_tiles) // 16
+    entrance_wall = world["render_surfaces"][entrance["surface"]]
+    line = world["sidedefs"][entrance["surface"]]["linedef"]
+    parent = world["linedefs"][line]["front_sector"]
+
+    def jamb(x, y):
+        if x >= 23:
+            return 0
+        return 4 + raw(entrance_wall, (x + 10) % 16, (55 - y) % 64)
+
+    patch(64, jamb, 32)
     if len(obj_tiles) > 16384:
         raise ValueError("room planes exceed 32 KiB OBJ storage")
     return colors, dict(surface=entrance["surface"], tile=base, light=room["light_level"],
-                        nearTop=nt, nearBottom=nb, farTop=ft, farBottom=fb)
+                        nearTop=nt, nearBottom=nb, farTop=ft, farBottom=fb,
+                        exitSurface=exit_view["surface"], exitOpening=room["opening"],
+                        terminalTop=top, terminalBottom=bottom, terminalRows=rows,
+                        jambTile=jamb_tile, jambPalette=(parent + 1) << 4)

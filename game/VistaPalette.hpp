@@ -26,5 +26,7 @@ constexpr uint16_t objectColor(unsigned index) {
         return backgroundColor(roomPlanes::paletteSources[entry - 1]);
     if (bank == lighting::slopeBank && entry >= 9 && entry <= 12)
         return backgroundColor(roomPlanes::paletteSources[15 + entry - 9]);
+    if (bank == lighting::jambBank && entry >= 9)
+        return backgroundColor(roomPlanes::jambPalette + entry - 4);
     return objPalette[index];
 }

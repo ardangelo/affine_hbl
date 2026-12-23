@@ -221,14 +221,23 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(original, words[:len(original)])
         self.assertEqual(params["tile"] * 16, len(original))
         self.assertEqual(params["surface"], world["portal_views"][0]["surface"])
-        self.assertEqual(len(words) - len(original), (3 * 64 + 2 * 32) * 16)
+        self.assertEqual(params["exitSurface"], world["portal_views"][1]["surface"])
+        self.assertEqual(len(words) - len(original), (64 + 2 * 32 + 64 + 32 + 32) * 16)
         self.assertLessEqual(len(words), 16384)
         def indices(data):
             return {(word >> shift) & 15 for word in data for shift in (0, 4, 8, 12)}
-        slope = len(original) + 3 * 64 * 16
-        wall = indices(words[len(original):slope])
-        self.assertTrue({8, 9, 10, 11}.issubset(wall))
-        self.assertEqual(indices(words[slope:]), {0, 9, 10, 11, 12})
+        slope = len(original) + 64 * 16
+        terminal = slope + 2 * 32 * 16
+        crop = terminal + 64 * 16
+        self.assertEqual(indices(words[len(original):slope]), set(range(8)))
+        self.assertEqual(indices(words[slope:terminal]), {0, 9, 10, 11, 12})
+        self.assertTrue(set(range(8, 12)) <= indices(words[terminal:crop]) <= set(range(8, 16)))
+        for row in range(8):
+            src = terminal + (8 * row + 2) * 16
+            dst = crop + 4 * row * 16
+            self.assertEqual(words[src:src + 64], words[dst:dst + 64])
+        self.assertEqual(params["jambTile"] * 16, crop + 32 * 16)
+        self.assertEqual(indices(words[crop + 32 * 16:]), {0, *range(9, 16)})
         original[0] = 0x9000
         with self.assertRaisesRegex(ValueError, "palette entries"):
             build_room_planes(world, tiles, table, palette, original)

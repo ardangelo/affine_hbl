@@ -392,7 +392,9 @@ def write_header(
     else:
         colors = [0] * 19
         params = dict(surface=0xffff, tile=0, light=0, nearTop=0, nearBottom=0,
-                      farTop=0, farBottom=0)
+                      farTop=0, farBottom=0, exitSurface=0xffff, exitOpening=0,
+                      terminalTop=0, terminalBottom=0, terminalRows=0,
+                      jambTile=0, jambPalette=0)
     lines.append("namespace roomPlanes {")
     lines += emit_array("paletteSources", "uint8_t", colors)
     for key, value in params.items():

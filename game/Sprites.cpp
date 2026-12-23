@@ -556,12 +556,14 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
         return false;
     int x = (a.x + b.x + 256) >> 9;
     int y = (a.y + b.y + 256) >> 9;
-    // Cover independent center rounding without stretching the floor by
-    // two pixels just before it switches to the affine background.
-    height += wall ? 128 : 160;
+    // Overlap the independently rounded wall and slope edges.
+    height += wall ? 256 : 512;
     int bound = wall ? 64 : 32;
     int extent = width + (dx < 0 ? -dx : dx) + 512;
-    bool twice = extent > (64 << 8) || height > (bound << 8);
+    // The strips overlap the rear wall on each side. Allow one pixel
+    // of clipping there instead of doubling a nearly 64-pixel OBJ.
+    const int limit = wall ? (65 << 8) + 512 : 64 << 8;
+    bool twice = extent > limit || height > (bound << 8);
     if (extent > (128 << 8) || height > (bound << 9))
         return false;
     int halfW = twice ? 64 : 32;
@@ -573,7 +575,7 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
     if (halfH == 64 && (y < -32 || y > 192))
         return false;
     cost += 10 + 4 * halfW;
-    if (cost > ObjScanlineCycles)
+    if (cost > ObjScanlineCycles + int(WallCycles))
         return false;
     int pa = fixedRatioQ16(64, width);
     int pd = fixedRatioQ16(bound, height);
@@ -592,47 +594,193 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
     frame.oam[4 * index + 3].affine = int16_t(delta < 0 ? -pd : pd);
     return true;
 }
+
+// D's 32-unit wall uses the same screen origin for both texture widths.
+// Through C's 8-unit opening, even the outermost ray reaches the end
+// wall at |X| <= 4 + (4 + 6) * 18 / 16. D needs no side strips here.
+bool projectBackdrop(const Camera& camera, bool chain, const PortalSpan& span,
+                     PortalBackdrop& back, int& cost) {
+    using generated::doorway::vertices;
+    const auto& gate = generated::doorway::openings[planes::exitOpening];
+    const auto a = projectSection(camera, vertices[planes::terminalTop]);
+    const auto b = projectSection(camera, vertices[planes::terminalBottom]);
+    if (!a.half || !b.half || b.y <= a.y)
+        return false;
+    const int cx = (a.x + b.x + 256) >> 9, cy = (a.y + b.y + 256) >> 9;
+    const int pa = fixedRatioQ16(64, 2 * (a.half + b.half));
+    const int pd = fixedRatioQ16(planes::terminalRows, b.y - a.y);
+
+    // Check both hardware bounds and the source footprint at the four
+    // jamb corners. Allow for window rounding or shear at C's aperture.
+    const bool levelWall = chain && !camera.projection.forwardY;
+    // Allow a quarter pixel for the rounded 8.8 scale at level pitch.
+    // A sheared aperture or a BG window needs two full pixels of slack.
+    const int padQ8 = levelWall ? 64 : (chain && !camera.x.raw() ? 0 : 512);
+    int rx = 0, ry = 0;
+    const Section ends[] = {projectSection(camera, {gate.top, gate.z}),
+                            projectSection(camera, {gate.bottom, gate.z})};
+    for (const auto& edge : ends) {
+        if (!edge.half)
+            return false;
+        // At level pitch both ends of C's wall use the same integer
+        // OBJ center. Measure from that rounded center, since the
+        // aperture can otherwise extend one pixel past the narrow crop.
+        const int center = levelWall ? (edge.x + 128) & ~255 : edge.x;
+        const int dx = center - 256 * cx, dy = edge.y - 256 * cy;
+        const int u = ((dx < 0 ? -dx : dx) + edge.half / 2 + padQ8 + 255) / 256;
+        const int v = ((dy < 0 ? -dy : dy) + 255) / 256 + 2;
+        if (u > rx) rx = u;
+        if (v > ry) ry = v;
+    }
+    // A pitched jamb may extend past the display or behind the
+    // previous lintel. For a BG aperture, bound the visible part
+    // against the rows the rasterizer actually assigned to this wall.
+    if (!chain && (rx > 64 || ry > 64 || rx * pa > 8192 || ry * pd > 8192 ||
+                   cy < -32 || cy > 192)) {
+        const auto& p = camera.projection;
+        const int ray = (p.focalDistance * ((p.forwardZ + 32) >> 6) + 2048) >> 12;
+        const int row = p.forwardY > 0 ? span.end - 1 : span.first;
+        const int rz = ray + (((row - 80) * ((p.forwardY + 32) >> 6)) >> 4);
+        const int scale = fixedRatioQ16(rz, gate.z - camera.z.raw());
+        const int eye = camera.x.raw();
+        const int shift = eye >= 0 ? 120 - cx : cx - 120;
+        const int far = gate.right + (eye < 0 ? -eye : eye);
+        const int u = int((int64_t(far) * scale) >> 24) + 3 - shift;
+        const int v = cy - span.first > span.end - cy ? cy - span.first : span.end - cy;
+        if (u < rx) rx = u;
+        if (v < ry) ry = v;
+    }
+    if (rx > 64 || ry > 64 || rx * pa > 32 * 256 || ry * pd > 32 * 256)
+        return false;
+    const bool twice = rx > 32 || ry > 32;
+    if (twice && (cy < -32 || cy > 192))
+        return false;
+    const int halfY = twice ? 64 : 32;
+    const bool narrow = rx <= halfY / 2 && rx * pa <= 16 * 256;
+    const int halfX = narrow ? halfY / 2 : halfY;
+    constexpr int full = planes::tile + 64 + 2 * 32;
+    const int tile = narrow ? full + 64 : full;
+    cost += 10 + 4 * halfX;
+    back.obj.attr0 = ((cy - halfY) & 255) | 0x100 | (twice ? 0x200 : 0) | (narrow ? 0x8000 : 0);
+    back.obj.attr1 = ((cx - halfX) & 511) | 0xc000;
+    back.obj.attr2 = tile | (3 << 10) | (lighting::farWallBank << 12);
+    back.pa = int16_t(pa);
+    back.pd = int16_t(pd);
+    return true;
+}
 } // namespace
 
-bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id) {
-    const int x = camera.x.raw(), y = camera.y.raw();
-    // Cover the full range of the three authored camera stations.
-    // Keep the baked version at narrow FOV, beyond the outer stations,
-    // or when actors need the hardware resources.
-    if (id != planes::surface || x < -6 * 256 || x > 6 * 256 || y < -5 * 256 || y > 5 * 256 ||
-        camera.projection.verticalFov.raw() < angle60.raw() || camera.z.raw() > 16 * 256 ||
-        camera.z.raw() < 0 || frame.spriteCycleBound > ObjScanlineCycles - 138 ||
-        frame.matrixCount + 3 + WallSlots > MaxObjAffineMatrices)
-        return false;
+void PortalBackdrop::emit(ObjFrame& frame) const {
+    const int i = frame.matrixCount++;
+    // The fourth halfword of this entry may belong to an earlier matrix.
+    frame.oam[i].attr0 = obj.attr0;
+    frame.oam[i].attr1 = obj.attr1 | (i << 9);
+    frame.oam[i].attr2 = obj.attr2;
+    frame.oam[4 * i].affine = pa;
+    frame.oam[4 * i + 1].affine = 0;
+    frame.oam[4 * i + 2].affine = 0;
+    frame.oam[4 * i + 3].affine = pd;
+}
+
+bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, const PortalSpan& span,
+                        PortalBackdrop& back) {
+    const auto id = span.surface;
     using generated::doorway::vertices;
-    const auto nt = projectSection(camera, vertices[planes::nearTop]);
-    const auto nb = projectSection(camera, vertices[planes::nearBottom]);
-    const auto ft = projectSection(camera, vertices[planes::farTop]);
-    const auto fb = projectSection(camera, vertices[planes::farBottom]);
-    if (!nt.half || !nb.half || !ft.half || !fb.half)
+    const int x = camera.x.raw(), y = camera.y.raw();
+    const bool chain = id == planes::surface;
+    if ((!chain && id != planes::exitSurface) || x < -6 * 256 || x > 6 * 256 ||
+        y < -5 * 256 || y > 5 * 256 || camera.z.raw() < 0 ||
+        camera.z.raw() > (chain ? 16 : 34) * 256 ||
+        (chain && camera.projection.verticalFov.raw() < angle60.raw()) ||
+        frame.spriteCycleBound > ObjScanlineCycles ||
+        frame.matrixCount + (chain ? (y < -2 * 256 ? 4 : 3) : 1) + WallSlots > MaxObjAffineMatrices)
         return false;
-    const int i = frame.matrixCount;
-    const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
-    // Three 64x64 wall views, then one 64x32 taper per slope.
-    constexpr int floor = planes::tile + 3 * 64;
-    constexpr int ceiling = floor + 32;
-    // In the supported A-to-C sightline, the highest ray through the
-    // second lintel passes below C's ceiling for an eye at Y >= -2.
-    // Keep the third slot disabled in that case to save OBJ scan time.
-    const bool showCeiling = camera.y.raw() < -2 * 256;
-    // Offscreen and occluded planes may leave a reserved slot unused.
-    for (int j = i; j < i + 3; ++j) frame.oam[j].attr0 = 0x0200;
+
     int cost = frame.spriteCycleBound;
-    if (!place(frame, i, ft, fb, planes::tile + 64 * station, true, cost) ||
-        !place(frame, i + 1, nb, fb, floor, false, cost) ||
-        (showCeiling && !place(frame, i + 2, nt, ft, ceiling, false, cost))) {
-        // OAM matrix words are interleaved with entries. Only disable the
-        // tentative OBJ attributes, preserving all earlier affine matrices.
-        for (int j = i; j < i + 3; ++j)
-            frame.oam[j].attr0 = 0x200;
+    if (!projectBackdrop(camera, chain, span, back, cost))
         return false;
+    if (chain) {
+        const auto nt = projectSection(camera, vertices[planes::nearTop]);
+        const auto nb = projectSection(camera, vertices[planes::nearBottom]);
+        const auto ft = projectSection(camera, vertices[planes::farTop]);
+        const auto fb = projectSection(camera, vertices[planes::farBottom]);
+        if (!nt.half || !nb.half || !ft.half || !fb.half)
+            return false;
+        // Above Y=-2 even the highest ray under B's lintel misses the
+        // ceiling. Leave unused slots disabled until the plan succeeds.
+        const int i = frame.matrixCount;
+        constexpr int floor = planes::tile + 64;
+        const int count = y < -2 * 256 ? 3 : 2;
+        for (int j = i; j < i + count; ++j)
+            frame.oam[j].attr0 = 0x200;
+        if (!place(frame, i, ft, fb, planes::tile, true, cost) ||
+            !place(frame, i + 1, nb, fb, floor, false, cost) ||
+            (count == 3 && !place(frame, i + 2, nt, ft, floor + 32, false, cost)))
+            return false;
+        frame.matrixCount += count;
     }
     frame.spriteCycleBound = uint16_t(cost);
-    frame.matrixCount += 3;
+    ++frame.matrixCount; // Reserve D until the sidewall plan is final.
+    return true;
+}
+
+// At 30 degrees a visible jamb of B can be cheaper than projecting the
+// entire room behind it. The two sides mirror the same 32x64 texture.
+// BG2 masks the outside edges, and BG3 masks the ends above and below
+// the aperture. Leave the original BG3 wall intact if either side fails.
+bool appendDoorJambs(ObjFrame& frame, const Camera& camera, const bsp::Opening& front,
+                     const bsp::Opening& gate, int first, int last) {
+    constexpr int cost = 10 + 2 * 64;
+    if (frame.spriteCycleBound > ObjScanlineCycles - 2 * cost ||
+        frame.matrixCount + 2 + 2 * WallSlots > MaxObjAffineMatrices)
+        return false;
+    const auto a = projectSection(camera, {gate.top, gate.z});
+    const auto b = projectSection(camera, {gate.bottom, gate.z});
+    const int height = b.y - a.y;
+    const int cy = (a.y + b.y + 256) >> 9;
+    if (!a.half || !b.half || height < 256 || first < cy - 64 || last >= cy + 64 ||
+        cy < -32 || cy > 192)
+        return false;
+    const int half = (a.half + b.half) / 2;
+    const int pa = fixedRatioQ16(32, half);
+    const int pd = fixedRatioQ16(48, height);
+    const int x = camera.x.raw(), z = camera.z.raw();
+    const int nearZ = front.z - z, farZ = gate.z - z;
+    int count = 0;
+    for (int side = -1; side <= 1; side += 2) {
+        const int top = a.half + side * (a.x - 120 * 256);
+        const int bottom = b.half + side * (b.x - 120 * 256);
+        const int lo = top < bottom ? top : bottom;
+        const int hi = top < bottom ? bottom : top;
+        if (lo > 122 * 256)
+            continue;
+
+        const int nearX = front.right - side * x;
+        const int farX = gate.right - side * x;
+        if ((nearX + 32) * farZ < (farX - 32) * nearZ)
+            continue; // Hidden behind the closer jamb.
+
+        // Place the inner edge six source texels from the OBJ center.
+        // Check the outer extent against the screen or A's aperture,
+        // leaving two pixels for independent rounding and shear.
+        const int cx = ((top + bottom + 256) >> 9) + ((half * 6 + 4096) >> 13);
+        if (cx < 88 && (nearX <= 0 || int64_t(hi * (nearX + 32) / 256) * farZ >
+                        int64_t(cx + 30) * (farX - 32) * nearZ))
+            return false;
+        if (hi > (cx + 30) * 256 || lo < (cx - 30) * 256)
+            return false;
+        const int i = frame.matrixCount + count++;
+        auto& obj = frame.oam[i];
+        obj.attr0 = 0x8300 | ((cy - 64) & 255);
+        obj.attr1 = 0xc000 | (i << 9) | ((120 + side * cx - 32) & 511);
+        obj.attr2 = (lighting::jambBank << 12) | (3 << 10) | planes::jambTile;
+        const int pb = roundShift(int64_t(pa) * fixedRatioQ16(bottom - top, height), 16);
+        frame.oam[i * 4].affine = int16_t(-side * pa);
+        frame.oam[i * 4 + 1].affine = int16_t(pb);
+        frame.oam[i * 4 + 2].affine = 0;
+        frame.oam[i * 4 + 3].affine = int16_t(pd);
+    }
+    frame.matrixCount += count;
+    frame.spriteCycleBound += cost * count;
     return true;
 }

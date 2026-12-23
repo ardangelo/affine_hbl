@@ -100,6 +100,24 @@ void buildObjFrame(const bsp::MapData&, const Camera&,
                    const Mobj (&)[MaxMobjs], ObjFrame&, SpriteDiagnostics&);
 void finalizeObjPriorities(const RenderFrame&, const MapDepthFrame&, ObjFrame&);
 
-bool appendPortalPlanes(ObjFrame&, const Camera&, bsp::SidedefId);
+// Reserve the last layer during planning. It must be published after
+// the sidewall strips so those strips occlude its overscan.
+struct PortalBackdrop {
+    OamEntry obj;
+    int16_t pa, pd;
+    void emit(ObjFrame&) const;
+};
+
+// BG3 can carry C directly while A remains on BG2. In this case C's
+// sidewalls are required even if D's backdrop does not fit.
+struct PortalSpan {
+    bsp::SidedefId surface = bsp::InvalidId;
+    uint16_t first = 0, end = 0;
+    bool thirdRoomOnBg = false;
+};
+
+bool appendDoorJambs(ObjFrame&, const Camera&, const bsp::Opening& front,
+                     const bsp::Opening& back, int first, int last);
+bool appendPortalPlanes(ObjFrame&, const Camera&, const PortalSpan&, PortalBackdrop&);
 // Returns true only when the live room and its walls fit together.
-bool appendWalls(ObjFrame&, const Camera&, bsp::SectorId, bsp::SidedefId = bsp::InvalidId);
+bool appendWalls(ObjFrame&, const Camera&, bsp::SectorId, const PortalSpan& = {});

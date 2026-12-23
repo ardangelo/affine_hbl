@@ -1373,22 +1373,27 @@ void assertForwardHandoff() {
         LightingFrame lights{};
         MapDepthFrame depth{};
         unsigned floor = 0;
+        bool handedOff = false;
         for (int step = 32; step <= 97; ++step) {
             if (!(step & 1)) world.TickObjects();
             world.camera.z = MapCoord::fromRaw(step * 32);
             world.BuildSprites(objects);
             world.Render(frame, lights, depth, &objects);
             checkObjBudget(objects);
-            assert(hasRoomPlanes(objects) == (step <= 96));
-            if (step <= 96) {
+            assert(hasRoomPlanes(objects));
+            assert(lights.rows[80].back.group != lighting::vistaGroup);
+            if (frame.affine[80].bg3Y >= 64 * 256) {
+                assert(!handedOff);
                 const auto entry = objects.oam[objects.primitiveCount + 1];
                 assert(entry.attr0 & 0x100);
                 if (!floor) floor = entry.attr2;
                 assert(entry.attr2 == floor);
             } else {
-                assert(lights.rows[80].back.group == lighting::vistaGroup);
+                assert(lights.rows[80].back.lightLevel == 25);
+                handedOff = true;
             }
         }
+        assert(floor && handedOff);
     }
 }
 
@@ -1432,21 +1437,77 @@ void assertPortalPlanes() {
     checkObjBudget(objects);
     assert(std::memcmp(frame.affine, baked.affine, sizeof(frame.affine)) == 0);
 
-    // Sample every movement step until the first doorway fills the screen.
-    for (int z = 4 * 256; z <= 12 * 256; z += 32) {
-        world.camera.z = MapCoord::fromRaw(z);
-        world.BuildSprites(objects);
-        world.Render(frame, lighting, depth, &objects);
-        assert(world.diagnostics.rejectedHits == 0);
-        assert(hasRoomPlanes(objects) == (z < 12 * 256));
-        checkObjBudget(objects);
+    // A centered walk with the initial actors must stay live all the
+    // way from A through B. At wide FOV the first view uses every matrix.
+    for (auto fov : {angle30, angle60, angle90}) {
+        world.camera.projection.setVerticalFov(fov);
+        int previous = 0;
+        bool onBackground = false;
+        for (int z = 4 * 256; z < 34 * 256; z += 32) {
+            world.camera.z = MapCoord::fromRaw(z);
+            world.BuildSprites(objects);
+            const auto sector = z < 16 * 256 ? 0 : 1;
+            assert(rasterizeView(generated::doorway::map, world.camera, sector,
+                                 frame, lighting, depth, &objects) == 0);
+            checkObjBudget(objects);
+            for (int row = 0; row < 160; ++row)
+                if (frame.flags[row] & 2)
+                    assert(lighting.rows[row].back.group != lighting::vistaGroup);
+            const auto wallZ = [&](int lambda) {
+                return (z + ((int64_t(lambda) * world.camera.projection.focalDistance) >> 16)
+                        + 128) >> 8;
+            };
+            const int front = wallZ(depth.rows[80].frontQ16);
+            const int back = wallZ(depth.rows[80].backQ16);
+            if (back == 68) {
+                assert(front == 50 && !hasRoomPlanes(objects));
+                onBackground = true;
+                continue;
+            }
+            assert(!onBackground && hasRoomPlanes(objects));
+            assert((front == 16 && (back == 34 || back == 50)) ||
+                   (front == 34 && back == 50));
+            // D is behind the side strips. Its scale must respond to
+            // the camera even when C changes hardware layers.
+            const int last = objects.matrixCount - 1;
+            const auto& obj = objects.oam[last];
+            assert((obj.attr2 & 1023) < wallTileBase);
+            assert(((obj.attr2 >> 10) & 3) == 3);
+            assert(((obj.attr1 >> 9) & 31) == last);
+            if (z % (4 * 256) == 0) {
+                const int pa = objects.oam[4 * last].affine;
+                assert(pa > 0 && (!previous || pa < previous));
+                previous = pa;
+            }
+            if (fov.raw() == angle30.raw() && z == 4 * 256) {
+                assert(front == 16 && back == 50);
+                // B's lintel still occupies BG3 above the cut. The two
+                // visible jambs have matching shades and opposite PA.
+                bool lintel = false;
+                for (int y = 0; y < 80; ++y)
+                    lintel |= frame.flags[y] == 3 && wallZ(depth.rows[y].backQ16) == 34;
+                assert(lintel);
+                const int i = objects.primitiveCount;
+                assert((objects.oam[i].attr2 & 1023) == generated::assets::roomPlanes::jambTile);
+                assert(objects.oam[i].attr2 == objects.oam[i + 1].attr2);
+                assert(objects.oam[i * 4].affine == -objects.oam[i * 4 + 4].affine);
+                for (unsigned shade = 5; shade <= 11; ++shade)
+                    assert(objectColor(16 * lighting::jambBank + 4 + shade) ==
+                           backgroundColor(0x20 + shade));
+            }
+        }
+        assert(onBackground);
     }
+    // No spare scanline capacity for the jambs. Keep B opaque instead
+    // of exposing the side strips through an incomplete wall.
     world.camera.z = MapCoord::fromInteger(4);
     world.camera.projection.setVerticalFov(angle30);
     world.BuildSprites(objects);
+    objects.spriteCycleBound = ObjScanlineCycles;
     world.Render(frame, lighting, depth, &objects);
     assert(!hasRoomPlanes(objects));
-    assert(frame.affine[80].bg3Y >= 128 * 256);
+    assert(lighting.rows[80].back.group == lighting::vistaGroup);
+    checkObjBudget(objects);
 }
 
 void assertResourceDrops() {

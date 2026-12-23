@@ -39,23 +39,32 @@ A host pass sampled all 1,536 scripted poses with the final windows and indexed 
 
 In 402 of 494 poses with three contributors, the distant pixels on those rows fit a 64×64 screen rectangle. This measures screen coverage. It says nothing about the cost of redrawing the pixels.
 
-## Astra experiment with affine OBJ planes
+## Reusing a background below a lintel
 
-The renderer projects three static textured planes for room C when looking from A through B. The wall, sloping floor and ceiling have independent affine matrices. This avoids CPU rasterization and uploading new tile pixels during play. The far door in C still shows a baked D. There is no independently simulated third-room scene or third depth buffer.
+Doorway can change which sector occupies a background partway down the screen. Before emitting a portal span, `advanceRows` checks whether both jambs are offscreen over the interval. Ray Z varies monotonically with screen Y, so the tightest endpoint and a one-pixel margin suffice. `openingRow` searches the same 16-row anchors used for drawing and steps through the final block with the same V rounding. This keeps the last opaque texel of the lintel even under pitch.
 
-The asset generator finds a four-edge room bounded by two compatible views. It uses the compiled vertices, materials and texture coordinates to build these 4bpp OBJ patches in 1D order.
+The renderer emits the lintel, then traverses the next sector on the same background for the opening below. The deferred traversal reuses the projected edge scratch array. BG2 can advance from A to B and then C, freeing BG3 for C and then D. The earlier whole-viewport optimization still applies. This changes neither the gameplay sector nor the frame or HBlank contracts. Map-only calls without an OBJ buffer retain the original traversal.
 
-- Three 64×64 wall views contain the next room at the existing lateral eye stations.
-- Each slope uses one 64×32 trapezoid with a far/near width ratio of 22/38. It matches the 60° centered handoff at Z = 12. The affine shear and scale move each frame. The same source pixels stay attached throughout the approach.
-- The patches use 256 tiles, or 8 KiB, beyond the 352 existing sprite tiles. Together they use 19 of 32 KiB. The generator verifies that actor pixels only need indices 1 through 8.
+At 30° BG2 can also keep A while BG3 shows B's lintel above C. A cross-product test in XZ rejects jambs of B hidden by A. Up to two sheared, mirrored 32×64 affine objects cover visible jambs with one shared 1 KiB brick patch. These use B's distant shade in entries 9–15 of OBJ bank three. A failed placement keeps B on BG3. If only D fails to fit, C keeps its side strips and shows D's composite.
 
-`World::Render` takes the current build's optional OBJ buffer after `BuildSprites`. With a single contiguous eligible back-door span and no rejected hits, the renderer attempts to append all three priority-3 entries behind the actor entries. It charges actual transformed bounds to a conservative sprite scanline budget. Only successful admission restores the transparent BG3 door texture. This keeps the original baked image intact on failure. The game and browser viewer pass the same buffer. Map-only calls retain the baked result.
+## Astra affine OBJ planes
 
-`primitiveCount` counts actor entries for depth tests. `matrixCount` includes the room entries for OAM publication. Disabled entries are retired on the next flip. RenderFrame, windows, HBlank streams and the four DMA allocations are unchanged. The 4bpp software sampler reads two halfwords per eight-pixel tile row.
+With A and B on BG2 and BG3, C uses a transparent rear wall and two tapered slope textures. D has its own projection through that opening. When the first doorway covers the screen, B and C move onto the backgrounds and only D needs a room OBJ. When the second doorway takes over, C and D use the two backgrounds directly.
+
+The asset generator builds the following 4bpp patches in 1D tile order.
+
+- C uses one 64×64 wall in place of three lateral views. Its doorway stays transparent.
+- Each C slope uses one 64×32 trapezoid with a far/near width ratio of 22/38. It matches the centered 60° handoff at Z = 12. Its affine shear and scale change each frame. The ceiling consumes no matrix above the visibility threshold.
+- D uses one 64×64 patch. The middle 24 rows map to the projected height of its rear wall. Each eight-row brick course contributes three filtered rows to preserve the mortar at the transition to a background. The other rows approximate the ceiling and floor using the corresponding materials with the same transform. A second 32×64 version contains exactly the middle 32 columns, repacked for the shorter tile stride. The renderer checks the source and screen bounds at both jambs before choosing a size.
+- C and D take 224 tiles, or 7 KiB, in addition to 352 actor tiles and 32 jamb tiles. The two walls share one palette bank. C's slopes use entries 9 through 12 of an actor bank. Both resolve colors from the same distant sector shades used by the backgrounds.
+
+With a single eligible BG3 portal span and no rejected hits, the renderer attempts to admit all required objects. OAM order is actors, jambs or C planes if needed, streamed side strips, then D. This lets the strips hide D's overscan. Only a successful plan restores the transparent BG3 doorway. Map-only calls and failed plans retain the opaque composite. The frame ABI, window publication and DMA layout are unchanged.
 
 ### Scope and tradeoffs
 
-The live path is tuned for Doorway's first room with |X| ≤ 6, |Y| ≤ 5, Z between 0 and 16, and vertical FOV of at least 60°. It retains the bake outside this region, for oversized or degenerate projections and under sprite pressure. On the centered 60° approach, every 1/8-unit step from spawn up to Z = 12 uses the planes. At Z = 12 the normal two-background handoff takes over. The fixed taper is approximate away from its reference pose. Switching to full affine sampling can still change individual texels. Pitch and the taper approximation can produce differences at the side edges. Room D remains static from this viewpoint. Changes to the room shape, layers or camera range require a new clipping sweep.
+The room OBJ projection is specific to Doorway, with |X| ≤ 6 and |Y| ≤ 5. C as an OBJ needs Z in 0..16 and vertical FOV ≥ 60°. D needs Z in 0..34 and can use any supported FOV behind C on BG3. The background reassignment itself has no eye-height cutoff. Through C's jambs at Z = 50, the outermost ray reaches Z = 68 at |X| ≤ 4 + 10 × 18 / 16 = 15.25. D's half-width is 16, so no D sidewall is visible on this path. Changes to the geometry or camera bounds require rechecking this proof. C's fixed taper and D's shared transform are approximate, especially under pitch. This path adds no actor depth layer.
+
+### Original C-only experiment
 
 In 100,000 randomized host poses in A, the renderer admitted live planes 9,941 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
 
@@ -105,7 +114,7 @@ The two 128-byte profiles from `tools/side_walls.py` describe horizontal courses
 
 At X = −0.125, Y = 0, vertical FOV 60°, the old off-center slot limit could replace C with a baked view as the actor bounds grew, then switch it back. In the static actor replay those changes happened at Z = 4.75 and 6.75. The live wall also mapped D's brick to a near-uniform gray. The new palette retains separate dark tones. The extra slot cap now applies only above 60°. The tile, matrix and scanline limits remain active at every FOV.
 
-The approach now retains the live room through Z = 12, followed by a single handoff to BG3 at Z = 12.125. At that step the mean absolute red-channel change in the central floor sample (X 103..137, Y 97..112) fell from 35.4 to 11.0 on a scale of 0..255. This host comparison uses the two demo objects at their initial positions. It includes normal motion and the lighting change. It measures neither full-image error nor general texture aliasing.
+Before background reassignment, the approach retained the live room through Z = 12, followed by a single handoff to BG3 at Z = 12.125. At that step the mean absolute red-channel change in the central floor sample (X 103..137, Y 97..112) fell from 35.4 to 11.0 on a scale of 0..255. This host comparison uses the two demo objects at their initial positions. It includes normal motion and the lighting change. It measures neither full-image error nor general texture aliasing.
 
 With a raised eye looking down at −18.5°, the widest part of the A doorway and the innermost extent of B's walls occur on different rows. Comparing their horizontal bounds alone charged two hidden strips, pushing the total from four to six and forcing the baked view of C. Each side now tests the ray from the eye to the far end of the wall against the preceding jamb in XZ, allowing 0.25 units for edge rounding. Rejecting a wall leaves deeper rooms eligible. In mGBA, after 3,650 idle refreshes, 46 holding R, 37 holding A and then forward movement, the floor edge at screen X = 116 used to drop from row 61 to 71 for three frames and return to 60. It now stays at 60–61 through that interval.
 
@@ -125,13 +134,13 @@ Each background writes its own window scratch array directly. Lighting output gr
 
 The run excludes the first 16 refreshes per sequence. Compared with c4f1c53, the mixed peak fell by 19,808 cycles. At 60° FOV the highest sampled cost was 213,696 cycles. The image is 65,472 bytes with 129,732 bytes of EWRAM free. The production and benchmark builds use 28,496 and 28,652 bytes of the 28,672-byte IWRAM allowance. Hardware timing remains unverified.
 
-### What replacing the distant views requires
+### Distant view baseline (030a8c9)
 
 Removing the BG3 composite alone on c4f1c53 left 6,418 and 1,346 uncovered pixels at the two lower approach poses with the billboard advanced 1,800 ticks. Peak mixed cost fell only from 274,109 to 274,058 cycles. A failed projection usually costs time before selecting the bake. The composite itself is just a texture base and lighting group.
 
-A separate host sweep used 30,000 poses in A and B with |X| ≤ 6, |Y| ≤ 5 and the two initial actors. It counted visible apertures through both background masks before actor occlusion. Rows are grouped by the room behind BG3, even when the render root moved ahead of the camera. A live view of C still embeds a static D in C's wall.
+A separate host sweep used 30,000 poses in A and B with |X| ≤ 6, |Y| ≤ 5 and the two initial actors. It counted visible apertures through both background masks before actor occlusion. Rows are grouped by the room behind BG3, even when the render root moved ahead of the camera. In this baseline a live C still embeds a static D in its wall.
 
-| Destination | Vertical FOV | Visible apertures | Baked in current build | Baked with soft limits removed | Largest current baked pixel count |
+| Destination | Vertical FOV | Visible apertures | Baked at 030a8c9 | Baked with soft limits removed | Largest baseline baked area (pixels) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | C | 30° | 3,315 | 3,315 | 3,315 | 30,543 |
 | C | 60° | 4,547 | 2,042 | 1,825 | 9,884 |
@@ -140,9 +149,60 @@ A separate host sweep used 30,000 poses in A and B with |X| ≤ 6, |Y| ≤ 5 and
 | D | 60° | 4,593 | 4,593 | 4,593 | 6,085 |
 | D | 90° | 4,729 | 4,729 | 4,729 | 2,746 |
 
-Removing the four-strip and wide-view upload and slot cutoffs retained the hardware checks. The same 214,590-refresh replay had zero repeats, but 13 mixed frames exceeded 260,000 cycles and the peak rose to 265,346. The working build retains the cutoffs.
+Removing the four-strip and wide-view upload and slot cutoffs retained the hardware checks. The same 214,590-refresh replay had zero repeats, but 13 mixed frames exceeded 260,000 cycles and the peak rose to 265,346. The baseline retained the cutoffs.
 
-The next experiment should replace D first. At 60° its aperture fit a 64×64 rectangle in 3,991 of 4,593 views and a 128×128 rectangle in all of them. Those bounds describe coverage only. Project D's wall and visible slopes separately behind a transparent C door, and reserve sidewall strips only over the exposed rows. Then test both B→C→D and A→B→C→D. Replacing C's three wall stations with one transparent wall would free 128 OBJ tiles. At 30° the C opening can span 240 pixels, so the renderer also needs to reuse backgrounds on rows where the foreground is clear or split the projection across multiple objects. Check actual per-row OBJ costs against the 1,210-cycle limit before removing either fallback.
+### Projecting D through C before background reassignment
+
+Repeating the same sampled poses gave the following coverage. The first two rows measure whether C uses OBJ geometry through B. In the new path, D has its own transform whenever C is admitted. The other two rows measure D through C on BG3. Counts exclude views in which neither aperture was visible. Both builds still use the composite for all 7,158 sampled apertures at 30°.
+
+| Behind BG3 | FOV | Visible | Projected at 030a8c9 | Projected with D | Still baked |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C | 60° | 4,547 | 2,505 | 2,254 | 2,293 |
+| C | 90° | 4,717 | 275 | 1,112 | 3,605 |
+| D | 60° | 4,593 | 0 | 4,454 | 139 |
+| D | 90° | 4,729 | 0 | 4,622 | 107 |
+
+At 60° the extra D object costs some C coverage. At 90° narrower strips and revised admission recover many more C views. There is still a risk of a texture jump when the plan switches to a composite. A centered level walk with both initial actors used no composite at any of the 480 tested steps from Z = 4 up to 34 at 60° and 90°. The wide spawn fills all 32 matrices. The host regression checks the scale of D, BG3 handoff and per-row OBJ charges throughout this walk. Separate coverage sweeps (120,000 randomized poses, 120,000 centered and 30,000 level) found no uncovered pixels through admitted apertures or rows over 1,210 OBJ cycles.
+
+| Production mGBA replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General | 69,912 | 148,771 | 201,580 | 243,472 | 37,424 | 0 |
+| Lateral | 89,472 | 165,696 | 212,032 | 247,121 | 33,775 | 0 |
+| Mixed | 55,206 | 167,811 | 216,187 | 266,858 | 14,038 | 0 |
+
+The mixed peak increased by 12,557 cycles over 030a8c9. Ten frames exceeded the 260,000-cycle target. All were at 90°. At 60° the measured peak was 233,402 cycles, leaving 47,494. The run excludes 16 startup refreshes per sequence. The image grew by 1,520 bytes to 66,992 bytes with 128,204 bytes of EWRAM free. Physical timing remains unverified.
+
+### Background reassignment results
+
+Redrawing a background after rasterization peaked at 285,974 cycles and missed seven wide-angle refreshes. A second pass for BG3 alone peaked at 280,667 in the 30° stress replay. Deciding before emission reduced that peak to 223,657 before adding the jambs. Extending the jamb objects to wider FOVs introduced extra texture changes and holes in lateral views. The final build uses them only at 30°.
+
+The same 30,000 poses as the baseline include pitch up to ±30°. Each row groups the visible aperture by its original destination before reassignment. Any remaining composite in that view counts as baked, even if C moved to BG3 and only D is baked. Counts precede actor occlusion.
+
+| Destination | FOV | Visible | Baked with live D | Baked after reassignment |
+| --- | ---: | ---: | ---: | ---: |
+| C | 30° | 3,315 | 3,315 | 727 |
+| C | 60° | 4,547 | 2,293 | 2,224 |
+| C | 90° | 4,717 | 3,605 | 3,562 |
+| D | 30° | 3,843 | 3,843 | 804 |
+| D | 60° | 4,593 | 139 | 1 |
+| D | 90° | 4,729 | 107 | 68 |
+
+Across 25,744 visible apertures, the number using any composite fell from 13,302 to 7,386. The visible area of those composites fell from 66,338,418 to 20,760,714 pixels summed over the sweep. Most of the savings came at 30°. At 90° both backgrounds often contribute on the same row and the centered spawn already uses all 32 affine slots.
+
+The centered, level regression walks from Z = 4 to 33.875 in eighths with both initial actors. All 720 views use live rooms. At row 80, the first B/C background pair occurs at Z = 6.25, 11.5 and 13.375 for 30°, 60° and 90° respectively. The first C/D pair occurs at Z = 14.375, 24.875 and 28.75. At 30° the walk starts with A/C and two B jamb objects.
+
+Separate host sweeps of 120,000 randomized, 120,000 centered and 30,000 level poses found no uncovered pixels through admitted portals or rows over 1,210 OBJ cycles. A full-screen comparison with actors hidden found uncovered pixels in nine of 18,000 poses in both versions. No sampled pose gained uncovered pixels. These checks do not establish exact texture alignment.
+
+| Production mGBA replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General | 69,912 | 152,497 | 202,608 | 244,324 | 36,572 | 0 |
+| Lateral | 89,472 | 166,567 | 213,188 | 248,451 | 32,445 | 0 |
+| Mixed 90° | 55,206 | 168,713 | 215,698 | 264,210 | 16,686 | 0 |
+| Mixed 30° | 55,206 | 128,871 | 185,802 | 235,327 | 45,569 | 0 |
+
+Each sequence excludes 16 startup refreshes. At 90° the peak fell by 2,648 cycles, but 18 frames exceeded the 260,000-cycle target, up from ten. Across all replays the 60° peak rose from 233,402 to 233,637 and the 30° peak rose from 229,956 to 235,327. Physical hardware timing remains unverified. The image occupies 71,008 bytes with 124,188 bytes of EWRAM free.
+
+The largest remaining group is C at 90°. A useful next test is to clip the visible portion of B's jambs against A and the side strips per row, then pack those texels into the streamed strips. This could free BG3 without requiring another pair of affine slots.
 
 ### Doorway checks (3a1021b)
 
@@ -160,11 +220,11 @@ The run excludes the first 16 refreshes per sequence. The image is 64,608 bytes 
 
 ### Publication and limits
 
-Each OBJ frame holds up to 6 KiB of new wall data. Transposing the tiles puts eight consecutive vertical samples into one word. Three doubled 32×32 squares cover a full strip. A narrow strip can use five doubled 16×16 squares to reduce scanline cost. Only the tile rows facing the screen need separate storage. VBlank copies the completed tiles with 16-bit DMA3 before rearming the window stream. The four HBlank streams remain unchanged. SDL and Wasm read the same tile words from the OBJ frame.
+Each OBJ frame holds up to 6 KiB of new wall data. Transposing the tiles puts eight consecutive vertical samples into one word. Three doubled 32×32 squares cover a full strip. A narrow strip can use five doubled 16×16 squares or five single-size 16×32 rectangles. These cost 74 and 42 cycles per active row respectively. When the sum of all widths exceeds the line limit, the planner checks two bands separately, splitting at the top of the floor or after two fully hidden front squares. Only the tile rows facing the screen need separate storage. VBlank copies the completed tiles with 16-bit DMA3 before rearming the window stream. The four HBlank streams remain unchanged. SDL and Wasm read the same tile words from the OBJ frame.
 
-- Static assets use 608 OBJ tiles and the upload reserves up to 192 more, leaving 224 free. Production IWRAM uses 28,344 of 28,672 audited bytes. The benchmark build uses 28,512 bytes.
+- Static assets use 608 OBJ tiles and the upload reserves up to 192 more, leaving 224 free. Production IWRAM uses 28,188 of 28,672 audited bytes. The benchmark build uses 28,336 bytes.
 - Actors can use up to 26 affine slots. Six slots and 276 scanline cycles are reserved for walls. Admission charges the full transformed width, including offscreen pixels. Under heavy sprite pressure, strips at the end of the room traversal can be dropped, exposing the dark backdrop.
-- Doorway's live third room falls back to the existing bake if it needs more than four wall strips or exceeds the tile, matrix or scanline budget. Off center above 60° FOV, the live path also caps scenery at 17 slots, or 12 when the upload exceeds 832 words. The centered 60° approach retains the live planes. The symmetry and pitched depth bounds are checked against the compiled map.
+- Off center above 60° FOV the four-room path caps total side strip width at 198 pixels. With three or more actor primitives, the cap drops to 172 pixels and 22 total slots. These are timing limits derived from replay. The tile, matrix and scanline checks apply in every view.
 
 ### Initial streaming results (bd85b89)
 
@@ -220,7 +280,7 @@ The multiboot linker loads both code and data into the same 256 KiB of external 
 
 Moving frame buffers and scratch space to the CRT-cleared `.sbss` section saves transfer bytes. Those buffers still occupy memory while playing. Rebuilding the full old tables at startup would leave only 44,236 bytes free with raw graphics. Directly sampling ordinary indexed stone textures missed refreshes in the mixed camera test.
 
-The generator packs BG tiles, the affine map and static OBJ graphics into 4,808, 932 and 3,978 bytes respectively, down from a combined 51,712 bytes. The decoder reads literal, repeated and backwards-copy commands once at boot and writes halfwords directly into VRAM. Overlapping copies are read in forward order. Host tests compare all decoded pixels and tile indices against the source arrays. Compression depends on the artwork. The current 96 spare OBJ tiles hold 3 KiB, so additional animation will need a residency budget even with room in EWRAM.
+The generator packs BG tiles, the affine map and static OBJ graphics into 4,808, 932 and 3,978 bytes respectively, down from a combined 51,712 bytes. The decoder reads literal, repeated and backwards-copy commands once at boot and writes halfwords directly into VRAM. Overlapping copies are read in forward order. Host tests compare all decoded pixels and tile indices against the source arrays. Compression depends on the artwork. In this earlier build the 96 spare OBJ tiles hold 3 KiB, so additional animation will need a residency budget even with room in EWRAM.
 
 With devkitARM GCC 16.1 and the two demo actors, the production image gave the following mGBA timings from the start of each refresh to the VBlank wait. The first 16 refreshes of each sequence are excluded for boot and material expansion. Input starts after warmup. The budget is 280,896 cycles.
 

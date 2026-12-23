@@ -29,4 +29,5 @@ constexpr unsigned objBank(unsigned light) {
 constexpr uint8_t vistaGroup = 2;
 constexpr unsigned farWallBank = 1;
 constexpr unsigned slopeBank = 2;
+constexpr unsigned jambBank = 3;
 }
