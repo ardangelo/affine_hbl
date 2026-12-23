@@ -10,9 +10,7 @@
 #include "math/trig.hpp"
 #if defined(SYS_GBA)
 #include "system/System.hpp"
-#define SPRITE_EWRAM EWRAM_DATA
 #else
-#define SPRITE_EWRAM
 #define IWRAM_CODE
 #endif
 
@@ -53,10 +51,13 @@ struct SpriteBuildScratch {
     const VisiblePrimitive* visiblePrimitives[MaxVisiblePrimitives];
 };
 
-SPRITE_EWRAM SpriteBuildScratch spriteBuildScratch{};
+EWRAM_BSS SpriteBuildScratch spriteBuildScratch{};
 
-int32_t roundShift(int64_t value, unsigned bits) {
-    return fixed::clampI64(fixed::roundShiftAway(value, bits));
+__attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned bits) {
+    // Products here have headroom for the half-unit bias. Arithmetic
+    // shift rounds down, so subtract one for negative half-way cases.
+    const int64_t bias = (1 << (bits - 1)) - int(value < 0);
+    return fixed::clampI64((value + bias) >> bits);
 }
 
 __attribute__((always_inline)) inline int32_t cameraDepth(const Camera& camera, const Vec3& point) {
@@ -66,8 +67,8 @@ __attribute__((always_inline)) inline int32_t cameraDepth(const Camera& camera, 
                       int64_t(dz) * camera.projection.forwardZ, 18);
 }
 
-bool projectPoint(const Camera& camera, const Vec3& point,
-                  ProjectedPoint& projected) {
+__attribute__((always_inline)) inline bool
+projectPoint(const Camera& camera, const Vec3& point, ProjectedPoint& projected) {
     return projectWorldPoint(camera, WorldX::fromRaw(point.x),
                              MapCoord::fromRaw(point.y),
                              MapCoord::fromRaw(point.z), projected);
@@ -136,7 +137,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
         projectedV.xQ8 - projectedCenter.xQ8, halfHeight << 8), 8);
     const int32_t d = roundShift(fixedRatioQ16(
         projectedV.yQ8 - projectedCenter.yQ8, halfHeight << 8), 8);
-    const int64_t determinant = multiplyWide(a, d) - multiplyWide(b, c);
+    const int64_t determinant = int64_t(a) * d - int64_t(b) * c;
     if (determinant == 0) return false;
     const int32_t pa = normalizedRatioQ16(d, determinant);
     const int32_t pb = normalizedRatioQ16(-b, determinant);
@@ -148,10 +149,10 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
 
     if (a == INT32_MIN || b == INT32_MIN || c == INT32_MIN || d == INT32_MIN)
         return false;
-    const int64_t extentX = multiplyWide(a < 0 ? -a : a, halfWidth) +
-                            multiplyWide(b < 0 ? -b : b, halfHeight);
-    const int64_t extentY = multiplyWide(c < 0 ? -c : c, halfWidth) +
-                            multiplyWide(d < 0 ? -d : d, halfHeight);
+    const int64_t extentX = int64_t(a < 0 ? -a : a) * halfWidth +
+                            int64_t(b < 0 ? -b : b) * halfHeight;
+    const int64_t extentY = int64_t(c < 0 ? -c : c) * halfWidth +
+                            int64_t(d < 0 ? -d : d) * halfHeight;
     const bool doubleSize = extentX * 2 > int64_t(patch.width) * 256 ||
                             extentY * 2 > int64_t(patch.height) * 256;
     const int32_t boundWidth = patch.width * (doubleSize ? 2 : 1);
@@ -192,8 +193,8 @@ billboard32(const Camera& camera, const bsp::SpritePatch& patch, const Vec3& cen
         !projectPoint(camera, {center.x, center.y - halfY, center.z}, q))
         return false;
     const int right =
-        roundShift(multiplyWide(camera.projection.focalDistance,
-                                fixedRatioQ16(center.x - camera.x.raw() + halfX, p.depthQ8)),
+        roundShift(int64_t(camera.projection.focalDistance) *
+                       fixedRatioQ16(center.x - camera.x.raw() + halfX, p.depthQ8),
                    16) +
         (120 << 8);
     const int a = roundShift(right - p.xQ8, 4);
@@ -204,7 +205,7 @@ billboard32(const Camera& camera, const bsp::SpritePatch& patch, const Vec3& cen
     bool twice = width > 256 || height > 256;
     int half = twice ? 32 : 16;
     if (x <= -half || x >= 240 + half || y <= -half || y >= 160 + half) return false;
-    const int64_t det = multiplyWide(a, d);
+    const int64_t det = int64_t(a) * d;
     const int pa = normalizedRatioQ16(d, det), pd = normalizedRatioQ16(a, det);
     const int pb = b ? normalizedRatioQ16(-b, det) : 0;
     if (pa < int(INT16_MIN) || pa > INT16_MAX || pb < int(INT16_MIN) || pb > INT16_MAX ||
@@ -273,13 +274,14 @@ struct LineBudget {
         return true;
     }
 };
-SPRITE_EWRAM static LineBudget budget;
+EWRAM_BSS static LineBudget budget;
 
 uint8_t litBank(const bsp::MapData& map, const Mobj& mobj, int8_t offset) {
     int32_t bank = 0;
     if (mobj.sector < map.sectors.count)
         bank = (map.sectors[mobj.sector].lightLevel >> 1) + offset;
-    if (bank < 0) bank = 0;
+    // OBJ palette bank zero holds the sidewall light ramp.
+    if (bank < 1) bank = 1;
     if (bank > 15) bank = 15;
     return uint8_t(bank);
 }
@@ -360,8 +362,10 @@ bool primitiveNearer(const VisiblePrimitive& left, const VisiblePrimitive& right
 }
 }
 
-IWRAM_CODE bool projectWorldPoint(const Camera& camera, WorldX x, MapCoord y, MapCoord z,
-                                  ProjectedPoint& result) {
+// Keep a single fast copy. Inlining the projection into the plane
+// builder's helpers can put a second copy in slower external memory.
+IWRAM_CODE __attribute__((noinline)) bool
+projectWorldPoint(const Camera& camera, WorldX x, MapCoord y, MapCoord z, ProjectedPoint& result) {
     const int32_t dx = x.raw() - camera.x.raw();
     const int32_t dy = y.raw() - camera.y.raw();
     const int32_t dz = z.raw() - camera.z.raw();
@@ -370,14 +374,14 @@ IWRAM_CODE bool projectWorldPoint(const Camera& camera, WorldX x, MapCoord y, Ma
         int64_t(dz) * camera.projection.forwardZ, 18);
     if (depth <= ObjNearDepthQ8) return false;
     const int32_t up = roundShift(
-        multiplyWide(dy, camera.projection.upY) +
-        multiplyWide(dz, camera.projection.upZ), 18);
+        int64_t(dy) * camera.projection.upY +
+        int64_t(dz) * camera.projection.upZ, 18);
     const int32_t lateralRatioQ16 = fixedRatioQ16(dx, depth);
     const int32_t upRatioQ16 = fixedRatioQ16(up, depth);
     result.xQ8 = fixed::saturatingAdd(120 << 8, roundShift(
-        multiplyWide(camera.projection.focalDistance, lateralRatioQ16), 16));
+        int64_t(camera.projection.focalDistance) * lateralRatioQ16, 16));
     result.yQ8 = fixed::saturatingSub(80 << 8, roundShift(
-        multiplyWide(camera.projection.focalDistance, upRatioQ16), 16));
+        int64_t(camera.projection.focalDistance) * upRatioQ16, 16));
     result.depthQ8 = depth;
     return true;
 }
@@ -389,6 +393,7 @@ uint8_t billboardRotation(const Camera& camera, const Mobj& mobj) {
     return uint8_t(((uint32_t(relative) + 0x1000u) >> 13) & 7u);
 }
 
+IWRAM_CODE GBA_OPTIMIZE("Os")
 void buildObjFrame(const bsp::MapData& map, const Camera& camera,
                    const Mobj (&mobjs)[MaxMobjs], ObjFrame& frame,
                    SpriteDiagnostics& diagnostics) {
@@ -410,9 +415,8 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
         int32_t nearest = INT32_MAX;
         for (uint8_t primitive = 0; primitive < primitiveCount; ++primitive) {
             maxCycles += 10 + 2 * primitives[primitive].width;
-            const int32_t depth = roundShift(multiplyWide(
-                primitives[primitive].lambdaQ16,
-                camera.projection.focalDistance), 16);
+            const int32_t depth = roundShift(int64_t(primitives[primitive].lambdaQ16) *
+                                             camera.projection.focalDistance, 16);
             if (depth < nearest) nearest = depth;
         }
         VisibleMobj candidate{nearest, id, primitiveCount, {0, 0}};
@@ -491,6 +495,7 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
     diagnostics.visiblePrimitives = admittedCount;
 }
 
+IWRAM_CODE GBA_OPTIMIZE("Os")
 void finalizeObjPriorities(const RenderFrame& mapFrame,
                            const MapDepthFrame& depthFrame, ObjFrame& objFrame) {
     for (uint8_t primitiveIndex = 0;
@@ -520,11 +525,14 @@ void finalizeObjPriorities(const RenderFrame& mapFrame,
 
 namespace {
 namespace planes = generated::assets::roomPlanes;
+static_assert(planes::surface == bsp::InvalidId || planes::light >= 2,
+              "Portal planes must leave OBJ bank zero for sidewalls");
 // Project the center and half-width of a 16-unit cross-section in Q8.
 struct Section {
     int x, y, half;
 };
 
+IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
 Section projectSection(const Camera& camera, const bsp::Vertex& v) {
     const auto& p = camera.projection;
     const int dy = v.y - camera.y.raw(), dz = v.z - camera.z.raw();

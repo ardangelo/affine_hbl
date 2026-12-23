@@ -1,3 +1,4 @@
+#include "system/Optimize.hpp"
 #include <cstdint>
 #include <new>
 
@@ -6,7 +7,7 @@
 #include "math/division.hpp"
 
 Sys sys{};
-EWRAM_DATA alignas(Game) static uint8_t gameStorage[sizeof(Game)];
+EWRAM_BSS alignas(Game) static uint8_t gameStorage[sizeof(Game)];
 
 int main() {
     Game& game = *new (gameStorage) Game;

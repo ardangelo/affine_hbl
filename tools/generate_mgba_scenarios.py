@@ -40,7 +40,7 @@ def main():
         "name": "doorway",
         "frame_budget": 420,
         "actions": [
-            {"op": "run_frames", "count": 124},
+            {"op": "run_frames", "count": 128},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 256, "count": 40}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 1, "count": 16}},
@@ -74,7 +74,7 @@ def main():
             {"observation": "visible_primitives", "equals": 4},
             {"observation": "dropped_objects", "equals": 0},
             {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "ebdbd2b1b8488180f44ae4a7e8c58efe8825c497dbc552dd9d3147144e5ca442"},
+            {"artifact": "screenshots/doorway.png", "sha256": "d6bc17d50a68b6505ca264f41dc564c29346bdc65d64bc9568035f4c78dd5ba8"},
         ],
     })
     if "trigSelfTestFailures" in table:

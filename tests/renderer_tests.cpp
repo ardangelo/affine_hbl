@@ -6,6 +6,7 @@
 #include <initializer_list>
 
 #include "game/Game.hpp"
+#include "game/TileStream.hpp"
 #include "game/SoftwareRenderer.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
@@ -1095,6 +1096,24 @@ void checkObjBudget(const ObjFrame& objects) {
     }
 }
 
+template<size_t N, size_t P>
+void assertTileBytes(const uint8_t (&bytes)[N], const uint16_t (&packed)[P]) {
+    static_assert(N % 2 == 0);
+    uint16_t output[N / 2]{};
+    unpackTiles(output, packed);
+    for (unsigned i = 0; i < N; i += 2)
+        assert(output[i / 2] == (bytes[i] | (bytes[i+1] << 8)));
+}
+
+void assertTileStreams() {
+    using namespace generated::assets;
+    assertTileBytes(tiles, packedBG);
+    assertTileBytes(tilemap, packedMap);
+    uint16_t output[sizeof(objTiles) / 2]{};
+    unpackTiles(output, packedObj);
+    assert(std::memcmp(output, objTiles, sizeof(objTiles)) == 0);
+}
+
 void assertSideWalls() {
     World world;
     RenderFrame frame{};
@@ -1116,6 +1135,18 @@ void assertSideWalls() {
             if (x || pitch) continue;
             buildLightingOutput(lighting, palette, effects);
             renderSoftwareFrame(frame, palette, effects, objects, pixels);
+            // At level pitch both columns cross mortar. Its darkest
+            // shade falls with depth towards the vanishing point.
+            auto mortar = [&](unsigned x) {
+                unsigned shade = 255;
+                for (unsigned y = 40; y < 120; ++y) {
+                    assert(x < renderLeft(frame, y, 0));
+                    unsigned value = pixels[y * 240 + x] & 255;
+                    if (value < shade) shade = value;
+                }
+                return shade;
+            };
+            assert(mortar(62) < mortar(4));
             ObjFrame empty{};
             hideOam(empty);
             uint32_t shadow[240 * 160];
@@ -1353,6 +1384,7 @@ int main() {
     assertObjPriorityBands();
     assertSoftwareObjSemantics();
     assertPortalPlanes();
+    assertTileStreams();
     assertSideWalls();
     assertResourceDrops();
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));

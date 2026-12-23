@@ -41,7 +41,7 @@ def section_sizes(objdump: str, elf: Path) -> dict[str, int]:
 def symbols(objdump: str, elf: Path) -> list[tuple[int, str, str]]:
     result: list[tuple[int, str, str]] = []
     for line in run(objdump, "-t", "-C", str(elf)).splitlines():
-        match = re.match(r"^([0-9a-fA-F]+)\s+.*?\s(\.\S+)\s+([0-9a-fA-F]+)\s+(.+)$", line)
+        match = re.match(r"^([0-9a-fA-F]+)\s+.*?\s(\.\S+|\*ABS\*)\s+([0-9a-fA-F]+)\s+(.+)$", line)
         if match:
             result.append((int(match.group(1), 16), match.group(2), match.group(4)))
     return result
@@ -89,6 +89,12 @@ def audit(args: argparse.Namespace) -> list[str]:
         elif any(not (0x02000000 <= address < 0x02040000) for address, _ in matches):
             errors.append(f"required symbol outside EWRAM: {pattern}")
 
+    # Multiboot shares external RAM between the image and zero-fill storage.
+    end = next((address for address, _, name in sym if name == "__end__"), None)
+    if end is None or not 0x02000000 <= end <= 0x02040000:
+        errors.append("missing or out-of-range multiboot EWRAM end")
+    else:
+        print(f"ewramBytes={end - 0x02000000} ewramFree={0x02040000 - end}")
     print(f"iwramBytes={iwram}")
     return errors
 

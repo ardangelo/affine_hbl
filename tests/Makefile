@@ -20,7 +20,7 @@ register_tests.exe: register_tests.cpp $(SRC)/register.hpp $(SRC)/math/Fp.hpp
 renderer_tests.exe: renderer_tests.cpp $(SRC)/game/World.cpp $(SRC)/game/World.iwram.cpp \
 	$(SRC)/game/BSP.iwram.cpp $(SRC)/game/Sprites.cpp $(SRC)/game/SideWalls.cpp \
 	$(SRC)/game/SoftwareRenderer.cpp $(SRC)/math/division.iwram.cpp \
-	$(SRC)/system/Optimize.hpp $(SRC)/game/Sprites.hpp $(SRC)/game/SoftwareRenderer.hpp \
+	$(SRC)/system/Optimize.hpp $(SRC)/game/Sprites.hpp $(SRC)/game/SoftwareRenderer.hpp $(SRC)/game/TileStream.hpp \
 	$(SRC)/game/generated/doorway_map.gen.hpp $(SRC)/game/generated/demo_assets.gen.hpp $(SRC)/game/generated/wall_runs.gen.hpp
 	$(CXX) $(CXXFLAGS) renderer_tests.cpp $(SRC)/game/World.cpp \
 		$(SRC)/game/World.iwram.cpp $(SRC)/game/BSP.iwram.cpp \

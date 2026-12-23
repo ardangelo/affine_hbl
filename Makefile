@@ -34,7 +34,7 @@ endif
 
 HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp \
-	game/SoftwareRenderer.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
+	game/SoftwareRenderer.hpp game/TileStream.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
 	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp game/generated/wall_runs.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
 	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp game/SideWalls.cpp \
@@ -63,6 +63,8 @@ $(ROMNAME).elf: $(GBA_OBJS)
 $(ROMNAME).gba: $(ROMNAME).elf
 	arm-none-eabi-objcopy -O binary $< $@
 	gbafix $@ -t$(ROMNAME)
+	# The BIOS multiboot payload is transmitted in 16-byte units.
+	python3 -c "from pathlib import Path; p = Path('$@'); p.open('ab').write(bytes(-p.stat().st_size % 16))"
 
 check-gba-link: $(ROMNAME).elf
 	python3 tools/check_gba_link.py --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump

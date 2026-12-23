@@ -1,21 +1,23 @@
+#include "system/Optimize.hpp"
 #include "Game.hpp"
+#include "TileStream.hpp"
 
 #include "game/generated/demo_assets.gen.hpp"
 
-EWRAM_DATA RenderFrame frames::buffers[2]{};
-EWRAM_DATA LightingFrame frames::lightingBuffers[2]{};
-EWRAM_DATA ObjFrame frames::objBuffers[2]{};
-EWRAM_DATA MapDepthFrame frames::depthBuffers[2]{};
-EWRAM_DATA LightingFrame frames::paletteLightingBuffers[2]{};
-EWRAM_DATA uint8_t frames::paletteLightingReadyMask = 0;
-EWRAM_DATA PaletteFrame frames::paletteBuffers[2]{};
-EWRAM_DATA EffectFrame frames::effectBuffers[2]{};
-EWRAM_DATA uint8_t frames::buildIndex = 0;
+EWRAM_BSS RenderFrame frames::buffers[2]{};
+EWRAM_BSS LightingFrame frames::lightingBuffers[2]{};
+EWRAM_BSS ObjFrame frames::objBuffers[2]{};
+EWRAM_BSS MapDepthFrame frames::depthBuffers[2]{};
+EWRAM_BSS LightingFrame frames::paletteLightingBuffers[2]{};
+EWRAM_BSS uint8_t frames::paletteLightingReadyMask = 0;
+EWRAM_BSS PaletteFrame frames::paletteBuffers[2]{};
+EWRAM_BSS EffectFrame frames::effectBuffers[2]{};
+EWRAM_BSS uint8_t frames::buildIndex = 0;
 EWRAM_DATA uint8_t frames::displayIndex = 1;
 EWRAM_DATA uint8_t frames::paletteDisplayIndex = 1;
 extern "C" {
-EWRAM_DATA RendererDiagnostics rendererDiagnostics{};
-EWRAM_DATA SpriteDiagnostics spriteDiagnostics{};
+EWRAM_BSS RendererDiagnostics rendererDiagnostics{};
+EWRAM_BSS SpriteDiagnostics spriteDiagnostics{};
 }
 
 TicTimer::TicTimer() {
@@ -53,19 +55,11 @@ Game::Game()
     // Palette index zero still punches through each BG. This is the
     // backdrop seen only when no layer or OBJ covers a pixel.
     GBA::palette()[0] = WallShadowColor;
-    static_assert(sizeof(generated::assets::tiles) % 2 == 0);
-    for (uint16_t i = 0; i < sizeof(generated::assets::tiles); i += 2)
-        GBA::charBase0()[i / 2] = uint16_t(generated::assets::tiles[i] |
-                                           uint16_t(generated::assets::tiles[i + 1]) << 8);
-    static_assert(sizeof(generated::assets::tilemap) % 2 == 0);
-    for (uint16_t i = 0; i < sizeof(generated::assets::tilemap); i += 2)
-        GBA::screenBase8()[i / 2] = uint16_t(generated::assets::tilemap[i] |
-                                             uint16_t(generated::assets::tilemap[i + 1]) << 8);
+    unpackTiles(GBA::charBase0(), generated::assets::packedBG);
+    unpackTiles(GBA::screenBase8(), generated::assets::packedMap);
+    unpackTiles(GBA::objVram(), generated::assets::packedObj);
     for (uint16_t i = 0; i < 256; ++i)
         GBA::objPalette()[i] = generated::assets::objPalette[i];
-    for (uint16_t i = 0;
-         i < sizeof(generated::assets::objTiles) / sizeof(uint16_t); ++i)
-        GBA::objVram()[i] = generated::assets::objTiles[i];
     for (uint16_t entry = 0; entry < MaxObjEntries; ++entry) {
         GBA::oam()[entry * 4] = 0x0200;
         GBA::oam()[entry * 4 + 1] = 0;

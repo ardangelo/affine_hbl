@@ -86,36 +86,19 @@ struct ParameterStepper {
     ParameterStepper(int32_t first, int32_t last, uint16_t span) {
         value = uint32_t(first) * 256u + (last < first ? 255 : 0);
         int32_t delta = last - first;
+        if (span == 16) {
+            step = int32_t(uint32_t(delta) * 16u);
+            return;
+        }
         uint32_t dist = uint32_t(delta < 0 ? -delta : delta);
-        uint32_t amount = span == 16 ? dist * 16
-                          : span     ? divideSpan16(dist * 256u + span - 1, span)
-                                     : 0;
+        uint32_t amount = span ? divideSpan16(dist * 256u + span - 1, span) : 0;
         step = delta < 0 ? -int32_t(amount) : int32_t(amount);
     }
     int32_t current() const { return int32_t(value) >> 8; }
     void advance(unsigned n = 1) { value += step * n; }
 };
 int64_t multiply32x64(int32_t factor, int64_t value) {
-    const bool negative = (factor < 0) != (value < 0);
-    const uint32_t a = factor < 0
-        ? uint32_t(-(factor + 1)) + 1u : uint32_t(factor);
-    const uint64_t b = magnitude(value);
-#ifdef SYS_GBA
-    uint32_t low;
-    uint32_t high;
-    uint32_t upper;
-    asm("umull %0, %1, %2, %3"
-        : "=&r"(low), "=&r"(high)
-        : "r"(a), "r"(uint32_t(b)));
-    asm("mul %0, %1, %2"
-        : "=&r"(upper)
-        : "r"(a), "r"(uint32_t(b >> 32)));
-    high += upper;
-    const uint64_t product = (uint64_t(high) << 32) | low;
-#else
-    const uint64_t product = uint64_t(a) * b;
-#endif
-    return negative ? -int64_t(product) : int64_t(product);
+    return int64_t(factor) * value;
 }
 struct WideProduct {
     uint64_t high;
@@ -276,13 +259,12 @@ struct ProjectedEdge {
     uint8_t lastRow;
 };
 __attribute__((always_inline)) inline uint8_t
-surfaceLightLevel(uint8_t lightingGroup, uint8_t baseLevel, uint16_t row, uint8_t horizonRow) {
+surfaceLightLevel(unsigned lightingGroup, unsigned baseLevel, unsigned row, unsigned horizonRow) {
     if (lightingGroup != uint8_t(bsp::LightingGroup::Horizontal))
         return baseLevel;
-    const uint16_t distance = row > horizonRow
-        ? uint16_t(row - horizonRow) : uint16_t(horizonRow - row);
-    const uint8_t brightened =
-        uint8_t(baseLevel + DistanceBoosts[distance]);
+    const unsigned distance = row > horizonRow
+        ? row - horizonRow : horizonRow - row;
+    const unsigned brightened = baseLevel + DistanceBoosts[distance];
     return brightened < 31 ? brightened : 31;
 }
 
@@ -332,22 +314,6 @@ bool projectLinedef(const bsp::MapData& map, const Camera& camera,
     return true;
 }
 constexpr uint16_t GeometryAnchorRows = 16;
-constexpr uint8_t GeometryAnchorCount = 11;
-struct GeometryRatioCache {
-    int32_t lambda[
-        bsp::MaxSectorBoundaryEdges][
-            GeometryAnchorCount];
-    int32_t mu[
-        bsp::MaxSectorBoundaryEdges][
-            GeometryAnchorCount];
-    uint16_t valid[
-        bsp::MaxSectorBoundaryEdges];
-};
-#ifdef SYS_GBA
-__attribute__((section(".ewram")))
-#endif
-GeometryRatioCache GeometryRatios{};
-
 // Normalize both numerators with their common denominator, then evaluate
 // both Q16 ratios using one reciprocal. Keep the exact scalar path when
 // normalization would depend on the numerator or a correction is unsafe.
@@ -398,35 +364,14 @@ __attribute__((noinline)) void anchorPair(int64_t a, int64_t b, int64_t divisor,
     mu = quotient(uint32_t(b >> drop), d, m, shift);
 }
 
-void geometryRatiosAt(
-        const ProjectedEdge& segment,
-        uint8_t segmentIndex,
-        uint16_t row,
-        int32_t& lambda,
-        int32_t& mu) {
-    const uint8_t anchorIndex = uint8_t(
-        (row - segment.firstRow +
-         GeometryAnchorRows - 1) /
-        GeometryAnchorRows);
-    const uint16_t bit =
-        uint16_t(1u << anchorIndex);
-    if ((GeometryRatios.valid[
-             segmentIndex] & bit) == 0) {
-        const int64_t denominator =
-            segment.denominator +
-            segment.denominatorStep * row;
-        anchorPair(segment.lambdaNumerator * 1024, segment.muNumerator + segment.muStep * row,
-                   denominator, GeometryRatios.lambda[segmentIndex][anchorIndex],
-                   GeometryRatios.mu[segmentIndex][anchorIndex]);
-        GeometryRatios.valid[
-            segmentIndex] |= bit;
-    }
-    lambda = GeometryRatios.lambda[
-        segmentIndex][anchorIndex];
-    mu = GeometryRatios.mu[
-        segmentIndex][anchorIndex];
+// draw carries the last pair into the next interval. A split
+// across spans may recompute an anchor instead of caching every edge.
+inline void geometryRatiosAt(const ProjectedEdge& e, unsigned row, int32_t& l, int32_t& t) {
+    anchorPair(e.lambdaNumerator * 1024, e.muNumerator + e.muStep * row,
+               e.denominator + e.denominatorStep * row, l, t);
 }
 
+GBA_COLD_CODE
 bool emittedLambdaEligible(
         int64_t numerator,
         int64_t denominator,
@@ -455,45 +400,10 @@ bool emittedLambdaEligible(
         : numeratorMagnitude * 65536u >=
             denominatorMagnitude;
 }
-bool projectedHitAt(
-        const bsp::MapData& map,
-        const ProjectedEdge& segment,
-        uint16_t row,
-        int64_t& denominator,
-        uint16_t& eligibilityLast) {
-    if (row < segment.firstRow ||
-        row > segment.lastRow)
-        return false;
-    eligibilityLast = row;
-    denominator =
-        segment.denominator +
-        segment.denominatorStep * row;
-    const int64_t orientedDenominator =
-        segment.lambdaNumerator > 0
-            ? denominator : -denominator;
-    if (orientedDenominator <= 0)
-        return false;
-    const auto& line =
-        map.linedefs[segment.linedef];
-    if (line.backSector ==
-            bsp::InvalidId &&
-        uint64_t(orientedDenominator) >
-            magnitude(
-                segment.lambdaNumerator) *
-                262144u)
-        return false;
-    // A normalized numerator loses less than 2^-29 of the larger operand.
-    // A sufficient margin over the threshold admits the whole interval.
-    const uint64_t largestD =
-        magnitude((segment.denominatorStep > 0) == (segment.lambdaNumerator > 0)
-                      ? segment.denominator + segment.denominatorStep * segment.lastRow
-                      : denominator);
-    const uint64_t threshold = magnitude(segment.lambdaNumerator) *
-                               (line.backSector == bsp::InvalidId ? 262144u : 67108864u);
-    if (threshold > largestD + (largestD >> 12)) {
-        eligibilityLast = segment.lastRow;
-        return true;
-    }
+// Only a surface grazing the near clip can straddle the threshold.
+GBA_COLD_CODE
+bool clipGrazingSpan(const bsp::Linedef& line, const ProjectedEdge& segment,
+                     uint16_t row, uint16_t& eligibilityLast) {
     const uint16_t firstAnchor =
         uint16_t(
             segment.firstRow +
@@ -585,6 +495,47 @@ bool projectedHitAt(
     }
     return currentEligible;
 }
+__attribute__((noinline)) bool projectedHitAt(
+        const bsp::MapData& map,
+        const ProjectedEdge& segment,
+        uint16_t row,
+        int64_t& denominator,
+        uint16_t& eligibilityLast) {
+    if (row < segment.firstRow ||
+        row > segment.lastRow)
+        return false;
+    eligibilityLast = row;
+    denominator =
+        segment.denominator +
+        segment.denominatorStep * row;
+    const int64_t orientedDenominator =
+        segment.lambdaNumerator > 0
+            ? denominator : -denominator;
+    if (orientedDenominator <= 0)
+        return false;
+    const auto& line =
+        map.linedefs[segment.linedef];
+    if (line.backSector ==
+            bsp::InvalidId &&
+        uint64_t(orientedDenominator) >
+            magnitude(
+                segment.lambdaNumerator) *
+                262144u)
+        return false;
+    // A normalized numerator loses less than 2^-29 of the larger operand.
+    // A sufficient margin over the threshold admits the whole interval.
+    const uint64_t largestD =
+        magnitude((segment.denominatorStep > 0) == (segment.lambdaNumerator > 0)
+                      ? segment.denominator + segment.denominatorStep * segment.lastRow
+                      : denominator);
+    const uint64_t threshold = magnitude(segment.lambdaNumerator) *
+                               (line.backSector == bsp::InvalidId ? 262144u : 67108864u);
+    if (threshold > largestD + (largestD >> 12)) {
+        eligibilityLast = segment.lastRow;
+        return true;
+    }
+    return clipGrazingSpan(line, segment, row, eligibilityLast);
+}
 bool projectedDepthBefore(
         const ProjectedEdge& candidate,
         int64_t candidateDenominator,
@@ -644,12 +595,34 @@ __attribute__((section(".iwram")))
 Windows clips,
     bounds;
 
-__attribute__((noinline)) void projectBound(uint8_t* out, unsigned n, int64_t first,
-                                            int64_t delta, uint64_t divisor) {
+__attribute__((noinline)) GBA_OPTIMIZE("no-tree-loop-distribute-patterns")
+void projectBound(uint8_t* out, unsigned n, int64_t first,
+                  int64_t delta, uint64_t divisor) {
     RationalStepper edge(first, delta, divisor, n - 1);
     if (!delta || (!edge.increment && !edge.step)) {
         uint8_t x = edge.windowCeil();
+#pragma GCC unroll 8
         for (unsigned i = 0; i < n; ++i) out[i] = x;
+        return;
+    }
+    // Door jambs commonly share at least 14 zero bits across all
+    // three terms. Cancel them only when exact. A 31-bit denominator
+    // leaves enough room for the sum of two reduced remainders.
+    constexpr unsigned shift = 14;
+    if (((edge.divisor | edge.increment | edge.remainder) & ((1u << shift) - 1)) == 0 &&
+        (edge.divisor >> (31 + shift)) == 0) {
+        unsigned r = edge.remainder >> shift;
+        const unsigned add = edge.increment >> shift, den = edge.divisor >> shift;
+        int x = 120 + edge.whole;
+        for (unsigned i = 0; i < n; ++i) {
+            out[i] = RationalStepper::clip(x + (r != 0));
+            x += edge.step;
+            r += add;
+            if (r >= den) {
+                r -= den;
+                ++x;
+            }
+        }
         return;
     }
     for (unsigned i = 0; i < n; ++i) {
@@ -705,11 +678,11 @@ bool projectedWindowIntersects(
         int32_t(clipLeft) - 120,
         context.edgeDivisor) > 0;
 }
-__attribute__((noinline)) bool projectedWindowInterval(const ProjectedEdge& segment,
-                                                       const Camera& camera,
-                                                       const bsp::Layer& layer, uint16_t row,
-                                                       int64_t denominator,
-                                                       uint16_t& intervalLast, unsigned k) {
+__attribute__((noinline)) GBA_OPTIMIZE("Os")
+bool projectedWindowInterval(const ProjectedEdge& segment,
+                             const Camera& camera, const bsp::Layer& layer,
+                             uint16_t row, int64_t denominator,
+                             uint16_t& intervalLast, unsigned k) {
     const int32_t leftDelta =
         layer.xOffset - camera.x.raw();
     const int32_t rightDelta =
@@ -776,6 +749,7 @@ struct Span {
 };
 // With level sight the front and back door planes have constant depth
 // and screen bounds. Advance just the V coordinate between anchor rows.
+template <unsigned k>
 __attribute__((noinline)) GBA_OPTIMIZE("Os") unsigned
 repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStepper mu) {
     const auto& ctx = span.context;
@@ -795,7 +769,7 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
         x = lo;
     if (x > hi)
         x = hi;
-    const int k = span.layer;
+
     const auto light = LayerLighting{uint8_t(span.group), uint8_t(span.level)};
     auto& frame = *span.frame;
     const int base = ctx.vBase;
@@ -808,13 +782,25 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
             v = 16383;
         setRenderLayer(frame.affine[row], frame.window[row], k,
                        {int16_t(pa), uint8_t(l), uint8_t(r), x, base + v});
-        frame.flags[row] |= 1u << k;
+        if constexpr (k) frame.flags[row] |= 2;
+        else frame.flags[row] = 1;
         auto& d = span.depth->rows[row];
         (k ? d.backQ16 : d.frontQ16) = dist;
         auto& line = span.lighting->rows[row];
         (k ? line.back : line.front) = light;
     }
     return 0;
+}
+// Clipping bounds mu to [0, 65536]. With a forward 64-texel
+// material starting at V=0 only the exclusive endpoint needs clamping.
+constexpr bool compactSurfaceMapping() {
+    for (const auto& surface : generated::doorway::renderSurfaces) {
+        if (surface.textureV0Q8 != 0 || surface.textureVDeltaQ8 < 0 ||
+            surface.textureVDeltaQ8 > 64 * 256 ||
+            surface.materialV1 - surface.materialV0 != 64)
+            return false;
+    }
+    return generated::doorway::uniformScaleQ8 == 1024;
 }
 template <unsigned k>
 __attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-im", "no-ivopts") unsigned
@@ -823,10 +809,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     const auto& surf = *span.surface;
     unsigned rejected = 0;
 
-    constexpr int uniformScale = generated::doorway::uniformScaleQ8;
-    const int texels = uniformScale ? uniformScale : surf.texelsPerUnitQ8;
     const int scale = surf.textureVDeltaQ8;
-    const int origin = surf.textureV0Q8;
     auto& frame = *span.frame;
     auto& depth = *span.depth;
     auto& lighting = *span.lighting;
@@ -834,22 +817,25 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     for (; row < end; ++row, lambda.advance(), mu.advance()) {
         int l = bounds.left[row], r = bounds.right[row];
         if (l >= r) continue;
-        int t = mu.current();
-        if (t < 0) t = 0;
-        if (t > 65535) t = 65535;
-        int localV;
-        if constexpr (generated::doorway::forwardTextureV) {
-            localV = origin + int((unsigned(t) * unsigned(scale) + 32768u) >> 16);
+        const int t = mu.current();
+        const int dist = lambda.current();
+        int localV, pa;
+        if constexpr (compactSurfaceMapping()) {
+            localV = int((unsigned(t) * unsigned(scale) + 32768u) >> 16);
+            if (localV > 16383) localV = 16383;
+            pa = dist >> 6;
         } else {
-            const int64_t product = int64_t(t) * scale;
-            localV = origin + int32_t((product + 32768 - int(product < 0)) >> 16);
+            const int clamped = t < 0 ? 0 : t > 65535 ? 65535 : t;
+            const int64_t product = int64_t(clamped) * scale;
+            localV = surf.textureV0Q8 + int32_t((product + 32768 - int(product < 0)) >> 16);
+            if (localV == ctx.vLimit) --localV;
+            if (localV < 0 || localV >= ctx.vLimit) {
+                ++rejected;
+                continue;
+            }
+            pa = int((int64_t(dist) * surf.texelsPerUnitQ8) >> 16);
         }
-        int dist = lambda.current();
-        int pa = uniformScale == 1024 ? dist >> 6 : int((int64_t(dist) * texels) >> 16);
-        // Quantizing the last in-range Q16 fraction may round to the
-        // exclusive edge. Keep its last texel instead of losing a whole row.
-        if (localV == ctx.vLimit) --localV;
-        if (localV < 0 || localV >= ctx.vLimit || pa > 32767) {
+        if (pa > 32767) {
             ++rejected;
             continue;
         }
@@ -874,11 +860,11 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     return rejected;
 }
 __attribute__((noinline)) GBA_OPTIMIZE("O2") void draw(const Span& span, const ProjectedEdge& edge,
-                                                    unsigned index, unsigned row, unsigned last,
+                                                    unsigned row, unsigned last,
                                                     uint16_t& rejected) {
     unsigned anchor = edge.firstRow + ((row - edge.firstRow) & ~15u);
     int32_t startL, startT;
-    geometryRatiosAt(edge, index, anchor, startL, startT);
+    geometryRatiosAt(edge, anchor, startL, startT);
     const bool flat = generated::doorway::uniformScaleQ8 == 1024 && !edge.denominatorStep &&
                       span.group != unsigned(bsp::LightingGroup::Horizontal) &&
                       span.surface->textureVDeltaQ8 == 16384 && !span.surface->textureV0Q8 &&
@@ -889,14 +875,15 @@ __attribute__((noinline)) GBA_OPTIMIZE("O2") void draw(const Span& span, const P
         if (stop > edge.lastRow)
             stop = edge.lastRow;
         int32_t endL, endT;
-        geometryRatiosAt(edge, index, stop, endL, endT);
+        geometryRatiosAt(edge, stop, endL, endT);
         ParameterStepper lambda(startL, endL, stop - anchor);
         ParameterStepper mu(startT, endT, stop - anchor);
         lambda.advance(row - anchor);
         mu.advance(row - anchor);
         unsigned end = stop < last ? stop : last + 1;
         if (flat)
-            rejected += repeatWall(span, row, end, lambda.current(), mu);
+            rejected += span.layer ? repeatWall<1>(span, row, end, lambda.current(), mu)
+                                   : repeatWall<0>(span, row, end, lambda.current(), mu);
         else
             rejected += span.layer ? emit<1>(span, row, end, lambda, mu)
                                    : emit<0>(span, row, end, lambda, mu);
@@ -970,10 +957,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     }
     // Children start after the parent has emitted all its spans.
     // Reuse the same edges and avoid large recursive stack frames.
-#ifdef SYS_GBA
-    __attribute__((section(".ewram")))
-#endif
-    static ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
+    EWRAM_BSS static ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
     unsigned count = 0;
     for (unsigned i = 0; i < sector.polygonCount; ++i) {
         const auto& edge = map.visibilityChains[sector.polygonOffset + i];
@@ -983,14 +967,11 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         if (!projectLinedef(map, camera, view.projection, edge, e) || e.lastRow < range.first ||
             e.firstRow > range.last)
             continue;
-        GeometryRatios.valid[count++] = 0;
+        ++count;
     }
     // Portal recursion is deferred until this sector is finished. Each
-    // child can then reuse the anchor cache. At most one range per row.
-#ifdef SYS_GBA
-    __attribute__((section(".ewram")))
-#endif
-    static Portal children[160];
+    // child can then reuse the edge array. At most one range per row.
+    EWRAM_BSS static Portal children[160];
     unsigned n = 0;
     for (unsigned row = range.first; row <= range.last;) {
         uint16_t last = range.last;
@@ -1075,7 +1056,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                     }
                     run.end = last + 1;
                 }
-                draw(span, e, winner, row, last, view.rejected);
+                draw(span, e, row, last, view.rejected);
             }
         }
         row = last + 1;
@@ -1134,6 +1115,7 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     return bsp::InvalidId;
 }
 
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame,
                        LightingFrame& lighting, MapDepthFrame& depth, ObjFrame* objects) {

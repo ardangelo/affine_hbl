@@ -1,5 +1,5 @@
 #include "World.hpp"
-
+#include "system/Optimize.hpp"
 
 #include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
@@ -8,9 +8,11 @@ namespace {
 int32_t directionStep(int32_t value) {
     return (value > 0) - (value < 0);
 }
-}
 
-namespace {
+inline uint32_t lightKey(const LightingLine& line) {
+    // LightingLine is exactly one aligned word with no padding.
+    return __builtin_bit_cast(uint32_t, line);
+}
 __attribute__((always_inline)) inline void copyPaletteLine(
         PaletteLine& destination,
         const uint16_t* source) {
@@ -36,7 +38,8 @@ __attribute__((always_inline)) inline void copyEffectLine(
     destination.blendY = source.blendY;
 }
 }
-__attribute__((noinline)) void buildLightingOutputImpl(
+__attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
+void buildLightingOutputImpl(
         const LightingFrame& lighting,
         const LightingFrame* previousLighting,
         PaletteFrame& palette,
@@ -48,130 +51,51 @@ __attribute__((noinline)) void buildLightingOutputImpl(
         auto& paletteLine = palette.rows[row];
         auto& effect = effects.rows[row];
         const auto& line = lighting.rows[row];
-        if (previousLighting != nullptr &&
-            __builtin_memcmp(
-                &line,
-                &previousLighting->rows[row],
-                sizeof(line)) == 0)
+        const uint32_t key = lightKey(line);
+        if (previousLighting && key == lightKey(previousLighting->rows[row]))
             continue;
-        if (row != 0) {
-            const auto& previous =
-                lighting.rows[row - 1];
-            if (line.front.group ==
-                    previous.front.group &&
-                line.front.lightLevel ==
-                    previous.front.lightLevel &&
-                line.back.group ==
-                    previous.back.group &&
-                line.back.lightLevel ==
-                    previous.back.lightLevel) {
-                copyPaletteLine(
-                    paletteLine,
-                    palette.rows[row - 1].colors);
-                copyEffectLine(
-                    effect, effects.rows[row - 1]);
-                continue;
-            }
+        if (row && key == lightKey(lighting.rows[row - 1])) {
+            copyPaletteLine(paletteLine, palette.rows[row - 1].colors);
+            copyEffectLine(effect, effects.rows[row - 1]);
+            continue;
         }
-        const uint16_t* full =
-            &generated::assets::shadePalette[
-                uint16_t(LightingLevelCount - 1) *
-                LightingPaletteColors];
-        copyPaletteLine(paletteLine, full);
+        using namespace generated::assets;
+        constexpr unsigned split = lightingGroupCounts[0];
+        static_assert(lightingGroupCount == 2 && lightingGroupOffsets[0] == 1 &&
+                      lightingGroupOffsets[1] == 1 + split &&
+                      split + lightingGroupCounts[1] == LightingPaletteColors);
+        // Resolve both groups before writing the palette. Each output
+        // color is written once, even when both layers use the same group.
+        constexpr unsigned full = LightingLevelCount - 1;
+        unsigned levels[lightingGroupCount] = {full, full};
         effect = {};
-
-        const bool frontValid =
-            line.front.group <
-            bsp::LightingGroupCount;
-        const bool backValid =
-            line.back.group <
-            bsp::LightingGroupCount;
-        if (!frontValid && !backValid) continue;
-        if (frontValid && backValid &&
-            line.front.group == line.back.group) {
-            const uint8_t bright =
-                line.front.lightLevel >
-                        line.back.lightLevel
-                    ? line.front.lightLevel
-                    : line.back.lightLevel;
-            const uint8_t dark =
-                line.front.lightLevel <
-                        line.back.lightLevel
-                    ? line.front.lightLevel
-                    : line.back.lightLevel;
-            const uint8_t group =
-                line.front.group;
-            const uint8_t offset = uint8_t(
-                generated::assets::
-                    lightingGroupOffsets[group] - 1);
-            const uint8_t count =
-                generated::assets::
-                    lightingGroupCounts[group];
-            const uint16_t* source =
-                &generated::assets::shadePalette[
-                    uint16_t(bright) *
-                        LightingPaletteColors +
-                    offset];
-            for (uint8_t color = 0;
-                 color < count; ++color)
-                paletteLine.colors[
-                    uint8_t(offset + color)] =
-                    source[color];
+        const auto a = line.front, b = line.back;
+        if (a.group == b.group && a.group < lightingGroupCount) {
+            const bool frontDarker = a.lightLevel < b.lightLevel;
+            const unsigned bright = frontDarker ? b.lightLevel : a.lightLevel;
+            const unsigned dark = frontDarker ? a.lightLevel : b.lightLevel;
+            levels[a.group] = bright;
             if (bright != dark) {
-                effect.blendControl =
-                    line.front.lightLevel <
-                            line.back.lightLevel
-                        ? 0x00c4 : 0x00c8;
-                effect.blendAlpha = 0;
-                effect.blendY =
-                    generated::assets::residualEffect[
-                        uint16_t(group) *
-                            LightingLevelCount *
-                            LightingLevelCount +
-                        uint16_t(bright) *
-                            LightingLevelCount +
-                        dark];
+                effect.blendControl = frontDarker ? 0x00c4 : 0x00c8;
+                effect.blendY = residualEffect[(a.group * LightingLevelCount + bright) *
+                                               LightingLevelCount + dark];
             }
-            continue;
+        } else {
+            if (a.group < lightingGroupCount)
+                levels[a.group] = a.lightLevel < full ? a.lightLevel : full;
+            if (b.group < lightingGroupCount)
+                levels[b.group] = b.lightLevel < full ? b.lightLevel : full;
         }
-
-        const LayerLighting entries[2] = {
-            line.front, line.back};
-        for (uint8_t depth = 0; depth < 2;
-             ++depth) {
-            const auto& entry = entries[depth];
-            if (entry.group >=
-                bsp::LightingGroupCount)
-                continue;
-            const uint8_t offset = uint8_t(
-                generated::assets::
-                    lightingGroupOffsets[
-                        entry.group] - 1);
-            const uint8_t count =
-                generated::assets::
-                    lightingGroupCounts[
-                        entry.group];
-            const uint8_t level =
-                entry.lightLevel <
-                    LightingLevelCount
-                ? entry.lightLevel
-                : uint8_t(
-                    LightingLevelCount - 1);
-            const uint16_t* source =
-                &generated::assets::shadePalette[
-                    uint16_t(level) *
-                        LightingPaletteColors +
-                    offset];
-            for (uint8_t color = 0;
-                 color < count; ++color)
-                paletteLine.colors[
-                    uint8_t(offset + color)] =
-                    source[color];
-        }
-
+        const auto* floor = shadePalette + levels[0] * LightingPaletteColors;
+        const auto* wall = shadePalette + levels[1] * LightingPaletteColors;
+#pragma GCC unroll 11
+        for (unsigned i = 0; i < split; ++i)
+            paletteLine.colors[i] = floor[i];
+#pragma GCC unroll 11
+        for (unsigned i = split; i < LightingPaletteColors; ++i)
+            paletteLine.colors[i] = wall[i];
     }
 }
-
 
 void initializeFrameConstants(RenderFrame&);
 

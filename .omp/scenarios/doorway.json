@@ -6,7 +6,7 @@
   "actions": [
     {
       "op": "run_frames",
-      "count": 124
+      "count": 128
     },
     {
       "op": "adapter_action",
@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33730396,
+      "address": 33618184,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33730398,
+      "address": 33618186,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33730400,
+      "address": 33618188,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33730402,
+      "address": 33618190,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33730404,
+      "address": 33618192,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33730406,
+      "address": 33618194,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33730408,
+      "address": 33618196,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33730410,
+      "address": 33618198,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33730384,
+      "address": 33618172,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33730386,
+      "address": 33618174,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33730388,
+      "address": 33618176,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33730390,
+      "address": 33618178,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33730392,
+      "address": 33618180,
       "width": 16
     },
     {
@@ -182,7 +182,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "ebdbd2b1b8488180f44ae4a7e8c58efe8825c497dbc552dd9d3147144e5ca442"
+      "sha256": "d6bc17d50a68b6505ca264f41dc564c29346bdc65d64bc9568035f4c78dd5ba8"
     }
   ]
 }

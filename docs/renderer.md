@@ -83,19 +83,21 @@ For a wall at lateral distance D, let u be horizontal offset from center, h the 
     Y = eyeY + D * (f * sin(p) + h * cos(p)) / abs(u)
     Z = eyeZ + D * (f * cos(p) - h * sin(p)) / abs(u)
 
-The reciprocal table is shared by all rooms and both sides. Y and Z are linear down each column. A column advances in Q12 and starts each eight-sample run from its own center to limit accumulated error. At zero pitch a single Z lookup covers the entire column. Centered views share the projected tiles between the two sides. With pitch, the doorway can cross a column. The renderer trims the nearer strip in the opaque gap between wall and jamb to reveal the next lighting bank.
+The reciprocal table is shared by all rooms and both sides. Y and Z are linear down each column. A column advances in Q12 and starts each eight-sample run from its own center to limit accumulated error. At zero pitch a single Z lookup covers the entire column. Centered views share the projected tiles between the two sides. With pitch, the doorway can cross a column. The renderer trims the nearer strip in the opaque gap between wall and jamb to reveal the next sector’s lighting.
 
-`tools/side_walls.py` generates 62,464 bytes of packed course and joint samples. Both axes repeat every four world units at 128 phases. The two tables use 81 and 41 slope steps respectively, reflecting negative Z steps around phase 3. The renderer combines two words into eight 4bpp stone samples. Phase and slope rounding can make fine grain shimmer. This representation supports the procedural stone pattern and would need a different material encoder for arbitrary artwork.
+The two 128-byte profiles from `tools/side_walls.py` describe horizontal courses and vertical joints across a four-unit repeat. On first use the renderer expands these profiles into 15,872 bytes in external RAM. Each table has 64 center phases, with 41 Y or 21 Z slope steps. Negative Z steps reflect around phase 3. The material coordinates inside a run are quantized more coarsely than in the old 62,464-byte tables. Projection and the 2×2 sample footprint stay the same. Fine grain can still shimmer. The two profiles support staggered procedural masonry. Arbitrary painted textures would require a different sampler.
+
+The side plane has constant camera depth down a column, even with pitch. The same scaled reciprocal that projects the texture gives depth `f * D / abs(u)`. Each column gets `clamp(6 + floor(sectorLight / 4) - round(depth / 2), 1, 9)` as a bias. The packed material contributes 0, 2, 4 or 6. Adding the replicated bias to eight 4-bit pixels cannot carry between pixels. OBJ bank zero supplies the 15 shades, leaving index zero transparent. Actors start at bank one. This approximates [Doom's scale-dependent lighting](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/r_segs.c) with a custom falloff for Doorway.
 
 ### Publication and limits
 
 Each OBJ frame holds up to 6 KiB of new wall data. Transposing the tiles puts eight consecutive vertical samples into one word. Three doubled 32×32 squares cover a full strip. A narrow strip can use five doubled 16×16 squares to reduce scanline cost. Only the tile rows facing the screen need separate storage. VBlank copies the completed tiles with 16-bit DMA3 before rearming the window stream. The four HBlank streams remain unchanged. SDL and Wasm read the same tile words from the OBJ frame.
 
-- Static assets use 736 OBJ tiles and the upload reserves up to 192 more, leaving 96 free. Production IWRAM uses 28,340 of 28,672 audited bytes.
+- Static assets use 736 OBJ tiles and the upload reserves up to 192 more, leaving 96 free. Production IWRAM uses 28,112 of 28,672 audited bytes. The benchmark build uses 28,284 bytes.
 - Actors can use up to 26 affine slots. Six slots and 276 scanline cycles are reserved for walls. Admission charges the full transformed width, including offscreen pixels. Under heavy sprite pressure, strips at the end of the room traversal can be dropped, exposing the dark backdrop.
 - Doorway's live third room falls back to the existing bake if it needs more than four wall strips or exceeds the tile, matrix or scanline budget. Off center, the live path also caps scenery at 17 slots, or 12 when the upload exceeds 832 words. The centered 60° approach retains the live planes. The symmetry and pitched depth bounds are checked against the compiled map.
 
-### Validation and timing
+### Initial streaming results (bd85b89)
 
 The first streaming prototype missed 449 refreshes across the two replays. The final build limits rasterization to potentially visible columns, shares centered tiles, specializes level views and copies only active OAM attributes and the extra matrix halfwords. Level door spans also reuse depth and horizontal mapping. In 18,000 host poses, map-only output matched `d8d7a50` byte for byte for flags and every visible layer's bounds, affine coordinates, depth and lighting.
 
@@ -109,6 +111,57 @@ Each mGBA path excludes ten startup refreshes and includes simulation, the two d
 The worst frame left 4,185 cycles to the 280,896-cycle refresh interval. The project target was exceeded on 1,191 frames. The 90° lateral views have little headroom for additional actors or game logic. Physical hardware and crowd timing remain unverified.
 
 A host ray comparison sampled 2,049,790 exposed wall points over 28,874 in-map poses, excluding occluded pixels, rows without a map hit and the optical axis. It found no holes or incorrect room lighting banks. The selected stone shade differed from the unquantized ray reference at 88,065 points (4.3%). A separate admission sweep retained 88,606 poses including 22,131 with 32 candidate actors. The busiest sampled row cost 1,208 of 1,210 OBJ cycles. The forward-motion regression checks each 1/8-unit step through a full material repeat and a pitched joint crossing.
+
+### Sidewall and frame cost after bd85b89, before multiboot changes
+
+The wall column keeps its Q12 position modulo four units in the high 14 bits of an unsigned word. Addition wraps exactly at the material repeat, and the top seven bits index the same 128 samples as before. The output pointer advances at the two tile boundaries. The strip planner and emitter run in IWRAM. Neither the wall resolution, update frequency, tile capacity nor third-room admission limits changed.
+
+A control build used the earlier `SideWalls.cpp` with all other optimizations enabled. Replacing just that file saved a median 4,542 cycles per lateral frame and 4,869 per mixed-motion frame. The remaining gains came from shared work.
+
+- Compare whole lighting rows and resolve the two palette groups before writing colors. This avoids first copying the full palette and then overwriting it.
+- Carry the preceding anchor pair between adjacent intervals. This removes the external-memory per-edge cache. A split span can recompute a pair. A full 16-row interval uses a single shift for its signed step.
+- Specialize constant-depth door spans by background slot. Check the map's uniform scale and texture range at compile time to simplify V mapping. When all three window stepper terms have 14 common trailing zeroes and the reduced divisor fits in 31 bits, use an exact 32-bit accumulation. Other windows use the wide stepper.
+- Keep the infrequent near-plane eligibility fallback in external memory. Use the space for sprite projection, priority resolution and sidewall planning. Inlining the full point projection into callers in external memory was expensive. A single copy in IWRAM did better.
+
+The general and lateral replays repeat the earlier cases. The mixed replay adds 144 paths at 90° FOV. It combines forward movement with alternating strafes and pitch changes from eight starting depths and three eye heights. The previous build repeated the displayed frame on 472 of the 56,070 mixed refreshes. This changes subsequent camera poses, so per-frame timing comparisons to that build are unreliable on those paths.
+
+| Replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General | 70,560 | 148,717 | 199,194 | 226,677 | 54,219 | 0 |
+| Lateral | 90,336 | 168,052 | 207,031 | 229,111 | 51,785 | 0 |
+| Mixed | 56,070 | 170,150 | 210,800 | 256,170 | 24,726 | 0 |
+
+The tightest measured frame leaves 3,830 cycles to the 260,000 target. The same mixed test peaked at 262,371 cycles with the earlier wall file. Measurements use mGBA and two demo objects. Additional objects and hardware timing still need testing.
+
+Across 50,000 deterministic host poses, checksums matched the baseline for map registers, lighting, depth, OBJ data, palette and effects. Every 50th pose included the composed software image. In a separate 657-frame mGBA walk, the wall tile and scenery attribute checksums matched on every frame. Seven rendered frames differed on the animated actor, consistent with the 30 Hz simulation timer being sampled at a slightly different point. Both browser engine captures and the mGBA golden image matched.
+
+### Texture stability experiment
+
+The pre-multiboot build kept the original wall grain. With two screen pixels per sample, small, high-contrast features can jump between samples during motion. A separate material experiment restricted grain contrast when the vertical sampling step exceeded 13/128 world units and widened some patches of grain in Z. These changes fit the same offline lookup tables. In a left-wall strip at X 4–15 and Y 24–135, mean absolute red-channel change over 32 forward steps fell from 6.456 to 3.712 on a 0–255 scale. This measures all local intensity changes, including legitimate motion. The alternative loses some fine contrast and still aliases at mortar edges.
+
+### Multiboot build
+
+The multiboot linker loads both code and data into the same 256 KiB of external RAM. Use `make check-gba-link` to read the free space above `__end__`. The transmitted image is padded to a [16-byte transfer boundary](https://mgba-emu.github.io/gbatek/#multiboot-parameter-structure). Its final eight padding bytes fall in the region cleared at boot.
+
+| Doorway build | Download bytes | EWRAM free after static allocation |
+| --- | ---: | ---: |
+| Previous optimized sidewalls | 216,316 | 45,828 |
+| Zero-fill buffers and compact lit walls, raw graphics | 104,360 | 90,828 |
+| Compressed graphics and final code tuning | 62,448 | 132,748 |
+
+Moving frame buffers and scratch space to the CRT-cleared `.sbss` section saves transfer bytes. Those buffers still occupy memory while playing. Rebuilding the full old tables at startup would leave only 44,236 bytes free with raw graphics. Directly sampling ordinary indexed stone textures missed refreshes in the mixed camera test.
+
+The generator packs BG tiles, the affine map and static OBJ graphics into 4,808, 932 and 3,978 bytes respectively, down from a combined 51,712 bytes. The decoder reads literal, repeated and backwards-copy commands once at boot and writes halfwords directly into VRAM. Overlapping copies are read in forward order. Host tests compare all decoded pixels and tile indices against the source arrays. Compression depends on the artwork. The current 96 spare OBJ tiles hold 3 KiB, so additional animation will need a residency budget even with room in EWRAM.
+
+With devkitARM GCC 16.1 and the two demo actors, the production image gave the following mGBA timings from the start of each refresh to the VBlank wait. The first 16 refreshes of each sequence are excluded for boot and material expansion. Input starts after warmup. The budget is 280,896 cycles.
+
+| Replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General | 69,912 | 150,724 | 203,207 | 230,577 | 50,319 | 0 |
+| Lateral | 89,472 | 171,521 | 211,265 | 233,651 | 47,245 | 0 |
+| Mixed | 55,206 | 173,015 | 214,761 | 259,663 | 21,233 | 0 |
+
+These results include the renderer and the current demo simulation. Physical multiboot transfer, real hardware timing, sound and a full level with animated enemies remain unverified.
 
 ## Fixed-point hot path
 

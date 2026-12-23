@@ -1,8 +1,8 @@
-"""Compile packed 4bpp material samples for the wall rasterizer.
+"""Generate two 1D material profiles for the wall rasterizer.
 
 Coordinates repeat after four units (128 phases). The low two bits of each
 nibble encode the stone shade, the high two modulate it with grain. The two
-tables combine by AND, so a vertical joint affects only alternate courses.
+profiles combine by AND, so a vertical joint affects only alternate courses.
 """
 
 from pathlib import Path
@@ -22,7 +22,7 @@ def color(y):
 
 def joint(z):
     # Reflect around the joint at phase 3 so both pitch directions
-    # can use the same 41 slopes.
+    # can use the same slope table.
     distance = abs((z + 61) % 128 - 64)
     if distance <= 3:
         return 2
@@ -32,23 +32,13 @@ def joint(z):
     return 3 | grain[distance // 8]
 
 
-def runs(sample, maximum):
-    # The center falls between the fourth and fifth samples.
-    # A step is 1/128 unit, while a phase is 1/32 unit.
-    for step in range(maximum + 1):
-        for center in range(128):
-            yield sum(sample(center + ((2 * i - 7) * step + 4) // 8) << (4 * i)
-                      for i in range(8))
-
-
 if __name__ == "__main__":
-    lines = ["#pragma once", "#include <cstdint>", "namespace masonry {"]
-    for name, sample, maximum in (("course", color, 80), ("joint", joint, 40)):
-        lines.append(f"inline constexpr uint32_t {name}[] = {{")
-        words = list(runs(sample, maximum))
-        for i in range(0, len(words), 8):
-            lines.append("    " + ", ".join(hex(n) for n in words[i:i + 8]) + ",")
+    lines = ["#pragma once", "#include <cstdint>", "namespace stone {"]
+    for name, sample in (("course", color), ("joint", joint)):
+        lines.append(f"inline constexpr uint8_t {name}[] = {{")
+        for i in range(0, 128, 16):
+            lines.append("    " + ", ".join(str(sample(j)) for j in range(i, i + 16)) + ",")
         lines.append("};")
     lines.append("}")
-    output = Path(__file__).resolve().parents[1] / "game/generated/wall_runs.gen.hpp"
-    output.write_text("\n".join(lines) + "\n")
+    path = Path(__file__).resolve().parents[1] / "game/generated/wall_runs.gen.hpp"
+    path.write_text("\n".join(lines) + "\n")

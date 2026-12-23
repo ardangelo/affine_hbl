@@ -1,4 +1,5 @@
 #include "World.hpp"
+#include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/wall_runs.gen.hpp"
@@ -57,51 +58,95 @@ struct Reciprocals {
     }
 };
 constexpr Reciprocals reciprocals;
-// A packed sample has two tone bits and two grain bits per nibble.
-// Setting the high bits selects the four stone shades in each bank.
-inline uint32_t stone(uint32_t n) { return 0xccccccccu | (n ^ (n >> 2)); }
+// A level supplies just two 128-byte material profiles. Expand them
+// once, before the first wall request. Each entry covers 16 screen rows.
+namespace masonry {
+constexpr unsigned phases = 64;
+constexpr int stepSize = 2;
+constexpr int ySlopes = 80 / stepSize, zSlopes = 40 / stepSize;
+EWRAM_BSS uint32_t course[phases * (ySlopes + 1)];
+EWRAM_BSS uint32_t joint[phases * (zSlopes + 1)];
+bool ready;
+
+__attribute__((noinline)) void expand(uint32_t* dst, const uint8_t* src, int slopes) {
+    for (int s = 0; s <= slopes; ++s) {
+        int offset[8];
+        for (int j = 0; j < 8; ++j)
+            offset[j] = ((2 * j - 7) * s * stepSize + 4) >> 3;
+        for (unsigned phase = 0; phase < phases; ++phase) {
+            unsigned word = 0;
+#pragma GCC unroll 8
+            for (int j = 0; j < 8; ++j) {
+                const unsigned at = (phase * (128 / phases) + offset[j]) & 127;
+                word |= unsigned(src[at]) << (4*j);
+            }
+            *dst++ = word;
+        }
+    }
+}
+}
+// Bank zero uses shades 1..15. Adding a bias in 1..9 to 0, 2, 4 or 6
+// cannot carry into a neighboring pixel or generate transparent index 0.
+inline uint32_t stoneWord(uint32_t n, unsigned bias) {
+    return bias + (((n ^ (n >> 2)) & 0x33333333u) << 1);
+}
 // Eye position in Q12 (Y increases down the texture), ray at the
 // center of the first 16 screen rows in Q8 and unit basis in Q12.
 struct View {
-    int y, z, by, bz, cos, sin;
+    int y, z, by, bz, cos, sin, focal, light;
 };
+// For a vertical side plane, camera depth f * D / |u| stays constant
+// down the column even with pitch. Round Q12 * Q8 to two-unit steps.
+inline unsigned lightBias(const View& v, unsigned scale) {
+    const int loss = (scale * unsigned(v.focal) + (1u << 20)) >> 21;
+    int base = v.light - loss;
+    if (base < 1) base = 1;
+    if (base > 9) base = 9;
+    return unsigned(base) * 0x11111111u;
+}
 IWRAM_CODE __attribute__((noinline)) void column(uint32_t* dst, const View& v, int scale,
                                                  int stride) {
     // Accumulate full Q12 slopes. Only the slope within a single
     // eight-texel run is quantized for the two material lookups.
+    const unsigned bias = lightBias(v, scale);
     const int dy = (scale * v.cos + 1024) >> 11;
     int dz = (scale * v.sin + 1024) >> 11;
-    int sy = (dy + 16) >> 5;
+    int sy = (dy + 32) >> 6;
     int b = v.z + ((scale * v.bz + 128) >> 8);
     // Reflect negative steps around the center of the mortar joint.
     if (dz < 0) {
         b = 2 * 3 * 128 - b;
         dz = -dz;
     }
-    b += 64;
-    int sz = (dz + 16) >> 5;
-    if (sy > 80)
-        sy = 80;
-    if (sz > 40)
-        sz = 40;
-    const auto* y = masonry::course + sy * 128;
-    const auto* z = masonry::joint + sz * 128;
-    int a = v.y - ((scale * v.by + 128) >> 8) + 64;
+    b += 128;
+    int sz = (dz + 32) >> 6;
+    if (sy > masonry::ySlopes)
+        sy = masonry::ySlopes;
+    if (sz > masonry::zSlopes)
+        sz = masonry::zSlopes;
+    const auto* y = masonry::course + sy * masonry::phases;
+    const auto* z = masonry::joint + sz * masonry::phases;
+    const int a = v.y - ((scale * v.by + 128) >> 8) + 128;
+    // Keep the low 14 Q12 bits at the top of the word. Unsigned
+    // addition wraps at four units, and bits 31..26 select the phase.
+    // One word covers eight samples, so its increment has three more bits.
+    unsigned py = unsigned(a) << 18, pz = unsigned(b) << 18;
+    const unsigned stepY = unsigned(dy) << 21, stepZ = unsigned(dz) << 21;
     if (stride < 0) {
 #pragma GCC unroll 1
         for (int j = 0; j < 10; ++j) {
-            dst[j * 8 - (j >> 1) * stride] = stone(y[(a >> 7) & 127] & z[(b >> 7) & 127]);
-            a += dy * 8;
-            b += dz * 8;
+            dst[j * 8 - (j >> 1) * stride] = stoneWord(y[py >> 26] & z[pz >> 26], bias);
+            py += stepY;
+            pz += stepZ;
         }
         return;
     }
 #pragma GCC unroll 10
     for (int block = 0; block < 10; ++block) {
-        dst[block * 8 + (block >= 3 ? stride : 0) + (block >= 7 ? stride : 0)] =
-            stone(y[(a >> 7) & 127] & z[(b >> 7) & 127]);
-        a += dy * 8;
-        b += dz * 8;
+        if (block == 3 || block == 7) dst += stride;
+        dst[block * 8] = stoneWord(y[py >> 26] & z[pz >> 26], bias);
+        py += stepY;
+        pz += stepZ;
     }
 }
 // At zero pitch Z is constant throughout the column. The single
@@ -112,18 +157,22 @@ IWRAM_CODE __attribute__((noinline)) void level(uint32_t* dst, const View& v, in
         const int i = (u - offset) / 2;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = dst + 8 + (i / 8) * 32 + i % 8;
-        int sy = (scale + 8) >> 4;
-        if (sy > 80)
-            sy = 80;
-        const auto* y = masonry::course + sy * 128;
-        int a = v.y - ((145 * scale + 1) >> 1) + 64;
-        const int b = v.z + int((unsigned(scale) * unsigned(v.bz) + 128) >> 8) + 64;
-        const auto mask = masonry::joint[(b >> 7) & 127];
+        const unsigned bias = lightBias(v, scale);
+        int sy = (scale + 16) >> 5;
+        if (sy > masonry::ySlopes)
+            sy = masonry::ySlopes;
+        const auto* y = masonry::course + sy * masonry::phases;
+        const int a = v.y - ((145 * scale + 1) >> 1) + 128;
+        const int b = v.z + int((unsigned(scale) * unsigned(v.bz) + 128) >> 8) + 128;
+        const auto mask = masonry::joint[(b >> 8) & 63];
+        unsigned py = unsigned(a) << 18;
+        // At level pitch dy = 2 * scale.
+        const unsigned stepY = unsigned(scale) << 22;
 #pragma GCC unroll 10
         for (int k = 0; k < 10; ++k) {
-            out[k * 8 + (k >= 3 ? stride : 0) + (k >= 7 ? stride : 0)] =
-                stone(y[(a >> 7) & 127] & mask);
-            a += scale * 16;
+            if (k == 3 || k == 7) out += stride;
+            out[k * 8] = stoneWord(y[py >> 26] & mask, bias);
+            py += stepY;
         }
     }
 }
@@ -147,7 +196,7 @@ struct Strip {
 // A tilted doorway can expose different rooms in the same column.
 // The midpoint between its jamb and the nearer wall is hidden by opaque
 // masonry. Clip there, leaving a margin for the BG's integer window.
-void trim(uint32_t* dst, const Strip& strip, const View& v) {
+__attribute__((noinline)) void trim(uint32_t* dst, const Strip& strip, const View& v) {
     const int end = strip.clipEnd < strip.end ? strip.clipEnd : strip.end;
     const int step = strip.divider * v.sin;
     for (int u = strip.left; u < end; u += 2) {
@@ -178,6 +227,7 @@ struct Plan {
     Strip strips[12];
     int count = 0;
     bool centered;
+    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     void add(int side, int distance, int light, int lo, int end) {
         if (lo >= end || lo > 120)
             return;
@@ -197,6 +247,7 @@ struct Plan {
     }
     // Actors reserved one full strip on each side. A narrow 16x16
     // stack trades two matrices for 64 cycles on a busy scanline.
+    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     bool fit(const ObjFrame& frame) {
         const int budget = frame.spriteCycleBound < ObjScanlineCycles
                                ? WallCycles + ObjScanlineCycles - frame.spriteCycleBound
@@ -243,7 +294,8 @@ struct Plan {
         }
         return words <= WallWordCapacity;
     }
-    void emit(ObjFrame& frame, const View& v) const {
+    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
+    void emit(ObjFrame& frame, View& v) const {
         for (int j = 0; j < count; ++j) {
             const auto& strip = strips[j];
             // Transpose the source so eight vertical samples form one
@@ -258,7 +310,7 @@ struct Plan {
                 auto& obj = frame.oam[index];
                 obj.attr0 = 0x300 | ((i * width - (strip.small ? 0 : 16)) & 255);
                 obj.attr1 = (strip.small ? 0x4000 : 0x8000) | (index << 9) | (x & 511);
-                obj.attr2 = (strip.light << 12) | 0xc00 | (strip.tile + i * (stride / 8));
+                obj.attr2 = 0xc00 | (strip.tile + i * (stride / 8));
                 auto* matrix = &frame.oam[4 * index];
                 matrix[0].affine = 0;
                 matrix[1].affine = 128;
@@ -269,6 +321,7 @@ struct Plan {
                 continue;
             auto* dst = frame.wallWords + frame.wallWordCount;
             frame.wallWordCount += length * stride;
+            v.light = strip.light;
             if (!v.sin && !strip.small)
                 level(dst, v, strip.distance, strip.left, stride - 32, strip.end);
             else
@@ -281,14 +334,21 @@ struct Plan {
 };
 
 int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >> 24); }
+__attribute__((noinline)) void initializeSideWalls() {
+    masonry::expand(masonry::course, stone::course, masonry::ySlopes);
+    masonry::expand(masonry::joint, stone::joint, masonry::zSlopes);
+    masonry::ready = true;
+}
 } // namespace
 bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::SidedefId surface) {
     const auto& map = generated::doorway::map;
+    if (!masonry::ready) initializeSideWalls();
     const auto& p = camera.projection;
     const int x = camera.x.raw(), y = camera.y.raw(), z = camera.z.raw();
     const int sine = (p.forwardY + 32) >> 6, cosine = (p.forwardZ + 32) >> 6;
     const int ray = (p.focalDistance * cosine + 2048) >> 12;
-    View v{-y * 16, z * 16, (p.focalDistance * sine + 2048) >> 12, ray, cosine, sine};
+    View v{-y * 16, z * 16, (p.focalDistance * sine + 2048) >> 12, ray,
+           cosine, sine, p.focalDistance, 0};
     const int tilt = (80 * (sine < 0 ? -sine : sine) + 15) >> 4;
     v.by += (145 * cosine + 16) >> 5;
     v.bz -= (145 * sine + 16) >> 5;
@@ -330,7 +390,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::S
             if (d < 0 || end[side] <= 0)
                 continue;
             int lo = project(d, ratio);
-            plan.add(side, d, (room.lightLevel * 3 + 4) >> 3, lo, end[side]);
+            plan.add(side, d, 6 + room.lightLevel / 4, lo, end[side]);
         }
         // Pair matching strips before allocating the shared tiles.
         if (plan.centered && plan.count - begin == 4) {

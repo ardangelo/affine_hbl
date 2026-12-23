@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from collections import defaultdict
 
 from PIL import Image
 
@@ -297,6 +298,59 @@ def load_obj_assets(
     return words, obj_palette
 
 
+def pack_vram(words: list[int]) -> list[int]:
+    """Halfword commands. A repeat, a short backwards copy or a literal span."""
+    seen = defaultdict(list)
+    stream = []
+    literals = []
+
+    def flush():
+        if literals:
+            stream.append(len(literals))
+            stream.extend(literals)
+            literals.clear()
+
+    i = 0
+    while i < len(words):
+        n = 1
+        while i + n < len(words) and words[i + n] == words[i] and n < 16383:
+            n += 1
+        length = 1
+        if n >= 3:
+            length = n
+            flush()
+            stream.extend((0x4000 | n, words[i]))
+        else:
+            key = tuple(words[i:i + 3])
+            for j in reversed(seen[key]):
+                if i - j > 1024:
+                    break
+                m = 3
+                while m < 34 and i + m < len(words) and words[j + m] == words[i + m]:
+                    m += 1
+                if m > length:
+                    length, distance = m, i - j
+                if length == 34:
+                    break
+            if length > 1:
+                flush()
+                stream.append(0x8000 | ((length - 3) << 10) | (distance - 1))
+            else:
+                literals.append(words[i])
+                if len(literals) == 16383:
+                    flush()
+        for j in range(i, min(i + length, len(words) - 2)):
+            seen[tuple(words[j:j + 3])].append(j)
+        i += length
+    flush()
+    return stream
+
+
+def halfwords(data: list[int]) -> list[int]:
+    assert len(data) % 2 == 0
+    return [a | b << 8 for a, b in zip(data[::2], data[1::2])]
+
+
 def write_header(
     tiles: list[list[int]], tilemap: list[int], colors: list[tuple[int, int, int]],
     group_offsets: list[int], group_counts: list[int],
@@ -346,6 +400,15 @@ def write_header(
         lines.append(f"inline constexpr uint16_t {key} = {value};")
     lines.append("}")
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
+    # Reserve bank zero for a neutral ramp, with transparent index zero.
+    shades = (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 21)
+    obj_palette[1:16] = [i | i << 5 | i << 10 for i in shades]
+    # Host mirrors reference the canonical arrays. The GBA only references
+    # these streams, so the linker discards the original pixels there.
+    for name, data in (("packedBG", halfwords(tile_bytes)),
+                       ("packedMap", halfwords(tilemap)),
+                       ("packedObj", obj_tiles)):
+        lines += emit_array(name, "uint16_t", pack_vram(data))
     lines += emit_array("objPalette", "uint16_t", obj_palette)
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
     lines.append("static_assert(sizeof(objPalette) == 256 * sizeof(uint16_t));")

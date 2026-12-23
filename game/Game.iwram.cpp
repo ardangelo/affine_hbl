@@ -1,5 +1,6 @@
 #include "game/generated/demo_assets.gen.hpp"
 #include "Game.hpp"
+#include "system/Optimize.hpp"
 #include "Benchmark.hpp"
 #ifdef SYS_GBA
 #undef IWRAM_DATA
@@ -44,7 +45,7 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame,
     sys.blendY.writeRaw(effect.blendY);
 }
 
-IWRAM_CODE void programDisplayedFrame() {
+IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (!displayReady) return;
     const uint8_t displayIndex = frames::displayIndex;
     if (programmedObjIndex != displayIndex) {
