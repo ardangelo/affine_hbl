@@ -71,6 +71,10 @@ bool ready;
 
 __attribute__((noinline)) void expand(uint32_t* dst, const uint8_t* src, int slopes) {
     for (int s = 0; s <= slopes; ++s) {
+        // Grain repeats on a 1/4-unit grid. As a sample approaches
+        // that spacing (16 steps of 1/64), drop its two modulation bits
+        // in stages. Keep the brick and mortar codes at every distance.
+        const unsigned mask = s < 12 ? ~0u : s < 16 ? 0x77777777u : 0x33333333u;
         int offset[8];
         for (int j = 0; j < 8; ++j)
             offset[j] = ((2 * j - 7) * s * stepSize + 4) >> 3;
@@ -81,7 +85,7 @@ __attribute__((noinline)) void expand(uint32_t* dst, const uint8_t* src, int slo
                 const unsigned at = (phase * (128 / phases) + offset[j]) & 127;
                 word |= unsigned(src[at]) << (4*j);
             }
-            *dst++ = word;
+            *dst++ = word & mask;
         }
     }
 }
@@ -249,8 +253,6 @@ struct Plan {
     bool centered, wideView;
     IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     void add(int side, int distance, int light, int lo, int end) {
-        if (lo >= end || lo > 120)
-            return;
         // Overlap by one sample to account for the half-open edge of a
         // flipped sprite. Every column stays on the same screen grid.
         int u = lo > 1 ? (lo & ~1) - 2 : 0;
@@ -385,6 +387,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::S
     // The leftmost pixel is 120 pixels from center. Its two-pixel
     // sample extends to the exclusive offset 122.
     int end[2] = {122, 122};
+    int entryZ = 0, entryWidth[2]{};
     int visibleCount = 0;
     for (int k = 0; k < (live ? 3 : 2); ++k) {
         const auto& room = map.sectors[id];
@@ -412,7 +415,15 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::S
             int d = side ? l.xOffset + l.xWidth - x : x - l.xOffset;
             if (d < 0 || end[side] <= 0)
                 continue;
-            int lo = project(d, ratio);
+            const int lo = project(d, ratio);
+            if (lo >= end[side] || lo > 120)
+                continue;
+            // With pitch the widest doorway and the innermost wall column
+            // can occur on different rows. A ray reaching this wall must
+            // still pass the preceding jamb in XZ. Allow a texel of slack
+            // for the affine doorway edge, and keep testing deeper rooms.
+            if (entryZ && d * entryZ > (entryWidth[side] + 64) * depth)
+                continue;
             plan.add(side, d, room.lightLevel, lo, end[side]);
         }
         // Pair matching strips before allocating the shared tiles.
@@ -440,8 +451,10 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::S
             }
         }
         id = gate.next;
+        entryZ = gateZ;
         for (int side = 0; side < 2; ++side) {
             int w = side ? gate.right - x : x - gate.left;
+            entryWidth[side] = w;
             int limit = w > 0 ? project(w, gateScale) + 2 : 0;
             if (limit < end[side])
                 end[side] = limit;

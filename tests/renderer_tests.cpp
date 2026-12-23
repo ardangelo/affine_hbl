@@ -1279,6 +1279,43 @@ void assertDoorwaySeams() {
     assert(backgroundColor(0x37) == shadedPaletteColor(25, 7));
 }
 
+void assertPitchedFloorContinuity() {
+    World world;
+    // Let the billboard move beyond the doorway. Follow a descending
+    // approach through the brief overlap of all three rooms' X bounds.
+    for (int i = 0; i < 1800; ++i) world.TickObjects();
+    world.camera.projection.setPitch(SignedAngle{-3367});
+    ObjFrame objects{};
+    RenderFrame frame{};
+    LightingFrame lights{};
+    MapDepthFrame depth{};
+    PaletteFrame palette{};
+    EffectFrame effects{};
+    uint32_t pixels[240 * 160];
+    int lastEdge = -1;
+    for (int step = -12; step <= 12; ++step) {
+        world.camera.y = MapCoord::fromRaw(1057 - 10 * step);
+        world.camera.z = MapCoord::fromRaw(2260 + 30 * step);
+        world.BuildSprites(objects);
+        world.Render(frame, lights, depth, &objects);
+        checkObjBudget(objects);
+        assert(hasRoomPlanes(objects));
+        finalizeObjPriorities(frame, depth, objects);
+        buildLightingOutput(lights, palette, effects);
+        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        // Track the red floor just left of the crate. The baked wall
+        // used to push its far edge down by about ten pixels, then back.
+        int edge = 40;
+        for (; edge < 90; ++edge) {
+            const auto pixel = pixels[240 * edge + 116];
+            if ((pixel & 255) > ((pixel >> 8) & 255) + 60) break;
+        }
+        assert(edge < 90);
+        if (lastEdge >= 0) assert(edge >= lastEdge - 2 && edge <= lastEdge + 2);
+        lastEdge = edge;
+    }
+}
+
 void assertForwardHandoff() {
     // The distant brick must still have multiple tones in the OBJ wall.
     for (unsigned i = 0; i < 4; ++i) {
@@ -1472,6 +1509,7 @@ int main() {
     assertSoftwareObjSemantics();
     assertDoorwaySeams();
     assertForwardHandoff();
+    assertPitchedFloorContinuity();
     assertPortalPlanes();
     assertTileStreams();
     assertSideWalls();

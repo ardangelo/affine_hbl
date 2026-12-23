@@ -57,7 +57,7 @@ The asset generator finds a four-edge room bounded by two compatible views. It u
 
 The live path is tuned for Doorway's first room with |X| ≤ 6, |Y| ≤ 5, Z between 0 and 16, and vertical FOV of at least 60°. It retains the bake outside this region, for oversized or degenerate projections and under sprite pressure. On the centered 60° approach, every 1/8-unit step from spawn up to Z = 12 uses the planes. At Z = 12 the normal two-background handoff takes over. The fixed taper is approximate away from its reference pose. Switching to full affine sampling can still change individual texels. Pitch and the taper approximation can produce differences at the side edges. Room D remains static from this viewpoint. Changes to the room shape, layers or camera range require a new clipping sweep.
 
-In 100,000 randomized host poses in A, the renderer admitted live planes 7,165 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
+In 100,000 randomized host poses in A, the renderer admitted live planes 7,819 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
 
 ### Interactive mGBA timing
 
@@ -107,13 +107,17 @@ At X = −0.125, Y = 0, vertical FOV 60°, the old off-center slot limit could r
 
 The approach now retains the live room through Z = 12, followed by a single handoff to BG3 at Z = 12.125. At that step the mean absolute red-channel change in the central floor sample (X 103..137, Y 97..112) fell from 35.4 to 11.0 on a scale of 0..255. This host comparison uses the two demo objects at their initial positions. It includes normal motion and the lighting change. It measures neither full-image error nor general texture aliasing.
 
+With a raised eye looking down at −18.5°, the widest part of the A doorway and the innermost extent of B's walls occur on different rows. Comparing their horizontal bounds alone charged two hidden strips, pushing the total from four to six and forcing the baked view of C. Each side now tests the ray from the eye to the far end of the wall against the preceding jamb in XZ, allowing 0.25 units for edge rounding. Rejecting a wall leaves deeper rooms eligible. In mGBA, after 3,650 idle refreshes, 46 holding R, 37 holding A and then forward movement, the floor edge at screen X = 116 used to drop from row 61 to 71 for three frames and return to 60. It now stays at 60–61 through that interval.
+
+The startup material expansion drops the two grain bits in stages when the sample spacing along either material axis reaches 12/64 and 16/64 of a world unit. Mortar and course shades remain. Over 32 forward steps from Z = 16 at X = Y = 0 and 90° FOV, mean absolute red-channel change fell from 4.80 to 1.19 in the visible left sidewall sample (columns 0..29, rows 36..123, outside BG2 in both frames). The same sample starting at Z = 4 was unchanged. This measures temporal variation, including normal movement of the joints.
+
 | Production mGBA replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| General | 69,912 | 158,494 | 209,798 | 247,174 | 33,722 | 0 |
-| Lateral | 89,472 | 177,860 | 218,600 | 258,659 | 22,237 | 0 |
-| Mixed | 55,206 | 177,860 | 224,556 | 273,997 | 6,899 | 0 |
+| General | 69,912 | 158,402 | 209,866 | 247,391 | 33,505 | 0 |
+| Lateral | 89,472 | 177,906 | 218,796 | 258,724 | 22,172 | 0 |
+| Mixed | 55,206 | 177,906 | 224,662 | 274,109 | 6,787 | 0 |
 
-The run excludes the first 16 refreshes per sequence. The image is 64,768 bytes with 130,436 bytes of EWRAM free. Hardware timing remains unverified.
+The run excludes the first 16 refreshes per sequence. The image is 64,992 bytes with 130,204 bytes of EWRAM free. Hardware timing remains unverified.
 
 ### Doorway checks (3a1021b)
 
