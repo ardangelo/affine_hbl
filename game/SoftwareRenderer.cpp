@@ -97,7 +97,7 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
             (word >> (uint32_t(sourceX & 3) * 4u)) & 15u);
         if (index == 0) continue;
         const uint8_t bank = uint8_t(entry.attr2 >> 12);
-        return {generated::assets::objPalette[bank * 16u + index],
+        return {objectColor(bank * 16u + index),
                 uint8_t((entry.attr2 >> 10) & 3u), true};
     }
     return {0, 0, false};

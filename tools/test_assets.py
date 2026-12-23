@@ -217,15 +217,18 @@ class AssetTests(unittest.TestCase):
         words, _ = load_obj_assets(assets)
         original = words.copy()
         colors, params = build_room_planes(world, tiles, table, palette, words)
-        self.assertEqual(7, len(colors))
+        self.assertEqual(19, len(colors))
         self.assertEqual(original, words[:len(original)])
         self.assertEqual(params["tile"] * 16, len(original))
         self.assertEqual(params["surface"], world["portal_views"][0]["surface"])
-        self.assertEqual(len(words) - len(original), (3 * 64 + 6 * 32) * 16)
+        self.assertEqual(len(words) - len(original), (3 * 64 + 2 * 32) * 16)
         self.assertLessEqual(len(words), 16384)
-        indices = {(w >> shift) & 15 for w in words[len(original):]
-                   for shift in (0, 4, 8, 12)}
-        self.assertEqual(indices, {0, 9, 10, 11, 12, 13, 14, 15})
+        def indices(data):
+            return {(word >> shift) & 15 for word in data for shift in (0, 4, 8, 12)}
+        slope = len(original) + 3 * 64 * 16
+        wall = indices(words[len(original):slope])
+        self.assertTrue({8, 9, 10, 11}.issubset(wall))
+        self.assertEqual(indices(words[slope:]), {0, 9, 10, 11, 12})
         original[0] = 0x9000
         with self.assertRaisesRegex(ValueError, "palette entries"):
             build_room_planes(world, tiles, table, palette, original)

@@ -761,10 +761,10 @@ void assertHorizontalResponse() {
                 const int lambda = depth == 0 ? hit.frontQ16 : hit.backQ16;
                 const int distance = int((int64_t(lambda) * camera.projection.focalDistance
                                           + 32768) >> 16);
-                // Q8 depth, 3/8 attenuation at 16 units, round to nearest.
-                const int loss = distance < 4096 ? 3 * distance : 12288;
-                const int expected = (base * (32768 - loss) + 16384) / 32768;
-                assert(light.lightLevel == expected);
+                // Interpolate from base + 5 to 7/8 of base, plus lava.
+                const int z = distance < 4096 ? distance : 4096;
+                const int expected = ((base + 8) * 32768 - z * (base + 40) + 16384) / 32768;
+                assert(light.lightLevel == (expected > 31 ? 31 : expected));
                 ++samples;
             }
         }
@@ -1269,14 +1269,53 @@ void assertDoorwaySeams() {
         world.Render(frame, lights, depth, &objects);
         assert(hasRoomPlanes(objects));
         checkObjBudget(objects);
-        assert((objects.oam[objects.primitiveCount].attr2 >> 12) == 9);
-        assert(lights.rows[80].front.lightLevel == 21);
-        assert(lights.rows[80].back.lightLevel == 6);
+        assert((objects.oam[objects.primitiveCount].attr2 >> 12) == lighting::farWallBank);
+        assert(lights.rows[80].front.lightLevel == 26);
+        assert(lights.rows[80].back.lightLevel == 9);
     }
     // The same brick under baked B and C has two sector-specific
     // intensities, independent of either dynamic palette group.
-    assert(backgroundColor(0x27) == shadedPaletteColor(6, 7));
-    assert(backgroundColor(0x37) == shadedPaletteColor(18, 7));
+    assert(backgroundColor(0x27) == shadedPaletteColor(9, 7));
+    assert(backgroundColor(0x37) == shadedPaletteColor(25, 7));
+}
+
+void assertForwardHandoff() {
+    // The distant brick must still have multiple tones in the OBJ wall.
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto color = objectColor(16 * lighting::farWallBank + 8 + i);
+        assert(color == backgroundColor(0x45 + 2 * i));
+        if (i) assert(color != objectColor(16 * lighting::farWallBank + 7 + i));
+        assert(objectColor(16 * lighting::slopeBank + 9 + i) == backgroundColor(0x31 + i));
+    }
+
+    // One strafe step from center. Changing billboard bounds used to
+    // replace C with the baked view and back during forward travel.
+    for (int ticks : {0, 100, 200}) {
+        World world;
+        for (int i = 0; i < ticks; ++i) world.TickObjects();
+        world.camera.x = WorldX::fromRaw(-32);
+        ObjFrame objects{};
+        RenderFrame frame{};
+        LightingFrame lights{};
+        MapDepthFrame depth{};
+        unsigned floor = 0;
+        for (int step = 32; step <= 97; ++step) {
+            if (!(step & 1)) world.TickObjects();
+            world.camera.z = MapCoord::fromRaw(step * 32);
+            world.BuildSprites(objects);
+            world.Render(frame, lights, depth, &objects);
+            checkObjBudget(objects);
+            assert(hasRoomPlanes(objects) == (step <= 96));
+            if (step <= 96) {
+                const auto entry = objects.oam[objects.primitiveCount + 1];
+                assert(entry.attr0 & 0x100);
+                if (!floor) floor = entry.attr2;
+                assert(entry.attr2 == floor);
+            } else {
+                assert(lights.rows[80].back.group == lighting::vistaGroup);
+            }
+        }
+    }
 }
 
 void assertPortalPlanes() {
@@ -1417,13 +1456,13 @@ int main() {
     static_assert(offsetof(EffectLine, blendY) == 4);
     assertLightingBuilderContracts();
     assert(darkenColor(0x7fffu, 8) == 0x4210u);
-    assertPortalLighting(10, 0, 21, 6, 0);
+    assertPortalLighting(10, 0, 26, 9, 0);
     // The first doorway fills the screen here. The two live slots now
     // contain rooms B and C even though the player is still in A.
-    assertPortalLighting(14, 0, 6, 18, 0);
-    assertPortalLighting(28, 1, 9, 18, 0);
-    assertPortalLighting(32, 1, 18, 9, 0x00c8);
-    assertPortalLighting(43, 2, 23, 9, 0x00c8);
+    assertPortalLighting(14, 0, 9, 25, 0);
+    assertPortalLighting(28, 1, 13, 25, 0);
+    assertPortalLighting(32, 1, 25, 12, 0x00c8);
+    assertPortalLighting(43, 2, 29, 12, 0x00c8);
     assertHorizontalResponse();
     assertSpritePointProjection();
     assertBillboardRotations();
@@ -1432,6 +1471,7 @@ int main() {
     assertObjPriorityBands();
     assertSoftwareObjSemantics();
     assertDoorwaySeams();
+    assertForwardHandoff();
     assertPortalPlanes();
     assertTileStreams();
     assertSideWalls();

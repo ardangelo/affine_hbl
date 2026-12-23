@@ -86,7 +86,7 @@ __attribute__((noinline)) void expand(uint32_t* dst, const uint8_t* src, int slo
     }
 }
 }
-// Pick the four consecutive stone shades nearest the mean brightness
+// Pick the four stone shades nearest the mean brightness
 // of the BG brick. Store the bias already broadcast to eight nibbles.
 // Indices stay in 1..15, so adding the grain cannot carry or punch holes.
 struct StoneBias {
@@ -94,10 +94,10 @@ struct StoneBias {
     constexpr StoneBias() {
         for (int light = 0; light <= 31; ++light) {
             int best = 10000;
-            for (int index = 1; index <= 12; ++index) {
+            for (int index = 1; index <= 9; ++index) {
                 int sum = 0;
                 for (int i = 0; i < 4; ++i)
-                    sum += generated::assets::objPalette[index + i] & 31;
+                    sum += generated::assets::objPalette[index + 2 * i] & 31;
                 int error = 31 * sum - 4 * 14 * light;
                 if (error < 0) error = -error;
                 if (error < best) {
@@ -110,7 +110,7 @@ struct StoneBias {
 };
 constexpr StoneBias stoneBias;
 inline uint32_t stoneWord(uint32_t n, unsigned bias) {
-    return bias + ((n ^ (n >> 2)) & 0x33333333u);
+    return bias + (((n ^ (n >> 2)) & 0x33333333u) << 1);
 }
 // Eye position in Q12 (Y increases down the texture), ray at the
 // center of the first 16 screen rows in Q8 and unit basis in Q12.
@@ -246,7 +246,7 @@ struct Plan {
     // Three visible rooms, two sides, up to two strips on each side.
     Strip strips[12];
     int count = 0;
-    bool centered;
+    bool centered, wideView;
     IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     void add(int side, int distance, int light, int lo, int end) {
         if (lo >= end || lo > 120)
@@ -307,7 +307,7 @@ struct Plan {
         // Wide, off-axis views need two independent uploads. Keep the
         // existing bake when both the tile pass and OAM pass would be
         // expensive. These limits come from the lateral replay.
-        if (!centered && frame.matrixCount > frame.primitiveCount) {
+        if (!centered && wideView && frame.matrixCount > frame.primitiveCount) {
             const int scenery = slots - frame.primitiveCount;
             if (scenery > 17 || (words > 832 && scenery > 12))
                 return false;
@@ -379,6 +379,9 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::S
     bool live = surface != bsp::InvalidId && appendPortalPlanes(frame, camera, surface);
     Plan plan;
     plan.centered = x == 0;
+    // Limit the additional tile and OAM work on wide views. At 60°
+    // the scanline and tile budgets suffice even with narrow strips.
+    plan.wideView = p.verticalFov.raw() > angle60.raw();
     // The leftmost pixel is 120 pixels from center. Its two-pixel
     // sample extends to the exclusive offset 122.
     int end[2] = {122, 122};

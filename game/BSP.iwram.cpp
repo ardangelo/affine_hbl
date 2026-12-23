@@ -720,7 +720,8 @@ struct Span {
     LayerLighting light(int lambdaQ16) const {
         // Q16 ray multiplier times Q8 focal length gives camera depth.
         const auto depthQ8 = (unsigned(lambdaQ16) * focalQ8 + 32768) >> 16;
-        return {uint8_t(group), uint8_t(lighting::level(level, depthQ8))};
+        return {uint8_t(group), uint8_t(lighting::level(level, depthQ8,
+            group == unsigned(bsp::LightingGroup::Horizontal)))};
     }
     RenderFrame* frame;
     LightingFrame* lighting;

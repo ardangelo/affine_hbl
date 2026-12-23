@@ -46,8 +46,8 @@ The renderer projects three static textured planes for room C when looking from 
 The asset generator finds a four-edge room bounded by two compatible views. It uses the compiled vertices, materials and texture coordinates to build these 4bpp OBJ patches in 1D order.
 
 - Three 64×64 wall views contain the next room at the existing lateral eye stations.
-- Each slope uses three 64×32 trapezoids with far/near width ratios 1/2, 5/8 and 3/4. At runtime the endpoint projections determine the nearest taper and affine shear.
-- The patches use 384 tiles, or 12 KiB, beyond the 352 existing sprite tiles. The combined OBJ allocation is 23 of 32 KiB. Seven extra shades share indices 9 through 15 of each actor lighting bank. The generator checks that actor pixels leave those indices free.
+- Each slope uses one 64×32 trapezoid with a far/near width ratio of 22/38. It matches the 60° centered handoff at Z = 12. The affine shear and scale move each frame. The same source pixels stay attached throughout the approach.
+- The patches use 256 tiles, or 8 KiB, beyond the 352 existing sprite tiles. Together they use 19 of 32 KiB. The generator verifies that actor pixels only need indices 1 through 8.
 
 `World::Render` takes the current build's optional OBJ buffer after `BuildSprites`. With a single contiguous eligible back-door span and no rejected hits, the renderer attempts to append all three priority-3 entries behind the actor entries. It charges actual transformed bounds to a conservative sprite scanline budget. Only successful admission restores the transparent BG3 door texture. This keeps the original baked image intact on failure. The game and browser viewer pass the same buffer. Map-only calls retain the baked result.
 
@@ -55,9 +55,9 @@ The asset generator finds a four-edge room bounded by two compatible views. It u
 
 ### Scope and tradeoffs
 
-The live path is tuned for Doorway's first room with |X| ≤ 6, |Y| ≤ 5, Z between 0 and 16, and vertical FOV of at least 60°. It retains the bake outside this region, for oversized or degenerate projections and under sprite pressure. On the centered 60° approach, every 1/8-unit step from spawn up to Z = 12 uses the planes. At Z = 12 the normal two-background handoff takes over. The approximate slopes and palette can step when the view changes. Pitch and the taper approximation can produce differences at the side edges. Room D remains static from this viewpoint. Changes to the room shape, layers or camera range require a new clipping sweep.
+The live path is tuned for Doorway's first room with |X| ≤ 6, |Y| ≤ 5, Z between 0 and 16, and vertical FOV of at least 60°. It retains the bake outside this region, for oversized or degenerate projections and under sprite pressure. On the centered 60° approach, every 1/8-unit step from spawn up to Z = 12 uses the planes. At Z = 12 the normal two-background handoff takes over. The fixed taper is approximate away from its reference pose. Switching to full affine sampling can still change individual texels. Pitch and the taper approximation can produce differences at the side edges. Room D remains static from this viewpoint. Changes to the room shape, layers or camera range require a new clipping sweep.
 
-In 100,000 randomized host poses in A, the renderer admitted live planes 4,013 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
+In 100,000 randomized host poses in A, the renderer admitted live planes 7,165 times with the two demo actors and wall strips enabled. No exposed plane pixel fell outside the second doorway and no live row exceeded the OBJ budget in that sample. This checks containment. Texture alignment remains approximate.
 
 ### Interactive mGBA timing
 
@@ -91,16 +91,31 @@ The two 128-byte profiles from `tools/side_walls.py` describe horizontal courses
 
 `game/Lighting.hpp` defines the distance response for the world and actors. For sector light L in 0..31 and forward camera depth d, the current curve is
 
-    round(L * (1 - 0.375 * min(d / 16, 1)))
+    t = min(d / 16, 1)
+    light = min(31, round((L + 5) * (1 - t) + 0.875 * L * t) + lavaBoost)
 
-`fadeDistance` sets the end of the fade in world units. Use a power of two for the fixed-point division. `farSixteenths` sets the final brightness as a fraction of the authored level. The initial tuning uses 10/16. Changing it also changes the static BG palette at startup. A, B, C and D start at 24, 10, 28 and 14, reaching 15, 6, 18 and 9 respectively. Light comes from the sector owning the hit. The depth is measured from the camera through every portal.
+`fadeDistance` sets the end of the fade in world units. Use a power of two for the fixed-point division. `farSixteenths` sets the final brightness as a fraction of the authored level, currently 14/16. `nearBoost` adds five steps to the foreground. `lavaBoost` adds three steps to Doorway's horizontal group, which contains only lava. A, B, C and D have authored levels of 24, 10, 28 and 14, reaching 21, 9, 25 and 12 respectively in the distance. Light comes from the sector owning the hit. The depth is measured from the camera through every portal.
 
 - BG2 and BG3 use the row's interpolated ray multiplier times focal length. Level front-facing walls reuse a constant depth. Floors, stairs, ceilings and tilted walls use the same formula. The grouped palette and residual darkening still resolve two live layers sharing a material on one row.
-- The side plane has constant camera depth down a column, even with pitch. The reciprocal used for texture projection also gives depth `f * D / abs(u)`. At compile time the renderer picks four consecutive grayscale shades per light level with a mean near that of the brick material. Adding the broadcast bias to eight packed 0..3 samples yields 4bpp indices in 1..15 without carry. Bank zero reserves index zero for transparency.
-- Each live OBJ room plane uses its midpoint depth and a single lighting bank. Each actor primitive uses its projected center depth and retains its face offset. Bank quantization limits accuracy. A view of D inside the live C wall uses relative brightness quantized to the wall's seven available colors.
+- The side plane has constant camera depth down a column, even with pitch. The reciprocal used for texture projection also gives depth `f * D / abs(u)`. At compile time the renderer picks four grayscale shades spaced two indices apart per light level with a mean near that of the brick material. Adding the broadcast bias to eight packed 0, 2, 4 or 6 samples yields 4bpp indices in 1..15 without carry. Bank zero reserves index zero for transparency.
+- Distant OBJ surfaces use the corresponding BG palette colors from `game/VistaPalette.hpp`. Bank one holds seven C brick tones, four D brick tones and four D lava tones. C slopes use four spare colors in bank two. Actors use banks 2..15 with lighting evaluated at each primitive's center, plus the existing box face offset.
 - A composite BG3 view is prelit at the distant end of the curve. Its high nibble selects a source sector plus one, and the low nibble selects a material color. This encoding supports the first 15 sector IDs and 15 material colors. It keeps those texels outside the 11 dynamic palette entries. The composite opts out of the blend residual. A successful live replacement restores both the original texture and its dynamic lighting group. Increasing the fade range beyond the baked geometry's distance can make transitions visible.
 
-### Doorway checks
+### Forward motion through the first doorway
+
+At X = −0.125, Y = 0, vertical FOV 60°, the old off-center slot limit could replace C with a baked view as the actor bounds grew, then switch it back. In the static actor replay those changes happened at Z = 4.75 and 6.75. The live wall also mapped D's brick to a near-uniform gray. The new palette retains separate dark tones. The extra slot cap now applies only above 60°. The tile, matrix and scanline limits remain active at every FOV.
+
+The approach now retains the live room through Z = 12, followed by a single handoff to BG3 at Z = 12.125. At that step the mean absolute red-channel change in the central floor sample (X 103..137, Y 97..112) fell from 35.4 to 11.0 on a scale of 0..255. This host comparison uses the two demo objects at their initial positions. It includes normal motion and the lighting change. It measures neither full-image error nor general texture aliasing.
+
+| Production mGBA replay | Refreshes | Median | p95 | Peak | Cycles left at peak | Repeated frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General | 69,912 | 158,494 | 209,798 | 247,174 | 33,722 | 0 |
+| Lateral | 89,472 | 177,860 | 218,600 | 258,659 | 22,237 | 0 |
+| Mixed | 55,206 | 177,860 | 224,556 | 273,997 | 6,899 | 0 |
+
+The run excludes the first 16 refreshes per sequence. The image is 64,768 bytes with 130,436 bytes of EWRAM free. Hardware timing remains unverified.
+
+### Doorway checks (3a1021b)
 
 At X = 0, Z = 23.5, 60° vertical FOV, the old half-unit margin reduced the projected coverage of the second room by roughly 6.6 pixels per edge before overlap. At Z = 10.125 the strafe between X = −4.875 and −3.625 crossed the old live-plane eligibility boundary. This changed the apparent light of C from the B doorway's palette to a bright OBJ bank. Both positions now admit the same live C bank. Baked rays that reach side planes use the procedural stone profiles at the actual hit.
 
@@ -118,9 +133,9 @@ The run excludes the first 16 refreshes per sequence. The image is 64,608 bytes 
 
 Each OBJ frame holds up to 6 KiB of new wall data. Transposing the tiles puts eight consecutive vertical samples into one word. Three doubled 32×32 squares cover a full strip. A narrow strip can use five doubled 16×16 squares to reduce scanline cost. Only the tile rows facing the screen need separate storage. VBlank copies the completed tiles with 16-bit DMA3 before rearming the window stream. The four HBlank streams remain unchanged. SDL and Wasm read the same tile words from the OBJ frame.
 
-- Static assets use 736 OBJ tiles and the upload reserves up to 192 more, leaving 96 free. Production IWRAM uses 28,172 of 28,672 audited bytes. The benchmark build uses 28,340 bytes.
+- Static assets use 608 OBJ tiles and the upload reserves up to 192 more, leaving 224 free. Production IWRAM uses 28,344 of 28,672 audited bytes. The benchmark build uses 28,512 bytes.
 - Actors can use up to 26 affine slots. Six slots and 276 scanline cycles are reserved for walls. Admission charges the full transformed width, including offscreen pixels. Under heavy sprite pressure, strips at the end of the room traversal can be dropped, exposing the dark backdrop.
-- Doorway's live third room falls back to the existing bake if it needs more than four wall strips or exceeds the tile, matrix or scanline budget. Off center, the live path also caps scenery at 17 slots, or 12 when the upload exceeds 832 words. The centered 60° approach retains the live planes. The symmetry and pitched depth bounds are checked against the compiled map.
+- Doorway's live third room falls back to the existing bake if it needs more than four wall strips or exceeds the tile, matrix or scanline budget. Off center above 60° FOV, the live path also caps scenery at 17 slots, or 12 when the upload exceeds 832 words. The centered 60° approach retains the live planes. The symmetry and pitched depth bounds are checked against the compiled map.
 
 ### Initial streaming results (bd85b89)
 

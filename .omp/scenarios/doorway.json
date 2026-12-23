@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33620340,
+      "address": 33620500,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33620342,
+      "address": 33620502,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33620344,
+      "address": 33620504,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33620346,
+      "address": 33620506,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33620348,
+      "address": 33620508,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33620350,
+      "address": 33620510,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33620352,
+      "address": 33620512,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33620354,
+      "address": 33620514,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33620328,
+      "address": 33620488,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33620330,
+      "address": 33620490,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33620332,
+      "address": 33620492,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33620334,
+      "address": 33620494,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33620336,
+      "address": 33620496,
       "width": 16
     },
     {
@@ -182,7 +182,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "129c193a4029a63ac2fcfbbe12e36d4aaaf0c0006d46aa629f04b8cf5252e510"
+      "sha256": "c1ca46f8f5e22d2d99603c3f22d918812f74da3d0cc11cfce8b663209569981f"
     }
   ]
 }

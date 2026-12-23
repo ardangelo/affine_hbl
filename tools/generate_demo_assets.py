@@ -387,21 +387,20 @@ def write_header(
     lines += emit_array("shadePalette", "uint16_t", shade_palette)
     lines += emit_array("residualEffect", "uint8_t", residual)
     if room_planes:
+        # Resolve these BG references with the shared lighting function.
         colors, params = room_planes
-        for bank in range(16):
-            for index, rgb in enumerate(colors):
-                obj_palette[16 * bank + 9 + index] = shade_color(
-                    gba_color(rgb), (bank * 31 + 7) // 15)
     else:
+        colors = [0] * 19
         params = dict(surface=0xffff, tile=0, light=0, nearTop=0, nearBottom=0,
                       farTop=0, farBottom=0)
     lines.append("namespace roomPlanes {")
+    lines += emit_array("paletteSources", "uint8_t", colors)
     for key, value in params.items():
         lines.append(f"inline constexpr uint16_t {key} = {value};")
     lines.append("}")
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     # Reserve bank zero for a neutral ramp, with transparent index zero.
-    shades = (1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18)
+    shades = (1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 19)
     obj_palette[1:16] = [i | i << 5 | i << 10 for i in shades]
     # Host mirrors reference the canonical arrays. The GBA only references
     # these streams, so the linker discards the original pixels there.

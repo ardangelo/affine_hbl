@@ -161,31 +161,29 @@ def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
                 or face["material_v1"] - face["material_v0"] != 64):
             return None
 
-    # Share all 16 lighting banks with the existing sprites. Keep three lava
-    # and four brick shades in their unused entries, remapping by RGB distance.
+    # The back wall shows two rooms at once. Preserve all seven local
+    # brick tones, four distant brick tones and four distant lava tones.
+    # Each value addresses the same prelit BG color as the full view.
     if any((word >> shift) & 15 > 8 for word in obj_tiles for shift in (0, 4, 8, 12)):
-        raise ValueError("room planes require sprite palette entries 9 through 15")
+        raise ValueError("slope planes require sprite palette entries 9 through 12")
     if len(palette) != 12:
         raise ValueError("room planes require Doorway's four lava and seven brick shades")
-    colors = [palette[i] for i in (1, 3, 4, 5, 7, 9, 11)]
-
-    def closest(rgb):
-        return 9 + min(range(len(colors)), key=lambda j: sum(
-            (a - b) ** 2 for a, b in zip(rgb, colors[j])))
-
-    remap = [0] + [closest(rgb) for rgb in palette[1:]]
+    local = (entrance["destination"] + 1) << 4
+    distant = (exit_view["destination"] + 1) << 4
+    colors = ([local + i for i in range(5, 12)] +
+              [distant + i for i in (5, 7, 9, 11, 1, 2, 3, 4)] +
+              [local + i for i in range(1, 5)])
 
     def sample(u, v):
         tile = tilemap[v // 8 * 128 + u // 8]
         pixel = tiles[tile][(v % 8) * 8 + u % 8]
-        bank, color = pixel >> 4, pixel & 15
-        if not bank or bank - 1 == entrance["destination"]:
-            return remap[color]
-        # A smaller distant opening can be inside the OBJ plane itself.
-        # Approximate its relative light with the seven available colors.
-        level = world["sectors"][bank - 1]["light_level"]
-        return closest(tuple(min(255, c * level // max(1, room["light_level"]))
-                             for c in palette[color]))
+        if not pixel:
+            return 0
+        if pixel <= 4:  # Unbaked slopes use free colors in an actor bank.
+            return 8 + pixel
+        if distant + 5 <= pixel <= distant + 11:
+            return 8 + (pixel - distant - 5) // 2
+        return colors.index(pixel, 0, 15) + 1
 
     def patch(height, pixel):
         for ty in range(0, height, 8):
@@ -199,21 +197,26 @@ def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
         top = exit_view["v"] + 64 * station
         patch(64, lambda x, y: sample(wall["material_u0"] + x, top + 63 - y))
 
-    # Three far/near width ratios. For each row, invert the projected
-    # trapezoid at pixel centers and resample the original material.
+    # Project a continuous trapezoid at the handoff to BG3. The same
+    # texture remains attached to the slope at all camera positions.
+    # At the centered handoff (Z=12) the two edges are 22 and 38
+    # units away. Use this reference eye for both slopes.
+    near = verts[nb]["z"] - 12 * Q
+    far = verts[fb]["z"] - 12 * Q
+    if not 0 < near < far:
+        raise ValueError("room plane requires a forward reference view")
     for face in (floor, ceiling):
-        for ratio in (4, 5, 6):
-            def plane(x, y):
-                t = 2 * y + 1
-                width = 512 - t * (8 - ratio)
-                u = 32 + (2 * x - 63) * 256 // width
-                if not 0 <= u < 64:
-                    return 0
-                v = t * ratio * 64 // width
-                if face is ceiling:
-                    v = 63 - v
-                return sample(face["material_u0"] + u, face["material_v0"] + v)
-            patch(32, plane)
+        def plane(x, y):
+            t = 2 * y + 1
+            width = 64 * far - t * (far - near)
+            u = 32 + (2 * x - 63) * (32 * far) // width
+            if not 0 <= u < 64:
+                return 0
+            v = t * near * 64 // width
+            if face is ceiling:
+                v = 63 - v
+            return sample(face["material_u0"] + u, face["material_v0"] + v)
+        patch(32, plane)
 
     if len(obj_tiles) > 16384:
         raise ValueError("room planes exceed 32 KiB OBJ storage")

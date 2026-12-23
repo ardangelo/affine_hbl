@@ -413,7 +413,7 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
             const unsigned base = sector < map.sectors.count ? map.sectors[sector].lightLevel : 0;
             const int bank = int(lighting::objBank(lighting::level(base, depth))) +
                              primitives[primitive].lightOffset;
-            primitives[primitive].paletteBank = uint8_t(bank < 1 ? 1 : bank > 15 ? 15 : bank);
+            primitives[primitive].paletteBank = uint8_t(bank < 2 ? 2 : bank > 15 ? 15 : bank);
         }
         VisibleMobj candidate{nearest, id, primitiveCount, {0, 0}};
         uint8_t position = visibleCount;
@@ -524,7 +524,7 @@ namespace planes = generated::assets::roomPlanes;
 
 // Project the center and half-width of a 16-unit cross-section in Q8.
 struct Section {
-    int x, y, half, depth;
+    int x, y, half;
 };
 
 IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
@@ -537,7 +537,7 @@ Section projectSection(const Camera& camera, const bsp::Vertex& v) {
         return {};
     const int scale = fixedRatioQ16(p.focalDistance, depth);
     return {(120 << 8) - roundShift((int64_t(camera.x.raw()) * scale), 16),
-            (80 << 8) - roundShift((int64_t(up) * scale), 16), scale >> 5, depth};
+            (80 << 8) - roundShift((int64_t(up) * scale), 16), scale >> 5};
 }
 
 // a and b are the top and bottom of a texture in screen space, Q8.
@@ -552,8 +552,9 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
         return false;
     int x = (a.x + b.x + 256) >> 9;
     int y = (a.y + b.y + 256) >> 9;
-    // A pixel of overdraw underneath the wall hides independent OBJ rounding.
-    height += wall ? 128 : 512;
+    // Cover independent center rounding without stretching the floor by
+    // two pixels just before it switches to the affine background.
+    height += wall ? 128 : 160;
     int bound = wall ? 64 : 32;
     int extent = width + (dx < 0 ? -dx : dx) + 512;
     bool twice = extent > (64 << 8) || height > (bound << 8);
@@ -577,8 +578,8 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
     entry.attr0 =
         uint16_t(((y - halfH) & 255) | 0x100 | (twice ? 0x200 : 0) | (wall ? 0 : 0x4000));
     entry.attr1 = uint16_t(((x - halfW) & 511) | (index << 9) | 0xc000);
-    const auto light = lighting::level(planes::light, (a.depth + b.depth) / 2);
-    entry.attr2 = uint16_t(tile | (3 << 10) | (lighting::objBank(light) << 12));
+    const auto bank = wall ? lighting::farWallBank : lighting::slopeBank;
+    entry.attr2 = uint16_t(tile | (3 << 10) | (bank << 12));
     frame.oam[4 * index].affine = int16_t(pa);
     frame.oam[4 * index + 1].affine = int16_t(pb);
     frame.oam[4 * index + 2].affine = 0;
@@ -606,12 +607,9 @@ bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id
         return false;
     const int i = frame.matrixCount;
     const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
-    // Three 64x64 wall views, then three 64x32 tapers per slope.
+    // Three 64x64 wall views, then one 64x32 taper per slope.
     constexpr int floor = planes::tile + 3 * 64;
-    constexpr int ceiling = floor + 3 * 32;
-    const auto taper = [](Section a, Section b) {
-        return (b.half * 16 < a.half * 9 ? 0 : b.half * 16 < a.half * 11 ? 1 : 2) * 32;
-    };
+    constexpr int ceiling = floor + 32;
     // In the supported A-to-C sightline, the highest ray through the
     // second lintel passes below C's ceiling for an eye at Y >= -2.
     // Keep the third slot disabled in that case to save OBJ scan time.
@@ -620,8 +618,8 @@ bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id
     for (int j = i; j < i + 3; ++j) frame.oam[j].attr0 = 0x0200;
     int cost = frame.spriteCycleBound;
     if (!place(frame, i, ft, fb, planes::tile + 64 * station, true, cost) ||
-        !place(frame, i + 1, nb, fb, floor + taper(nb, fb), false, cost) ||
-        (showCeiling && !place(frame, i + 2, nt, ft, ceiling + taper(nt, ft), false, cost))) {
+        !place(frame, i + 1, nb, fb, floor, false, cost) ||
+        (showCeiling && !place(frame, i + 2, nt, ft, ceiling, false, cost))) {
         // OAM matrix words are interleaved with entries. Only disable the
         // tentative OBJ attributes, preserving all earlier affine matrices.
         for (int j = i; j < i + 3; ++j)
