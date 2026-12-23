@@ -13,6 +13,10 @@
     {
       "name": "viewer_atlas",
       "value": "demo-atlas.png"
+    },
+    {
+      "name": "obj_image",
+      "value": "../gfx/demo-sprites.png"
     }
   ],
   "tilesets": [
@@ -16493,6 +16497,400 @@
             {
               "name": "lighting",
               "value": "ambient"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-patches",
+      "objects": [
+        {
+          "name": "actor-a-0",
+          "x": 0,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-1",
+          "x": 32,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-2",
+          "x": 64,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-3",
+          "x": 96,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-4",
+          "x": 128,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-5",
+          "x": 160,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-6",
+          "x": 192,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-a-7",
+          "x": 224,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-0",
+          "x": 0,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-1",
+          "x": 32,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-2",
+          "x": 64,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-3",
+          "x": 96,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-4",
+          "x": 128,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-5",
+          "x": 160,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-6",
+          "x": 192,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "actor-b-7",
+          "x": 224,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "crate-positive-x",
+          "x": 0,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "crate-negative-x",
+          "x": 32,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "crate-positive-y",
+          "x": 64,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "crate-negative-y",
+          "x": 96,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "crate-positive-z",
+          "x": 128,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "name": "crate-negative-z",
+          "x": 160,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-frames",
+      "objects": [
+        {
+          "name": "actor-a",
+          "properties": [
+            {
+              "name": "mode",
+              "value": "billboard"
+            },
+            {
+              "name": "rotation0",
+              "value": "actor-a-0"
+            },
+            {
+              "name": "rotation1",
+              "value": "actor-a-1"
+            },
+            {
+              "name": "rotation2",
+              "value": "actor-a-2"
+            },
+            {
+              "name": "rotation3",
+              "value": "actor-a-3"
+            },
+            {
+              "name": "rotation4",
+              "value": "actor-a-4"
+            },
+            {
+              "name": "rotation5",
+              "value": "actor-a-5"
+            },
+            {
+              "name": "rotation6",
+              "value": "actor-a-6"
+            },
+            {
+              "name": "rotation7",
+              "value": "actor-a-7"
+            }
+          ]
+        },
+        {
+          "name": "actor-b",
+          "properties": [
+            {
+              "name": "mode",
+              "value": "billboard"
+            },
+            {
+              "name": "rotation0",
+              "value": "actor-b-0"
+            },
+            {
+              "name": "rotation1",
+              "value": "actor-b-1"
+            },
+            {
+              "name": "rotation2",
+              "value": "actor-b-2"
+            },
+            {
+              "name": "rotation3",
+              "value": "actor-b-3"
+            },
+            {
+              "name": "rotation4",
+              "value": "actor-b-4"
+            },
+            {
+              "name": "rotation5",
+              "value": "actor-b-5"
+            },
+            {
+              "name": "rotation6",
+              "value": "actor-b-6"
+            },
+            {
+              "name": "rotation7",
+              "value": "actor-b-7"
+            }
+          ]
+        },
+        {
+          "name": "crate",
+          "properties": [
+            {
+              "name": "mode",
+              "value": "box"
+            },
+            {
+              "name": "positive_x",
+              "value": "crate-positive-x"
+            },
+            {
+              "name": "negative_x",
+              "value": "crate-negative-x"
+            },
+            {
+              "name": "positive_y",
+              "value": "crate-positive-y"
+            },
+            {
+              "name": "negative_y",
+              "value": "crate-negative-y"
+            },
+            {
+              "name": "positive_z",
+              "value": "crate-positive-z"
+            },
+            {
+              "name": "negative_z",
+              "value": "crate-negative-z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-states",
+      "objects": [
+        {
+          "name": "actor-a",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "actor-a"
+            },
+            {
+              "name": "tics",
+              "value": 4
+            },
+            {
+              "name": "next_state",
+              "value": "actor-b"
+            }
+          ]
+        },
+        {
+          "name": "actor-b",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "actor-b"
+            },
+            {
+              "name": "tics",
+              "value": 4
+            },
+            {
+              "name": "next_state",
+              "value": "actor-a"
+            }
+          ]
+        },
+        {
+          "name": "crate",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "crate"
+            },
+            {
+              "name": "tics",
+              "value": 0
+            },
+            {
+              "name": "next_state",
+              "value": "crate"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "thing-types",
+      "objects": [
+        {
+          "name": "actor",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "billboard"
+            },
+            {
+              "name": "size_x",
+              "value": 2
+            },
+            {
+              "name": "size_y",
+              "value": 4
+            },
+            {
+              "name": "size_z",
+              "value": 0
+            },
+            {
+              "name": "spawn_state",
+              "value": "actor-a"
+            }
+          ]
+        },
+        {
+          "name": "crate",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "box"
+            },
+            {
+              "name": "size_x",
+              "value": 4
+            },
+            {
+              "name": "size_y",
+              "value": 4
+            },
+            {
+              "name": "size_z",
+              "value": 4
+            },
+            {
+              "name": "spawn_state",
+              "value": "crate"
             }
           ]
         }

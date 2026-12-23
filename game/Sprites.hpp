@@ -1,0 +1,94 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "BSP.hpp"
+#include "math/Angle.hpp"
+#include "math/Fp.hpp"
+
+struct Camera;
+struct RenderFrame;
+
+using MobjId = uint8_t;
+inline constexpr MobjId InvalidMobjId = 0xff;
+inline constexpr uint8_t MaxMobjs = bsp::MaxMapThings;
+inline constexpr uint8_t MaxVisiblePrimitives = 32;
+inline constexpr uint8_t MaxObjEntries = 128;
+inline constexpr uint8_t MaxObjAffineMatrices = 32;
+inline constexpr uint16_t ObjScanlineCycles = 1210;
+inline constexpr int32_t ObjNearDepthQ8 = 64;
+
+struct Mobj {
+    WorldX x;
+    MapCoord y, z;
+    WorldX velocityX;
+    MapCoord velocityY, velocityZ;
+    bsp::ThingTypeId type;
+    bsp::SpriteStateId state;
+    bsp::SectorId sector;
+    Angle facing{};
+    uint8_t stateTics;
+    uint8_t active;
+};
+
+struct ProjectedPoint {
+    int32_t xQ8;
+    int32_t yQ8;
+    int32_t depthQ8;
+};
+
+struct ObjAffine {
+    int16_t pa, pb, pc, pd;
+};
+
+struct OamEntry {
+    uint16_t attr0, attr1, attr2;
+    int16_t affine;
+};
+
+struct ObjPrimitiveMeta {
+    int32_t lambdaQ16;
+    int32_t centerXQ8;
+    int32_t centerYQ8;
+    uint8_t entryIndex;
+    uint8_t reserved[3];
+};
+
+struct ObjFrame {
+    OamEntry oam[MaxObjEntries];
+    ObjPrimitiveMeta primitives[MaxVisiblePrimitives];
+    uint8_t primitiveCount;
+    uint8_t matrixCount;
+    uint16_t reserved;
+};
+
+struct SpriteDiagnostics {
+    uint16_t activeMobjs;
+    uint16_t visibleObjects;
+    uint16_t visiblePrimitives;
+    uint16_t droppedObjects;
+    uint16_t clippedPrimitives;
+};
+
+struct MapDepthLine {
+    int32_t frontQ16;
+    int32_t backQ16;
+};
+
+struct MapDepthFrame {
+    MapDepthLine rows[161];
+};
+
+static_assert(sizeof(OamEntry) == 8);
+static_assert(offsetof(OamEntry, affine) == 6);
+static_assert(sizeof(ObjAffine) == 8);
+static_assert(sizeof(SpriteDiagnostics) == 10);
+static_assert(sizeof(MapDepthFrame) == sizeof(MapDepthLine) * 161);
+
+bool projectWorldPoint(const Camera&, WorldX x, MapCoord y, MapCoord z,
+                       ProjectedPoint&);
+uint8_t billboardRotation(const Camera&, const Mobj&);
+void buildObjFrame(const bsp::MapData&, const Camera&,
+                   const Mobj (&)[MaxMobjs], ObjFrame&, SpriteDiagnostics&);
+void finalizeObjPriorities(const RenderFrame&, const MapDepthFrame&, ObjFrame&);

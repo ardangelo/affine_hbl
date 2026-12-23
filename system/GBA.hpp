@@ -57,8 +57,11 @@ struct GBA {
     static volatile uint16_t& biosIrqFlags() { return *reinterpret_cast<volatile uint16_t*>(0x03fffff8); }
     static void (*volatile* irqVector())() { return reinterpret_cast<void (*volatile*)()>(0x03fffffc); }
     static volatile uint16_t* palette() { return reinterpret_cast<volatile uint16_t*>(0x05000000); }
+    static volatile uint16_t* objPalette() { return reinterpret_cast<volatile uint16_t*>(0x05000200); }
     static volatile uint16_t* charBase0() { return reinterpret_cast<volatile uint16_t*>(0x06000000); }
     static volatile uint16_t* screenBase8() { return reinterpret_cast<volatile uint16_t*>(0x06004000); }
+    static volatile uint16_t* objVram() { return reinterpret_cast<volatile uint16_t*>(0x06010000); }
+    static volatile uint16_t* oam() { return reinterpret_cast<volatile uint16_t*>(0x07000000); }
 
     static void VBlankIntrWait() { swi_call(0x05); }
     void PumpEvents(event::Queue& queue) {

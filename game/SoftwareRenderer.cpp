@@ -1,0 +1,142 @@
+#include "SoftwareRenderer.hpp"
+
+#include "Sprites.hpp"
+#include "World.hpp"
+#include "game/generated/demo_assets.gen.hpp"
+
+namespace {
+uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX) {
+    const int32_t u = affine.X + int32_t(affine.PA) * screenX;
+    const int32_t v = affine.Y;
+    const int32_t x = u >> 8;
+    const int32_t y = v >> 8;
+    if (x < 0 || x >= 1024 || y < 0 || y >= 1024) return 0;
+    const uint8_t tile = generated::assets::tilemap[
+        (y >> 3) * 128 + (x >> 3)];
+    return generated::assets::tiles[
+        tile * 64 + (y & 7) * 8 + (x & 7)];
+}
+
+uint32_t rgba(uint16_t color) {
+    return 0xff000000u |
+           (((color >> 10) & 31u) * 255u / 31u << 16) |
+           (((color >> 5) & 31u) * 255u / 31u << 8) |
+           ((color & 31u) * 255u / 31u);
+}
+
+bool dimensions(uint8_t shape, uint8_t size, int32_t& width, int32_t& height) {
+    static constexpr uint8_t widths[3][4] = {
+        {8, 16, 32, 64}, {16, 32, 32, 64}, {8, 8, 16, 32},
+    };
+    static constexpr uint8_t heights[3][4] = {
+        {8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64},
+    };
+    if (shape >= 3) return false;
+    width = widths[shape][size];
+    height = heights[shape][size];
+    return true;
+}
+
+struct ObjSample {
+    uint16_t color;
+    uint8_t priority;
+    bool present;
+};
+
+ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
+    for (uint16_t entryIndex = 0; entryIndex < MaxObjEntries; ++entryIndex) {
+        const OamEntry& entry = frame.oam[entryIndex];
+        const bool affine = (entry.attr0 & 0x0100u) != 0;
+        if (!affine) {
+            if (entry.attr0 & 0x0200u) continue;
+            continue;
+        }
+        if (entry.attr0 & 0x2000u) continue;
+        int32_t sourceWidth = 0, sourceHeight = 0;
+        if (!dimensions(uint8_t(entry.attr0 >> 14),
+                        uint8_t(entry.attr1 >> 14),
+                        sourceWidth, sourceHeight))
+            continue;
+        const bool doubleSize = (entry.attr0 & 0x0200u) != 0;
+        const int32_t boundWidth = sourceWidth * (doubleSize ? 2 : 1);
+        const int32_t boundHeight = sourceHeight * (doubleSize ? 2 : 1);
+        int32_t left = entry.attr1 & 0x01ffu;
+        if (left >= 256) left -= 512;
+        int32_t top = entry.attr0 & 0x00ffu;
+        if ((boundHeight < 128 && top >= 160) ||
+            (boundHeight == 128 && top > 128))
+            top -= 256;
+        if (screenX < left || screenX >= left + boundWidth ||
+            screenY < top || screenY >= top + boundHeight)
+            continue;
+        const uint8_t matrix = uint8_t((entry.attr1 >> 9) & 31u);
+        const int16_t pa = frame.oam[matrix * 4 + 0].affine;
+        const int16_t pb = frame.oam[matrix * 4 + 1].affine;
+        const int16_t pc = frame.oam[matrix * 4 + 2].affine;
+        const int16_t pd = frame.oam[matrix * 4 + 3].affine;
+        const int32_t dx = screenX - (left + boundWidth / 2);
+        const int32_t dy = screenY - (top + boundHeight / 2);
+        const int32_t sourceXQ8 = int32_t(pa) * dx + int32_t(pb) * dy +
+                                  sourceWidth * 128;
+        const int32_t sourceYQ8 = int32_t(pc) * dx + int32_t(pd) * dy +
+                                  sourceHeight * 128;
+        const int32_t sourceX = sourceXQ8 >> 8;
+        const int32_t sourceY = sourceYQ8 >> 8;
+        if (sourceX < 0 || sourceX >= sourceWidth ||
+            sourceY < 0 || sourceY >= sourceHeight)
+            continue;
+        const uint32_t tile = (entry.attr2 & 0x03ffu) +
+            uint32_t(sourceY >> 3) * uint32_t(sourceWidth >> 3) +
+            uint32_t(sourceX >> 3);
+        const uint32_t wordIndex = tile * 16u +
+            uint32_t(sourceY & 7) * 4u + uint32_t((sourceX & 7) >> 2);
+        if (wordIndex >= sizeof(generated::assets::objTiles) / sizeof(uint16_t))
+            continue;
+        const uint16_t word = generated::assets::objTiles[wordIndex];
+        const uint8_t index = uint8_t(
+            (word >> (uint32_t(sourceX & 3) * 4u)) & 15u);
+        if (index == 0) continue;
+        const uint8_t bank = uint8_t(entry.attr2 >> 12);
+        return {generated::assets::objPalette[bank * 16u + index],
+                uint8_t((entry.attr2 >> 10) & 3u), true};
+    }
+    return {0, 0, false};
+}
+}
+
+void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
+                         const EffectFrame& effects, const ObjFrame& objects,
+                         uint32_t (&pixels)[240 * 160]) {
+    for (int32_t y = 0; y < 160; ++y) {
+        const auto back = renderLayer(frame, uint16_t(y), 1);
+        const auto front = renderLayer(frame, uint16_t(y), 0);
+        const uint8_t flags = frame.flags[y];
+        const auto& paletteLine = palette.rows[y];
+        for (int32_t x = 0; x < 240; ++x) {
+            uint8_t index = 0;
+            uint8_t sampledLayer = 0xff;
+            if ((flags & 1u) && x >= front.left && x < front.right) {
+                index = sampleBg(front, x);
+                if (index != 0) sampledLayer = 0;
+            }
+            if (index == 0 && (flags & 2u) &&
+                x >= back.left && x < back.right) {
+                index = sampleBg(back, x);
+                if (index != 0) sampledLayer = 1;
+            }
+            const ObjSample object = sampleObj(objects, x, y);
+            const uint8_t bgPriority = sampledLayer == 0 ? 1 :
+                                       sampledLayer == 1 ? 2 : 0xff;
+            if (object.present &&
+                (sampledLayer == 0xff || object.priority <= bgPriority)) {
+                pixels[y * 240 + x] = rgba(object.color);
+                continue;
+            }
+            uint16_t color = paletteColor(paletteLine, index);
+            if (sampledLayer < 2)
+                color = applyLightingEffect(
+                    color, sampledLayer, effects.rows[y]);
+            pixels[y * 240 + x] = rgba(color);
+        }
+    }
+}

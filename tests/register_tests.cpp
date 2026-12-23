@@ -5,6 +5,8 @@
 
 #include "register.hpp"
 #include "game/World.hpp"
+#include "game/Sprites.hpp"
+#include "system/GBA.hpp"
 
 namespace {
 template<class T, class = void> struct has_read : std::false_type {};
@@ -73,6 +75,26 @@ int main() {
     static_assert(offsetof(EffectLine, blendControl) == 0);
     static_assert(offsetof(EffectLine, blendAlpha) == 2);
     static_assert(offsetof(EffectLine, blendY) == 4);
+    static_assert(sizeof(OamEntry) == 8);
+    static_assert(offsetof(OamEntry, affine) == 6);
+    constexpr auto objAttr0 =
+        tonc::ObjY::constant<200>() |
+        tonc::ObjAffineMode::constant<1>() |
+        tonc::ObjDoubleSize::constant<1>() |
+        tonc::ObjShape::constant<2>();
+    constexpr auto objAttr1 =
+        tonc::ObjX::constant<511>() |
+        tonc::ObjAffineIndex::constant<31>() |
+        tonc::ObjSize::constant<3>();
+    constexpr auto objAttr2 =
+        tonc::ObjTileIndex::constant<1023>() |
+        tonc::ObjPriority::constant<3>() |
+        tonc::ObjPaletteBank::constant<15>();
+    static_assert(objAttr0.raw() == 0x83c8);
+    static_assert(objAttr1.raw() == 0xffff);
+    static_assert(objAttr2.raw() == 0xffff);
+    static_assert(tonc::DCNT_OBJ == 0x1000);
+    static_assert(tonc::DCNT_OBJ_1D == 0x0040);
 
     auto bad = tonc::DisplayMode::checked(8);
     assert(!bad.ok && bad.value.raw() == 0);
@@ -91,5 +113,14 @@ int main() {
     assert(displayBacking == 0x6c02);
     displayRegister.modify(tonc::DisplayObj::constant<1>());
     assert(displayBacking == 0x7c02);
+    OamEntry oam[MaxObjEntries]{};
+    auto* halfwords = reinterpret_cast<int16_t*>(oam);
+    for (uint8_t matrix = 0; matrix < MaxObjAffineMatrices; ++matrix)
+        for (uint8_t parameter = 0; parameter < 4; ++parameter)
+            assert(&oam[matrix * 4 + parameter].affine ==
+                   &halfwords[(matrix * 4 + parameter) * 4 + 3]);
+    assert(reinterpret_cast<uintptr_t>(GBA::objPalette()) == 0x05000200);
+    assert(reinterpret_cast<uintptr_t>(GBA::objVram()) == 0x06010000);
+    assert(reinterpret_cast<uintptr_t>(GBA::oam()) == 0x07000000);
     return 0;
 }

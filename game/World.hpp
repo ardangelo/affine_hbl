@@ -7,6 +7,7 @@
 #include "event.hpp"
 #include "math/Angle.hpp"
 #include "math/Fp.hpp"
+#include "Sprites.hpp"
 
 struct AffineLayerLine {
     int16_t PA;
@@ -34,7 +35,7 @@ struct LayerLighting {
     uint8_t group;
     uint8_t lightLevel;
 };
-struct LightingLine {
+struct alignas(4) LightingLine {
     LayerLighting front;
     LayerLighting back;
 };
@@ -96,10 +97,10 @@ constexpr AffineLayerLine renderLayer(const RenderFrame& frame,
             affine.bg3Pa, renderLeft(frame, row, layer),
             renderRight(frame, row, layer), affine.bg3X, affine.bg3Y};
 }
-inline void setRenderLayer(AffineRegisters& affine,
-                           WindowRegisters& window,
-                           uint8_t layer,
-                           const AffineLayerLine& value) {
+__attribute__((always_inline)) inline void setRenderLayer(AffineRegisters& affine,
+                                                          WindowRegisters& window,
+                                                          uint8_t layer,
+                                                          const AffineLayerLine& value) {
     const uint16_t packed =
         uint16_t(uint16_t(value.left) << 8 | value.right);
     if (layer == 0) {
@@ -167,7 +168,7 @@ bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive);
 bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
 uint16_t rasterizeView(const bsp::MapData&, const Camera&, bsp::SectorId,
-                       RenderFrame&, LightingFrame&);
+                       RenderFrame&, LightingFrame&, MapDepthFrame&);
 struct RendererDiagnostics {
     uint16_t frame;
     uint16_t currentSector;
@@ -193,16 +194,22 @@ class World {
     bsp::SectorId renderProbeCurrentSector_;
     bsp::SectorId renderSectorCache_;
     bool renderSectorCacheValid_;
+    Mobj mobjs_[MaxMobjs];
     void reset();
 
 public:
     Camera camera;
     RendererDiagnostics diagnostics;
+    SpriteDiagnostics spriteDiagnostics;
 
     World();
     bool Respond(const event::Event& event);
     void Tick();
-    void Render(RenderFrame& frame, LightingFrame& lighting);
+    enum class CameraStep { Refresh, Tic };
+    bool MoveCamera(CameraStep mode);
+    void TickObjects();
+    void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth);
+    void BuildSprites(ObjFrame& frame);
 #ifdef RENDER_BENCHMARK
     void SetBenchmarkPose(
         WorldX x, MapCoord y, MapCoord z,

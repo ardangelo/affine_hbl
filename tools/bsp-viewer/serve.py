@@ -14,21 +14,21 @@ sys.path.insert(0, str(ROOT))
 from tools.compile_map import MapError, compile_map  # noqa: E402
 
 
-def load_asset_atlas(assets: Path) -> bytes:
+def load_asset_image(assets: Path, property_name: str, label: str) -> bytes:
     document = json.loads(assets.read_text())
-    atlas_name = next(
+    image_name = next(
         (item.get("value") for item in document.get("properties", [])
-         if item.get("name") == "viewer_atlas"),
+         if item.get("name") == property_name),
         None,
     )
-    if not isinstance(atlas_name, str) or not atlas_name:
-        raise MapError("asset map requires a viewer_atlas property")
-    atlas = assets.parent / atlas_name
-    if not atlas.is_file():
-        raise MapError(f"viewer atlas {atlas_name} is missing; run `make generate`")
-    payload = atlas.read_bytes()
+    if not isinstance(image_name, str) or not image_name:
+        raise MapError(f"asset map requires an {property_name} property")
+    image = assets.parent / image_name
+    if not image.is_file():
+        raise MapError(f"{label} {image_name} is missing; run `make generate`")
+    payload = image.read_bytes()
     if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise MapError(f"viewer atlas {atlas_name} is not a PNG")
+        raise MapError(f"{label} {image_name} is not a PNG")
     return payload
 
 
@@ -52,8 +52,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_response(422); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload))); self.end_headers(); self.wfile.write(payload)
             return
-        if parsed.path == "/api/atlas":
-            payload = self.server.atlas
+        if parsed.path in ("/api/atlas", "/api/sprites"):
+            payload = self.server.atlas if parsed.path == "/api/atlas" else self.server.sprites
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
@@ -68,7 +68,11 @@ class Handler(SimpleHTTPRequestHandler):
 
 class ViewerServer(ThreadingHTTPServer):
     def __init__(self, address, handler, default_map: Path, assets: Path):
-        super().__init__(address, handler); self.default_map = default_map; self.assets = assets; self.atlas = load_asset_atlas(assets)
+        super().__init__(address, handler)
+        self.default_map = default_map
+        self.assets = assets
+        self.atlas = load_asset_image(assets, "viewer_atlas", "viewer atlas")
+        self.sprites = load_asset_image(assets, "obj_image", "OBJ image")
 
 
 def main():

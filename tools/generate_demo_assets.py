@@ -8,9 +8,11 @@ from pathlib import Path
 from PIL import Image
 
 try:
-    from .compile_map import LIGHTING_GROUPS, compile_assets
+    from .compile_map import LIGHTING_GROUPS, compile_assets, compile_map
+    from .portal_views import bake_portal_views
 except ImportError:
-    from compile_map import LIGHTING_GROUPS, compile_assets
+    from compile_map import LIGHTING_GROUPS, compile_assets, compile_map
+    from portal_views import bake_portal_views
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
@@ -22,6 +24,7 @@ MAP_WIDTH = MAP_HEIGHT = 128
 TILE_SIZE = 8
 MAX_PALETTE_ENTRIES = 256
 MAX_TILES = 256
+MAX_OBJ_BYTES = 32 * 1024
 
 
 def load_source_tiles() -> tuple[list[list[int]], list[tuple[int, int, int]]]:
@@ -244,9 +247,61 @@ def build_residual_effect(
     return residual
 
 
+def load_obj_assets(
+    asset_data: dict[str, object],
+) -> tuple[list[int], list[int]]:
+    source = Image.open(Path(asset_data["obj_image_path"]))
+    if source.mode != "P":
+        raise ValueError("OBJ source must be an indexed PNG")
+    if source.info.get("transparency") != 0:
+        raise ValueError("OBJ palette index 0 must be transparent")
+    pixels = list(source.get_flattened_data())
+    if pixels and max(pixels) > 15:
+        raise ValueError("OBJ source may use only palette indices 0 through 15")
+    source_palette = source.getpalette()
+    if source_palette is None:
+        raise ValueError("OBJ source has no palette")
+
+    packed: list[int] = []
+    for patch in asset_data["sprite_patches"]:
+        expected_offset = int(patch["tile_index"]) * 32
+        if len(packed) != expected_offset:
+            raise ValueError("OBJ patch tile indices are not contiguous")
+        left, top = int(patch["x"]), int(patch["y"])
+        width, height = int(patch["width"]), int(patch["height"])
+        for tile_y in range(0, height, TILE_SIZE):
+            for tile_x in range(0, width, TILE_SIZE):
+                for row in range(TILE_SIZE):
+                    y = top + tile_y + row
+                    for column in range(0, TILE_SIZE, 2):
+                        x = left + tile_x + column
+                        low = source.getpixel((x, y))
+                        high = source.getpixel((x + 1, y))
+                        packed.append(low | (high << 4))
+    if len(packed) > MAX_OBJ_BYTES:
+        raise ValueError("OBJ patches exceed 32 KiB")
+    if len(packed) & 1:
+        raise ValueError("OBJ tile data must contain whole halfwords")
+    words = [packed[i] | (packed[i + 1] << 8)
+             for i in range(0, len(packed), 2)]
+
+    source_colors = [
+        gba_color(tuple(source_palette[index * 3:index * 3 + 3]))
+        for index in range(16)
+    ]
+    obj_palette = [
+        0 if index == 0 else shade_color(source_colors[index], (bank * 31 + 7) // 15)
+        for bank in range(16)
+        for index in range(16)
+    ]
+    return words, obj_palette
+
+
 def write_header(
     tiles: list[list[int]], tilemap: list[int], colors: list[tuple[int, int, int]],
-    group_offsets: list[int], group_counts: list[int], materials: list[dict[str, object]],
+    group_offsets: list[int], group_counts: list[int],
+    materials: list[dict[str, object]], obj_tiles: list[int],
+    obj_palette: list[int],
 ) -> None:
     tile_bytes = [pixel for tile in tiles for pixel in tile]
     gba_colors = [gba_color(rgb) for rgb in colors]
@@ -277,20 +332,32 @@ def write_header(
     lines += emit_array("palette", "uint16_t", palette)
     lines += emit_array("shadePalette", "uint16_t", shade_palette)
     lines += emit_array("residualEffect", "uint8_t", residual)
+    lines += emit_array("objTiles", "uint16_t", obj_tiles)
+    lines += emit_array("objPalette", "uint16_t", obj_palette)
+    lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
+    lines.append("static_assert(sizeof(objPalette) == 256 * sizeof(uint16_t));")
     lines.append("}")
     HEADER.write_text("\n".join(lines) + "\n")
 
 
 def main() -> None:
-    tilemap = update_asset_map()
-    materials, _ = compile_assets(ASSET_MAP)
+    update_asset_map()
+    asset_data, _ = compile_assets(ASSET_MAP)
+    tilemap = asset_data["tilemap"]
+    materials = asset_data["materials"]
     source_tiles, source_palette = load_source_tiles()
     write_viewer_atlas(tilemap, source_tiles, source_palette)
     tiles, palette, remapped_tilemap, offsets, counts = allocate_grouped_assets(
         source_tiles, source_palette, tilemap, materials,
     )
+    obj_tiles, obj_palette = load_obj_assets(asset_data)
     write_png(tiles, palette)
-    write_header(tiles, remapped_tilemap, palette, offsets, counts, materials)
+    # Keep the authored tileset unchanged. Only the hardware atlas contains
+    # precomposed distant views, which are also sampled by SDL and Wasm.
+    world = compile_map(ROOT / "maps/doorway.json", ASSET_MAP)
+    bake_portal_views(world, tiles, remapped_tilemap)
+    write_header(tiles, remapped_tilemap, palette, offsets, counts, materials,
+                 obj_tiles, obj_palette)
 
 
 if __name__ == "__main__":

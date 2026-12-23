@@ -2,8 +2,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from PIL import Image
 
-from tools.compile_map import MapError, compile_map, q24, round_away
+from tools.compile_map import MapError, compile_map, q24, round_away, signed_q8
 
 
 def prop(name, value):
@@ -18,11 +19,19 @@ class CompilerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        image = Image.new("P", (32, 32), 0)
+        image.putpalette([0] * 768)
+        image.save(self.root / "sprites.png", transparency=0)
         assets = {
+            "properties": [prop("obj_image", "sprites.png")],
             "layers": [
                 {"type": "tilelayer", "name": "affine-map", "width": 128, "height": 128, "data": [0] * 16384},
                 objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 2, "height": 16,
                                        "properties": [prop("lighting", "ambient")]}]),
+                objects("sprite-patches", [{"name": "patch", "x": 0, "y": 0, "width": 32, "height": 32}]),
+                objects("sprite-frames", [{"name": "frame", "properties": [prop("mode", "billboard"), prop("rotation0", "patch")]}]),
+                objects("sprite-states", [{"name": "state", "properties": [prop("frame", "frame"), prop("tics", 0), prop("next_state", "state")]}]),
+                objects("thing-types", [{"name": "thing", "properties": [prop("kind", "billboard"), prop("size_x", 1), prop("size_y", 1), prop("size_z", 0), prop("spawn_state", "state")]}]),
             ],
             "tilesets": [{"firstgid": 1, "source": "demo.tsj"}],
         }
@@ -52,6 +61,7 @@ class CompilerTests(unittest.TestCase):
                     prop("layer", "layer0"), prop("material", "wall"), prop("texture_v0", 0), prop("texture_v1", 16)]}]),
                 objects("spawns", [{"x": 8, "y": 8, "properties": [prop("x", 0), prop("pitch_deg", 0), prop("fov_deg", 60)]}]),
                 objects("camera-probes", []),
+                objects("things", []),
             ],
         }
         self.path = self.root / "map.json"
@@ -71,7 +81,7 @@ class CompilerTests(unittest.TestCase):
         first = compile_map(self.path)
         second = compile_map(self.path)
         self.assertEqual(first, second)
-        self.assertEqual(first["schema"], 4)
+        self.assertEqual(first["schema"], 5)
         self.assertNotIn("subsectors", first)
         self.assertNotEqual(first["root"], 0xffff)
         self.assertEqual(
@@ -92,8 +102,15 @@ class CompilerTests(unittest.TestCase):
             "x_left_q8": -256, "x_right_q8": 256,
             "texels_per_unit_q8": 256, "material_u0": 0,
             "material_v0": 0, "material_v1": 16,
-            "texture_v0_q8": 0, "texture_v_delta_q8": 4096,
+            "texture_v0_q8": 0, "texture_v_delta_q8": 4096, "vista_v": 0xffff,
         })
+
+    def test_vista_requires_a_portal(self):
+        side = self.map["layers"][3]["objects"][0]
+        side["properties"].append(prop("vista_eye_z", -1))
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "vista needs a facing portal"):
+            compile_map(self.path)
 
     def test_sector_light_level_contract(self):
         sector_props = self.map["layers"][1]["objects"][0]["properties"]
@@ -189,6 +206,72 @@ class CompilerTests(unittest.TestCase):
         ]
         self.path.write_text(json.dumps(self.map))
         with self.assertRaisesRegex(MapError, "CCW|not simple"):
+            compile_map(self.path)
+
+    def test_signed_q8_velocity_endpoints(self):
+        self.assertEqual(signed_q8(-128), -32768)
+        self.assertEqual(signed_q8("127.99609375"), 32767)
+        for value in ("-128.0001", "128"):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                    MapError, "outside"):
+                signed_q8(value)
+
+    def test_sprite_frame_references_are_strict(self):
+        assets_path = self.root / "assets.json"
+        assets = json.loads(assets_path.read_text())
+        frame = next(layer for layer in assets["layers"]
+                     if layer["name"] == "sprite-frames")["objects"][0]
+        frame["properties"][1]["value"] = "missing"
+        assets_path.write_text(json.dumps(assets))
+        with self.assertRaisesRegex(MapError, "unknown patch"):
+            compile_map(self.path)
+        frame["properties"] = [
+            prop("mode", "billboard"), prop("rotation0", "patch"),
+            prop("rotation1", "patch"),
+        ]
+        assets_path.write_text(json.dumps(assets))
+        with self.assertRaisesRegex(MapError, "rotations 0 through 7"):
+            compile_map(self.path)
+
+    def test_map_thing_sector_and_capacity_are_strict(self):
+        things = self.map["layers"][6]["objects"]
+        things.append({"name": "outside", "x": 30, "y": 8,
+                       "properties": [prop("type", "thing")]})
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "exactly one sector"):
+            compile_map(self.path)
+        things[:] = [
+            {"name": f"thing-{index}", "x": 8, "y": 8,
+             "properties": [prop("type", "thing")]}
+            for index in range(33)
+        ]
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "capacity 32"):
+            compile_map(self.path)
+
+    def test_box_map_thing_rejects_nonzero_angle(self):
+        assets_path = self.root / "assets.json"
+        assets = json.loads(assets_path.read_text())
+        frame = next(layer for layer in assets["layers"]
+                     if layer["name"] == "sprite-frames")["objects"][0]
+        frame["properties"] = [prop("mode", "box")] + [
+            prop(name, "patch") for name in (
+                "positive_x", "negative_x", "positive_y",
+                "negative_y", "positive_z", "negative_z")
+        ]
+        thing_type = next(layer for layer in assets["layers"]
+                          if layer["name"] == "thing-types")["objects"][0]
+        thing_type["properties"] = [
+            prop("kind", "box"), prop("size_x", 1), prop("size_y", 1),
+            prop("size_z", 1), prop("spawn_state", "state"),
+        ]
+        assets_path.write_text(json.dumps(assets))
+        self.map["layers"][6]["objects"] = [{
+            "name": "box", "x": 8, "y": 8,
+            "properties": [prop("type", "thing"), prop("angle_deg", 1)],
+        }]
+        self.path.write_text(json.dumps(self.map))
+        with self.assertRaisesRegex(MapError, "angle must be zero"):
             compile_map(self.path)
 
 

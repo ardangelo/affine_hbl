@@ -33,14 +33,15 @@ GBA_CXXFLAGS += -fstack-usage
 endif
 
 HEADERS := event.hpp register.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
-	math/division.hpp math/trig.hpp game/BSP.hpp game/World.hpp game/Game.hpp \
-	game/Benchmark.hpp game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
+	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp \
+	game/SoftwareRenderer.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
+	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
-	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp \
+	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp \
 	math/division.iwram.cpp math/division_benchmark.iwram.cpp \
 	math/division_self_test.cpp math/trig_self_test.cpp
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=%.gba.o) math/trig.asm.gba.o math/division.asm.gba.o
-SDL_OBJS := $(COMMON_SOURCES:%.cpp=%.sdl.o) system/SDL.sdl.o
+SDL_OBJS := $(COMMON_SOURCES:%.cpp=%.sdl.o) game/SoftwareRenderer.sdl.o system/SDL.sdl.o
 
 .PHONY: all check clean check-gba-link generate viewer viewer-test
 %.sdl.o: %.cpp $(HEADERS) system/SDL.hpp
@@ -49,6 +50,8 @@ SDL_OBJS := $(COMMON_SOURCES:%.cpp=%.sdl.o) system/SDL.sdl.o
 $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	g++ $(SDL_OBJS) $(SDL_LDFLAGS) -o $@
 %.iwram.gba.o: %.iwram.cpp $(HEADERS)
+	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
+game/Sprites.gba.o: game/Sprites.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
 %.gba.o: %.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c $< -o $@

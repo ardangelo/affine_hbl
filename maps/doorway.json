@@ -103,11 +103,11 @@
         {"properties": [{"name": "linedef", "value": "b-step-4"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 20}]},
         {"properties": [{"name": "linedef", "value": "b-step-5"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "wall-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 4}]},
         {"properties": [{"name": "linedef", "value": "b-step-6"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 12}]},
-        {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "doorway-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "doorway-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}, {"name": "vista_eye_z", "value": 8}]},
         {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "c-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "c-floor-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
-        {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "doorway"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}, {"name": "vista_eye_z", "value": 25}]},
         {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "doorway-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "d-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "d-floor-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "floor-wide"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
@@ -120,6 +120,24 @@
       "objects": [
         {"name": "start", "x": 4, "y": 0, "properties": [
           {"name": "x", "value": 0}, {"name": "pitch_deg", "value": 0}, {"name": "fov_deg", "value": 60}
+        ]}
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "things",
+      "objects": [
+        {"name": "actor", "x": 12, "y": 0, "properties": [
+          {"name": "type", "value": "actor"},
+          {"name": "x", "value": -2},
+          {"name": "angle_deg", "value": 90},
+          {"name": "velocity_x", "value": 0},
+          {"name": "velocity_y", "value": 0},
+          {"name": "velocity_z", "value": 0.03125}
+        ]},
+        {"name": "crate", "x": 24, "y": 0, "properties": [
+          {"name": "type", "value": "crate"},
+          {"name": "x", "value": 3}
         ]}
       ]
     },

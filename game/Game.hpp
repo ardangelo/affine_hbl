@@ -8,6 +8,8 @@
 namespace frames {
 extern RenderFrame buffers[2];
 extern LightingFrame lightingBuffers[2];
+extern ObjFrame objBuffers[2];
+extern MapDepthFrame depthBuffers[2];
 extern LightingFrame paletteLightingBuffers[2];
 extern uint8_t paletteLightingReadyMask;
 extern PaletteFrame paletteBuffers[2];
@@ -22,6 +24,7 @@ inline void swapFrameIndices(uint8_t& build, uint8_t& display) {
     build = previousDisplay;
 }
 extern "C" RendererDiagnostics rendererDiagnostics;
+extern "C" SpriteDiagnostics spriteDiagnostics;
 
 
 namespace isr {
@@ -40,7 +43,7 @@ class Game {
     TicTimer ticTimer_;
     uint32_t lastTicSimulated_{};
     event::Queue events_;
-    bool frameReady_{};
+
     uint8_t pendingPaletteIndex_{};
     bool paletteDisplayReady_{};
 public:

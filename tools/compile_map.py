@@ -9,12 +9,19 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+from PIL import Image
 
 Q = 256
 INVALID = 0xFFFF
 LIGHTING_GROUPS = {"horizontal": 0, "ambient": 1}
 MAX_RENDER_SEGMENTS = 64
 MAX_SECTOR_BOUNDARY_EDGES = 16
+MAX_MAP_THINGS = 32
+OBJ_SIZES = {
+    (8, 8), (16, 16), (32, 32), (64, 64),
+    (16, 8), (32, 8), (32, 16), (64, 32),
+    (8, 16), (8, 32), (16, 32), (32, 64),
+}
 
 class MapError(ValueError):
     pass
@@ -40,6 +47,13 @@ def q24(value: Any, *, positive: bool = False) -> int:
         raise MapError(f"authored value {value} exceeds ±1024")
     if positive and number <= 0:
         raise MapError(f"authored value {value} must be positive")
+    return round_away(number * Q)
+
+def signed_q8(value: Any) -> int:
+    number = frac(value)
+    low, high = Fraction(-128), Fraction(32767, 256)
+    if number < low or number > high:
+        raise MapError(f"signed Q8 value {value} outside [-128,127.99609375]")
     return round_away(number * Q)
 
 def stable_id(text: str) -> int:
@@ -149,7 +163,7 @@ def load_json(path: Path) -> dict[str, Any]:
     except (OSError, json.JSONDecodeError) as exc:
         raise MapError(f"cannot read {path}: {exc}") from exc
 
-def compile_assets(path: Path) -> tuple[list[dict[str, Any]], str]:
+def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
     doc = load_json(path)
     tile = layer_by_name(doc, "affine-map")
     if tile.get("type") != "tilelayer" or tile.get("width") != 128 or tile.get("height") != 128:
@@ -162,17 +176,18 @@ def compile_assets(path: Path) -> tuple[list[dict[str, Any]], str]:
     tilesets = doc.get("tilesets", [])
     if len(tilesets) != 1 or not isinstance(tilesets[0].get("source"), str):
         raise MapError("asset map must use exactly one external tileset")
-    objects = layer_by_name(doc, "materials").get("objects", [])
+
     materials: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for obj in objects:
+    for obj in layer_by_name(doc, "materials").get("objects", []):
         props = properties(obj)
         name = object_name(obj, props)
         if name in seen:
             raise MapError(f"duplicate material {name}")
         seen.add(name)
         x, y = q24(obj.get("x", 0)) // Q, q24(obj.get("y", 0)) // Q
-        w, h = q24(obj.get("width", 0), positive=True) // Q, q24(obj.get("height", 0), positive=True) // Q
+        w = q24(obj.get("width", 0), positive=True) // Q
+        h = q24(obj.get("height", 0), positive=True) // Q
         if min(x, y) < 0 or x + w > 1024 or y + h > 1024:
             raise MapError(f"material {name} exceeds affine map")
         lighting = require_string(props, "lighting")
@@ -181,8 +196,153 @@ def compile_assets(path: Path) -> tuple[list[dict[str, Any]], str]:
         materials.append({"id": name, "stable_id": stable_id(name), "u0": x, "v0": y,
                           "u1": x + w, "v1": y + h, "lighting": lighting,
                           "lighting_group": LIGHTING_GROUPS[lighting]})
+
+    top = properties(doc)
+    obj_image_name = require_string(top, "obj_image")
+    obj_image_path = (path.parent / obj_image_name).resolve()
+    try:
+        obj_image_bytes = obj_image_path.read_bytes()
+        with Image.open(obj_image_path) as image:
+            obj_width, obj_height = image.size
+    except (OSError, ValueError) as exc:
+        raise MapError(f"cannot read OBJ image {obj_image_path}: {exc}") from exc
+
+    sprite_patches: list[dict[str, Any]] = []
+    patch_ids: dict[str, int] = {}
+    rectangles: list[tuple[int, int, int, int]] = []
+    next_tile = 0
+    for obj in layer_by_name(doc, "sprite-patches").get("objects", []):
+        props = properties(obj)
+        name = object_name(obj, props)
+        if name in patch_ids:
+            raise MapError(f"duplicate sprite patch {name}")
+        raw = [q24(obj.get(field, 0), positive=field in ("width", "height"))
+               for field in ("x", "y", "width", "height")]
+        if any(value % Q for value in raw):
+            raise MapError(f"sprite patch {name} rectangle must use integer pixels")
+        x, y, width, height = (value // Q for value in raw)
+        if x % 8 or y % 8 or width % 8 or height % 8:
+            raise MapError(f"sprite patch {name} rectangle must be 8-pixel aligned")
+        if (width, height) not in OBJ_SIZES:
+            raise MapError(f"sprite patch {name} uses unsupported OBJ size {width}×{height}")
+        if x < 0 or y < 0 or x + width > obj_width or y + height > obj_height:
+            raise MapError(f"sprite patch {name} exceeds OBJ image")
+        rectangle = (x, y, x + width, y + height)
+        if any(x < other[2] and rectangle[2] > other[0] and
+               y < other[3] and rectangle[3] > other[1]
+               for other in rectangles):
+            raise MapError(f"sprite patch {name} overlaps another patch")
+        tile_count = width * height // 64
+        patch_ids[name] = len(sprite_patches)
+        sprite_patches.append({
+            "id": name, "tile_index": next_tile, "x": x, "y": y,
+            "width": width, "height": height,
+        })
+        rectangles.append(rectangle)
+        next_tile += tile_count
+    if next_tile > 1024:
+        raise MapError("OBJ patches exceed 32 KiB")
+
+    sprite_frames: list[dict[str, Any]] = []
+    frame_ids: dict[str, int] = {}
+    frame_specs: list[tuple[str, dict[str, Any]]] = []
+    for obj in layer_by_name(doc, "sprite-frames").get("objects", []):
+        props = properties(obj)
+        name = object_name(obj, props)
+        if name in frame_ids:
+            raise MapError(f"duplicate sprite frame {name}")
+        frame_ids[name] = len(frame_specs)
+        frame_specs.append((name, props))
+    for name, props in frame_specs:
+        mode = require_string(props, "mode")
+        if mode == "billboard":
+            rotation_names = [f"rotation{i}" for i in range(8)]
+            present = [key for key in rotation_names if key in props]
+            if present not in ([rotation_names[0]], rotation_names):
+                raise MapError(f"billboard frame {name} needs rotation0 only or rotations 0 through 7")
+            keys = present
+            kind = 0
+        elif mode == "box":
+            keys = ["positive_x", "negative_x", "positive_y",
+                    "negative_y", "positive_z", "negative_z"]
+            if any(key not in props for key in keys):
+                raise MapError(f"box frame {name} needs all six face patches")
+            kind = 1
+        else:
+            raise MapError("sprite frame mode must be exactly billboard or box")
+        patch_names = [require_string(props, key) for key in keys]
+        if any(patch not in patch_ids for patch in patch_names):
+            raise MapError(f"sprite frame {name} references unknown patch")
+        sprite_frames.append({
+            "id": name, "kind": kind,
+            "patches": [patch_ids[patch] for patch in patch_names],
+        })
+
+    state_specs: list[tuple[str, dict[str, Any]]] = []
+    state_ids: dict[str, int] = {}
+    for obj in layer_by_name(doc, "sprite-states").get("objects", []):
+        props = properties(obj)
+        name = object_name(obj, props)
+        if name in state_ids:
+            raise MapError(f"duplicate sprite state {name}")
+        state_ids[name] = len(state_specs)
+        state_specs.append((name, props))
+    sprite_states: list[dict[str, Any]] = []
+    for name, props in state_specs:
+        frame = require_string(props, "frame")
+        next_state = require_string(props, "next_state")
+        if frame not in frame_ids or next_state not in state_ids:
+            raise MapError(f"sprite state {name} references unknown frame or next state")
+        sprite_states.append({
+            "id": name, "frame": frame_ids[frame], "next": state_ids[next_state],
+            "tics": require_integer(props, "tics", 0, 255),
+        })
+
+    thing_types: list[dict[str, Any]] = []
+    type_ids: dict[str, int] = {}
+    for obj in layer_by_name(doc, "thing-types").get("objects", []):
+        props = properties(obj)
+        name = object_name(obj, props)
+        if name in type_ids:
+            raise MapError(f"duplicate thing type {name}")
+        kind_name = require_string(props, "kind")
+        if kind_name not in ("billboard", "box"):
+            raise MapError("thing type kind must be exactly billboard or box")
+        dimensions = [q24(props.get(key), positive=key != "size_z" or kind_name == "box")
+                      for key in ("size_x", "size_y", "size_z")]
+        if kind_name == "billboard" and dimensions[2] != 0:
+            raise MapError(f"billboard thing type {name} size_z must be zero")
+        if any(value > 32767 for value in dimensions):
+            raise MapError(f"thing type {name} dimensions exceed signed Q8")
+        spawn_state = require_string(props, "spawn_state")
+        if spawn_state not in state_ids:
+            raise MapError(f"thing type {name} references unknown spawn state")
+        kind = int(kind_name == "box")
+        state = state_ids[spawn_state]
+        for _ in range(len(sprite_states)):
+            frame = sprite_states[state]["frame"]
+            if sprite_frames[frame]["kind"] != kind:
+                raise MapError(f"thing type {name} state cycle changes kind")
+            state = sprite_states[state]["next"]
+        type_ids[name] = len(thing_types)
+        thing_types.append({
+            "id": name, "stable_id": stable_id(name), "kind": kind,
+            "size_x_q8": dimensions[0], "size_y_q8": dimensions[1],
+            "size_z_q8": dimensions[2], "spawn_state": state_ids[spawn_state],
+        })
+
     canonical = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
-    return materials, hashlib.sha256(canonical).hexdigest()
+    digest = hashlib.sha256(canonical + obj_image_bytes).hexdigest()
+    return {
+        "materials": materials,
+        "tilemap": data,
+        "obj_image_path": obj_image_path,
+        "sprite_patches": sprite_patches,
+        "sprite_frames": sprite_frames,
+        "sprite_states": sprite_states,
+        "thing_types": thing_types,
+        "thing_type_ids": type_ids,
+    }, digest
 
 def build_segment_bsp(vertices: list[dict[str, int]], linedefs: list[dict[str, Any]],
                       source_segs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
@@ -259,7 +419,8 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
     resolved_assets = (map_path.parent / declared_assets).resolve()
     if assets_path is not None and assets_path.resolve() != resolved_assets:
         raise MapError("--assets does not match geometry asset_map")
-    materials, asset_hash = compile_assets(resolved_assets)
+    asset_data, asset_hash = compile_assets(resolved_assets)
+    materials = asset_data["materials"]
     material_ids = {item["id"]: i for i, item in enumerate(materials)}
 
     layers: list[dict[str, Any]] = []
@@ -374,6 +535,8 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         item = {"id": f"{line_name}:{side_name}:{layer_name}", "stable_id": stable_id(f"{line_name}:{side_name}:{layer_name}"),
                 "linedef": line_id, "side": side, "layer": layer_id, "material": material_ids[material_name],
                 "texture_v0": q24(props.get("texture_v0")), "texture_v1": q24(props.get("texture_v1"))}
+        if "vista_eye_z" in props:
+            item["vista_eye_z"] = q24(props["vista_eye_z"])
         by_line[line_id].append(item)
     for line_id, group in enumerate(by_line):
         group.sort(key=lambda item: (item["side"], item["layer"]))
@@ -427,6 +590,107 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
             "texture_v_delta_q8": side["texture_v1"] - side["texture_v0"],
         })
 
+    # The original material stays transparent. Reserve separate tile-aligned
+    # copies below the authored atlas for distant, static portal views.
+    vistas = []
+    vista_y = (max((mat["v1"] for mat in materials), default=0) + 7) & ~7
+    for index, (side, surface) in enumerate(zip(sidedefs, render_surfaces)):
+        surface["vista_v"] = INVALID
+        if "vista_eye_z" not in side:
+            continue
+        line = linedefs[side["linedef"]]
+        a, b = vertices[line["v0"]], vertices[line["v1"]]
+        mat = materials[side["material"]]
+        height = mat["v1"] - mat["v0"]
+        source = line["back_sector"] if side["side"] else line["front_sector"]
+        dest = line["front_sector"] if side["side"] else line["back_sector"]
+        if (INVALID in (source, dest) or source == dest or a["z"] != b["z"]
+                or side["vista_eye_z"] >= a["z"]
+                or side["layer"] != stacks[sectors[source]["stack_offset"]]):
+            raise MapError(f"{side['id']} vista needs a facing portal ahead of its eye")
+        if (any(mat[k] % 8 for k in ("u0", "u1", "v0", "v1"))
+                or side["texture_v0"] != 0 or side["texture_v1"] != height * Q):
+            raise MapError(f"{side['id']} vista needs a full tile-aligned material")
+        if vista_y + 3 * height > 1024:
+            raise MapError("portal views exceed the affine atlas")
+        surface["vista_v"] = vista_y
+        vistas.append({"surface": index, "destination": dest, "eye_z": side["vista_eye_z"],
+                       "v": vista_y})
+        vista_y += 3 * height
+
+    # Rays always travel toward increasing Z (pitch <= 30, half-FOV <= 45).
+    # Resolve material/side and the next sector once. A descending far-Z key
+    # lets the walker discard a whole suffix behind the eye. Equal keys retain
+    # polygon order. Intersecting depth ranges still need a runtime comparison.
+    surfaces = {(side["linedef"], side["side"], side["layer"]): i
+                for i, side in enumerate(sidedefs)}
+    visibility = []
+    for sector_id, sector in enumerate(sectors):
+        start = sector["polygon_offset"]
+        layer = stacks[sector["stack_offset"]]
+        chain = []
+        for line_id in boundary_linedefs[start:start + sector["polygon_count"]]:
+            line = linedefs[line_id]
+            side = int(line["front_sector"] != sector_id)
+            destination = line["front_sector" if side else "back_sector"]
+            a, b = vertices[line["v0"]], vertices[line["v1"]]
+            chain.append({
+                "linedef": line_id,
+                "surface": surfaces.get((line_id, side, layer), INVALID),
+                "destination": destination,
+                "far_z": max(a["z"], b["z"]),
+                "dy": b["y"] - a["y"], "dz": b["z"] - a["z"],
+            })
+        visibility.extend(sorted(chain, key=lambda edge: -edge["far_z"]))
+
+    # A unique vertical exit at the largest Z leaves a convex trapezoid
+    # between the previous vertex station and the exit. Inside it, testing
+    # the four extreme rays suffices to skip the entire foreground room.
+    openings = []
+    for sector_id, sector in enumerate(sectors):
+        sector["opening"] = INVALID
+        polygon = sector_polygons[sector_id]
+        depths = sorted({z for _, z in polygon})
+        if len(depths) < 2 or sum(z == depths[-1] for _, z in polygon) != 2:
+            continue
+        first = sector["polygon_offset"]
+        for edge in visibility[first:first + sector["polygon_count"]]:
+            if (edge["dz"] or edge["far_z"] != depths[-1]
+                    or edge["destination"] in (sector_id, INVALID)):
+                continue
+            line = linedefs[edge["linedef"]]
+            side = sidedefs[edge["surface"]]
+            mat = materials[side["material"]]
+            layer = layers[side["layer"]]
+            if (side["texture_v0"] or side["texture_v1"] != (mat["v1"] - mat["v0"]) * Q
+                    or any(mat[k] % 8 for k in ("u0", "u1", "v0", "v1"))):
+                continue
+            # Demo tileset GID 1 is the guaranteed all-zero tile. Other
+            # transparent patterns keep the normal two-surface traversal.
+            cells = [(u, v) for u in range(mat["u0"], mat["u1"], 8)
+                     for v in range(mat["v0"], mat["v1"], 8)
+                     if asset_data["tilemap"][v // 8 * 128 + u // 8] == 1]
+            if not cells:
+                continue
+            us, vs = zip(*cells)
+            if (max(us) + 8 - min(us)) * (max(vs) + 8 - min(vs)) != 64 * len(cells):
+                continue
+            def world_x(u):
+                return layer["x_offset"] + Fraction((u - mat["u0"]) * Q * Q, layer["texels_per_unit"])
+            def world_y(v):
+                return vertices[line["v0"]]["y"] + Fraction((v - mat["v0"]) * edge["dy"],
+                                                             mat["v1"] - mat["v0"])
+            low, high = sorted([world_y(min(vs)), world_y(max(vs) + 8)])
+            # Leave an inset for projected texel rounding and anchor interpolation.
+            inset = Q // 2
+            sector["opening"] = len(openings)
+            openings.append({"linedef": edge["linedef"], "next": edge["destination"],
+                             "start": depths[-2], "z": depths[-1],
+                             "left": round_away(world_x(min(us))) + inset,
+                             "right": round_away(world_x(max(us) + 8)) - inset,
+                             "bottom": round_away(low) + inset, "top": round_away(high) - inset})
+            break
+
     source_segs = [{"v0": line["v0"], "v1": line["v1"], "linedef": i,
                     "authored_order": i, "texture_v0": 0, "texture_v1": 0}
                    for i, line in enumerate(linedefs)]
@@ -446,6 +710,40 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
                        "pitch": degrees_to_bam(props.get("pitch_deg", 0), Fraction(-30), Fraction(30)),
                        "fov": degrees_to_bam(props.get("fov_deg", 60), Fraction(30), Fraction(90)), "sector": sector})
     if not spawns: raise MapError("map requires a spawn")
+
+    map_things: list[dict[str, Any]] = []
+    thing_names: set[str] = set()
+    for obj in layer_by_name(doc, "things").get("objects", []):
+        props = properties(obj)
+        name = object_name(obj, props)
+        if name in thing_names:
+            raise MapError(f"duplicate map thing {name}")
+        thing_names.add(name)
+        type_name = require_string(props, "type")
+        if type_name not in asset_data["thing_type_ids"]:
+            raise MapError(f"map thing {name} references unknown type")
+        type_id = asset_data["thing_type_ids"][type_name]
+        y, z = world_point(obj)
+        owners = [i for i, polygon in enumerate(sector_polygons)
+                  if point_in_polygon((y, z), polygon)]
+        if len(owners) != 1:
+            raise MapError(f"map thing {name} must lie in exactly one sector")
+        angle_degrees = frac(props.get("angle_deg", 0))
+        if angle_degrees < 0 or angle_degrees >= 360:
+            raise MapError(f"map thing {name} angle_deg must be in [0,360)")
+        if asset_data["thing_types"][type_id]["kind"] == 1 and angle_degrees != 0:
+            raise MapError(f"box map thing {name} angle must be zero")
+        angle = round_away(angle_degrees * Fraction(65536, 360)) & 0xffff
+        map_things.append({
+            "id": name, "stable_id": stable_id(name),
+            "x_q8": q24(props.get("x", 0)), "y_q8": y, "z_q8": z,
+            "velocity_x_q8": signed_q8(props.get("velocity_x", 0)),
+            "velocity_y_q8": signed_q8(props.get("velocity_y", 0)),
+            "velocity_z_q8": signed_q8(props.get("velocity_z", 0)),
+            "type": type_id, "angle": angle, "sector": owners[0],
+        })
+    if len(map_things) > MAX_MAP_THINGS:
+        raise MapError(f"map thing capacity {MAX_MAP_THINGS} exceeded")
 
     probes: list[dict[str, Any]] = []; connection_sides: dict[int, set[int]] = {}
     for obj in layer_by_name(doc, "camera-probes").get("objects", []):
@@ -472,23 +770,31 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         raise MapError("16-bit generated node capacity exceeded")
     if any(len(items) > 65535 for items in (
             vertices, materials, layers, linedefs, sidedefs, render_surfaces,
-            segs, sectors, stacks, polygon_vertices, boundary_linedefs)):
+            segs, sectors, stacks, polygon_vertices, boundary_linedefs,
+            asset_data["sprite_patches"], asset_data["sprite_frames"],
+            asset_data["sprite_states"], asset_data["thing_types"], map_things)):
         raise MapError("16-bit generated range capacity exceeded")
     report = {"strict": strict, "max_depth": max_depth, "splits": 0, "hits": len(segs),
               "third_layer_hits": 0, "out_of_stack_hits": 0, "missing_primary_hits": 0,
               "sector_transitions": sum(1 for line in linedefs if line["back_sector"] not in (INVALID, line["front_sector"])),
               "containment_violations": 0,
               "sector_boundary_edges": len(boundary_linedefs),
+              "openings": len(openings), "compiled_edges": len(visibility), "portal_views": len(vistas),
+              "bound_surfaces": sum(e["surface"] != INVALID for e in visibility),
               "max_sector_boundary_edges": max(
                   sector["polygon_count"] for sector in sectors)}
-    return {"schema": 4, "name": map_path.stem, "asset_hash": asset_hash,
+    return {"schema": 5, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
-            "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes, "sectors": sectors,
-            "sector_polygon_vertices": polygon_vertices,
-            "sector_boundary_linedefs": boundary_linedefs,
-            "layer_stacks": stacks, "spawns": spawns, "probes": probes,
-            "root": root, "analysis": report}
+            "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes,
+            "sectors": sectors, "sector_polygon_vertices": polygon_vertices,
+            "sector_boundary_linedefs": boundary_linedefs, "layer_stacks": stacks,
+            "openings": openings, "visibility_chains": visibility, "portal_views": vistas,
+            "spawns": spawns, "sprite_patches": asset_data["sprite_patches"],
+            "sprite_frames": asset_data["sprite_frames"],
+            "sprite_states": asset_data["sprite_states"],
+            "thing_types": asset_data["thing_types"], "map_things": map_things,
+            "probes": probes, "root": root, "analysis": report}
 
 def cpp_array(name: str, type_name: str, rows: list[str]) -> str:
     if not rows: return f"inline constexpr {type_name} {name}[1]{{}};\n"
@@ -500,20 +806,53 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(f"inline constexpr uint8_t lightingGroupAmbient = {LIGHTING_GROUPS['ambient']};\n")
     p.append("static_assert(lightingGroupHorizontal == uint8_t(bsp::LightingGroup::Horizontal));\n")
     p.append("static_assert(lightingGroupAmbient == uint8_t(bsp::LightingGroup::Ambient));\n")
+    scales = {s["texels_per_unit_q8"] for s in data["render_surfaces"]}
+    scale = next(iter(scales)) if len(scales) == 1 else 0
+    fits = all(0 <= s["texture_v_delta_q8"] <= 65535 for s in data["render_surfaces"])
+    p.append(f"inline constexpr int32_t uniformScaleQ8 = {scale};\n")
+    p.append(f"inline constexpr bool forwardTextureV = {str(fits).lower()};\n")
     p.append(cpp_array("vertices", "bsp::Vertex", [f"{{{x['y']}, {x['z']}}}" for x in data["vertices"]]))
     p.append(cpp_array("materials", "bsp::Material", [f"{{{x['stable_id']}u, {x['u0']}, {x['v0']}, {x['u1']}, {x['v1']}}}" for x in data["materials"]]))
     p.append(cpp_array("layers", "bsp::Layer", [f"{{{x['stable_id']}u, {x['x_offset']}, {x['x_width']}, {x['texels_per_unit']}}}" for x in data["layers"]]))
     p.append(cpp_array("authored", "bsp::AuthoredLinedef", [f"{{{x['stable_id']}u, {x['canonical']}}}" for x in data["authored_linedefs"]]))
     p.append(cpp_array("linedefs", "bsp::Linedef", [f"{{{x['v0']}, {x['v1']}, {x['front_sector']}, {x['back_sector']}, {x['sidedef_offset']}, {x['sidedef_count']}, 0, {x['stable_id']}u}}" for x in data["linedefs"]]))
     p.append(cpp_array("sidedefs", "bsp::Sidedef", [f"{{{x['linedef']}, {x['layer']}, {x['material']}, {x['side']}, 0, {x['texture_v0']}, {x['texture_v1']}, {x['stable_id']}u}}" for x in data["sidedefs"]]))
-    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, {x['lighting_group']}, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x['material_v0']}, {x['material_v1']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
+    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, {x['lighting_group']}, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x['material_v0']}, {x['material_v1']}, {x['vista_v']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
     p.append(cpp_array("segs", "bsp::Seg", [f"{{{x['v0']}, {x['v1']}, {x['linedef']}, {x['authored_order']}, {x['texture_v0']}, {x['texture_v1']}}}" for x in data["segs"]]))
     p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, 0, {x['front']}, {x['back']}}}" for x in data["nodes"]]))
-    p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, {x['light_level']}}}" for x in data["sectors"]]))
+    p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, {x['light_level']}, {x['opening']}}}" for x in data["sectors"]]))
     p.append(cpp_array("polygonVertices", "bsp::VertexId", [str(x) for x in data["sector_polygon_vertices"]]))
     p.append(cpp_array("boundaryLinedefs", "bsp::LinedefId", [str(x) for x in data["sector_boundary_linedefs"]]))
+    p.append(cpp_array("visibilityChains", "bsp::ChainEdge", [
+        f"{{{x['far_z']}, {x['dy']}, {x['dz']}, {x['linedef']}, {x['surface']}, {x['destination']}}}"
+        for x in data["visibility_chains"]]))
+    p.append(cpp_array("openings", "bsp::Opening", [
+        f"{{{x['linedef']}, {x['next']}, {x['start']}, {x['z']}, {x['left']}, {x['right']}, {x['bottom']}, {x['top']}}}"
+        for x in data["openings"]]))
     p.append(cpp_array("stacks", "bsp::LayerId", [str(x) for x in data["layer_stacks"]]))
     p.append(cpp_array("spawns", "bsp::Spawn", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['pitch']}, {x['fov']}, {x['sector']}}}" for x in data["spawns"]]))
+    p.append(cpp_array("spritePatches", "bsp::SpritePatch", [
+        f"{{{x['tile_index']}, {x['width']}, {x['height']}}}"
+        for x in data["sprite_patches"]]))
+    p.append(cpp_array("spriteFrames", "bsp::SpriteFrame", [
+        "{{" + ", ".join(str(patch) for patch in
+            (x["patches"] + [INVALID] * (8 - len(x["patches"])))) + "}, " +
+        str(len(x["patches"])) + ", bsp::ThingKind::" +
+        ("Box" if x["kind"] else "Billboard") + "}"
+        for x in data["sprite_frames"]]))
+    p.append(cpp_array("spriteStates", "bsp::SpriteState", [
+        f"{{{x['frame']}, {x['next']}, {x['tics']}, 0}}"
+        for x in data["sprite_states"]]))
+    p.append(cpp_array("thingTypes", "bsp::ThingType", [
+        f"{{{x['stable_id']}u, {x['size_x_q8']}, {x['size_y_q8']}, "
+        f"{x['size_z_q8']}, {x['spawn_state']}, "
+        f"bsp::ThingKind::{'Box' if x['kind'] else 'Billboard'}, 0}}"
+        for x in data["thing_types"]]))
+    p.append(cpp_array("mapThings", "bsp::MapThing", [
+        f"{{{x['stable_id']}u, {x['x_q8']}, {x['y_q8']}, {x['z_q8']}, "
+        f"{x['velocity_x_q8']}, {x['velocity_y_q8']}, {x['velocity_z_q8']}, "
+        f"{x['type']}, {x['angle']}, {x['sector']}, 0}}"
+        for x in data["map_things"]]))
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
     h = int(data["asset_hash"][:8], 16)
     def span(name: str, key: str) -> str: return f"{{{name}, {len(data[key])}}}"
@@ -522,8 +861,12 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         span("authored", "authored_linedefs"), span("linedefs", "linedefs"), span("sidedefs", "sidedefs"), span("renderSurfaces", "render_surfaces"),
         span("segs", "segs"), span("nodes", "nodes"), span("sectors", "sectors"),
         span("polygonVertices", "sector_polygon_vertices"), span("boundaryLinedefs", "sector_boundary_linedefs"),
+        span("visibilityChains", "visibility_chains"), span("openings", "openings"),
         span("stacks", "layer_stacks"), span("spawns", "spawns"),
-        span("probes", "probes"), str(data["root"]), f"0x{h:08x}u"]) + "};\n")
+        span("spritePatches", "sprite_patches"), span("spriteFrames", "sprite_frames"),
+        span("spriteStates", "sprite_states"), span("thingTypes", "thing_types"),
+        span("mapThings", "map_things"), span("probes", "probes"),
+        str(data["root"]), f"0x{h:08x}u"]) + "};\n")
     p.append("static_assert(bsp::validateMap(map), \"invalid generated map\");\n}\n")
     return "".join(p)
 

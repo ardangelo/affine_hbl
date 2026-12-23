@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 #include "game/Game.hpp"
+#include "game/SoftwareRenderer.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
@@ -109,7 +111,6 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
                      bsp::SectorId sectorId, ReferenceHit (&rows)[160][2]) {
     std::memset(rows, 0, sizeof(rows));
     assert(sectorId < map.sectors.count);
-    const auto& sector = map.sectors[sectorId];
     assert(map.segs.count <= 64);
     ReferenceHit candidates[160][64]{};
     uint8_t candidateCounts[160]{};
@@ -125,8 +126,32 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
     const int32_t rayStepY = -camera.projection.upY;
     const int32_t rayStepZ = -camera.projection.upZ;
 
+    // Independently check both ends of every row, including the right
+    // boundary, rather than assuming the extrema occur at the corners.
+    bsp::LinedefId entry = bsp::InvalidId;
+    if (map.sectors[sectorId].opening != bsp::InvalidId) {
+        const auto& gate = map.openings[map.sectors[sectorId].opening];
+        const int64_t dz = gate.z - camera.z.raw();
+        bool open = dz > 0 && camera.z.raw() >= gate.startZ;
+        for (int row = 0; open && row < 160; ++row) {
+            const int64_t z = rayZ + rayStepZ * row;
+            const int64_t y = camera.y.raw() * z + dz * (rayY + rayStepY * row);
+            for (int x : {-120, 120}) {
+                const int64_t u = camera.x.raw() * z + dz * x * (1 << 18);
+                open &= z > 0 && u >= gate.left * z && u <= gate.right * z &&
+                        y >= gate.bottom * z && y <= gate.top * z;
+            }
+        }
+        if (open) {
+            sectorId = gate.next;
+            entry = gate.linedef;
+        }
+    }
+    const auto& sector = map.sectors[sectorId];
+
     for (bsp::SegId segId = 0; segId < map.segs.count; ++segId) {
         const auto& seg = map.segs[segId];
+        if (seg.linedef == entry) continue;
         const bool clipsNear =
             map.linedefs[seg.linedef].backSector == bsp::InvalidId;
         const auto& a = map.vertices[seg.v0];
@@ -348,9 +373,12 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
                 expectedX = xMinimum;
             if (expectedX > xMaximum)
                 expectedX = xMaximum;
-            const int32_t expectedY =
-                (int32_t(surface.materialV0) << 8) +
-                hit.localV;
+            int baseV = surface.materialV0;
+            if (layerIndex && surface.vistaV != bsp::InvalidId) {
+                const int station = (camera.x.raw() >= -768) + (camera.x.raw() > 768);
+                baseV = surface.vistaV + station * (material.v1 - material.v0);
+            }
+            const int32_t expectedY = (baseV << 8) + hit.localV;
             const auto output =
                 renderLayer(
                     frame, uint16_t(row),
@@ -408,7 +436,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             assert(outputFront.left == expectedLeft[0]);
             assert(outputFront.right == expectedRight[0]);
             assert(outputWindow.win1H == packedWindow(expectedLeft[0], expectedRight[0]));
-            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x242c : 0x2400));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x343c : 0x3400));
         }
         else {
             assert(outputWindow.win1H == 0);
@@ -417,7 +445,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             assert(outputBack.left == expectedLeft[1]);
             assert(outputBack.right == expectedRight[1]);
             assert(outputWindow.win0H == packedWindow(expectedLeft[1], expectedRight[1]));
-            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x242c : 0x0028));
+            assert(outputWindow.winIn == (expectedFlags == 3 ? 0x343c : 0x0038));
         }
         else {
             assert(outputWindow.win0H == 0);
@@ -441,9 +469,11 @@ void assertDoorwayPose(const Camera& camera) {
     world.Tick();
     RenderFrame frame;
     LightingFrame lighting;
+    MapDepthFrame depth;
     std::memset(&frame, 0xa5, sizeof(frame));
     std::memset(&lighting, 0xa5, sizeof(lighting));
-    world.Render(frame, lighting);
+    std::memset(&depth, 0xa5, sizeof(depth));
+    world.Render(frame, lighting, depth);
     assertFrameWindows(map, camera, reference, frame);
     const AffineRegisters blankAffine{};
     const WindowRegisters blankWindow{};
@@ -671,8 +701,9 @@ void assertPortalLighting(int cameraZ, bsp::SectorId sector,
     camera.projection.setVerticalFov(angle60);
     RenderFrame frame{};
     LightingFrame lighting{};
+    MapDepthFrame depth{};
     assert(rasterizeView(generated::doorway::map, camera, sector,
-                         frame, lighting) == 0);
+                         frame, lighting, depth) == 0);
     bool found = false;
     for (uint16_t row = 0; row < 160; ++row) {
         if (frame.flags[row] != 3 ||
@@ -701,8 +732,11 @@ void assertHorizontalResponse() {
         camera.projection.setPitch(SignedAngle{pitch});
         RenderFrame first{}, second{};
         LightingFrame firstLighting{}, secondLighting{};
-        rasterizeView(generated::doorway::map, camera, 0, first, firstLighting);
-        rasterizeView(generated::doorway::map, camera, 0, second, secondLighting);
+        MapDepthFrame firstDepth{}, secondDepth{};
+        rasterizeView(generated::doorway::map, camera, 0, first, firstLighting,
+                      firstDepth);
+        rasterizeView(generated::doorway::map, camera, 0, second, secondLighting,
+                      secondDepth);
         assert(std::memcmp(&firstLighting, &secondLighting,
                            sizeof(firstLighting)) == 0);
         const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
@@ -737,9 +771,319 @@ void assertHorizontalResponse() {
     }
 }
 
+int32_t referenceRound(int64_t value, unsigned bits) {
+    return fixed::clampI64(fixed::roundShiftAway(value, bits));
+}
+
+ProjectedPoint referenceProject(const Camera& camera, WorldX x,
+                                MapCoord y, MapCoord z) {
+    const int32_t dx = x.raw() - camera.x.raw();
+    const int32_t dy = y.raw() - camera.y.raw();
+    const int32_t dz = z.raw() - camera.z.raw();
+    const int32_t depth = referenceRound(
+        int64_t(dy) * camera.projection.forwardY +
+        int64_t(dz) * camera.projection.forwardZ, 18);
+    const int32_t up = referenceRound(
+        int64_t(dy) * camera.projection.upY +
+        int64_t(dz) * camera.projection.upZ, 18);
+    return {
+        fixed::saturatingAdd(120 << 8, referenceRound(
+            int64_t(camera.projection.focalDistance) *
+            referenceRatioQ16(dx, depth), 16)),
+        fixed::saturatingSub(80 << 8, referenceRound(
+            int64_t(camera.projection.focalDistance) *
+            referenceRatioQ16(up, depth), 16)),
+        depth,
+    };
+}
+
+void assertSpritePointProjection() {
+    Camera camera{
+        WorldX::fromInteger(0), MapCoord::fromInteger(0),
+        MapCoord::fromInteger(4), Projection{}
+    };
+    camera.projection.setVerticalFov(angle60);
+    for (int16_t pitch : {int16_t(-0x1555), int16_t(0), int16_t(0x1555)}) {
+        camera.projection.setPitch(SignedAngle{pitch});
+        ProjectedPoint actual{};
+        assert(projectWorldPoint(
+            camera, WorldX::fromInteger(2), MapCoord::fromInteger(3),
+            MapCoord::fromInteger(12), actual));
+        const auto expected = referenceProject(
+            camera, WorldX::fromInteger(2), MapCoord::fromInteger(3),
+            MapCoord::fromInteger(12));
+        assert(actual.xQ8 == expected.xQ8);
+        assert(actual.yQ8 == expected.yQ8);
+        assert(actual.depthQ8 == expected.depthQ8);
+    }
+    ProjectedPoint rejected{};
+    camera.projection.setPitch(SignedAngle{});
+    assert(!projectWorldPoint(camera, WorldX{}, MapCoord{},
+                              MapCoord::fromRaw(4 * 256 + ObjNearDepthQ8),
+                              rejected));
+}
+
+void assertBillboardRotations() {
+    Mobj mobj{};
+    mobj.facing = Angle{};
+    Camera camera{};
+    const int32_t coordinates[8][2] = {
+        {0, 10}, {10, 10}, {10, 0}, {10, -10},
+        {0, -10}, {-10, -10}, {-10, 0}, {-10, 10},
+    };
+    for (uint8_t rotation = 0; rotation < 8; ++rotation) {
+        camera.x = WorldX::fromInteger(coordinates[rotation][0]);
+        camera.z = MapCoord::fromInteger(coordinates[rotation][1]);
+        assert(billboardRotation(camera, mobj) == rotation);
+    }
+}
+
+Mobj crateMobj() {
+    Mobj result{};
+    result.x = WorldX::fromInteger(3);
+    result.y = MapCoord::fromInteger(0);
+    result.z = MapCoord::fromInteger(24);
+    result.type = 1;
+    result.state = 2;
+    result.sector = 1;
+    result.active = 1;
+    return result;
+}
+
+void assertFaceTiles(const Camera& camera, std::initializer_list<uint8_t> faces) {
+    Mobj mobjs[MaxMobjs]{};
+    mobjs[0] = crateMobj();
+    ObjFrame frame{};
+    SpriteDiagnostics diagnostics{};
+    buildObjFrame(generated::doorway::map, camera, mobjs, frame, diagnostics);
+    assert(frame.primitiveCount == faces.size());
+    for (uint8_t face : faces) {
+        const uint16_t expectedTile = uint16_t((16 + face) * 16);
+        bool found = false;
+        for (uint8_t primitive = 0; primitive < frame.primitiveCount; ++primitive)
+            found = found ||
+                (frame.oam[primitive].attr2 & 0x03ffu) == expectedTile;
+        assert(found);
+    }
+}
+
+void assertCuboidCulling() {
+    Camera above{
+        WorldX::fromInteger(10), MapCoord::fromInteger(8),
+        MapCoord::fromInteger(16), Projection{}
+    };
+    above.projection.setPitch(SignedAngle{int16_t(-0x0e39)});
+    assertFaceTiles(above, {0, 2, 5});
+    Camera below{
+        WorldX::fromInteger(10), MapCoord::fromInteger(-4),
+        MapCoord::fromInteger(16), Projection{}
+    };
+    below.projection.setPitch(SignedAngle{int16_t(0x0e39)});
+    assertFaceTiles(below, {0, 3, 5});
+    Camera otherSide{
+        WorldX::fromInteger(-4), MapCoord::fromInteger(8),
+        MapCoord::fromInteger(16), Projection{}
+    };
+    otherSide.projection.setPitch(SignedAngle{int16_t(-0x0e39)});
+    assertFaceTiles(otherSide, {1, 2, 5});
+
+    Mobj mobjs[MaxMobjs]{};
+    mobjs[0] = crateMobj();
+    ObjFrame frame{};
+    SpriteDiagnostics diagnostics{};
+    Camera edge{
+        WorldX::fromInteger(10), MapCoord::fromInteger(2),
+        MapCoord::fromInteger(16), Projection{}
+    };
+    buildObjFrame(generated::doorway::map, edge, mobjs, frame, diagnostics);
+    assert(frame.primitiveCount == 2);
+    mobjs[0].x = WorldX::fromInteger(200);
+    buildObjFrame(generated::doorway::map, edge, mobjs, frame, diagnostics);
+    assert(frame.primitiveCount == 0);
+}
+
+void assertWorldMobjTiming() {
+    World world;
+    ObjFrame before{}, moved{}, animated{};
+    world.BuildSprites(before);
+    assert(world.spriteDiagnostics.activeMobjs == 2);
+    assert((before.oam[0].attr2 & 0x03ffu) < 128);
+    world.Tick();
+    world.BuildSprites(moved);
+    const auto expected = referenceProject(
+        world.camera, WorldX::fromInteger(-2), MapCoord::fromInteger(2),
+        MapCoord::fromRaw(12 * 256 + 8));
+    bool matched = false;
+    for (uint8_t index = 0; index < moved.primitiveCount; ++index)
+        if ((moved.oam[index].attr2 & 0x03ffu) < 256) {
+            assert(moved.primitives[index].centerXQ8 == expected.xQ8);
+            assert(moved.primitives[index].centerYQ8 == expected.yQ8);
+            matched = true;
+        }
+    assert(matched);
+    for (uint8_t tick = 1; tick < 4; ++tick) world.Tick();
+    world.BuildSprites(animated);
+    bool frameB = false;
+    for (uint8_t index = 0; index < animated.primitiveCount; ++index) {
+        const uint16_t tile = animated.oam[index].attr2 & 0x03ffu;
+        frameB = frameB || (tile >= 128 && tile < 256);
+    }
+    assert(frameB);
+}
+
+void setFullWindows(RenderFrame& frame, uint16_t row) {
+    frame.window[row].win1H = 240;
+    frame.window[row].win0H = 240;
+}
+
+void assertObjPriorityBands() {
+    RenderFrame mapFrame{};
+    MapDepthFrame depth{};
+    ObjFrame objects{};
+    objects.primitiveCount = 1;
+    objects.primitives[0] = {100, 120 << 8, 80 << 8, 0, {0, 0, 0}};
+    setFullWindows(mapFrame, 80);
+    const auto priority = [&]() {
+        finalizeObjPriorities(mapFrame, depth, objects);
+        return uint8_t((objects.oam[0].attr2 >> 10) & 3u);
+    };
+    depth.rows[80] = {200, 300};
+    assert(priority() == 1);
+    depth.rows[80] = {100, 300};
+    assert(priority() == 2);
+    depth.rows[80] = {50, 100};
+    assert(priority() == 3);
+    depth.rows[80] = {0, 50};
+    assert(priority() == 3);
+    depth.rows[80] = {50, 0};
+    assert(priority() == 2);
+}
+
+void hideOam(ObjFrame& frame) {
+    for (auto& entry : frame.oam) entry = {0x0200, 0, 0, 0};
+}
+
+void identityObject(ObjFrame& frame, uint8_t entryIndex, uint8_t matrix,
+                    int16_t left, int16_t top, uint16_t tile,
+                    uint8_t priority, uint8_t paletteBank) {
+    frame.oam[entryIndex].attr0 = uint16_t((top & 0xff) | 0x0100);
+    frame.oam[entryIndex].attr1 = uint16_t((left & 0x1ff) |
+        (uint16_t(matrix) << 9) | (2u << 14));
+    frame.oam[entryIndex].attr2 = uint16_t(
+        tile | (uint16_t(priority) << 10) |
+        (uint16_t(paletteBank) << 12));
+    frame.oam[matrix * 4 + 0].affine = 0x0100;
+    frame.oam[matrix * 4 + 1].affine = 0;
+    frame.oam[matrix * 4 + 2].affine = 0;
+    frame.oam[matrix * 4 + 3].affine = 0x0100;
+}
+
+void assertSoftwareObjSemantics() {
+    RenderFrame mapFrame{};
+    PaletteFrame palette{};
+    EffectFrame effects{};
+    ObjFrame objects{};
+    uint32_t baseline[240 * 160]{};
+    uint32_t pixels[240 * 160]{};
+    hideOam(objects);
+    renderSoftwareFrame(mapFrame, palette, effects, objects, baseline);
+    identityObject(objects, 0, 0, 0, 0, 0, 1, 15);
+    renderSoftwareFrame(mapFrame, palette, effects, objects, pixels);
+    assert(pixels[0] == baseline[0]);
+    assert(pixels[16 * 240 + 16] != baseline[16 * 240 + 16]);
+
+    for (uint16_t row = 0; row < 160; ++row) {
+        mapFrame.flags[row] = 1;
+        mapFrame.window[row].win1H = 240;
+        mapFrame.affine[row].bg2X = 0;
+        mapFrame.affine[row].bg2Y = 0;
+        for (auto& color : palette.rows[row].colors) color = 0x03e0;
+    }
+    uint32_t equalPriority[240 * 160]{};
+    renderSoftwareFrame(mapFrame, palette, effects, objects, equalPriority);
+    assert(equalPriority[16 * 240 + 16] == pixels[16 * 240 + 16]);
+
+    ObjFrame overlap{};
+    hideOam(overlap);
+    identityObject(overlap, 0, 0, 0, 0, 0, 3, 15);
+    identityObject(overlap, 1, 1, 0, 0, 16 * 16, 0, 15);
+    uint32_t overlapPixels[240 * 160]{};
+    renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
+                        overlap, overlapPixels);
+    assert(overlapPixels[16 * 240 + 16] == pixels[16 * 240 + 16]);
+
+    ObjFrame wrapped{};
+    hideOam(wrapped);
+    identityObject(wrapped, 0, 0, -16, -16, 0, 1, 15);
+    uint32_t wrappedPixels[240 * 160]{};
+    renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
+                        wrapped, wrappedPixels);
+    bool any = false;
+    for (uint16_t y = 0; y < 16; ++y)
+        for (uint16_t x = 0; x < 16; ++x)
+            any = any || wrappedPixels[y * 240 + x] != baseline[0];
+    assert(any);
+}
+
+void assertResourceDrops() {
+    Mobj mobjs[MaxMobjs]{};
+    for (uint8_t index = 0; index < 12; ++index) {
+        mobjs[index] = crateMobj();
+        mobjs[index].x = WorldX::fromInteger(3 + index / 4);
+        mobjs[index].y = MapCoord::fromInteger(-int32_t(index % 4) * 3);
+        mobjs[index].z = MapCoord::fromInteger(24 + index * 3);
+    }
+    Camera camera{
+        WorldX::fromInteger(20), MapCoord::fromInteger(8),
+        MapCoord::fromInteger(4), Projection{}
+    };
+    camera.projection.setPitch(SignedAngle{int16_t(-0x0e39)});
+    ObjFrame frame{};
+    SpriteDiagnostics diagnostics{};
+    buildObjFrame(generated::doorway::map, camera, mobjs, frame, diagnostics);
+    assert(diagnostics.visibleObjects > 0);
+    assert(diagnostics.droppedObjects > 0);
+    assert(frame.primitiveCount <= MaxVisiblePrimitives);
+
+    for (uint8_t index = 0; index < MaxMobjs; ++index) {
+        mobjs[index] = {};
+        mobjs[index].x = WorldX::fromInteger(-2);
+        mobjs[index].y = MapCoord::fromInteger(0);
+        mobjs[index].z = MapCoord::fromInteger(12);
+        mobjs[index].type = 0;
+        mobjs[index].state = 0;
+        mobjs[index].sector = 0;
+        mobjs[index].active = 1;
+    }
+    buildObjFrame(generated::doorway::map,
+                  Camera{WorldX{}, MapCoord{}, MapCoord::fromInteger(4),
+                         Projection{}},
+                  mobjs, frame, diagnostics);
+    assert(diagnostics.droppedObjects > 0);
+    assert(frame.primitiveCount < MaxMobjs);
+}
+
 }
 
 int main() {
+    {
+        World whole, split;
+        for (auto key : {event::Key::Up, event::Key::Right, event::Key::R, event::Key::Select}) {
+            whole.Respond({event::EventType::KeyDown, key});
+            split.Respond({event::EventType::KeyDown, key});
+        }
+        whole.Tick();
+        assert(split.MoveCamera(World::CameraStep::Refresh));
+        assert(split.camera.z.raw() + 32 == whole.camera.z.raw());
+        assert(split.MoveCamera(World::CameraStep::Refresh));
+        split.TickObjects();
+        assert(split.camera.x == whole.camera.x && split.camera.y == whole.camera.y &&
+               split.camera.z == whole.camera.z);
+        assert(split.camera.projection.verticalFov.raw() == whole.camera.projection.verticalFov.raw());
+        split.Respond({event::EventType::KeyDown, event::Key::Start});
+        assert(!split.MoveCamera(World::CameraStep::Refresh));
+        assert(split.camera.z == World{}.camera.z);
+    }
     static_assert(offsetof(RenderFrame, affine) + sizeof(AffineRegisters) ==
                   sizeof(AffineRegisters));
     static_assert(offsetof(RenderFrame, window) + sizeof(WindowRegisters) ==
@@ -760,10 +1104,21 @@ int main() {
     static_assert(offsetof(EffectLine, blendY) == 4);
     assertLightingBuilderContracts();
     assert(darkenColor(0x7fffu, 8) == 0x4210u);
-    assertPortalLighting(14, 0, 24, 10, 0x00c8);
-    assertPortalLighting(32, 1, 10, 28, 0x00c4);
-    assertPortalLighting(48, 2, 28, 14, 0x00c8);
+    assertPortalLighting(10, 0, 24, 10, 0x00c8);
+    // The first doorway fills the screen here. The two live slots now
+    // contain rooms B and C even though the player is still in A.
+    assertPortalLighting(14, 0, 10, 28, 0x00c4);
+    assertPortalLighting(28, 1, 10, 28, 0x00c4);
+    assertPortalLighting(32, 1, 28, 14, 0x00c8);
+    assertPortalLighting(43, 2, 28, 14, 0x00c8);
     assertHorizontalResponse();
+    assertSpritePointProjection();
+    assertBillboardRotations();
+    assertCuboidCulling();
+    assertWorldMobjTiming();
+    assertObjPriorityBands();
+    assertSoftwareObjSemantics();
+    assertResourceDrops();
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(16));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(17));
@@ -788,7 +1143,9 @@ int main() {
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
     RenderFrame rasterFrame{};
     LightingFrame rasterLighting{};
-    assert(rasterizeView(door, camera, 0, rasterFrame, rasterLighting) == 0);
+    MapDepthFrame rasterDepth{};
+    assert(rasterizeView(door, camera, 0, rasterFrame, rasterLighting,
+                         rasterDepth) == 0);
     assert(rasterLighting.rows[160].front.group == InvalidLightingGroup);
     assert(rasterLighting.rows[160].back.group == InvalidLightingGroup);
     const auto doorFront = renderLayer(rasterFrame, 80, 0);
@@ -799,7 +1156,7 @@ int main() {
     const int xPositions[] = {
         -16, -8, 0, 8, 16};
     const int yPositions[] = {-7, 0, 7};
-    const int zPositions[] = {4, 15, 17, 28};
+    const int zPositions[] = {4, 12, 15, 17, 28, 32, 43, 49};
     const Angle fovs[] = {angle30, angle60, angle90};
     const SignedAngle pitches[] = {
         SignedAngle{int16_t(-0x1555)}, SignedAngle{0}, SignedAngle{0x1555}
@@ -810,7 +1167,9 @@ int main() {
                 for (Angle fov : fovs)
                     for (SignedAngle pitch : pitches) {
                         Camera pose{
-                            WorldX::fromInteger(x), MapCoord::fromInteger(y),
+                            WorldX::fromInteger(x),
+                            // The rising floor is above -7 in the far rooms.
+                            MapCoord::fromInteger(z >= 32 && y == -7 ? -3 : y),
                             MapCoord::fromInteger(z), Projection{}
                         };
                         pose.projection.setVerticalFov(fov);
@@ -828,7 +1187,8 @@ int main() {
     World world;
     RenderFrame frame{};
     LightingFrame lighting{};
-    world.Render(frame, lighting);
+    MapDepthFrame depth{};
+    world.Render(frame, lighting, depth);
     assert(world.diagnostics.primaryHits != 0);
     assert(world.diagnostics.secondaryHits != 0);
     assert(world.diagnostics.compositionConflicts == 0);
@@ -844,12 +1204,12 @@ int main() {
     world.Respond({event::EventType::KeyDown, event::Key::Up});
     for (int tick = 0; tick < 47; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromRaw(4032));
-    world.Render(frame, lighting);
+    world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
     world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(16));
     assert(world.diagnostics.currentSector == 1);
-    world.Render(frame, lighting);
+    world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
     for (int tick = 0; tick < 12; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(19));
@@ -861,16 +1221,16 @@ int main() {
     world.Respond({event::EventType::KeyDown, event::Key::Down});
     for (int tick = 0; tick < 15; ++tick) world.Tick();
     assert(world.camera.z == MapCoord::fromRaw(4160));
-    world.Render(frame, lighting);
+    world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
     world.Tick();
     assert(world.camera.z == MapCoord::fromInteger(16));
     assert(world.diagnostics.currentSector == 0);
-    world.Render(frame, lighting);
+    world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
     world.Tick();
     assert(world.camera.z == MapCoord::fromRaw(4032));
-    world.Render(frame, lighting);
+    world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
     world.Respond({event::EventType::KeyUp, event::Key::Down});
 

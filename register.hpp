@@ -145,6 +145,28 @@ using IrqFlags = RegisterSpec<0x04000202, reg::write_one_to_clear>;
 using IrqMaster = RegisterSpec<0x04000208>;
 using VCount = RegisterSpec<0x04000006, reg::read_only>;
 
+struct ObjAttr0 {
+    using storage_type = uint16_t;
+    using access = reg::read_write;
+};
+struct ObjAttr1 {
+    using storage_type = uint16_t;
+    using access = reg::read_write;
+};
+struct ObjAttr2 {
+    using storage_type = uint16_t;
+    using access = reg::read_write;
+};
+using ObjY = reg::Field<ObjAttr0, 0, 8>;
+using ObjAffineMode = reg::Field<ObjAttr0, 8, 1>;
+using ObjDoubleSize = reg::Field<ObjAttr0, 9, 1>;
+using ObjShape = reg::Field<ObjAttr0, 14, 2>;
+using ObjX = reg::Field<ObjAttr1, 0, 9>;
+using ObjAffineIndex = reg::Field<ObjAttr1, 9, 5>;
+using ObjSize = reg::Field<ObjAttr1, 14, 2>;
+using ObjTileIndex = reg::Field<ObjAttr2, 0, 10>;
+using ObjPriority = reg::Field<ObjAttr2, 10, 2>;
+using ObjPaletteBank = reg::Field<ObjAttr2, 12, 4>;
 using DisplayMode = reg::Field<DisplayControl, 0, 3>;
 using DisplayBg2 = reg::Field<DisplayControl, 10, 1>;
 using DisplayBg3 = reg::Field<DisplayControl, 11, 1>;
@@ -172,6 +194,8 @@ inline constexpr uint16_t BG_8BPP = 1u << 7;
 inline constexpr uint16_t DCNT_MODE2 = 2u;
 inline constexpr uint16_t DCNT_BG2 = 1u << 10;
 inline constexpr uint16_t DCNT_BG3 = 1u << 11;
+inline constexpr uint16_t DCNT_OBJ = 1u << 12;
+inline constexpr uint16_t DCNT_OBJ_1D = 1u << 6;
 inline constexpr uint16_t DCNT_WIN0 = 1u << 13;
 inline constexpr uint16_t DCNT_WIN1 = 1u << 14;
 inline constexpr uint16_t IRQ_VBLANK = 1u;

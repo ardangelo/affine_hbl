@@ -2,18 +2,42 @@
 
 ## Runtime contract
 
-The renderer treats the map as one BSP-authored YZ profile extruded through logical X layers. Generated sector boundary chains are the production visibility topology; `Seg`, `BspNode`, and `MapData::root` remain authoring and structural-viewer data rather than a second runtime renderer.
+Doorway has one BSP-authored YZ profile extruded through logical X layers. The compiler preserves polygon order for point location and the BSP for the structural viewer. It emits a separate, flat list of visibility edges for each sector. SDL, Wasm and GBA share the same visibility, projection and material code.
 
-`World::Render()` produces one 160-row `RenderFrame` and `LightingFrame`:
+Each refresh, `Game::Simulate()` processes input, moves the camera, runs any pending 30 Hz object ticks and builds sprites. `Game::Render()` draws the map, resolves OBJ priorities using the live depth rows and prepares lighting. `Game::FlipAffineBuffer()` publishes the completed buffers at VBlank. The 160-row POD layout in `game/World.hpp` is part of the IRQ ABI. HBlank publishes row `vcount + 1`.
 
-- BG2 publishes the nearest visible surface.
-- BG3 publishes the optional surface behind one portal.
-- Window masks bound each layer's horizontal span.
-- Each visible run keeps its projected edge steppers synchronized, including when a nearer edge is outside the current X layer's projected window.
-- Surface, affine, and lighting setup that does not vary by row is resolved once per run.
-- HBlank publishes row `vcount + 1`; the frame POD layout in `game/World.hpp` is part of the IRQ ABI.
+## Compiled portal spans
 
-SDL, Wasm, and GBA execute this shared renderer. GBA-only assembly implements fixed-point primitives, not a target-specific visibility algorithm.
+- The compiler resolves each primary edge's sidedef, neighbor, direction and farthest Z. The current camera's pitch and FOV keep all rays moving toward increasing Z. Descending far Z lets the runtime stop at the first edge behind the camera. It still compares overlapping depth ranges at runtime. Changing the allowed camera range requires revisiting this condition.
+- The renderer projects candidate edges, finds runs with a common nearest hit and emits BG2 with its X window. It queues only the row intervals of portals with nonempty windows. BG3 draws the corresponding neighbor, clipped to the parent's window. Children reuse the root's scratch storage. There is no per-layer BSP.
+- Anchor pairs share a normalized reciprocal. The compiler also detects a common texture scale and whether all texture V deltas fit unsigned 16 bits. The emitter keeps the general arithmetic for maps that fail these checks.
+- The compiler recognizes a rectangular opening made from the demo tileset's blank GID 1 in a unique far wall. It insets the rectangle by half a world unit for sampling error. In the sector's last convex section, the renderer checks the extreme rays against the rectangle. If the whole viewport fits, it advances the render root once, skips the entry face and spends both backgrounds in the next rooms. Gameplay sector membership stays unchanged.
+
+### Looking through two doorways
+
+When the foreground frame is visible, two independently transformed door frames can use both backgrounds on the same line. The second door can still show static scenery. An optional `vista_eye_z` on its sidedef reserves three copies of the door in the affine atlas. `tools/portal_views.py` casts rays through the original tiles at build time, filling only transparent texels and deduplicating the resulting 8×8 tiles. The source door retains its transparency when drawn on BG2. On BG3 the renderer changes only the texture V base.
+
+Doorway uses eye Z of 8 for B→C and 25 for C→D. The three samples use Y = 0 and X = −6, 0, +6, switching at ±3. These are art choices. The distant image can step during strafing or when live rendering takes over. It inherits the second slot's lighting and depth, with no independent moving objects or occlusion in the baked area. The build uses 184 of 256 affine tiles, up from 5, with unchanged DMA and OBJ requirements. Run `make generate` after changing either the map or the materials.
+
+### Measured tradeoffs
+
+Cycle counts below are mGBA measurements to the VBlank wait on six scripted camera paths, with 1,535 measured samples per build. Each row adds one change. The fixed pair includes the actor and crate without game ticks.
+
+| Build | Map median | Map p95 | Map peak | Fixed pair median | Fixed pair peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Portal spans with paired reciprocals | 146,816 | 177,793 | 206,194 | 166,625 | 241,592 |
+| Compiled chains | 144,850 | 176,881 | 204,900 | 164,475 | 240,298 |
+| Compiler-proven texture bounds | 142,297 | 174,319 | 202,683 | 161,910 | 238,081 |
+| Baked distant views | 142,355 | 174,474 | 202,869 | 161,975 | 238,267 |
+| Full-screen handoff | 141,915 | 174,608 | 203,003 | 161,435 | 238,383 |
+
+A separate interactive replay covered 108 input sequences with simulation and both objects. Over 70,560 post-warmup refreshes the final ROM used 167,031 cycles at median, 209,101 at p95 and 243,488 at peak. The previous span ROM used 170,919 / 212,649 / 246,988. Neither missed a refresh. The final peak leaves 37,408 cycles out of 280,896, or 16,512 before the project's 260,000 target. Production IWRAM usage is 28,376 of 28,672 audited bytes. These measurements cover Doorway in the emulator. Sidewalls, audio and larger actor counts need separate budgets.
+
+### Where a live third room would help
+
+A host pass sampled all 1,536 scripted poses with the final windows and indexed tiles before OBJ composition. It counted a distant pixel only when the front sample and original back door were transparent and the baked sample was opaque. Of 29,375 rows with distant pixels, 22,169 also showed opaque parts of both frames. A continuous floor can share a transform across aligned rooms on free rows. A fixed floor assignment would still leave only one wall transform on those three-contributor rows.
+
+The next experiment should compare a small rear OBJ behind both transparent frames against the current bake. In 402 of 494 poses with three contributors, the distant pixels on those rows fit a 64×64 screen rectangle. This is a coverage bound only. A live implementation still needs clipping, tile production, transfer time and an OBJ budget. Keep the static view for large openings until the live handoff. A second option is to precompute more eye stations and stream only changed tiles on station changes, trading upload time for reduced parallax steps.
 
 ## Fixed-point hot path
 
@@ -112,7 +136,7 @@ make viewer
 
 `check-gba-link` enforces the 28 KiB IWRAM limit, required IWRAM symbols, freestanding references, and IRQ overhead. Renderer output changes additionally require browser or hardware inspection; passing compilation alone is insufficient.
 
-## Current acceptance snapshot
+## Historical shared-BSP acceptance snapshot
 
 The shared-BSP optimization was accepted with these observed results on the Doorway matrix:
 
@@ -123,4 +147,4 @@ The shared-BSP optimization was accepted with these observed results on the Door
 - GBA assembly oracle: one completed run with zero failures;
 - baseline pose outputs and screenshot: identical.
 
-Treat these values as regression evidence for the current Doorway map, not as a guarantee for future maps. Re-run the matrix after changes to geometry, projection, fixed-point math, publication, lighting, or frame timing.
+These older render-only measurements use a different timing interval from the portal-span replay above. Re-run the matrix after changes to geometry, projection, fixed-point math, publication, lighting, or frame timing.

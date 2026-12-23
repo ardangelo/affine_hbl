@@ -186,7 +186,8 @@ void initializeFrameConstants(RenderFrame& frame) {
     frame.flags[160] = 0;
 }
 
-void World::Render(RenderFrame& frame, LightingFrame& lighting) {
+void World::Render(RenderFrame& frame, LightingFrame& lighting,
+                   MapDepthFrame& depth) {
     initializeFrameConstants(frame);
     const uint16_t transitionCount =
         diagnostics.stackTransitions;
@@ -222,8 +223,8 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting) {
         renderSectorCacheValid_ = true;
     }
     const bsp::SectorId renderSector = renderSectorCache_;
-    diagnostics.rejectedHits =
-        rasterizeView(generated::doorway::map, camera, renderSector, frame, lighting);
+    diagnostics.rejectedHits = rasterizeView(
+        generated::doorway::map, camera, renderSector, frame, lighting, depth);
 
     uint16_t primaryHits = 0;
     uint16_t secondaryHits = 0;
@@ -244,37 +245,41 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting) {
             const bool contained =
                 (leftDelta | rightDelta) >= 0;
             if (contained) {
-                window.winIn = 0x242c;
+                window.winIn = 0x343c;
                 ++primaryHits;
                 ++secondaryHits;
             } else {
-                window.winIn = 0x2400;
+                window.winIn = 0x3400;
                 frame.flags[row] = 1;
                 lighting.rows[row].back =
                     {InvalidLightingGroup, 0};
+                depth.rows[row].backQ16 = 0;
                 ++primaryHits;
                 ++compositionConflicts;
             }
         } else if (visible == 1) {
-            window.winIn = 0x2400;
+            window.winIn = 0x3400;
             window.win0H = 0;
             lighting.rows[row].back =
                 {InvalidLightingGroup, 0};
+            depth.rows[row].backQ16 = 0;
             ++primaryHits;
         } else if (visible == 2) {
-            window.winIn = 0x0028;
+            window.winIn = 0x0038;
             window.win1H = 0;
             lighting.rows[row].front =
                 {InvalidLightingGroup, 0};
+            depth.rows[row].frontQ16 = 0;
             ++secondaryHits;
         } else {
-            window.winIn = 0;
+            window.winIn = 0x0010;
             window.win0H = 0;
             window.win1H = 0;
             lighting.rows[row] = {
                 {InvalidLightingGroup, 0},
                 {InvalidLightingGroup, 0}
             };
+            depth.rows[row] = {0, 0};
             ++emptyRows;
         }
     }

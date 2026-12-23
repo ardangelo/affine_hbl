@@ -1,6 +1,7 @@
 #include "BSP.hpp"
 #include "World.hpp"
 #include "Benchmark.hpp"
+#include "generated/doorway_map.gen.hpp"
 
 #include <climits>
 #include <array>
@@ -58,8 +59,7 @@ buildDistanceBoosts() {
 #ifdef SYS_GBA
 __attribute__((section(".iwram")))
 #endif
-const auto DistanceBoosts =
-    buildDistanceBoosts();
+auto DistanceBoosts = buildDistanceBoosts();
 int64_t cross(int32_t ay, int32_t az, int32_t by, int32_t bz) {
     return int64_t(ay) * bz - int64_t(az) * by;
 }
@@ -76,44 +76,23 @@ unsigned bitLength(uint64_t value) {
     if (value >> 1) ++bits;
     return bits + unsigned(value != 0);
 }
-int64_t shiftTowardZero(int64_t value, unsigned shift) {
-    const uint64_t shifted = magnitude(value) >> shift;
-    return value < 0 ? -int64_t(shifted) : int64_t(shifted);
-}
+// Up to 16 steps. Rounding the step away from zero in Q8 introduces
+// strictly less than 1/16 of a unit through the endpoint, so integral
+// truncation gives the same sequence as quotient/remainder interpolation.
 struct ParameterStepper {
-    int32_t value;
+    uint32_t value;
     int32_t step;
-    uint32_t remainder;
-    uint32_t error;
-    uint16_t span;
-    bool negative;
-
-    ParameterStepper(int32_t first, int32_t last, uint16_t rowSpan)
-        : value(first), step(0), remainder(0), error(0),
-          span(rowSpan), negative(last < first) {
-        if (span == 0) return;
-        const uint32_t distance = negative
-            ? uint32_t(first - last) : uint32_t(last - first);
-        const uint32_t magnitudeStep = divideSpan16(distance, span);
-        step = negative ? -int32_t(magnitudeStep) : int32_t(magnitudeStep);
-        remainder = distance - magnitudeStep * span;
+    ParameterStepper(int32_t first, int32_t last, uint16_t span) {
+        value = uint32_t(first) * 256u + (last < first ? 255 : 0);
+        int32_t delta = last - first;
+        uint32_t dist = uint32_t(delta < 0 ? -delta : delta);
+        uint32_t amount = span == 16 ? dist * 16
+                          : span     ? divideSpan16(dist * 256u + span - 1, span)
+                                     : 0;
+        step = delta < 0 ? -int32_t(amount) : int32_t(amount);
     }
-
-    int32_t current() const { return value; }
-    void advance(uint16_t count = 1) {
-        if (span == 0) return;
-        value += step * count;
-        const uint32_t accumulated = error + remainder * count;
-        uint32_t carry;
-        if (count == 1) {
-            carry = accumulated >= span;
-            error = accumulated - carry * span;
-        } else {
-            carry = divideSpan16(accumulated, span);
-            error = accumulated - carry * span;
-        }
-        value += negative ? -int32_t(carry) : int32_t(carry);
-    }
+    int32_t current() const { return int32_t(value) >> 8; }
+    void advance(unsigned n = 1) { value += step * n; }
 };
 int64_t multiply32x64(int32_t factor, int64_t value) {
     const bool negative = (factor < 0) != (value < 0);
@@ -197,129 +176,56 @@ uint16_t divideBounded8(uint64_t numerator, uint64_t denominator) {
     }
     return quotient;
 }
+// Keep an unrestricted quotient so that an edge outside the viewport can
+// enter it without renormalizing. Remainder always lies in [0,divisor).
 struct RationalStepper {
-    int64_t remainder;
-    int64_t remainderStep;
-    int64_t divisor;
-    int32_t quotient;
-    int32_t quotientStep;
-    bool narrow;
+    uint64_t remainder, increment, divisor;
+    int32_t whole, step;
 
-    RationalStepper(int64_t first, int64_t step, uint64_t denominator)
-        : remainder(first), remainderStep(step),
-          divisor(int64_t(denominator)), quotient(0), quotientStep(0),
-          narrow(false) {
-        if (first == 0 && step == 0) return;
-        normalize(remainder, quotient, 120);
-        normalize(remainderStep, quotientStep, 240);
-        narrow = denominator <= uint32_t(INT32_MAX) &&
-            remainder >= 0 &&
-            remainder < divisor &&
-            remainderStep >= 0 &&
-            remainderStep < divisor;
+    static int32_t split(int64_t value, uint64_t d, uint64_t& rem) {
+        uint64_t n = magnitude(value);
+        uint32_t q = 0;
+        if (n >= d) {
+            if ((n >> 8) < d) {
+                q = divideBounded8(n, d);
+                n -= uint64_t(q) * d;
+            } else {
+                for (int bit = 30; bit >= 0; --bit)
+                    if ((n >> bit) >= d) {
+                        n -= d << bit;
+                        q |= 1u << bit;
+                    }
+            }
+        }
+        rem = value < 0 && n ? d - n : n;
+        return value < 0 ? -int32_t(q) - int(n != 0) : int32_t(q);
     }
-
-    __attribute__((noinline))
-    void normalize(int64_t& value, int32_t& whole, int32_t limit) {
-        const int64_t raw = value + multiply32x64(whole, divisor);
-        const int64_t limitProduct = multiply32x64(limit, divisor);
-        if (raw >= limitProduct) {
-            whole = limit;
-            value = raw - limitProduct;
+    __attribute__((noinline)) RationalStepper(int64_t first, int64_t delta, uint64_t d,
+                                              unsigned count) {
+        const int64_t last = first + delta * count;
+        const int64_t bound = int64_t(d) * 120;
+        if ((first >= bound && last >= bound) || (first <= -bound && last <= -bound)) {
+            whole = first < 0 ? -120 : 120;
+            step = 0;
+            remainder = increment = 0;
+            divisor = 1;
             return;
         }
-        if (raw <= -limitProduct) {
-            whole = -limit;
-            value = raw + limitProduct;
-            return;
-        }
-
-        const uint64_t rawMagnitude = magnitude(raw);
-        const uint16_t quotientMagnitude =
-            divideBounded8(rawMagnitude, uint64_t(divisor));
-        const uint64_t remaining = rawMagnitude -
-            uint64_t(multiply32x64(quotientMagnitude, divisor));
-        if (raw >= 0) {
-            whole = int32_t(quotientMagnitude);
-            value = int64_t(remaining);
-        } else if (remaining == 0) {
-            whole = -int32_t(quotientMagnitude);
-            value = 0;
-        } else {
-            whole = -int32_t(quotientMagnitude) - 1;
-            value = divisor - int64_t(remaining);
-        }
+        divisor = d;
+        whole = split(first, d, remainder);
+        step = split(delta, d, increment);
     }
-    uint8_t windowCeil() const {
-        if (quotient <= -120)
-            return quotient == -120 &&
-                remainder > 0 ? 1 : 0;
-        if (quotient >= 120) return 240;
-        return uint8_t(
-            quotient + 120 +
-            int32_t(remainder != 0));
-    }
-    uint8_t mirroredFloorWindow() const {
-        if (quotient >= 120) return 0;
-        if (quotient <= -120) return 240;
-        return uint8_t(120 - quotient);
-    }
+    static uint8_t clip(int32_t x) { return uint8_t(x < 0 ? 0 : x > 240 ? 240 : x); }
+    uint8_t windowCeil() const { return clip(120 + whole + int(remainder != 0)); }
     void advance() {
-        if (remainderStep == 0 && quotientStep == 0) return;
-        quotient += quotientStep;
-        if (narrow) {
-            const uint32_t adjusted =
-                uint32_t(remainder) +
-                uint32_t(remainderStep);
-            remainder = adjusted;
-            if (adjusted < uint32_t(divisor))
-                return;
-            if (quotient < 120) {
-                ++quotient;
-                remainder =
-                    adjusted - uint32_t(divisor);
-                return;
-            }
-            narrow = false;
-        } else {
-            remainder += remainderStep;
-            if (remainder >= 0 &&
-                remainder < divisor)
-                return;
+        whole += step;
+        remainder += increment;
+        if (remainder >= divisor) {
+            remainder -= divisor;
+            ++whole;
         }
-        if (remainder >= divisor &&
-            quotient < 120) {
-            const int64_t adjusted =
-                remainder - divisor;
-            if (adjusted < divisor) {
-                ++quotient;
-                remainder = adjusted;
-                return;
-            }
-        }
-        if (quotient >= 120 &&
-            remainder >= divisor) {
-            remainder += multiply32x64(
-                int32_t(quotient) - 120,
-                divisor);
-            quotient = 120;
-            return;
-        }
-        if (quotient <= -120 &&
-            remainder < 0) {
-            remainder += multiply32x64(
-                int32_t(quotient) + 120,
-                divisor);
-            quotient = -120;
-            return;
-        }
-        normalize(remainder, quotient, 120);
     }
 };
-
-void increment(uint16_t& value) {
-    if (value != 0xffffu) ++value;
-}
 bool checkedAdd(int64_t a, int64_t b, int32_t& result) {
     const int64_t value = a + b;
     if (value < INT32_MIN || value > INT32_MAX) return false;
@@ -332,7 +238,6 @@ struct SurfaceBuildContext {
     int32_t uEnd;
     int32_t vBase;
     int32_t vLimit;
-    int32_t texelsPerUnitQ8;
 };
 bool prepareSurface(const bsp::RenderSurface& surface, const Camera& camera,
                     SurfaceBuildContext& context) {
@@ -352,80 +257,11 @@ bool prepareSurface(const bsp::RenderSurface& surface, const Camera& camera,
                 8),
             uEnd))
         return false;
-    context = {
-        xBase,
-        uBegin,
-        uEnd,
-        int32_t(surface.materialV0) << 8,
-        int32_t(surface.materialV1 - surface.materialV0) << 8,
-        surface.texelsPerUnitQ8
-    };
+    context = {xBase, uBegin, uEnd, int32_t(surface.materialV0) << 8,
+               int32_t(surface.materialV1 - surface.materialV0) << 8};
     return true;
 }
 
-bool buildLayerLine(const SurfaceBuildContext& context,
-                    int32_t lambda, int32_t localV,
-                    uint8_t left, uint8_t right,
-                    AffineLayerLine& output) {
-    int32_t pa = fixed::clampI64(shiftTowardZero(
-        int64_t(lambda) * context.texelsPerUnitQ8, 16));
-    if (pa < INT16_MIN || pa > INT16_MAX ||
-        localV < 0 || localV >= context.vLimit)
-        return false;
-    const int32_t y = context.vBase + localV;
-    const int32_t sampleSpan =
-        int32_t(right - left - 1);
-    while (pa > 0 &&
-           pa * sampleSpan >=
-               context.uEnd - context.uBegin)
-        --pa;
-    const int64_t xWide =
-        int64_t(context.xBase) -
-        int64_t(pa) * 120;
-    if (xWide < INT32_MIN ||
-        xWide > INT32_MAX)
-        return false;
-    int32_t x = int32_t(xWide);
-    const int32_t xMinimum = context.uBegin - pa * int32_t(left);
-    const int32_t xMaximum = context.uEnd - 1 - pa * int32_t(right - 1);
-    if (x < xMinimum) x = xMinimum;
-    if (x > xMaximum) x = xMaximum;
-    const auto affineX = AffineReference::fromRaw(x);
-    const auto affineY = AffineReference::fromRaw(y);
-    if (!affineX.ok || !affineY.ok) return false;
-    output = {int16_t(pa), left, right, affineX.value.raw(), affineY.value.raw()};
-    return true;
-}
-bool buildUnitSurfaceLine(const SurfaceBuildContext& context,
-                          int32_t lambda, int32_t mu,
-                          uint8_t left, uint8_t right,
-                          AffineLayerLine& output) {
-    int32_t pa = lambda >> 6;
-    const int32_t localV = (mu + 2) >> 2;
-    if (pa > INT16_MAX ||
-        localV >= context.vLimit)
-        return false;
-    const int32_t sampleSpan =
-        int32_t(right - left - 1);
-    if (pa > 0 &&
-        pa * sampleSpan >=
-            context.uEnd - context.uBegin)
-        pa = fixedRatioQ16(
-            context.uEnd - context.uBegin - 1,
-            sampleSpan << 16);
-    int32_t x =
-        context.xBase - pa * 120;
-    const int32_t xMinimum =
-        context.uBegin - pa * int32_t(left);
-    const int32_t xMaximum =
-        context.uEnd - 1 - pa * int32_t(right - 1);
-    if (x < xMinimum) x = xMinimum;
-    if (x > xMaximum) x = xMaximum;
-    output = {
-        int16_t(pa), left, right, x,
-        context.vBase + localV};
-    return true;
-}
 struct ViewProjection {
     int32_t rayY, rayZ;
     int32_t rayStepY, rayStepZ;
@@ -437,29 +273,13 @@ struct ProjectedEdge {
     int64_t muNumerator;
     int64_t muStep;
     bsp::LinedefId linedef;
+    bsp::SidedefId surface;
+    bsp::SectorId destination;
     uint8_t firstRow;
     uint8_t lastRow;
 };
-struct PortalRow {
-    bsp::SectorId sector;
-    bsp::LinedefId enteredThrough;
-    uint8_t depth;
-    uint8_t clipLeft;
-    uint8_t clipRight;
-    uint8_t visible;
-};
-constexpr bsp::SidedefId surfaceFor(const bsp::MapData& map,
-                                    const bsp::Linedef& line,
-                                    uint8_t side, bsp::LayerId layer) {
-    for (uint8_t index = 0; index < line.sidedefCount; ++index) {
-        const bsp::SidedefId id = uint16_t(line.sidedefOffset + index);
-        const auto& surface = map.renderSurfaces[id];
-        if (surface.side == side && surface.layer == layer) return id;
-    }
-    return bsp::InvalidId;
-}
-uint8_t surfaceLightLevel(uint8_t lightingGroup, uint8_t baseLevel,
-                          uint16_t row, uint8_t horizonRow) {
+__attribute__((always_inline)) inline uint8_t
+surfaceLightLevel(uint8_t lightingGroup, uint8_t baseLevel, uint16_t row, uint8_t horizonRow) {
     if (lightingGroup != uint8_t(bsp::LightingGroup::Horizontal))
         return baseLevel;
     const uint16_t distance = row > horizonRow
@@ -470,23 +290,21 @@ uint8_t surfaceLightLevel(uint8_t lightingGroup, uint8_t baseLevel,
 }
 
 bool projectLinedef(const bsp::MapData& map, const Camera& camera,
-                    const ViewProjection& view, bsp::LinedefId lineId,
+                    const ViewProjection& view, const bsp::ChainEdge& edge,
                     ProjectedEdge& output) {
-    if (lineId >= map.linedefs.count) return false;
-    const auto& line = map.linedefs[lineId];
-    if (line.v0 >= map.vertices.count || line.v1 >= map.vertices.count)
-        return false;
+    const auto& line = map.linedefs[edge.linedef];
     const bool clipsNear = line.backSector == bsp::InvalidId;
     const auto& a = map.vertices[line.v0];
-    const auto& b = map.vertices[line.v1];
-    const int32_t sy = b.y - a.y, sz = b.z - a.z;
+    const int32_t sy = edge.dy, sz = edge.dz;
     const int32_t cy = a.y - camera.y.raw(), cz = a.z - camera.z.raw();
     output.lambdaNumerator = cross(cy, cz, sy, sz);
     output.denominator = cross(view.rayY, view.rayZ, sy, sz);
     output.denominatorStep = cross(view.rayStepY, view.rayStepZ, sy, sz);
     output.muNumerator = cross(cy, cz, view.rayY, view.rayZ);
     output.muStep = cross(cy, cz, view.rayStepY, view.rayStepZ);
-    output.linedef = lineId;
+    output.linedef = edge.linedef;
+    output.surface = edge.surface;
+    output.destination = edge.destination;
     uint8_t first = 0, last = 159;
     const int64_t numerator = output.lambdaNumerator;
     // Normalize the Q16 segment cross to the ray denominator's Q32 scale.
@@ -533,6 +351,56 @@ __attribute__((section(".ewram")))
 #endif
 GeometryRatioCache GeometryRatios{};
 
+// Normalize both numerators with their common denominator, then evaluate
+// both Q16 ratios using one reciprocal. Keep the exact scalar path when
+// normalization would depend on the numerator or a correction is unsafe.
+constexpr auto reciprocalSeeds() {
+    std::array<uint16_t, 128> seeds{};
+    for (unsigned i = 0; i < 128; ++i) seeds[i] = uint16_t((1u << 24) / (257 + 2 * i));
+    return seeds;
+}
+constexpr auto seeds = reciprocalSeeds();
+
+inline uint32_t quotient(uint32_t numerator, uint32_t denominator, uint32_t inverse,
+                         unsigned shift) {
+    const uint32_t scaled = numerator << shift;
+    uint32_t q = uint32_t((uint64_t(scaled) * inverse) >> 46);
+    const uint64_t target = uint64_t(numerator) << 16;
+    const uint64_t product = uint64_t(q) * denominator;
+    if (product > target)
+        --q;
+    else if (target - product >= denominator)
+        ++q;
+    const uint64_t corrected = uint64_t(q) * denominator;
+    if (target - corrected >= denominator) return fixedRatioQ16(numerator, denominator);
+    return q;
+}
+__attribute__((noinline)) void anchorPair(int64_t a, int64_t b, int64_t divisor,
+                                          int32_t& lambda, int32_t& mu) {
+    if (divisor < 0) {
+        a = -a;
+        b = -b;
+        divisor = -divisor;
+    }
+    if (a < 0 || b < 0 || a > divisor || b > divisor || divisor == 0) {
+        lambda = normalizedRatioQ16(a, divisor);
+        mu = normalizedRatioQ16(b, divisor);
+        return;
+    }
+    const unsigned bits = bitLength(divisor);
+    const unsigned drop = bits > 30 ? bits - 30 : 0;
+    const unsigned shift = bits > 30 ? 2 : 32 - bits;
+    const uint32_t d = uint32_t(divisor >> drop);
+    const uint32_t x = d << shift;
+    uint32_t m = uint32_t(seeds[(x >> 24) - 128]) << 15;
+    for (int i = 0; i < 2; ++i) {
+        const uint32_t error = 0u - uint32_t((uint64_t(x) * m) >> 31);
+        m = uint32_t((uint64_t(m) * error) >> 31);
+    }
+    lambda = quotient(uint32_t(a >> drop), d, m, shift);
+    mu = quotient(uint32_t(b >> drop), d, m, shift);
+}
+
 void geometryRatiosAt(
         const ProjectedEdge& segment,
         uint8_t segmentIndex,
@@ -550,17 +418,9 @@ void geometryRatiosAt(
         const int64_t denominator =
             segment.denominator +
             segment.denominatorStep * row;
-        GeometryRatios.lambda[
-            segmentIndex][anchorIndex] =
-            normalizedRatioQ16(
-                segment.lambdaNumerator * 1024,
-                denominator);
-        GeometryRatios.mu[
-            segmentIndex][anchorIndex] =
-            normalizedRatioQ16(
-                segment.muNumerator +
-                    segment.muStep * row,
-                denominator);
+        anchorPair(segment.lambdaNumerator * 1024, segment.muNumerator + segment.muStep * row,
+                   denominator, GeometryRatios.lambda[segmentIndex][anchorIndex],
+                   GeometryRatios.mu[segmentIndex][anchorIndex]);
         GeometryRatios.valid[
             segmentIndex] |= bit;
     }
@@ -625,6 +485,18 @@ bool projectedHitAt(
                 segment.lambdaNumerator) *
                 262144u)
         return false;
+    // A normalized numerator loses less than 2^-29 of the larger operand.
+    // A sufficient margin over the threshold admits the whole interval.
+    const uint64_t largestD =
+        magnitude((segment.denominatorStep > 0) == (segment.lambdaNumerator > 0)
+                      ? segment.denominator + segment.denominatorStep * segment.lastRow
+                      : denominator);
+    const uint64_t threshold = magnitude(segment.lambdaNumerator) *
+                               (line.backSector == bsp::InvalidId ? 262144u : 67108864u);
+    if (threshold > largestD + (largestD >> 12)) {
+        eligibilityLast = segment.lastRow;
+        return true;
+    }
     const uint16_t firstAnchor =
         uint16_t(
             segment.firstRow +
@@ -764,6 +636,30 @@ bool projectedDepthBefore(
     return candidate.linedef <
         current.linedef;
 }
+// Work a contiguous interval in short passes. Only the window calculation
+// needs the two wide rational accumulators. Keep them out of texture setup.
+struct Windows {
+    uint8_t left[160], right[160];
+};
+#ifdef SYS_GBA
+__attribute__((section(".iwram")))
+#endif
+Windows clips,
+    bounds;
+
+__attribute__((noinline)) void projectBound(uint8_t* out, unsigned n, int64_t first,
+                                            int64_t delta, uint64_t divisor) {
+    RationalStepper edge(first, delta, divisor, n - 1);
+    if (!delta || (!edge.increment && !edge.step)) {
+        uint8_t x = edge.windowCeil();
+        for (unsigned i = 0; i < n; ++i) out[i] = x;
+        return;
+    }
+    for (unsigned i = 0; i < n; ++i) {
+        out[i] = edge.windowCeil();
+        edge.advance();
+    }
+}
 struct ProjectedWindowContext {
     int32_t leftDelta;
     int32_t rightDelta;
@@ -812,15 +708,11 @@ bool projectedWindowIntersects(
         int32_t(clipLeft) - 120,
         context.edgeDivisor) > 0;
 }
-__attribute__((noinline))
-bool projectedWindowInterval(
-        const ProjectedEdge& segment,
-        const Camera& camera,
-        const bsp::Layer& layer,
-        uint16_t row,
-        int64_t denominator,
-        uint16_t& intervalLast,
-        const PortalRow (&rows)[160]) {
+__attribute__((noinline)) bool projectedWindowInterval(const ProjectedEdge& segment,
+                                                       const Camera& camera,
+                                                       const bsp::Layer& layer, uint16_t row,
+                                                       int64_t denominator,
+                                                       uint16_t& intervalLast, unsigned k) {
     const int32_t leftDelta =
         layer.xOffset - camera.x.raw();
     const int32_t rightDelta =
@@ -834,11 +726,8 @@ bool projectedWindowInterval(
         int64_t(leftDelta) + rightDelta == 0,
         segment.lambdaNumerator < 0
     };
-    const bool intersects =
-        projectedWindowIntersects(
-            context, denominator,
-            rows[row].clipLeft,
-            rows[row].clipRight);
+    const bool intersects = projectedWindowIntersects(
+        context, denominator, k ? clips.left[row] : 0, k ? clips.right[row] : 240);
     int64_t probeDenominator = denominator;
     if (intersects) {
         if (row < intervalLast) {
@@ -846,20 +735,17 @@ bool projectedWindowInterval(
                 denominator +
                 segment.denominatorStep *
                     uint16_t(intervalLast - row);
-            if (projectedWindowIntersects(
-                    context, lastDenominator,
-                    rows[intervalLast].clipLeft,
-                    rows[intervalLast].clipRight))
+            if (projectedWindowIntersects(context, lastDenominator,
+                                          k ? clips.left[intervalLast] : 0,
+                                          k ? clips.right[intervalLast] : 240))
                 return true;
         }
         while (row < intervalLast) {
             ++row;
             probeDenominator +=
                 segment.denominatorStep;
-            if (!projectedWindowIntersects(
-                    context, probeDenominator,
-                    rows[row].clipLeft,
-                    rows[row].clipRight)) {
+            if (!projectedWindowIntersects(context, probeDenominator, k ? clips.left[row] : 0,
+                                           k ? clips.right[row] : 240)) {
                 intervalLast =
                     uint16_t(row - 1);
                 break;
@@ -871,10 +757,8 @@ bool projectedWindowInterval(
         ++row;
         probeDenominator +=
             segment.denominatorStep;
-        if (projectedWindowIntersects(
-                context, probeDenominator,
-                rows[row].clipLeft,
-                rows[row].clipRight)) {
+        if (projectedWindowIntersects(context, probeDenominator, k ? clips.left[row] : 0,
+                                      k ? clips.right[row] : 240)) {
             intervalLast = uint16_t(row - 1);
             break;
         }
@@ -882,401 +766,251 @@ bool projectedWindowInterval(
     return false;
 }
 
-void renderVisibleRun(
-        const bsp::MapData& map,
-        const ProjectedEdge& segment,
-        uint8_t segmentIndex,
-        const Camera& camera,
-        const bsp::Sector& rootSector,
-        bsp::SectorId candidateSector,
-        uint8_t renderDepth,
-        uint8_t horizonRow,
-        uint16_t firstRow,
-        uint16_t lastRow,
-        PortalRow (&rows)[160],
-        RenderFrame& frame,
-        LightingFrame& lighting,
-        uint16_t& rejectedHits) {
-    const int64_t denominator =
-        segment.denominator +
-        segment.denominatorStep * firstRow;
-    const int64_t orientedDenominator =
-        segment.lambdaNumerator > 0
-            ? denominator : -denominator;
-    const int64_t orientedDenominatorStep =
-        segment.lambdaNumerator > 0
-            ? segment.denominatorStep
-            : -segment.denominatorStep;
-    const uint64_t edgeDivisor =
-        magnitude(segment.lambdaNumerator) *
-        262144u;
-    const auto& line =
-        map.linedefs[segment.linedef];
-    const uint8_t side =
-        line.frontSector == candidateSector ? 0 : 1;
-    const bsp::LayerId layerId =
-        map.layerStacks[uint16_t(
-            rootSector.stackOffset +
-            renderDepth)];
-    const auto& layer = map.layers[layerId];
-    const bsp::SidedefId sidedef =
-        surfaceFor(map, line, side, layerId);
-    const bsp::RenderSurface* surface =
-        sidedef == bsp::InvalidId
-            ? nullptr
-            : &map.renderSurfaces[sidedef];
-    SurfaceBuildContext buildContext;
-    const bool surfaceReady =
-        surface != nullptr &&
-        prepareSurface(
-            *surface, camera, buildContext);
-    const bool unitSurface =
-        surfaceReady &&
-        surface->texelsPerUnitQ8 == 1024 &&
-        surface->textureV0Q8 == 0 &&
-        surface->textureVDeltaQ8 == 16384 &&
-        buildContext.xBase >= INT32_MIN + 3932040 &&
-        buildContext.xBase <= INT32_MAX - 3932160;
-    const uint8_t surfaceLightingGroup = surface != nullptr
-        ? surface->lightingGroup : InvalidLightingGroup;
-    const uint8_t surfaceBaseLight =
-        map.sectors[candidateSector].lightLevel;
-    const bsp::SectorId destination =
-        side == 0
-            ? line.backSector
-            : line.frontSector;
-    const int32_t leftDelta =
-        layer.xOffset - camera.x.raw();
-    const int32_t rightDelta =
-        layer.xOffset + layer.xWidth -
-        camera.x.raw();
-    const bool symmetricEdges =
-        int64_t(leftDelta) + rightDelta == 0;
-    const bool rightEdgeStationary =
-        symmetricEdges || rightDelta == 0;
-    const bool entersPortal =
-        destination != bsp::InvalidId &&
-        destination != candidateSector &&
-        renderDepth == 0 &&
-        rootSector.stackCount > 1;
-    RationalStepper leftEdge{
-        multiply32x64(
-            leftDelta, orientedDenominator),
-        multiply32x64(
-            leftDelta,
-            orientedDenominatorStep),
-        edgeDivisor
-    };
-    RationalStepper rightEdge{
-        rightEdgeStationary
-            ? 0
-            : multiply32x64(
-                rightDelta,
-                orientedDenominator),
-        rightEdgeStationary
-            ? 0
-            : multiply32x64(
-                rightDelta,
-                orientedDenominatorStep),
-        edgeDivisor
-    };
-    // Keep interpolation anchored to the projected segment rather than
-    // the visible sub-run so run splitting cannot change output values.
-    const uint16_t firstAnchor =
-        uint16_t(
-            segment.firstRow +
-            ((firstRow -
-              segment.firstRow) /
-             GeometryAnchorRows) *
-                GeometryAnchorRows);
-    uint16_t anchorLast = uint16_t(
-        firstAnchor + GeometryAnchorRows);
-    if (anchorLast > segment.lastRow)
-        anchorLast = segment.lastRow;
-    int32_t anchorStartLambda;
-    int32_t anchorStartMu;
-    geometryRatiosAt(
-        segment, segmentIndex, firstAnchor,
-        anchorStartLambda, anchorStartMu);
-    int32_t anchorEndLambda;
-    int32_t anchorEndMu;
-    geometryRatiosAt(
-        segment, segmentIndex, anchorLast,
-        anchorEndLambda, anchorEndMu);
-    const uint16_t anchorSpan =
-        uint16_t(anchorLast - firstAnchor);
-    ParameterStepper lambdaStepper{
-        anchorStartLambda,
-        anchorEndLambda,
-        anchorSpan
-    };
-    ParameterStepper muStepper{
-        anchorStartMu,
-        anchorEndMu,
-        anchorSpan
-    };
-    const uint16_t initialAdvance =
-        uint16_t(firstRow - firstAnchor);
-    lambdaStepper.advance(initialAdvance);
-    muStepper.advance(initialAdvance);
-    PortalRow* stateRow = rows + firstRow;
-    AffineRegisters* affineRow =
-        frame.affine + firstRow;
-    WindowRegisters* windowRow =
-        frame.window + firstRow;
-    LightingLine* lightingRow =
-        lighting.rows + firstRow;
-    for (uint16_t row = firstRow;
-         row <= lastRow; ++row) {
-        if (row != firstRow &&
-            row == anchorLast) {
-            const int32_t startLambda =
-                lambdaStepper.current();
-            const int32_t startMu =
-                muStepper.current();
-            anchorLast = uint16_t(
-                row + GeometryAnchorRows);
-            if (anchorLast >
-                segment.lastRow)
-                anchorLast =
-                    segment.lastRow;
-            const uint16_t span =
-                uint16_t(anchorLast - row);
-            int32_t endLambda;
-            int32_t endMu;
-            geometryRatiosAt(
-                segment, segmentIndex,
-                anchorLast, endLambda, endMu);
-            lambdaStepper = ParameterStepper{
-                startLambda,
-                endLambda,
-                span
-            };
-            muStepper = ParameterStepper{
-                startMu,
-                endMu,
-                span
-            };
-        }
-        auto& state = *stateRow;
-        uint8_t left =
-            leftEdge.windowCeil();
-        uint8_t right = symmetricEdges
-            ? leftEdge.mirroredFloorWindow()
-            : rightEdge.windowCeil();
-        if (left < state.clipLeft)
-            left = state.clipLeft;
-        if (right > state.clipRight)
-            right = state.clipRight;
-        if (left < right) {
-            uint8_t publishedLeft = left;
-            uint8_t publishedRight = right;
-            if (surface != nullptr) {
-                int32_t mu =
-                    muStepper.current();
-                if (mu < 0) mu = 0;
-                if (mu > 65535) mu = 65535;
-                AffineLayerLine output;
-                const bool built = unitSurface
-                    ? buildUnitSurfaceLine(
-                        buildContext,
-                        lambdaStepper.current(),
-                        mu, left, right, output)
-                    : surfaceReady &&
-                        buildLayerLine(
-                            buildContext,
-                            lambdaStepper.current(),
-                            fixed::clampI64(
-                                surface->textureV0Q8 +
-                                fixed::roundShiftAway(
-                                    int64_t(surface->
-                                        textureVDeltaQ8) *
-                                    mu,
-                                    16)),
-                            left, right, output);
-                if (built) {
-                    setRenderLayer(
-                        *affineRow, *windowRow,
-                        renderDepth, output);
-                    publishedLeft = output.left;
-                    publishedRight = output.right;
-                    state.visible |=
-                        uint8_t(1u << renderDepth);
-                    LayerLighting& outputLighting =
-                        renderDepth == 0
-                            ? lightingRow->front
-                            : lightingRow->back;
-                    outputLighting = {
-                        surfaceLightingGroup,
-                        surfaceLightLevel(
-                            surfaceLightingGroup,
-                            surfaceBaseLight,
-                            row, horizonRow)
-                    };
-                } else {
-                    increment(rejectedHits);
-                }
-            }
-            if (entersPortal) {
-                state.sector = destination;
-                state.enteredThrough =
-                    segment.linedef;
-                state.depth = 1;
-                state.clipLeft = publishedLeft;
-                state.clipRight =
-                    publishedRight;
-            } else if (renderDepth == 0) {
-                state.sector = bsp::InvalidId;
-            }
-        }
-        leftEdge.advance();
-        if (!rightEdgeStationary)
-            rightEdge.advance();
-        lambdaStepper.advance();
-        muStepper.advance();
-        ++stateRow;
-        ++affineRow;
-        ++windowRow;
-        ++lightingRow;
-    }
-}
+struct Span {
+    const bsp::RenderSurface* surface;
+    SurfaceBuildContext context;
+    unsigned layer;
+    unsigned group;
+    unsigned level;
+    unsigned horizon;
+    RenderFrame* frame;
+    LightingFrame* lighting;
+    MapDepthFrame* depth;
+};
+template <unsigned k>
+__attribute__((noinline)) unsigned emit(const Span& span, unsigned row, unsigned end,
+                                        ParameterStepper lambda, ParameterStepper mu) {
+    const auto ctx = span.context;
+    const auto& surf = *span.surface;
+    unsigned rejected = 0;
 
-void renderVisibleChains(
-        const bsp::MapData& map,
-        const ProjectedEdge* projectedEdges,
-        uint8_t projectedCount,
-        const Camera& camera,
-        const bsp::Sector& rootSector,
-        bsp::SectorId candidateSector,
-        uint8_t renderDepth,
-        uint8_t horizonRow,
-        PortalRow (&rows)[160],
-        RenderFrame& frame,
-        LightingFrame& lighting,
-        uint16_t& rejectedHits) {
-    const bsp::LayerId layerId =
-        map.layerStacks[uint16_t(
-            rootSector.stackOffset +
-            renderDepth)];
-    const auto& layer = map.layers[layerId];
-    const int32_t cameraX =
-        camera.x.raw();
-    const bool cameraInsideLayer =
-        cameraX >= layer.xOffset &&
-        cameraX <=
-            layer.xOffset + layer.xWidth;
-    const auto& rootLayer =
-        map.layers[map.layerStacks[
-            rootSector.stackOffset]];
-    const bool cameraInsideRootLayer =
-        cameraX >= rootLayer.xOffset &&
-        cameraX <= rootLayer.xOffset +
-            rootLayer.xWidth;
-    const bool windowEligibilityGuaranteed =
-        cameraInsideLayer &&
-        (renderDepth == 0 ||
-         cameraInsideRootLayer);
-    for (uint8_t index = 0;
-         index < projectedCount; ++index)
-        GeometryRatios.valid[index] = 0;
-    uint16_t first = 0;
-    while (first < 160) {
-        const auto& firstState = rows[first];
-        if (firstState.depth != renderDepth ||
-            firstState.sector !=
-                candidateSector) {
-            ++first;
+    constexpr int uniformScale = generated::doorway::uniformScaleQ8;
+    const int texels = uniformScale ? uniformScale : surf.texelsPerUnitQ8;
+    const int scale = surf.textureVDeltaQ8;
+    const int origin = surf.textureV0Q8;
+    auto& frame = *span.frame;
+    auto& depth = *span.depth;
+    auto& lighting = *span.lighting;
+    const unsigned group = span.group, level = span.level, horizon = span.horizon;
+    for (; row < end; ++row, lambda.advance(), mu.advance()) {
+        int l = bounds.left[row], r = bounds.right[row];
+        if (l >= r) continue;
+        int t = mu.current();
+        if (t < 0) t = 0;
+        if (t > 65535) t = 65535;
+        int localV;
+        if constexpr (generated::doorway::forwardTextureV) {
+            localV = origin + int((unsigned(t) * unsigned(scale) + 32768u) >> 16);
+        } else {
+            const int64_t product = int64_t(t) * scale;
+            localV = origin + int32_t((product + 32768 - int(product < 0)) >> 16);
+        }
+        int dist = lambda.current();
+        int pa = int((int64_t(dist) * texels) >> 16);
+        if (localV < 0 || localV >= ctx.vLimit || pa > 32767) {
+            ++rejected;
             continue;
         }
-        const bsp::LinedefId enteredThrough =
-            firstState.enteredThrough;
-        uint16_t last = first;
-        while (last + 1 < 160) {
-            const auto& next = rows[last + 1];
-            if (next.depth != renderDepth ||
-                next.sector != candidateSector ||
-                next.enteredThrough !=
-                    enteredThrough)
-                break;
-            ++last;
-        }
-        uint16_t row = first;
-        while (row <= last) {
-            const ProjectedEdge* nearest =
-                nullptr;
-            uint8_t nearestIndex = 0;
-            int64_t nearestDenominator = 0;
-            uint16_t runLast = last;
-            for (uint8_t index = 0;
-                 index < projectedCount;
-                 ++index) {
-                const auto& segment =
-                    projectedEdges[index];
-                if (segment.linedef ==
-                    enteredThrough)
-                    continue;
-                const uint16_t start =
-                    segment.firstRow;
-                if (start > row &&
-                    start <= runLast)
-                    runLast =
-                        uint16_t(start - 1);
-                int64_t denominator;
-                uint16_t eligibilityLast =
-                    runLast;
-                const bool eligibleHit =
-                    projectedHitAt(
-                        map, segment, row,
-                        denominator,
-                        eligibilityLast);
-                if (!eligibleHit)
-                    continue;
-                if (!windowEligibilityGuaranteed &&
-                    !projectedWindowInterval(
-                        segment, camera, layer,
-                        row, denominator,
-                        eligibilityLast, rows)) {
-                    if (eligibilityLast < runLast)
-                        runLast = eligibilityLast;
-                    continue;
-                }
-                if (eligibilityLast < runLast)
-                    runLast = eligibilityLast;
-                if (nearest == nullptr ||
-                    projectedDepthBefore(
-                        segment, denominator,
-                        *nearest,
-                        nearestDenominator)) {
-                    nearest = &segment;
-                    nearestIndex = index;
-                    nearestDenominator =
-                        denominator;
-                }
-            }
-            if (nearest == nullptr) {
-                row = uint16_t(runLast + 1);
-                continue;
-            }
-            if (nearest->lastRow < runLast)
-                runLast = nearest->lastRow;
-            renderVisibleRun(
-                map, *nearest, nearestIndex,
-                camera, rootSector,
-                candidateSector, renderDepth,
-                horizonRow, row, runLast,
-                rows, frame, lighting,
-                rejectedHits);
-            row = uint16_t(runLast + 1);
-        }
-        first = uint16_t(last + 1);
+        int width = r - l - 1;
+        if (pa * width >= ctx.uEnd - ctx.uBegin)
+            pa = fixedRatioQ16(ctx.uEnd - ctx.uBegin - 1, width << 16);
+        int x = ctx.xBase - pa * 120;
+        int lo = ctx.uBegin - pa * l;
+        int hi = ctx.uEnd - 1 - pa * (r - 1);
+        if (x < lo) x = lo;
+        if (x > hi) x = hi;
+        setRenderLayer(frame.affine[row], frame.window[row], k,
+                       {int16_t(pa), uint8_t(l), uint8_t(r), x, ctx.vBase + localV});
+        frame.flags[row] |= uint8_t(1 << k);
+        MapDepthLine& d = depth.rows[row];
+        (k ? d.backQ16 : d.frontQ16) = dist;
+        auto& light = lighting.rows[row];
+        (k ? light.back : light.front) =
+            LayerLighting{uint8_t(group), surfaceLightLevel(group, level, row, horizon)};
+    }
+    return rejected;
+}
+__attribute__((noinline)) void draw(const Span& span, const ProjectedEdge& edge, unsigned index,
+                                    unsigned row, unsigned last, uint16_t& rejected) {
+    unsigned anchor = edge.firstRow + ((row - edge.firstRow) & ~15u);
+    int32_t startL, startT;
+    geometryRatiosAt(edge, index, anchor, startL, startT);
+    while (row <= last) {
+        unsigned stop = anchor + 16;
+        if (stop > edge.lastRow) stop = edge.lastRow;
+        int32_t endL, endT;
+        geometryRatiosAt(edge, index, stop, endL, endT);
+        ParameterStepper lambda(startL, endL, stop - anchor);
+        ParameterStepper mu(startT, endT, stop - anchor);
+        lambda.advance(row - anchor);
+        mu.advance(row - anchor);
+        unsigned end = stop < last ? stop : last + 1;
+        rejected += span.layer ? emit<1>(span, row, end, lambda, mu)
+                               : emit<0>(span, row, end, lambda, mu);
+        row = end;
+        anchor = stop;
+        startL = endL;
+        startT = endT;
     }
 }
 
-
+// For positive ray Z, both projected X bounds and Y are monotone in
+// screen Y. Test the two extreme rows without dividing by ray Z.
+__attribute__((noinline)) bool fillsScreen(const bsp::Opening& gate, const Camera& camera,
+                                          const ViewProjection& rays) {
+    const int32_t distance = gate.z - camera.z.raw();
+    if (distance <= 0 || camera.z.raw() < gate.startZ) return false;
+    const int32_t dx = camera.x.raw();
+    if (dx < gate.left || dx > gate.right) return false;
+    const int64_t radius = int64_t(distance) * (120 << 18);
+    const int32_t nearSide = dx - gate.left < gate.right - dx ? dx - gate.left : gate.right - dx;
+    for (int row : {0, 159}) {
+        const int32_t z = rays.rayZ + rays.rayStepZ * row;
+        const int32_t y = rays.rayY + rays.rayStepY * row;
+        const int64_t height = int64_t(distance) * y;
+        if (z <= 0 || radius > int64_t(nearSide) * z ||
+            height < int64_t(gate.bottom - camera.y.raw()) * z ||
+            height > int64_t(gate.top - camera.y.raw()) * z)
+            return false;
+    }
+    return true;
 }
 
-
-
+// Walk each sector only where the previous pass actually opened a portal.
+struct View {
+    const bsp::MapData& map;
+    const Camera& camera;
+    const ViewProjection& projection;
+    const bsp::Sector& root;
+    RenderFrame& frame;
+    LightingFrame& lighting;
+    MapDepthFrame& depth;
+    uint16_t& rejected;
+    uint8_t horizon;
+};
+struct Portal {
+    bsp::SectorId id;
+    bsp::LinedefId line;
+    uint8_t first, last;
+};
+// At most two hardware slots. Only the root queues children and each child
+// emits directly into slot 1, clipped to the parent's open rows.
+static void drawSector(const View& view, Portal range, unsigned k) {
+    const auto& map = view.map;
+    const auto& camera = view.camera;
+    const auto& sector = map.sectors[range.id];
+    const auto layerId = map.layerStacks[view.root.stackOffset + k];
+    const auto& layer = map.layers[layerId];
+    const int leftDelta = layer.xOffset - camera.x.raw();
+    const int rightDelta = leftDelta + layer.xWidth;
+    bool inside = leftDelta <= 0 && rightDelta >= 0;
+    if (k) {
+        const auto& parent = map.layers[map.layerStacks[view.root.stackOffset]];
+        inside &= camera.x.raw() >= parent.xOffset &&
+                  camera.x.raw() <= parent.xOffset + parent.xWidth;
+    }
+    // Children start after the parent has emitted all its spans.
+    // Reuse the same edges and avoid large recursive stack frames.
+#ifdef SYS_GBA
+    __attribute__((section(".ewram")))
+#endif
+    static ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
+    unsigned count = 0;
+    for (unsigned i = 0; i < sector.polygonCount; ++i) {
+        const auto& edge = map.visibilityChains[sector.polygonOffset + i];
+        if (edge.farZ <= camera.z.raw()) break;
+        if (edge.linedef == range.line) continue;
+        auto& e = edges[count];
+        if (!projectLinedef(map, camera, view.projection, edge, e) || e.lastRow < range.first ||
+            e.firstRow > range.last)
+            continue;
+        GeometryRatios.valid[count++] = 0;
+    }
+    // Portal recursion is deferred until this sector is finished. Each
+    // child can then reuse the anchor cache. At most one range per row.
+#ifdef SYS_GBA
+    __attribute__((section(".ewram")))
+#endif
+    static Portal children[160];
+    unsigned n = 0;
+    for (unsigned row = range.first; row <= range.last;) {
+        uint16_t last = range.last;
+        unsigned winner = count;
+        int64_t bestD = 0;
+        for (unsigned i = 0; i < count; ++i) {
+            const auto& e = edges[i];
+            if (e.firstRow > row) {
+                if (e.firstRow <= last) last = e.firstRow - 1;
+                continue;
+            }
+            if (e.lastRow < row) continue;
+            int64_t d;
+            uint16_t stop = last;
+            if (!projectedHitAt(map, e, row, d, stop)) continue;
+            if (stop < last) last = stop;
+            if (!inside && !projectedWindowInterval(e, camera, layer, row, d, last, k))
+                continue;
+            if (winner == count || projectedDepthBefore(e, d, edges[winner], bestD)) {
+                winner = i;
+                bestD = d;
+            }
+        }
+        if (winner == count) {
+            row = last + 1;
+            continue;
+        }
+        const auto& e = edges[winner];
+        const auto destination = e.destination;
+        const bool portal = !k && destination != bsp::InvalidId && destination != range.id &&
+                            view.root.stackCount > 1;
+        const uint64_t divisor = magnitude(e.lambdaNumerator) * 262144;
+        int64_t d = e.lambdaNumerator > 0 ? bestD : -bestD;
+        int64_t step = e.lambdaNumerator > 0 ? e.denominatorStep : -e.denominatorStep;
+        projectBound(bounds.left + row, last - row + 1, leftDelta * d, leftDelta * step,
+                     divisor);
+        projectBound(bounds.right + row, last - row + 1, rightDelta * d, rightDelta * step,
+                     divisor);
+        if (k) {
+            for (unsigned j = row; j <= last; j++) {
+                if (bounds.left[j] < clips.left[j]) bounds.left[j] = clips.left[j];
+                if (bounds.right[j] > clips.right[j]) bounds.right[j] = clips.right[j];
+            }
+        } else if (portal) {
+            bool open = false;
+            for (unsigned j = row; j <= last; ++j) {
+                clips.left[j] = bounds.left[j];
+                clips.right[j] = bounds.right[j];
+                if (clips.left[j] >= clips.right[j]) {
+                    open = false;
+                    continue;
+                }
+                if (!open) children[n++] = {destination, e.linedef, uint8_t(j), uint8_t(j)};
+                children[n - 1].last = j;
+                open = true;
+            }
+        }
+        const auto id = e.surface;
+        if (id != bsp::InvalidId) {
+            const auto& surface = map.renderSurfaces[id];
+            Span span{&surface,          {},           k,           surface.lightingGroup,
+                      sector.lightLevel, view.horizon, &view.frame, &view.lighting,
+                      &view.depth};
+            if (prepareSurface(surface, camera, span.context)) {
+                if (k && surface.vistaV != bsp::InvalidId) {
+                    // The back portal has no free BG behind it. Its three
+                    // generated views differ only inside the transparent cut.
+                    const int x = camera.x.raw();
+                    const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
+                    span.context.vBase = (surface.vistaV << 8) + station * span.context.vLimit;
+                }
+                draw(span, e, winner, row, last, view.rejected);
+            }
+        }
+        row = last + 1;
+    }
+    for (unsigned j = 0; j < n; ++j) drawSector(view, children[j], 1);
+}
+}
 bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {
         const auto& sector = map.sectors[sectorId];
@@ -1330,7 +1064,7 @@ bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
 
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame,
-                       LightingFrame& lighting) {
+                       LightingFrame& lighting, MapDepthFrame& depth) {
 #ifdef RENDER_BENCHMARK
     beginRasterBenchmark();
 #endif
@@ -1338,16 +1072,19 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         {InvalidLightingGroup, 0},
         {InvalidLightingGroup, 0}
     };
+    depth.rows[160] = {0, 0};
     uint16_t rejectedHits = 0;
-    const auto clearFlags = [&frame]() {
-        for (uint16_t row = 0; row < 160; ++row)
+    const auto clearOutput = [&frame, &depth]() {
+        for (uint16_t row = 0; row < 160; ++row) {
             frame.flags[row] = 0;
+            depth.rows[row] = {0, 0};
+        }
     };
     if (sectorId >= map.sectors.count) {
 #ifdef RENDER_BENCHMARK
         endRasterBenchmark();
 #endif
-        clearFlags();
+        clearOutput();
         return rejectedHits;
     }
     const auto& sector = map.sectors[sectorId];
@@ -1355,13 +1092,10 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
 #ifdef RENDER_BENCHMARK
         endRasterBenchmark();
 #endif
-        clearFlags();
+        clearOutput();
         return rejectedHits;
     }
-    PortalRow rows[160];
-    for (uint16_t row = 0; row < 160; ++row)
-        rows[row] = {sectorId, bsp::InvalidId, 0, 0, 240, 0};
-
+    clearOutput();
     const int32_t dQ8 = camera.projection.focalDistance;
     const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardY) * dQ8, 8));
@@ -1378,74 +1112,17 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         -camera.projection.upZ
     };
 
-    const uint8_t renderDepths = sector.stackCount < 2 ? sector.stackCount : 2;
-    for (uint8_t renderDepth = 0; renderDepth < renderDepths; ++renderDepth) {
-        bsp::SectorId activeSectors[
-            bsp::MaxSectorBoundaryEdges];
-        uint8_t activeSectorCount = 0;
-        if (renderDepth == 0) {
-            activeSectors[activeSectorCount++] =
-                sectorId;
-        } else {
-            for (uint16_t edge = 0;
-                 edge < sector.polygonCount; ++edge) {
-                const bsp::LinedefId lineId =
-                    map.sectorBoundaryLinedefs[
-                        uint16_t(
-                            sector.polygonOffset + edge)];
-                const auto& line =
-                    map.linedefs[lineId];
-                const bsp::SectorId destination =
-                    line.frontSector == sectorId
-                        ? line.backSector
-                        : line.backSector == sectorId
-                            ? line.frontSector
-                            : bsp::InvalidId;
-                if (destination ==
-                    bsp::InvalidId)
-                    continue;
-                bool seen = false;
-                for (uint8_t index = 0;
-                     index < activeSectorCount; ++index)
-                    seen = seen ||
-                        activeSectors[index] ==
-                            destination;
-                if (!seen)
-                    activeSectors[
-                        activeSectorCount++] =
-                        destination;
-            }
-        }
-        for (uint8_t activeIndex = 0;
-             activeIndex < activeSectorCount;
-             ++activeIndex) {
-            const bsp::SectorId candidateSector =
-                activeSectors[activeIndex];
-            const auto& boundary = map.sectors[candidateSector];
-            ProjectedEdge projectedEdges[
-                bsp::MaxSectorBoundaryEdges];
-            uint8_t projectedCount = 0;
-            for (uint16_t edge = 0;
-                 edge < boundary.polygonCount; ++edge) {
-                const bsp::LinedefId lineId =
-                    map.sectorBoundaryLinedefs[
-                        uint16_t(
-                            boundary.polygonOffset + edge)];
-                if (projectLinedef(
-                        map, camera, view, lineId,
-                        projectedEdges[projectedCount]))
-                    ++projectedCount;
-            }
-            renderVisibleChains(
-                map, projectedEdges,
-                projectedCount, camera, sector,
-                candidateSector, renderDepth,
-                horizonRow, rows, frame,
-                lighting, rejectedHits);
+    bsp::LinedefId entered = bsp::InvalidId;
+    if (sector.opening != bsp::InvalidId) {
+        const auto& gate = map.openings[sector.opening];
+        if (fillsScreen(gate, camera, view)) {
+            sectorId = gate.next;
+            entered = gate.linedef;
         }
     }
-    for (uint16_t row = 0; row < 160; ++row)
-        frame.flags[row] = rows[row].visible;
+    const View ctx{map, camera, view, map.sectors[sectorId], frame, lighting, depth,
+                   rejectedHits, horizonRow};
+    drawSector(ctx, {sectorId, entered, 0, 159}, 0);
 #ifdef RENDER_BENCHMARK
     endRasterBenchmark();
 #endif

@@ -10,6 +10,8 @@
 #ifdef SYS_GBA
 namespace {
 bool displayReady;
+uint8_t programmedObjIndex = 0xff;
+uint8_t previousCount;
 
 IWRAM_CODE void programFrameStart(const RenderFrame& frame,
                                   const PaletteFrame& palette,
@@ -43,11 +45,22 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame,
 
 IWRAM_CODE void programDisplayedFrame() {
     if (!displayReady) return;
+    const uint8_t displayIndex = frames::displayIndex;
+    if (programmedObjIndex != displayIndex) {
+        const auto* source = reinterpret_cast<const uint16_t*>(
+            frames::objBuffers[displayIndex].oam);
+        volatile uint16_t* destination = GBA::oam();
+        const unsigned count = frames::objBuffers[displayIndex].primitiveCount;
+        // Matrix n lives in entries 4n through 4n+3. Retire stale entries.
+        const unsigned halfwords = 4 * (previousCount > 4 * count ? previousCount : 4 * count);
+        for (unsigned h = 0; h < halfwords; ++h) destination[h] = source[h];
+        previousCount = count;
+        programmedObjIndex = displayIndex;
+    }
     sys.dma0Control.writeRaw(0);
     sys.dma3Control.writeRaw(0);
     sys.dma1Control.writeRaw(0);
     sys.dma2Control.writeRaw(0);
-    const uint8_t displayIndex = frames::displayIndex;
     const auto& display = frames::buffers[displayIndex];
     const uint8_t paletteIndex =
         frames::paletteDisplayIndex;
@@ -183,9 +196,11 @@ IWRAM_CODE void Game::Render() {
         frames::buildIndex;
     auto& lighting =
         frames::lightingBuffers[buildIndex];
-    world.Render(
-        frames::buffers[buildIndex],
-        lighting);
+    world.Render(frames::buffers[buildIndex], lighting,
+                 frames::depthBuffers[buildIndex]);
+    finalizeObjPriorities(frames::buffers[buildIndex],
+                          frames::depthBuffers[buildIndex],
+                          frames::objBuffers[buildIndex]);
     if (paletteDisplayReady_ &&
         lightingFramesEqual(
             lighting,
@@ -229,12 +244,10 @@ IWRAM_CODE void Game::Render() {
 #ifdef RENDER_BENCHMARK
     endRendererBenchmark(world);
 #endif
-    frameReady_ = true;
 }
 
 IWRAM_CODE void Game::FlipAffineBuffer() {
     sys.VBlankIntrWait();
-    if (!frameReady_) return;
     swapFrameIndices(frames::buildIndex, frames::displayIndex);
     frames::paletteDisplayIndex =
         pendingPaletteIndex_;
@@ -245,10 +258,8 @@ IWRAM_CODE void Game::FlipAffineBuffer() {
 #else
     const uint8_t displayIndex = frames::displayIndex;
     sys.PublishFrame(frames::buffers[displayIndex],
-                     frames::paletteBuffers[
-                         frames::paletteDisplayIndex],
-                     frames::effectBuffers[
-                         frames::paletteDisplayIndex]);
+                     frames::paletteBuffers[frames::paletteDisplayIndex],
+                     frames::effectBuffers[frames::paletteDisplayIndex],
+                     frames::objBuffers[displayIndex]);
 #endif
-    frameReady_ = false;
 }

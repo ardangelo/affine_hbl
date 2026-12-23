@@ -83,7 +83,8 @@ World::World()
       baselineStackHash_(0), renderProbeY_(0), renderProbeZ_(0),
       renderProbeCurrentSector_(bsp::InvalidId),
       renderSectorCache_(bsp::InvalidId),
-      renderSectorCacheValid_(false), camera{}, diagnostics{} {
+      renderSectorCacheValid_(false), mobjs_{}, camera{}, diagnostics{},
+      spriteDiagnostics{} {
     reset();
 }
 
@@ -101,6 +102,31 @@ void World::reset() {
     diagnostics.currentSector = currentSector_;
     baselineStackHash_ = stackHash(map, currentSector_);
     renderSectorCacheValid_ = false;
+    for (auto& mobj : mobjs_) mobj = {};
+    for (uint16_t i = 0; i < map.mapThings.count && i < MaxMobjs; ++i) {
+        const auto& thing = map.mapThings[i];
+        if (thing.type >= map.thingTypes.count) continue;
+        const auto& type = map.thingTypes[thing.type];
+        if (type.spawnState >= map.spriteStates.count) continue;
+        const auto& state = map.spriteStates[type.spawnState];
+        if (state.frame >= map.spriteFrames.count ||
+            map.spriteFrames[state.frame].kind != type.kind)
+            continue;
+        const auto sector = locateSector(
+            map, MapCoord::fromRaw(thing.yQ8), MapCoord::fromRaw(thing.zQ8));
+        if (sector == bsp::InvalidId || sector != thing.sector) continue;
+        mobjs_[i] = {
+            WorldX::fromRaw(thing.xQ8),
+            MapCoord::fromRaw(thing.yQ8),
+            MapCoord::fromRaw(thing.zQ8),
+            WorldX::fromRaw(thing.velocityXQ8),
+            MapCoord::fromRaw(thing.velocityYQ8),
+            MapCoord::fromRaw(thing.velocityZQ8),
+            thing.type, type.spawnState, sector, Angle{thing.angle},
+            state.tics, 1,
+        };
+    }
+    spriteDiagnostics = {};
 }
 #ifdef RENDER_BENCHMARK
 void World::SetBenchmarkPose(
@@ -132,6 +158,13 @@ bool World::Respond(const event::Event& event) {
 }
 
 void World::Tick() {
+    if (MoveCamera(CameraStep::Tic)) TickObjects();
+}
+
+// The free camera samples controls at display rate. Object state and animation
+// still follow fixed timer ticks. Return false on a reset.
+bool World::MoveCamera(CameraStep mode) {
+    const int32_t step = mode == CameraStep::Refresh ? 32 : 64;
     const auto held = [this](event::Key key) { return (heldKeys_ & event::mask(key)) != 0; };
     const auto rising = [this](event::Key key) {
         const uint16_t bit = event::mask(key);
@@ -139,7 +172,7 @@ void World::Tick() {
     };
     if (rising(event::Key::Start)) {
         reset();
-        return;
+        return false;
     }
     if (rising(event::Key::Select)) {
         const uint16_t fov = camera.projection.verticalFov.raw();
@@ -147,21 +180,24 @@ void World::Tick() {
             : fov == angle60.raw() ? angle90 : angle30);
     }
     int32_t pitch = camera.projection.pitch.raw();
-    if (held(event::Key::A)) pitch -= 0x00b6;
-    if (held(event::Key::B)) pitch += 0x00b6;
-    camera.projection.setPitch(SignedAngle{int16_t(pitch)});
+    if (held(event::Key::A)) pitch -= step == 32 ? 91 : 182;
+    if (held(event::Key::B)) pitch += step == 32 ? 91 : 182;
+    if (camera.projection.pitch.raw() != pitch)
+        camera.projection.setPitch(SignedAngle{int16_t(pitch)});
 
     const MapCoord previousY = camera.y;
     const MapCoord previousZ = camera.z;
     const int32_t direction = (held(event::Key::Up) ? 1 : 0) - (held(event::Key::Down) ? 1 : 0);
     if (direction) {
-        camera.y += MapCoord::fromRaw(roundShift(int64_t(camera.projection.forwardY * direction) << 6, 18));
-        camera.z += MapCoord::fromRaw(roundShift(int64_t(camera.projection.forwardZ * direction) << 6, 18));
+        camera.y +=
+            MapCoord::fromRaw(roundShift(camera.projection.forwardY * direction * step, 18));
+        camera.z +=
+            MapCoord::fromRaw(roundShift(camera.projection.forwardZ * direction * step, 18));
     }
     const int32_t strafe = (held(event::Key::Right) ? 1 : 0) - (held(event::Key::Left) ? 1 : 0);
-    camera.x += WorldX::fromRaw(strafe * 64);
+    camera.x += WorldX::fromRaw(strafe * step);
     const int32_t vertical = (held(event::Key::R) ? 1 : 0) - (held(event::Key::L) ? 1 : 0);
-    camera.y += MapCoord::fromRaw(vertical * 64);
+    camera.y += MapCoord::fromRaw(vertical * step);
 
     previousHeldKeys_ = heldKeys_;
     const int32_t yStep =
@@ -183,4 +219,60 @@ void World::Tick() {
     }
     currentSector_ = located;
     diagnostics.currentSector = located;
+
+    return true;
+}
+
+void World::TickObjects() {
+    const auto& map = generated::doorway::map;
+    for (auto& mobj : mobjs_) {
+        if (!mobj.active || mobj.type >= map.thingTypes.count ||
+            mobj.state >= map.spriteStates.count) {
+            mobj.active = 0;
+            continue;
+        }
+        const WorldX previousX = mobj.x;
+        const MapCoord previousMobjY = mobj.y;
+        const MapCoord previousMobjZ = mobj.z;
+        mobj.x += mobj.velocityX;
+        mobj.y += mobj.velocityY;
+        mobj.z += mobj.velocityZ;
+        const auto sector = mobj.y == previousMobjY && mobj.z == previousMobjZ
+                                ? mobj.sector
+                                : locateSector(map, mobj.y, mobj.z);
+        if (sector == bsp::InvalidId) {
+            mobj.x = previousX;
+            mobj.y = previousMobjY;
+            mobj.z = previousMobjZ;
+            mobj.velocityX = WorldX{};
+            mobj.velocityY = MapCoord{};
+            mobj.velocityZ = MapCoord{};
+        } else {
+            mobj.sector = sector;
+        }
+        if (mobj.stateTics != 0) {
+            --mobj.stateTics;
+            if (mobj.stateTics == 0) {
+                const auto next = map.spriteStates[mobj.state].next;
+                if (next >= map.spriteStates.count) {
+                    mobj.active = 0;
+                    continue;
+                }
+                const auto& nextState = map.spriteStates[next];
+                if (nextState.frame >= map.spriteFrames.count ||
+                    map.spriteFrames[nextState.frame].kind !=
+                        map.thingTypes[mobj.type].kind) {
+                    mobj.active = 0;
+                    continue;
+                }
+                mobj.state = next;
+                mobj.stateTics = nextState.tics;
+            }
+        }
+    }
+}
+
+void World::BuildSprites(ObjFrame& frame) {
+    buildObjFrame(generated::doorway::map, camera, mobjs_, frame,
+                  spriteDiagnostics);
 }

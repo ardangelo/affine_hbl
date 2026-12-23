@@ -30,17 +30,21 @@ def main():
     diagnostics = table.get("rendererDiagnostics")
     if diagnostics is None:
         raise SystemExit("rendererDiagnostics symbol missing")
+    sprite_diagnostics = table.get("spriteDiagnostics")
+    if sprite_diagnostics is None:
+        raise SystemExit("spriteDiagnostics symbol missing")
     common = {"schema_version": 1, "seed": 0}
 
     write(args.out / "doorway.json", {
         **common,
         "name": "doorway",
-        "frame_budget": 280,
+        "frame_budget": 420,
         "actions": [
             {"op": "run_frames", "count": 124},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 2, "count": 8}},
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 4, "count": 8}},
+            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 256, "count": 40}},
+            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 1, "count": 16}},
+            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 128, "count": 80}},
             {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
             {"op": "read", "id": "sector", "address": diagnostics + 2, "width": 16},
             {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
@@ -49,18 +53,28 @@ def main():
             {"op": "read", "id": "rejected", "address": diagnostics + 10, "width": 16},
             {"op": "read", "id": "conflicts", "address": diagnostics + 12, "width": 16},
             {"op": "read", "id": "transitions", "address": diagnostics + 14, "width": 16},
+            {"op": "read", "id": "active_mobjs", "address": sprite_diagnostics, "width": 16},
+            {"op": "read", "id": "visible_objects", "address": sprite_diagnostics + 2, "width": 16},
+            {"op": "read", "id": "visible_primitives", "address": sprite_diagnostics + 4, "width": 16},
+            {"op": "read", "id": "dropped_objects", "address": sprite_diagnostics + 6, "width": 16},
+            {"op": "read", "id": "clipped_primitives", "address": sprite_diagnostics + 8, "width": 16},
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [
-            {"observation": "frame", "min": 1, "max": 65535},
-            {"observation": "sector", "equals": 1},
+            {"observation": "frame", "min": 371, "max": 375},
+            {"observation": "sector", "equals": 0},
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
             {"observation": "empty", "equals": 0},
             {"observation": "rejected", "equals": 0},
             {"observation": "conflicts", "equals": 0},
             {"observation": "transitions", "min": 1, "max": 65535},
-            {"artifact": "screenshots/doorway.png", "sha256": "625305f923681fd6b0f50fcc7dd022f6611edc15369ad954829f81dbd6441e0f"},
+            {"observation": "active_mobjs", "equals": 2},
+            {"observation": "visible_objects", "equals": 2},
+            {"observation": "visible_primitives", "equals": 4},
+            {"observation": "dropped_objects", "equals": 0},
+            {"observation": "clipped_primitives", "equals": 0},
+            {"artifact": "screenshots/doorway.png", "sha256": "ba9b610bb2104d553f34ef806024362007ba4dbe57c7d3d5fde18cd2a8926a02"},
         ],
     })
     if "trigSelfTestFailures" in table:
