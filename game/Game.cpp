@@ -1,6 +1,7 @@
 #include "system/Optimize.hpp"
 #include "Game.hpp"
 #include "TileStream.hpp"
+#include "VistaPalette.hpp"
 
 #include "game/generated/demo_assets.gen.hpp"
 
@@ -51,7 +52,7 @@ Game::Game()
     sys.blendControl.writeRaw(0);
     sys.blendAlpha.writeRaw(0);
     sys.blendY.writeRaw(0);
-    for (uint16_t i = 0; i < 256; ++i) GBA::palette()[i] = generated::assets::palette[i];
+    for (uint16_t i = 0; i < 256; ++i) GBA::palette()[i] = backgroundColor(i);
     // Palette index zero still punches through each BG. This is the
     // backdrop seen only when no layer or OBJ covers a pixel.
     GBA::palette()[0] = WallShadowColor;

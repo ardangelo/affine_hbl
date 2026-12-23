@@ -6,6 +6,7 @@
 #include <initializer_list>
 
 #include "game/Game.hpp"
+#include "game/VistaPalette.hpp"
 #include "game/TileStream.hpp"
 #include "game/SoftwareRenderer.hpp"
 #include "game/World.hpp"
@@ -139,8 +140,8 @@ void referenceRaster(const bsp::MapData& map, const Camera& camera,
             const int64_t y = camera.y.raw() * z + dz * (rayY + rayStepY * row);
             for (int x : {-120, 120}) {
                 const int64_t u = camera.x.raw() * z + dz * x * (1 << 18);
-                open &= z > 0 && u >= gate.left * z && u <= gate.right * z &&
-                        y >= gate.bottom * z && y <= gate.top * z;
+                open &= z > 0 && u >= (gate.left + 128) * z && u <= (gate.right - 128) * z &&
+                        y >= (gate.bottom + 128) * z && y <= (gate.top - 128) * z;
             }
         }
         if (open) {
@@ -711,7 +712,8 @@ void assertPortalLighting(int cameraZ, bsp::SectorId sector,
     for (uint16_t row = 0; row < 160; ++row) {
         if (frame.flags[row] != 3 ||
             lighting.rows[row].front.group != uint8_t(bsp::LightingGroup::Ambient) ||
-            lighting.rows[row].back.group != uint8_t(bsp::LightingGroup::Ambient))
+            lighting.rows[row].back.group != (expectedBlendControl ? uint8_t(bsp::LightingGroup::Ambient)
+                                                                  : lighting::vistaGroup))
             continue;
         assert(lighting.rows[row].front.lightLevel == frontLevel);
         assert(lighting.rows[row].back.lightLevel == backLevel);
@@ -742,13 +744,6 @@ void assertHorizontalResponse() {
                       secondDepth);
         assert(std::memcmp(&firstLighting, &secondLighting,
                            sizeof(firstLighting)) == 0);
-        const int32_t baseY = fixed::clampI64(fixed::roundShiftAway(
-            int64_t(camera.projection.forwardY) *
-                camera.projection.focalDistance, 8));
-        int horizon = 80 + fixed::roundShiftAway(
-            referenceRatioQ16(baseY, camera.projection.upY), 16);
-        if (horizon < 0) horizon = 0;
-        if (horizon > 159) horizon = 159;
         unsigned samples = 0;
         for (uint16_t row = 0; row < 160; ++row) {
             const LayerLighting entries[2] = {
@@ -762,10 +757,13 @@ void assertHorizontalResponse() {
                 if (light.group != uint8_t(bsp::LightingGroup::Horizontal))
                     continue;
                 const uint8_t base = depth == 0 ? 24 : 10;
-                const int distance = row > horizon
-                    ? row - horizon : horizon - row;
-                const uint8_t expected = uint8_t(base + distance / 10) < 31
-                    ? uint8_t(base + distance / 10) : 31;
+                const auto hit = firstDepth.rows[row];
+                const int lambda = depth == 0 ? hit.frontQ16 : hit.backQ16;
+                const int distance = int((int64_t(lambda) * camera.projection.focalDistance
+                                          + 32768) >> 16);
+                // Q8 depth, 3/8 attenuation at 16 units, round to nearest.
+                const int loss = distance < 4096 ? 3 * distance : 12288;
+                const int expected = (base * (32768 - loss) + 16384) / 32768;
                 assert(light.lightLevel == expected);
                 ++samples;
             }
@@ -1231,6 +1229,56 @@ void assertSideWalls() {
     assert(seen);
 }
 
+void assertDoorwaySeams() {
+    World world;
+    ObjFrame objects{};
+    RenderFrame frame{};
+    LightingFrame lights{};
+    MapDepthFrame depth{};
+    PaletteFrame palette{};
+    EffectFrame effects{};
+    uint32_t pixels[240 * 160];
+    // Room B looking through the wide gate to C. At the horizon both
+    // edges of the opening must be covered all the way to the jamb.
+    world.camera.z = MapCoord::fromRaw(23 * 256 + 128);
+    for (int pitch : {-1000, 0, 1000}) {
+        world.camera.projection.setPitch(SignedAngle{int16_t(pitch)});
+        objects = {};
+        assert(rasterizeView(generated::doorway::map, world.camera, 1,
+                             frame, lights, depth, &objects) == 0);
+        checkObjBudget(objects);
+        buildLightingOutput(lights, palette, effects);
+        // Recolor only present wall texels so dark stone cannot be
+        // confused with the similarly colored backdrop.
+        for (unsigned i = 0; i < objects.wallWordCount; ++i)
+            for (unsigned shift = 0; shift < 32; shift += 4)
+                if (objects.wallWords[i] & (15u << shift))
+                    objects.wallWords[i] |= 15u << shift;
+        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        for (unsigned x : {16u, 17u, 18u, 222u, 223u, 224u})
+            assert((pixels[80 * 240 + x] & 255) == (generated::assets::objPalette[15] & 31) * 255 / 31);
+    }
+
+    // A small strafe across the former X = -4 cutoff must preserve
+    // the distant room's plane and the same bank across both paths.
+    world.camera.z = MapCoord::fromRaw(10 * 256 + 32);
+    world.camera.projection.setPitch(SignedAngle{0});
+    for (int x = -39; x <= -29; ++x) {
+        world.camera.x = WorldX::fromRaw(x * 32);
+        world.BuildSprites(objects);
+        world.Render(frame, lights, depth, &objects);
+        assert(hasRoomPlanes(objects));
+        checkObjBudget(objects);
+        assert((objects.oam[objects.primitiveCount].attr2 >> 12) == 9);
+        assert(lights.rows[80].front.lightLevel == 21);
+        assert(lights.rows[80].back.lightLevel == 6);
+    }
+    // The same brick under baked B and C has two sector-specific
+    // intensities, independent of either dynamic palette group.
+    assert(backgroundColor(0x27) == shadedPaletteColor(6, 7));
+    assert(backgroundColor(0x37) == shadedPaletteColor(18, 7));
+}
+
 void assertPortalPlanes() {
     World world;
     ObjFrame objects{};
@@ -1369,13 +1417,13 @@ int main() {
     static_assert(offsetof(EffectLine, blendY) == 4);
     assertLightingBuilderContracts();
     assert(darkenColor(0x7fffu, 8) == 0x4210u);
-    assertPortalLighting(10, 0, 24, 10, 0x00c8);
+    assertPortalLighting(10, 0, 21, 6, 0);
     // The first doorway fills the screen here. The two live slots now
     // contain rooms B and C even though the player is still in A.
-    assertPortalLighting(14, 0, 10, 28, 0x00c4);
-    assertPortalLighting(28, 1, 10, 28, 0x00c4);
-    assertPortalLighting(32, 1, 28, 14, 0x00c8);
-    assertPortalLighting(43, 2, 28, 14, 0x00c8);
+    assertPortalLighting(14, 0, 6, 18, 0);
+    assertPortalLighting(28, 1, 9, 18, 0);
+    assertPortalLighting(32, 1, 18, 9, 0x00c8);
+    assertPortalLighting(43, 2, 23, 9, 0x00c8);
     assertHorizontalResponse();
     assertSpritePointProjection();
     assertBillboardRotations();
@@ -1383,6 +1431,7 @@ int main() {
     assertWorldMobjTiming();
     assertObjPriorityBands();
     assertSoftwareObjSemantics();
+    assertDoorwaySeams();
     assertPortalPlanes();
     assertTileStreams();
     assertSideWalls();

@@ -3,6 +3,7 @@
 #include <climits>
 
 #include "World.hpp"
+#include "Lighting.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "math/division.hpp"
@@ -29,13 +30,14 @@ struct VisiblePrimitive {
     uint8_t width;
     uint8_t height;
     uint16_t tileIndex;
-    uint8_t paletteBank;
+    int8_t lightOffset;
     uint8_t shape;
     uint8_t size;
     uint8_t doubleSize;
     uint8_t clipped;
     MobjId mobj;
     uint8_t face;
+    uint8_t paletteBank = 0;
 };
 
 struct VisibleMobj {
@@ -104,7 +106,7 @@ bool objShapeSize(uint8_t width, uint8_t height, uint8_t& shape, uint8_t& size) 
 
 IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::SpritePatch& patch,
                            const Vec3& center, const Vec3& uHalf, const Vec3& vHalf,
-                           MobjId mobj, uint8_t face, uint8_t paletteBank,
+                           MobjId mobj, uint8_t face, int8_t lightOffset,
                            VisiblePrimitive& result) {
     const Vec3 corners[4] = {
         {center.x - uHalf.x - vHalf.x, center.y - uHalf.y - vHalf.y,
@@ -171,7 +173,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
                             camera.projection.focalDistance),
               projectedCenter.xQ8, projectedCenter.yQ8,
               int16_t(left), int16_t(top), uint8_t(boundWidth),
-              uint8_t(boundHeight), patch.tileIndex, paletteBank, shape, size,
+              uint8_t(boundHeight), patch.tileIndex, lightOffset, shape, size,
               uint8_t(doubleSize),
               uint8_t(extentX > int64_t(patch.width) * 256 ||
                       extentY > int64_t(patch.height) * 256),
@@ -184,7 +186,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
 // the forward matrix is triangular and its columns are simple shifts.
 IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool
 billboard32(const Camera& camera, const bsp::SpritePatch& patch, const Vec3& center, int halfX,
-            int halfY, MobjId id, uint8_t bank, VisiblePrimitive& result) {
+            int halfY, MobjId id, VisiblePrimitive& result) {
     ProjectedPoint p, q;
     if (!projectPoint(camera, center, p)) return false;
     const int x = roundShift(p.xQ8, 8), y = roundShift(p.yQ8, 8);
@@ -220,7 +222,7 @@ billboard32(const Camera& camera, const bsp::SpritePatch& patch, const Vec3& cen
               uint8_t(half * 2),
               uint8_t(half * 2),
               patch.tileIndex,
-              bank,
+              0,
               0,
               2,
               uint8_t(twice),
@@ -276,16 +278,6 @@ struct LineBudget {
 };
 EWRAM_BSS static LineBudget budget;
 
-uint8_t litBank(const bsp::MapData& map, const Mobj& mobj, int8_t offset) {
-    int32_t bank = 0;
-    if (mobj.sector < map.sectors.count)
-        bank = (map.sectors[mobj.sector].lightLevel >> 1) + offset;
-    // OBJ palette bank zero holds the sidewall light ramp.
-    if (bank < 1) bank = 1;
-    if (bank > 15) bank = 15;
-    return uint8_t(bank);
-}
-
 uint8_t buildMobjPrimitives(const bsp::MapData& map, const Camera& camera,
                             const Mobj& mobj, MobjId id,
                             VisiblePrimitive (&output)[3]) {
@@ -308,12 +300,11 @@ uint8_t buildMobjPrimitives(const bsp::MapData& map, const Camera& camera,
             return 0;
         const auto& patch = map.spritePatches[frame.patches[rotation]];
         if (patch.width == 32 && patch.height == 32)
-            return billboard32(camera, patch, modelCenter, halfX, halfY, id,
-                               litBank(map, mobj, 0), output[0])
+            return billboard32(camera, patch, modelCenter, halfX, halfY, id, output[0])
                        ? 1
                        : 0;
         return buildPlane(camera, patch, modelCenter, {halfX, 0, 0}, {0, -halfY, 0}, id, 0,
-                          litBank(map, mobj, 0), output[0])
+                          0, output[0])
                    ? 1
                    : 0;
     }
@@ -349,7 +340,7 @@ uint8_t buildMobjPrimitives(const bsp::MapData& map, const Camera& camera,
         if (!visible[face] || frame.patches[face] >= map.spritePatches.count) continue;
         if (buildPlane(camera, map.spritePatches[frame.patches[face]], centers[face],
                        uHalf[face], vHalf[face], id, face,
-                       litBank(map, mobj, lightOffset[face]), output[count]))
+                       lightOffset[face], output[count]))
             ++count;
     }
     return count;
@@ -418,6 +409,11 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
             const int32_t depth = roundShift(int64_t(primitives[primitive].lambdaQ16) *
                                              camera.projection.focalDistance, 16);
             if (depth < nearest) nearest = depth;
+            const auto sector = mobjs[id].sector;
+            const unsigned base = sector < map.sectors.count ? map.sectors[sector].lightLevel : 0;
+            const int bank = int(lighting::objBank(lighting::level(base, depth))) +
+                             primitives[primitive].lightOffset;
+            primitives[primitive].paletteBank = uint8_t(bank < 1 ? 1 : bank > 15 ? 15 : bank);
         }
         VisibleMobj candidate{nearest, id, primitiveCount, {0, 0}};
         uint8_t position = visibleCount;
@@ -525,11 +521,10 @@ void finalizeObjPriorities(const RenderFrame& mapFrame,
 
 namespace {
 namespace planes = generated::assets::roomPlanes;
-static_assert(planes::surface == bsp::InvalidId || planes::light >= 2,
-              "Portal planes must leave OBJ bank zero for sidewalls");
+
 // Project the center and half-width of a 16-unit cross-section in Q8.
 struct Section {
-    int x, y, half;
+    int x, y, half, depth;
 };
 
 IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
@@ -542,7 +537,7 @@ Section projectSection(const Camera& camera, const bsp::Vertex& v) {
         return {};
     const int scale = fixedRatioQ16(p.focalDistance, depth);
     return {(120 << 8) - roundShift((int64_t(camera.x.raw()) * scale), 16),
-            (80 << 8) - roundShift((int64_t(up) * scale), 16), scale >> 5};
+            (80 << 8) - roundShift((int64_t(up) * scale), 16), scale >> 5, depth};
 }
 
 // a and b are the top and bottom of a texture in screen space, Q8.
@@ -582,8 +577,8 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
     entry.attr0 =
         uint16_t(((y - halfH) & 255) | 0x100 | (twice ? 0x200 : 0) | (wall ? 0 : 0x4000));
     entry.attr1 = uint16_t(((x - halfW) & 511) | (index << 9) | 0xc000);
-    entry.attr2 =
-        uint16_t(tile | (3 << 10) | ((wall ? planes::light / 2 : (planes::light + 2) / 3) << 12));
+    const auto light = lighting::level(planes::light, (a.depth + b.depth) / 2);
+    entry.attr2 = uint16_t(tile | (3 << 10) | (lighting::objBank(light) << 12));
     frame.oam[4 * index].affine = int16_t(pa);
     frame.oam[4 * index + 1].affine = int16_t(pb);
     frame.oam[4 * index + 2].affine = 0;
@@ -594,10 +589,10 @@ bool place(ObjFrame& frame, int index, Section a, Section b, int tile, bool wall
 
 bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id) {
     const int x = camera.x.raw(), y = camera.y.raw();
-    // The wider second doorway masks the projected room only near the
-    // center of Doorway's first room. Keep the baked version at narrow
-    // FOV, on the flanks, or when actors need the hardware resources.
-    if (id != planes::surface || x < -4 * 256 || x > 4 * 256 || y < -5 * 256 || y > 5 * 256 ||
+    // Cover the full range of the three authored camera stations.
+    // Keep the baked version at narrow FOV, beyond the outer stations,
+    // or when actors need the hardware resources.
+    if (id != planes::surface || x < -6 * 256 || x > 6 * 256 || y < -5 * 256 || y > 5 * 256 ||
         camera.projection.verticalFov.raw() < angle60.raw() || camera.z.raw() > 16 * 256 ||
         camera.z.raw() < 0 || frame.spriteCycleBound > ObjScanlineCycles - 138 ||
         frame.matrixCount + 3 + WallSlots > MaxObjAffineMatrices)

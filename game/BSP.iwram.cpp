@@ -1,4 +1,5 @@
 #include "BSP.hpp"
+#include "Lighting.hpp"
 #include "World.hpp"
 #include "Benchmark.hpp"
 #include "generated/doorway_map.gen.hpp"
@@ -44,23 +45,6 @@ bool clipAffineRows(uint8_t& first, uint8_t& last,
 }
 
 namespace {
-constexpr std::array<uint8_t, 160>
-buildDistanceBoosts() {
-    std::array<uint8_t, 160> boosts{};
-    for (uint16_t distance = 0;
-         distance < boosts.size();
-         ++distance) {
-        const uint8_t boost =
-            uint8_t(distance / 10u);
-        boosts[distance] =
-            boost < 8 ? boost : 8;
-    }
-    return boosts;
-}
-#ifdef SYS_GBA
-__attribute__((section(".iwram")))
-#endif
-auto DistanceBoosts = buildDistanceBoosts();
 int64_t cross(int32_t ay, int32_t az, int32_t by, int32_t bz) {
     return int64_t(ay) * bz - int64_t(az) * by;
 }
@@ -258,16 +242,6 @@ struct ProjectedEdge {
     uint8_t firstRow;
     uint8_t lastRow;
 };
-__attribute__((always_inline)) inline uint8_t
-surfaceLightLevel(unsigned lightingGroup, unsigned baseLevel, unsigned row, unsigned horizonRow) {
-    if (lightingGroup != uint8_t(bsp::LightingGroup::Horizontal))
-        return baseLevel;
-    const unsigned distance = row > horizonRow
-        ? row - horizonRow : horizonRow - row;
-    const unsigned brightened = baseLevel + DistanceBoosts[distance];
-    return brightened < 31 ? brightened : 31;
-}
-
 bool projectLinedef(const bsp::MapData& map, const Camera& camera,
                     const ViewProjection& view, const bsp::ChainEdge& edge,
                     ProjectedEdge& output) {
@@ -742,7 +716,12 @@ struct Span {
     unsigned layer;
     unsigned group;
     unsigned level;
-    unsigned horizon;
+    unsigned focalQ8;
+    LayerLighting light(int lambdaQ16) const {
+        // Q16 ray multiplier times Q8 focal length gives camera depth.
+        const auto depthQ8 = (unsigned(lambdaQ16) * focalQ8 + 32768) >> 16;
+        return {uint8_t(group), uint8_t(lighting::level(level, depthQ8))};
+    }
     RenderFrame* frame;
     LightingFrame* lighting;
     MapDepthFrame* depth;
@@ -770,7 +749,7 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
     if (x > hi)
         x = hi;
 
-    const auto light = LayerLighting{uint8_t(span.group), uint8_t(span.level)};
+    const auto light = span.light(dist);
     auto& frame = *span.frame;
     const int base = ctx.vBase;
     for (; row < end; ++row, mu.advance()) {
@@ -813,7 +792,6 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     auto& frame = *span.frame;
     auto& depth = *span.depth;
     auto& lighting = *span.lighting;
-    const unsigned group = span.group, level = span.level, horizon = span.horizon;
     for (; row < end; ++row, lambda.advance(), mu.advance()) {
         int l = bounds.left[row], r = bounds.right[row];
         if (l >= r) continue;
@@ -854,8 +832,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
         MapDepthLine& d = depth.rows[row];
         (k ? d.backQ16 : d.frontQ16) = dist;
         auto& light = lighting.rows[row];
-        (k ? light.back : light.front) =
-            LayerLighting{uint8_t(group), surfaceLightLevel(group, level, row, horizon)};
+        (k ? light.back : light.front) = span.light(dist);
     }
     return rejected;
 }
@@ -901,16 +878,18 @@ __attribute__((noinline)) bool fillsScreen(const bsp::Opening& gate, const Camer
     const int32_t distance = gate.z - camera.z.raw();
     if (distance <= 0 || camera.z.raw() < gate.startZ) return false;
     const int32_t dx = camera.x.raw();
-    if (dx < gate.left || dx > gate.right) return false;
+    // Keep the conservative room-skip margin out of wall rasterization.
+    constexpr int inset = 256 / 2;
+    if (dx < gate.left + inset || dx > gate.right - inset) return false;
     const int64_t radius = int64_t(distance) * (120 << 18);
     const int32_t nearSide = dx - gate.left < gate.right - dx ? dx - gate.left : gate.right - dx;
     for (int row : {0, 159}) {
         const int32_t z = rays.rayZ + rays.rayStepZ * row;
         const int32_t y = rays.rayY + rays.rayStepY * row;
         const int64_t height = int64_t(distance) * y;
-        if (z <= 0 || radius > int64_t(nearSide) * z ||
-            height < int64_t(gate.bottom - camera.y.raw()) * z ||
-            height > int64_t(gate.top - camera.y.raw()) * z)
+        if (z <= 0 || radius > int64_t(nearSide - inset) * z ||
+            height < int64_t(gate.bottom + inset - camera.y.raw()) * z ||
+            height > int64_t(gate.top - inset - camera.y.raw()) * z)
             return false;
     }
     return true;
@@ -931,7 +910,6 @@ struct View {
     LightingFrame& lighting;
     MapDepthFrame& depth;
     uint16_t& rejected;
-    uint8_t horizon;
     PortalRun& portalRun;
 };
 struct Portal {
@@ -1033,12 +1011,13 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         if (id != bsp::InvalidId) {
             const auto& surface = map.renderSurfaces[id];
             Span span{&surface,          {},           k,           surface.lightingGroup,
-                      sector.lightLevel, view.horizon, &view.frame, &view.lighting,
+                      sector.lightLevel, unsigned(camera.projection.focalDistance), &view.frame, &view.lighting,
                       &view.depth};
             if (prepareSurface(surface, camera, span.context)) {
                 if (k && surface.vistaV != bsp::InvalidId) {
                     // The back portal has no free BG behind it. Its three
                     // generated views differ only inside the transparent cut.
+                    span.group = lighting::vistaGroup;
                     const int x = camera.x.raw();
                     const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
                     const int32_t offset = (int(surface.vistaV) << 8) +
@@ -1155,10 +1134,6 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         int64_t(camera.projection.forwardY) * dQ8, 8));
     const int32_t baseZ = fixed::clampI64(fixed::roundShiftAway(
         int64_t(camera.projection.forwardZ) * dQ8, 8));
-    int32_t horizon = camera.projection.horizon;
-    if (horizon < 0) horizon = 0;
-    if (horizon > 159) horizon = 159;
-    const uint8_t horizonRow = uint8_t(horizon);
     const ViewProjection view{
         fixed::clampI64(int64_t(baseY) + int64_t(camera.projection.upY) * 80),
         fixed::clampI64(int64_t(baseZ) + int64_t(camera.projection.upZ) * 80),
@@ -1176,12 +1151,15 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     }
     PortalRun run;
     const View ctx{map, camera, view, map.sectors[sectorId], frame, lighting, depth,
-                   rejectedHits, horizonRow, run};
+                   rejectedHits, run};
     drawSector(ctx, {sectorId, entered, 0, 159}, 0);
     if (objects && appendWalls(*objects, camera, sectorId,
                                rejectedHits ? bsp::InvalidId : run.surface)) {
         for (unsigned row = run.first; row < run.end; ++row)
-            if (frame.flags[row] & 2) frame.affine[row].bg3Y -= run.offset;
+            if (frame.flags[row] & 2) {
+                frame.affine[row].bg3Y -= run.offset;
+                lighting.rows[row].back.group = map.renderSurfaces[run.surface].lightingGroup;
+            }
     }
 #ifdef RENDER_BENCHMARK
     endRasterBenchmark();

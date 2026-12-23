@@ -401,7 +401,7 @@ def write_header(
     lines.append("}")
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     # Reserve bank zero for a neutral ramp, with transparent index zero.
-    shades = (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 21)
+    shades = (1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18)
     obj_palette[1:16] = [i | i << 5 | i << 10 for i in shades]
     # Host mirrors reference the canonical arrays. The GBA only references
     # these streams, so the linker discards the original pixels there.

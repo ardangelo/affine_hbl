@@ -681,14 +681,14 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
                 return vertices[line["v0"]]["y"] + Fraction((v - mat["v0"]) * edge["dy"],
                                                              mat["v1"] - mat["v0"])
             low, high = sorted([world_y(min(vs)), world_y(max(vs) + 8)])
-            # Leave an inset for projected texel rounding and anchor interpolation.
-            inset = Q // 2
+            # Store actual material edges. Only the full-screen skip test
+            # needs an inset. Sidewall coverage must reach the visible jamb.
             sector["opening"] = len(openings)
             openings.append({"linedef": edge["linedef"], "next": edge["destination"],
                              "start": depths[-2], "z": depths[-1],
-                             "left": round_away(world_x(min(us))) + inset,
-                             "right": round_away(world_x(max(us) + 8)) - inset,
-                             "bottom": round_away(low) + inset, "top": round_away(high) - inset})
+                             "left": round_away(world_x(min(us))),
+                             "right": round_away(world_x(max(us) + 8)),
+                             "bottom": round_away(low), "top": round_away(high)})
             break
 
     source_segs = [{"v0": line["v0"], "v1": line["v1"], "linedef": i,

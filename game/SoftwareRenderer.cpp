@@ -1,4 +1,5 @@
 #include "SoftwareRenderer.hpp"
+#include "VistaPalette.hpp"
 
 #include "Sprites.hpp"
 #include "World.hpp"
@@ -131,7 +132,8 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 pixels[y * 240 + x] = rgba(object.color);
                 continue;
             }
-            uint16_t color = index ? paletteColor(paletteLine, index) : WallShadowColor;
+            uint16_t color = index > LightingPaletteColors ? backgroundColor(index)
+                           : index ? paletteColor(paletteLine, index) : WallShadowColor;
             if (sampledLayer < 2)
                 color = applyLightingEffect(
                     color, sampledLayer, effects.rows[y]);

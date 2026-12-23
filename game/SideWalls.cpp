@@ -1,4 +1,5 @@
 #include "World.hpp"
+#include "Lighting.hpp"
 #include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/generated/doorway_map.gen.hpp"
@@ -85,30 +86,49 @@ __attribute__((noinline)) void expand(uint32_t* dst, const uint8_t* src, int slo
     }
 }
 }
-// Bank zero uses shades 1..15. Adding a bias in 1..9 to 0, 2, 4 or 6
-// cannot carry into a neighboring pixel or generate transparent index 0.
+// Pick the four consecutive stone shades nearest the mean brightness
+// of the BG brick. Store the bias already broadcast to eight nibbles.
+// Indices stay in 1..15, so adding the grain cannot carry or punch holes.
+struct StoneBias {
+    uint32_t words[32]{};
+    constexpr StoneBias() {
+        for (int light = 0; light <= 31; ++light) {
+            int best = 10000;
+            for (int index = 1; index <= 12; ++index) {
+                int sum = 0;
+                for (int i = 0; i < 4; ++i)
+                    sum += generated::assets::objPalette[index + i] & 31;
+                int error = 31 * sum - 4 * 14 * light;
+                if (error < 0) error = -error;
+                if (error < best) {
+                    best = error;
+                    words[light] = unsigned(index) * 0x11111111u;
+                }
+            }
+        }
+    }
+};
+constexpr StoneBias stoneBias;
 inline uint32_t stoneWord(uint32_t n, unsigned bias) {
-    return bias + (((n ^ (n >> 2)) & 0x33333333u) << 1);
+    return bias + ((n ^ (n >> 2)) & 0x33333333u);
 }
 // Eye position in Q12 (Y increases down the texture), ray at the
 // center of the first 16 screen rows in Q8 and unit basis in Q12.
 struct View {
     int y, z, by, bz, cos, sin, focal, light;
 };
-// For a vertical side plane, camera depth f * D / |u| stays constant
-// down the column even with pitch. Round Q12 * Q8 to two-unit steps.
+// On a vertical side plane f * D / |u| is constant down each column,
+// even with pitch. Scale is Q12, focal length is Q8.
 inline unsigned lightBias(const View& v, unsigned scale) {
-    const int loss = (scale * unsigned(v.focal) + (1u << 20)) >> 21;
-    int base = v.light - loss;
-    if (base < 1) base = 1;
-    if (base > 9) base = 9;
-    return unsigned(base) * 0x11111111u;
+    const unsigned depthQ8 = (scale * unsigned(v.focal) + 2048) >> 12;
+    const unsigned level = lighting::level(v.light, depthQ8);
+    return stoneBias.words[level];
 }
 IWRAM_CODE __attribute__((noinline)) void column(uint32_t* dst, const View& v, int scale,
                                                  int stride) {
     // Accumulate full Q12 slopes. Only the slope within a single
     // eight-texel run is quantized for the two material lookups.
-    const unsigned bias = lightBias(v, scale);
+    const auto bias = lightBias(v, scale);
     const int dy = (scale * v.cos + 1024) >> 11;
     int dz = (scale * v.sin + 1024) >> 11;
     int sy = (dy + 32) >> 6;
@@ -157,7 +177,7 @@ IWRAM_CODE __attribute__((noinline)) void level(uint32_t* dst, const View& v, in
         const int i = (u - offset) / 2;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = dst + 8 + (i / 8) * 32 + i % 8;
-        const unsigned bias = lightBias(v, scale);
+        const auto bias = lightBias(v, scale);
         int sy = (scale + 16) >> 5;
         if (sy > masonry::ySlopes)
             sy = masonry::ySlopes;
@@ -390,7 +410,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, bsp::S
             if (d < 0 || end[side] <= 0)
                 continue;
             int lo = project(d, ratio);
-            plan.add(side, d, 6 + room.lightLevel / 4, lo, end[side]);
+            plan.add(side, d, room.lightLevel, lo, end[side]);
         }
         // Pair matching strips before allocating the shared tiles.
         if (plan.centered && plan.count - begin == 4) {

@@ -655,33 +655,33 @@
   ],
   "openings": [
     {
-      "bottom": -1920,
-      "left": -896,
+      "bottom": -2048,
+      "left": -1024,
       "linedef": 3,
       "next": 1,
-      "right": 896,
+      "right": 1024,
       "start": 0,
-      "top": 896,
+      "top": 1024,
       "z": 4096
     },
     {
-      "bottom": -1536,
-      "left": -1920,
+      "bottom": -1664,
+      "left": -2048,
       "linedef": 12,
       "next": 2,
-      "right": 1920,
+      "right": 2048,
       "start": 7936,
-      "top": 800,
+      "top": 928,
       "z": 8704
     },
     {
-      "bottom": -896,
-      "left": -896,
+      "bottom": -1024,
+      "left": -1024,
       "linedef": 15,
       "next": 3,
-      "right": 896,
+      "right": 1024,
       "start": 8704,
-      "top": 1344,
+      "top": 1472,
       "z": 12800
     }
   ],

@@ -34,7 +34,7 @@ endif
 
 HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp \
-	game/SoftwareRenderer.hpp game/TileStream.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
+	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
 	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp game/generated/wall_runs.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
 	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp game/SideWalls.cpp \

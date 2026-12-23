@@ -6,6 +6,11 @@ against the original transparent materials, never against another bake.
 """
 from fractions import Fraction
 
+if __package__:
+    from . import side_walls
+else:
+    import side_walls
+
 INVALID = 0xffff
 Q = 256
 
@@ -39,13 +44,20 @@ def _ray_hits(world, sector, eye_z, dy, dz):
             surface = world["render_surfaces"][edge["surface"]]
             local = surface["texture_v0_q8"] + along * surface["texture_v_delta_q8"]
             v = min(surface["material_v1"] - 1, surface["material_v0"] + local // Q)
-            yield previous, surface, v
+            yield previous, surface, v, sector
         sector = edge["destination"]
 
 
 def bake_portal_views(world, tiles, tilemap):
     """Append deduplicated 8bpp tiles and populate reserved atlas rows."""
     indices = {bytes(tile): i for i, tile in enumerate(tiles)}
+
+    # A BG3 vista contains independent sectors. Encode them in the static
+    # palette so the foreground wall's blend coefficient cannot relight it.
+    def lit(sector, color):
+        if sector >= 15 or not 1 <= color <= 15:
+            raise ValueError("portal palette requires 15 sectors and 15 material colors or fewer")
+        return ((sector + 1) << 4) | color
 
     def sample(u, v):
         number = tilemap[(v // 8) * 128 + u // 8]
@@ -64,20 +76,29 @@ def bake_portal_views(world, tiles, tilemap):
         rows = []
         for v in range(height):
             dy = a["y"] + Fraction((2 * v + 1) * (b["y"] - a["y"]), 2 * height)
-            rows.append(list(_ray_hits(world, view["destination"], view["eye_z"], dy, dz)))
+            rows.append((dy, list(_ray_hits(world, view["destination"], view["eye_z"], dy, dz))))
 
         def pixel(x, y, eye_x):
             original = sample(mat["u0"] + x, mat["v0"] + y)
             if original:
-                return original
-            for distance, surface, v in rows[y]:
+                return lit(line["front_sector"], original)
+            dy, hits = rows[y]
+            for distance, surface, v, sector in hits:
                 hit = eye_x + distance * (columns[x] - eye_x)
                 if not surface["x_left_q8"] <= hit < surface["x_right_q8"]:
-                    return 0
+                    # Intersect the side plane first. Use the live stone
+                    # profiles at 32 phases per unit, mapped to BG brick.
+                    edge = (surface["x_left_q8"] if hit < surface["x_left_q8"]
+                            else surface["x_right_q8"])
+                    t = (edge - eye_x) / (columns[x] - eye_x)
+                    course = side_walls.color(round(-t * dy * 32 / Q))
+                    joint = side_walls.joint(round((view["eye_z"] + t * dz) * 32 / Q))
+                    pattern = course & joint
+                    return lit(sector, (5, 7, 8, 10)[(pattern ^ (pattern >> 2)) & 3])
                 u = (hit - surface["x_left_q8"]) * surface["texels_per_unit_q8"] // (Q * Q)
                 color = sample(surface["material_u0"] + u, v)
                 if color:
-                    return color
+                    return lit(sector, color)
             return 0
 
         for station, eye_x in enumerate((-6 * Q, 0, 6 * Q)):
@@ -156,7 +177,15 @@ def build_room_planes(world, tiles, tilemap, palette, obj_tiles):
 
     def sample(u, v):
         tile = tilemap[v // 8 * 128 + u // 8]
-        return remap[tiles[tile][(v % 8) * 8 + u % 8]]
+        pixel = tiles[tile][(v % 8) * 8 + u % 8]
+        bank, color = pixel >> 4, pixel & 15
+        if not bank or bank - 1 == entrance["destination"]:
+            return remap[color]
+        # A smaller distant opening can be inside the OBJ plane itself.
+        # Approximate its relative light with the seven available colors.
+        level = world["sectors"][bank - 1]["light_level"]
+        return closest(tuple(min(255, c * level // max(1, room["light_level"]))
+                             for c in palette[color]))
 
     def patch(height, pixel):
         for ty in range(0, height, 8):

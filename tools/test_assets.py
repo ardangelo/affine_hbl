@@ -197,10 +197,13 @@ class AssetTests(unittest.TestCase):
                     for u in range(mat["u0"], mat["u1"]):
                         old, new = pixel(u, mat["v0"] + y), pixel(u, base + y)
                         if old:
-                            self.assertEqual(new, old)
+                            self.assertEqual(new & 15, old)
+                            self.assertEqual((new >> 4) - 1,
+                                             world["linedefs"][side["linedef"]]["front_sector"])
                         else:
                             inside.append(new)
-                self.assertTrue(any(inside))
+                self.assertTrue(all(inside))
+                self.assertIn(view["destination"], {(c >> 4) - 1 for c in inside})
                 views.add(bytes(inside))
             self.assertEqual(len(views), 3)
 
