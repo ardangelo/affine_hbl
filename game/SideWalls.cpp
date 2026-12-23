@@ -174,8 +174,16 @@ struct Elevation {
     }
 };
 constexpr Elevation art;
+EWRAM_BSS uint32_t rotated[16][16];
 
 void expand() {
+    for (int y = 0; y < 16; ++y)
+        for (int z = 0; z < 16; ++z) {
+            unsigned word = 0;
+            for (int i = 0; i < 8; ++i)
+                word |= unsigned(bulkhead::panel[y][(z + i) & 15] - '0') << (4 * i + 1);
+            rotated[y][z] = word;
+        }
     for (unsigned n = 0; n < patterns.count; ++n) {
         unsigned weight[3]{};
         for (unsigned i = 0; i < 8; ++i)
@@ -456,6 +464,46 @@ __attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip&
     overlay(dst, v, strip, s);
 }
 
+// Experimental local affine map around each OBJ center. A shifted copy
+// of the source supplies the integer translation missing from OBJ matrices.
+// The hardware handles both derivatives with independent 8.8 steps.
+GBA_OPTIMIZE("Os") __attribute__((noinline))
+void directPanel(ObjFrame& frame, const Strip& strip, const View& v, uint32_t* dst) {
+    const int u = strip.left + 32;
+    const int sign = strip.side ? 1 : -1;
+    const int inv = fixedRatioQ16(1, u);
+    const int scale = (strip.distance * inv + 2048) >> 12;
+    const int sy = (scale * v.cos + 32768) >> 16;
+    const int sz = (scale * v.sin + 32768) >> 16;
+    const unsigned bias = lightBias(v, scale);
+    for (int k = 0; k < 3; ++k, dst += strip.stride) {
+        const int rayY = v.by - (((17 + k * 128) * v.cos + 16) >> 5);
+        const int rayZ = v.bz + (((17 + k * 128) * v.sin + 16) >> 5);
+        const int y = (scale * rayY + 128) >> 8;
+        const int z = (scale * rayZ + 128) >> 8;
+        int col = (v.z + z + 2048) >> 12;
+        const int row = (v.y + 32768 - y + 2048) >> 12;
+        if (strip.side) col = -col;
+        auto* m = frame.oam + 4 * (frame.matrixCount - 3 + k);
+        const int dy = ((y * inv + 524288) >> 20) * sign;
+        // Center 16 source rows, 32 source columns. Bound all four corners.
+        const int limit = 63 - sy;
+        const int dz = (z * inv + 524288) >> 20;
+        const int maxZ = 127 - (sz < 0 ? -sz : sz);
+        m[0].affine = dz > maxZ ? maxZ : dz;
+        m[1].affine = -sign * sz;
+        m[2].affine = dy < -limit ? -limit : dy > limit ? limit : dy;
+        m[3].affine = sy;
+        for (int j = 0; j < 16; ++j) {
+            const auto* art = panelRuns::rotated[(row + j + 8) & 15];
+            const auto lo = art[col & 15], hi = art[(col + 8) & 15];
+            auto* line = dst + 32 + (j & 7) + (j >> 3) * 32;
+            line[0] = line[16] = bias + lo;
+            line[8] = line[24] = bias + hi;
+        }
+    }
+}
+
 struct Plan {
     Seam seam{};
     // Three visible rooms, two sides, up to two strips on each side.
@@ -610,7 +658,9 @@ struct Plan {
             v.light = strip.light;
             // A's lettering needs distinct data even when centered.
             v.panel = panelRoom && j < frontCount ? (strip.side ? -1 : 1) : 0;
-            if (seam.last && j >= frontCount)
+            if (v.panel && !strip.small && !strip.clipEnd && stride >= 96)
+                directPanel(frame, strip, v, dst);
+            else if (seam.last && j >= frontCount)
                 joined(dst, v, strip, seam);
             else if (!v.sin && !strip.small && !v.panel)
                 level(dst, v, strip.distance, strip.left, stride - 32, strip.end);
