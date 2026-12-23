@@ -202,7 +202,27 @@ Separate host sweeps of 120,000 randomized, 120,000 centered and 30,000 level po
 
 Each sequence excludes 16 startup refreshes. At 90° the peak fell by 2,648 cycles, but 18 frames exceeded the 260,000-cycle target, up from ten. Across all replays the 60° peak rose from 233,402 to 233,637 and the 30° peak rose from 229,956 to 235,327. Physical hardware timing remains unverified. The image occupies 71,008 bytes with 124,188 bytes of EWRAM free.
 
-The largest remaining group is C at 90°. A useful next test is to clip the visible portion of B's jambs against A and the side strips per row, then pack those texels into the streamed strips. This could free BG3 without requiring another pair of affine slots.
+### Joined jambs and projected panels (experimental branch)
+
+On top of 70010c5 the planner can share an OBJ strip between B's side, its jamb and C's side. This frees BG3 for C below B's lintel. The jamb projection is an approximation over 16 screen rows. Admission still depends on Doorway geometry, OAM, tile space and timing limits. D and some views of C still use a baked composite. In 30,000 matching randomized A and B views with the two demo actors the number of views with visible composite pixels fell from 7,386 to 4,297. The change can still introduce new switches in individual poses.
+
+Room A uses one independently oriented panel on each side. Later rooms retain masonry. The 64×64 test at 09b9682 sampled the panel every four screen pixels and stayed within the refresh interval across the five replays. The screen grid was conspicuous. Direct 2×2 sampling of a 32×32 panel repeated 3,040 of 41,960 stress refreshes. Skipping hidden words using BG windows preserved all 360 matched frames but increased repeats to 3,164.
+
+The revised 16×16 wall covers 16 world units in Y and Z. Arbitrary four-shade art compiles into 272 bytes of vertical triples including one wrap column. At startup the renderer builds a shared table of eight-sample words indexed by three shades, slope and phase. This takes 45,056 bytes plus 3,328 bytes of Z masks for all materials. A column whose endpoints hit the same Z texel needs one table read per word. Otherwise the mask selects between neighboring material columns. The middle of each word uses the projected ray with full Q12 steps between words. Within a word, slope and phase are quantized. Extreme slopes clamp and very oblique views can alias. OBJ output still has a 2×2 screen grid.
+
+The 75,184-byte multiboot build leaves 71,628 bytes of EWRAM free and uses 28,548 bytes of audited IWRAM. mGBA repeated the previous five input suites with six additional idle refreshes for startup and 22 initial refreshes excluded per sequence. Repeats count unchanged display indices. All occurred in mixed movement. Physical hardware timing remains unverified.
+
+| Vertical FOV | Measured refreshes | Repeats |
+|---|---:|---:|
+| 30° | 75,990 | 0 |
+| 60° | 126,630 | 15 |
+| 90° | 121,518 | 138 |
+
+The separate 90° walkthrough had seven repeats in 423 captured refreshes. To reproduce it, start from reset and apply these decimal GBA key masks for the indicated refresh counts, discarding the first 28 refreshes.
+
+```text
+0,33 4,6 0,5 128,27 32,33 0,18 16,70 0,16 2,12 1,12 0,10 64,64 32,37 64,100 0,8
+```
 
 ### Doorway checks (3a1021b)
 

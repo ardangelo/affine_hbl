@@ -1416,7 +1416,7 @@ void assertPortalPlanes() {
     assert(std::memcmp(frame.affine, baked.affine, sizeof(frame.affine)) == 0);
 
     // A centered walk with the initial actors must stay live all the
-    // way from A through B. At wide FOV the first view uses every matrix.
+    // way from A through B, including wide views with both panels visible.
     for (auto fov : {angle30, angle60, angle90}) {
         world.camera.projection.setVerticalFov(fov);
         int previous = 0;

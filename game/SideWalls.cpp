@@ -130,30 +130,108 @@ inline unsigned lightBias(const View& v, unsigned scale) {
     const unsigned level = lighting::level(v.light, depthQ8);
     return stoneBias.words[level];
 }
-// Two columns at a time, with a 4x4 screen footprint. Each byte
-// holds two copies of the same palette offset for adjacent Y samples.
-IWRAM_CODE GBA_OPTIMIZE("O2")
-    __attribute__((noinline)) void panelColumn(uint32_t* dst, const View& v, int scale, int stride,
-                                               bool pair) {
-    const bool right = v.panel < 0;
-    const unsigned bias = lightBias(v, scale);
-    const int dy = (scale * v.cos + 1024) >> 11, dz = (scale * v.sin + 1024) >> 11;
-    unsigned a = v.y + 32768 - ((scale * v.by + 128) >> 8) - 3 * dy;
-    unsigned b = v.z + ((scale * v.bz + 128) >> 8) - 3 * dz;
-    if (right) b = 65535 - b;
-    const unsigned step = right ? -2 * dz : 2 * dz;
-    for (int k = 0; k < 10; ++k) {
-        unsigned n = 0;
-#pragma GCC unroll 4
-        for (int i = 0; i < 4; i++) {
-            unsigned pos = ((a >> 4) & 0xfc0) | ((b >> 10) & 63);
-            n |= unsigned(bulkhead::panel[pos]) << (i * 8);
-            a += dy * 2;
-            b += step;
+namespace panelRuns {
+// A two-pixel step covers at most 1120/4096 of a texel in the
+// tabulated range. Seven half steps to either side of a word center
+// stay within the adjacent rows. Index runs by the three source shades
+// so that every four-shade elevation can share the same lookup.
+constexpr int slopes = 10;
+constexpr int phases = 16;
+EWRAM_BSS unsigned runs[slopes + 1][64 * phases];
+EWRAM_BSS unsigned masks[13][64];
+struct Elevation {
+    uint8_t triples[17 * 16]{};
+    constexpr Elevation() {
+        for (int z = 0; z <= 16; ++z)
+            for (int y = 0; y < 16; ++y)
+                for (int n = 0; n < 3; ++n)
+                    triples[16 * z + y] |=
+                        (bulkhead::panel[(y + n + 15) & 15][z & 15] - '0') << (2 * n);
+    }
+};
+constexpr Elevation art;
+
+void expand() {
+    for (int s = 0; s <= slopes; ++s) {
+        for (int phase = 0; phase < phases; ++phase) {
+            unsigned prev = 0, mid = 0, next = 0;
+            for (int i = 0; i < 8; ++i) {
+                int y = phase * 256 + (2 * i - 7) * s * 56;
+                (y < 0 ? prev : y < 4096 ? mid : next) |= 2u << (4 * i);
+            }
+            for (unsigned code = 0; code < 64; ++code)
+                runs[s][phase * 64 + code] =
+                    prev * (code & 3) + mid * ((code >> 2) & 3) + next * (code >> 4);
         }
-        int off = stride < 0 ? k * 8 - (k / 2) * stride : k * 8 + ((k >= 3) + (k >= 7)) * stride;
-        dst[off] = bias + n;
-        if (pair) dst[off + 1] = bias + n;
+    }
+    for (int s = -6; s <= 6; ++s) {
+        for (int z = 0; z < 64; ++z) {
+            unsigned mask = 0;
+            for (int i = 0; i < 8; ++i)
+                if (z * 64 + (2 * i - 7) * s * 56 >= 2048)
+                    mask |= 15u << (4 * i);
+            masks[s + 6][z] = mask;
+        }
+    }
+}
+}
+IWRAM_CODE GBA_OPTIMIZE("Os")
+    __attribute__((noinline)) void panelColumn(uint32_t* dst, const View& v, int scale, int stride) {
+    const unsigned bias = lightBias(v, scale);
+    const int dy = (scale * v.cos + 1024) >> 11;
+    int dz = (scale * v.sin + 1024) >> 11;
+    int y = v.y + 32768 - ((scale * v.by + 128) >> 8);
+    int z = v.z + ((scale * v.bz + 128) >> 8);
+    if (v.panel < 0) {
+        z = 65535 - z;
+        dz = -dz;
+    }
+    // Round to a step of 112 in Q12. Re-anchor each 16-pixel
+    // word at full precision to bound the effect of quantization.
+    const int sy = (dy * 73 + 4096) >> 13;
+    const auto* table = panelRuns::runs[sy > 10 ? 10 : sy];
+    // Word destinations for the five small squares or three larger
+    // squares with zero through three spare tile rows between them.
+    static constexpr uint16_t offsets[5][10] = {
+        {0, 8, 32, 40, 64, 72, 96, 104, 128, 136},
+        {0, 8, 16, 24, 32, 40, 48, 56, 64, 72},
+        {0, 8, 16, 56, 64, 72, 80, 120, 128, 136},
+        {0, 8, 16, 88, 96, 104, 112, 184, 192, 200},
+        {0, 8, 16, 120, 128, 136, 144, 248, 256, 264},
+    };
+    const auto* off = offsets[stride < 0 ? 0 : 1 + (stride >> 5)];
+    unsigned a = unsigned(y + 128) << 16;
+    const auto* tex = panelRuns::art.triples;
+    // A shallow pitch often leaves the entire ray column within a
+    // single material column. Round the two endpoints outward.
+    const int startZ = z - dz * 4, endZ = z + dz * 76;
+    if ((startZ >> 12) == (endZ >> 12)) {
+        tex += ((z >> 12) & 15) * 16;
+        for (int k = 0; k < 10; ++k) {
+            dst[off[k]] = bias + table[((a >> 18) & 960) | tex[a >> 28]];
+            a += unsigned(dy) << 19;
+        }
+        return;
+    }
+    const int sz = (dz * 73 + 4096) >> 13;
+    const auto* masks = panelRuns::masks[sz > 6 ? 12 : sz < -6 ? 0 : sz + 6];
+    // Straddle the nearest column boundary. The mask selects the
+    // second triple for samples beyond it. Quantize Z to 1/64 texel.
+    unsigned b = unsigned(z - 2048 + 32) << 16;
+    for (int k = 0; k < 10; ++k) {
+        const unsigned pos = ((b >> 24) & 240) | (a >> 28);
+        const unsigned mask = masks[(b >> 22) & 63];
+        const auto* samples = table + ((a >> 18) & 960);
+        unsigned word;
+        if (!mask)
+            word = samples[tex[pos]];
+        else if (mask == ~0u)
+            word = samples[tex[pos + 16]];
+        else
+            word = (samples[tex[pos]] & ~mask) | (samples[tex[pos + 16]] & mask);
+        dst[off[k]] = bias + word;
+        a += unsigned(dy) << 19;
+        b += unsigned(dz) << 19;
     }
 }
 IWRAM_CODE __attribute__((noinline)) void column(uint32_t* dst, const View& v, int scale,
@@ -236,10 +314,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = stride < 0 ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
         if (v.panel) {
-            const bool pair = u + 2 < end;
-            const int middle = pair ? int((d * reciprocals.factors[u + 1] + 32768u) >> 16) : scale;
-            panelColumn(out, v, middle > 4096 ? 4096 : middle, stride, pair);
-            if (pair) u += 2;
+            panelColumn(out, v, scale > 4096 ? 4096 : scale, stride);
         } else
             column(out, v, scale > 4096 ? 4096 : scale, stride);
     }
@@ -265,6 +340,9 @@ __attribute__((noinline)) void trim(uint32_t* dst, const Strip& strip, const Vie
         auto* out = strip.small ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
         int64_t test =
             int64_t(strip.divider) * (v.bz * 8) - int64_t((2 * u + 1) * 1024) * strip.gateDepth;
+        // All subsequent columns have a smaller test. Stop as soon
+        // as both ends are covered, rounding the endpoints outward.
+        if (test + (step > 0 ? 76 : -4) * step <= 0) break;
         for (int k = 0; k < 10; ++k) {
             const int gap = strip.stride - 32;
             const int off = strip.small ? k * 8 + (k / 2) * 16
@@ -529,6 +607,7 @@ int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >>
 __attribute__((noinline)) void initializeSideWalls() {
     masonry::expand(masonry::course, stone::course, masonry::ySlopes);
     masonry::expand(masonry::joint, stone::joint, masonry::zSlopes);
+    panelRuns::expand();
     masonry::ready = true;
 }
 } // namespace
