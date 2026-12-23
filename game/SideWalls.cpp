@@ -137,7 +137,31 @@ namespace panelRuns {
 // so that every four-shade elevation can share the same lookup.
 constexpr int slopes = 10;
 constexpr int phases = 16;
-EWRAM_BSS unsigned runs[slopes + 1][64 * phases];
+// Many slope/phase combinations visit the same sequence of rows.
+// Group them at compile time. Only the shade combinations expand at boot.
+struct Patterns {
+    uint8_t index[slopes + 1][phases]{};
+    unsigned key[(slopes + 1) * phases]{};
+    unsigned count = 0;
+    constexpr Patterns() {
+        for (int s = 0; s <= slopes; ++s) {
+            for (int phase = 0; phase < phases; ++phase) {
+                unsigned pattern = 0;
+                for (int i = 0; i < 8; ++i) {
+                    const int y = phase * 256 + (2 * i - 7) * s * 56;
+                    pattern |= (y < 0 ? 0u : y < 4096 ? 1u : 2u) << (2 * i);
+                }
+                unsigned n = 0;
+                while (n < count && key[n] != pattern) ++n;
+                if (n == count) key[count++] = pattern;
+                index[s][phase] = n;
+            }
+        }
+    }
+};
+constexpr Patterns patterns;
+constexpr auto& selectors = patterns.index;
+EWRAM_BSS unsigned runs[patterns.count][64];
 EWRAM_BSS unsigned masks[13][64];
 struct Elevation {
     uint8_t triples[17 * 16]{};
@@ -152,17 +176,13 @@ struct Elevation {
 constexpr Elevation art;
 
 void expand() {
-    for (int s = 0; s <= slopes; ++s) {
-        for (int phase = 0; phase < phases; ++phase) {
-            unsigned prev = 0, mid = 0, next = 0;
-            for (int i = 0; i < 8; ++i) {
-                int y = phase * 256 + (2 * i - 7) * s * 56;
-                (y < 0 ? prev : y < 4096 ? mid : next) |= 2u << (4 * i);
-            }
-            for (unsigned code = 0; code < 64; ++code)
-                runs[s][phase * 64 + code] =
-                    prev * (code & 3) + mid * ((code >> 2) & 3) + next * (code >> 4);
-        }
+    for (unsigned n = 0; n < patterns.count; ++n) {
+        unsigned weight[3]{};
+        for (unsigned i = 0; i < 8; ++i)
+            weight[(patterns.key[n] >> (2 * i)) & 3] |= 2u << (4 * i);
+        for (unsigned code = 0; code < 64; ++code)
+            runs[n][code] = weight[0] * (code & 3) +
+                            weight[1] * ((code >> 2) & 3) + weight[2] * (code >> 4);
     }
     for (int s = -6; s <= 6; ++s) {
         for (int z = 0; z < 64; ++z) {
@@ -189,7 +209,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     // Round to a step of 112 in Q12. Re-anchor each 16-pixel
     // word at full precision to bound the effect of quantization.
     const int sy = (dy * 73 + 4096) >> 13;
-    const auto* table = panelRuns::runs[sy > 10 ? 10 : sy];
+    const auto* table = panelRuns::selectors[sy > 10 ? 10 : sy];
     // Word destinations for the five small squares or three larger
     // squares with zero through three spare tile rows between them.
     static constexpr uint16_t offsets[5][10] = {
@@ -208,7 +228,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     if ((startZ >> 12) == (endZ >> 12)) {
         tex += ((z >> 12) & 15) * 16;
         for (int k = 0; k < 10; ++k) {
-            dst[off[k]] = bias + table[((a >> 18) & 960) | tex[a >> 28]];
+            dst[off[k]] = bias + panelRuns::runs[table[(a >> 24) & 15]][tex[a >> 28]];
             a += unsigned(dy) << 19;
         }
         return;
@@ -221,7 +241,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     for (int k = 0; k < 10; ++k) {
         const unsigned pos = ((b >> 24) & 240) | (a >> 28);
         const unsigned mask = masks[(b >> 22) & 63];
-        const auto* samples = table + ((a >> 18) & 960);
+        const auto* samples = panelRuns::runs[table[(a >> 24) & 15]];
         unsigned word;
         if (!mask)
             word = samples[tex[pos]];
