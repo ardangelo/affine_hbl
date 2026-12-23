@@ -199,6 +199,7 @@ inline constexpr uint16_t DCNT_OBJ_1D = 1u << 6;
 inline constexpr uint16_t DCNT_WIN0 = 1u << 13;
 inline constexpr uint16_t DCNT_WIN1 = 1u << 14;
 inline constexpr uint16_t IRQ_VBLANK = 1u;
+inline constexpr uint32_t DMA_NOW_16 = 0x80000000u;
 inline constexpr uint32_t DMA_HBLANK_STREAM = 0xa2600000u;
 inline constexpr uint16_t BLD_BG2_DARKEN = 3u << 6 | 1u << 2;
 inline constexpr uint16_t BLD_BG3_DARKEN = 3u << 6 | 1u << 3;

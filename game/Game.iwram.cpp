@@ -1,3 +1,4 @@
+#include "game/generated/demo_assets.gen.hpp"
 #include "Game.hpp"
 #include "Benchmark.hpp"
 #ifdef SYS_GBA
@@ -51,9 +52,23 @@ IWRAM_CODE void programDisplayedFrame() {
             frames::objBuffers[displayIndex].oam);
         volatile uint16_t* destination = GBA::oam();
         const unsigned count = frames::objBuffers[displayIndex].matrixCount;
-        // Matrix n lives in entries 4n through 4n+3. Retire stale entries.
-        const unsigned halfwords = 4 * (previousCount > 4 * count ? previousCount : 4 * count);
-        for (unsigned h = 0; h < halfwords; ++h) destination[h] = source[h];
+        // Each matrix extends across four entries. Above the active range
+        // only matrix halfwords change, except retiring stale objects.
+        for (unsigned h = 0; h < 4 * count; ++h) destination[h] = source[h];
+        for (unsigned h = 4 * count + 3; h < 16 * count; h += 4)
+            destination[h] = source[h];
+        for (unsigned i = count; i < previousCount; ++i)
+            destination[4 * i] = 0x0200;
+        // DMA3 is idle during VBlank. Upload the completed page before
+        // rearming the window stream. A repeated frame needs no copy.
+        const auto& objects = frames::objBuffers[displayIndex];
+        if (objects.wallWordCount) {
+            sys.dma3Control.writeRaw(0);
+            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(objects.wallWords)));
+            sys.dma3Destination.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(GBA::objVram())) +
+                                         sizeof(generated::assets::objTiles));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (objects.wallWordCount * 2));
+        }
         previousCount = count;
         programmedObjIndex = displayIndex;
     }

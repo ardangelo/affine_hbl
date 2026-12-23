@@ -6,6 +6,7 @@
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "math/division.hpp"
+#include "system/Optimize.hpp"
 #include "math/trig.hpp"
 #if defined(SYS_GBA)
 #include "system/System.hpp"
@@ -58,11 +59,11 @@ int32_t roundShift(int64_t value, unsigned bits) {
     return fixed::clampI64(fixed::roundShiftAway(value, bits));
 }
 
-int32_t cameraDepth(const Camera& camera, const Vec3& point) {
+__attribute__((always_inline)) inline int32_t cameraDepth(const Camera& camera, const Vec3& point) {
     const int32_t dy = point.y - camera.y.raw();
     const int32_t dz = point.z - camera.z.raw();
-    return roundShift(multiplyWide(dy, camera.projection.forwardY) +
-                      multiplyWide(dz, camera.projection.forwardZ), 18);
+    return roundShift(int64_t(dy) * camera.projection.forwardY +
+                      int64_t(dz) * camera.projection.forwardZ, 18);
 }
 
 bool projectPoint(const Camera& camera, const Vec3& point,
@@ -100,7 +101,7 @@ bool objShapeSize(uint8_t width, uint8_t height, uint8_t& shape, uint8_t& size) 
     return true;
 }
 
-IWRAM_CODE bool buildPlane(const Camera& camera, const bsp::SpritePatch& patch,
+IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::SpritePatch& patch,
                            const Vec3& center, const Vec3& uHalf, const Vec3& vHalf,
                            MobjId mobj, uint8_t face, uint8_t paletteBank,
                            VisiblePrimitive& result) {
@@ -180,7 +181,7 @@ IWRAM_CODE bool buildPlane(const Camera& camera, const bsp::SpritePatch& patch,
 // A billboard is parallel to the camera's right axis. Both endpoints of
 // the horizontal basis have the same depth and screen Y. For 32x32 art
 // the forward matrix is triangular and its columns are simple shifts.
-IWRAM_CODE __attribute__((noinline)) bool
+IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool
 billboard32(const Camera& camera, const bsp::SpritePatch& patch, const Vec3& center, int halfX,
             int halfY, MobjId id, uint8_t bank, VisiblePrimitive& result) {
     ProjectedPoint p, q;
@@ -254,19 +255,15 @@ struct LineBudget {
             const auto& a = p[i];
             const int y0 = a.top < 0 ? 0 : a.top;
             const int y1 = a.top + a.height > 160 ? 160 : a.top + a.height;
-            const int x0 = a.left < 0 ? 0 : a.left;
-            const int x1 = a.left + a.width > 240 ? 240 : a.left + a.width;
-            const unsigned cost = 10 + 2 * (x1 - x0);
+            const unsigned cost = 10 + 2 * a.width;
             const unsigned begin = split(y0), end = split(y1);
             for (unsigned j = begin; j < end; ++j) {
                 if (bands[j].cost + cost > ObjScanlineCycles) {
                     for (int k = 0; k < i; ++k) {
                         const auto& b = p[k];
-                        const int left = b.left < 0 ? 0 : b.left;
-                        const int right = b.left + b.width > 240 ? 240 : b.left + b.width;
                         for (unsigned m = 0; m < last; ++m)
                             if (bands[m].row >= b.top && bands[m].row < b.top + b.height)
-                                bands[m].cost -= 10 + 2 * (right - left);
+                                bands[m].cost -= 10 + 2 * b.width;
                     }
                     return false;
                 }
@@ -369,8 +366,8 @@ IWRAM_CODE bool projectWorldPoint(const Camera& camera, WorldX x, MapCoord y, Ma
     const int32_t dy = y.raw() - camera.y.raw();
     const int32_t dz = z.raw() - camera.z.raw();
     const int32_t depth = roundShift(
-        multiplyWide(dy, camera.projection.forwardY) +
-        multiplyWide(dz, camera.projection.forwardZ), 18);
+        int64_t(dy) * camera.projection.forwardY +
+        int64_t(dz) * camera.projection.forwardZ, 18);
     if (depth <= ObjNearDepthQ8) return false;
     const int32_t up = roundShift(
         multiplyWide(dy, camera.projection.upY) +
@@ -398,8 +395,8 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
     diagnostics = {};
     frame.primitiveCount = 0;
     frame.matrixCount = 0;
-    for (auto& entry : frame.oam) entry = {0x0200, 0, 0, 0};
-    unsigned maxCycles = 0;
+    frame.wallWordCount = 0;
+    unsigned maxCycles = WallCycles;
 
     uint8_t visibleCount = 0;
     for (MobjId id = 0; id < MaxMobjs; ++id) {
@@ -433,13 +430,14 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
         ++visibleCount;
     }
 
+    // Even a partially clipped affine sprite is charged its full bound.
     // The sum of unclipped widths is an upper bound for any one row.
     // Construct the interval budget only when that proof fails.
     frame.spriteCycleBound = uint16_t(maxCycles);
     const bool guaranteed = maxCycles <= ObjScanlineCycles;
     if (!guaranteed) {
         budget.last = 1;
-        budget.bands[0] = {0, 0};
+        budget.bands[0] = {0, WallCycles};
         budget.bands[1] = {160, 0};
     }
     uint8_t admittedCount = 0;
@@ -447,7 +445,7 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
         const auto candidate = spriteBuildScratch.visibleMobjs[candidateIndex];
         const auto& primitives = spriteBuildScratch.projected[candidate.id];
         const uint8_t primitiveCount = candidate.primitiveCount;
-        const bool fits = admittedCount + primitiveCount <= MaxVisiblePrimitives &&
+        const bool fits = admittedCount + primitiveCount <= MaxVisiblePrimitives - WallSlots &&
                           (guaranteed || budget.reserve(primitives, primitiveCount));
         if (!fits) {
             ++diagnostics.droppedObjects;
@@ -594,7 +592,7 @@ bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id
     if (id != planes::surface || x < -4 * 256 || x > 4 * 256 || y < -5 * 256 || y > 5 * 256 ||
         camera.projection.verticalFov.raw() < angle60.raw() || camera.z.raw() > 16 * 256 ||
         camera.z.raw() < 0 || frame.spriteCycleBound > ObjScanlineCycles - 138 ||
-        frame.matrixCount + 3 > MaxObjAffineMatrices)
+        frame.matrixCount + 3 + WallSlots > MaxObjAffineMatrices)
         return false;
     using generated::doorway::vertices;
     const auto nt = projectSection(camera, vertices[planes::nearTop]);
@@ -611,16 +609,23 @@ bool appendPortalPlanes(ObjFrame& frame, const Camera& camera, bsp::SidedefId id
     const auto taper = [](Section a, Section b) {
         return (b.half * 16 < a.half * 9 ? 0 : b.half * 16 < a.half * 11 ? 1 : 2) * 32;
     };
+    // In the supported A-to-C sightline, the highest ray through the
+    // second lintel passes below C's ceiling for an eye at Y >= -2.
+    // Keep the third slot disabled in that case to save OBJ scan time.
+    const bool showCeiling = camera.y.raw() < -2 * 256;
+    // Offscreen and occluded planes may leave a reserved slot unused.
+    for (int j = i; j < i + 3; ++j) frame.oam[j].attr0 = 0x0200;
     int cost = frame.spriteCycleBound;
     if (!place(frame, i, ft, fb, planes::tile + 64 * station, true, cost) ||
         !place(frame, i + 1, nb, fb, floor + taper(nb, fb), false, cost) ||
-        !place(frame, i + 2, nt, ft, ceiling + taper(nt, ft), false, cost)) {
+        (showCeiling && !place(frame, i + 2, nt, ft, ceiling + taper(nt, ft), false, cost))) {
         // OAM matrix words are interleaved with entries. Only disable the
         // tentative OBJ attributes, preserving all earlier affine matrices.
         for (int j = i; j < i + 3; ++j)
             frame.oam[j].attr0 = 0x200;
         return false;
     }
+    frame.spriteCycleBound = uint16_t(cost);
     frame.matrixCount += 3;
     return true;
 }

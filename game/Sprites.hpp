@@ -17,6 +17,11 @@ inline constexpr uint8_t MaxVisiblePrimitives = 32;
 inline constexpr uint8_t MaxObjEntries = 128;
 inline constexpr uint8_t MaxObjAffineMatrices = 32;
 inline constexpr uint16_t ObjScanlineCycles = 1210;
+// A full strip uses three abutting squares. One intersects each row.
+inline constexpr unsigned WallWordCapacity = 4 * 3 * 128;
+inline constexpr unsigned WallSlots = 6;
+inline constexpr unsigned WallCycles = 2 * (10 + 2 * 64);
+inline constexpr uint16_t WallShadowColor = 0x0842;
 inline constexpr int32_t ObjNearDepthQ8 = 64;
 
 struct Mobj {
@@ -59,8 +64,10 @@ struct ObjFrame {
     OamEntry oam[MaxObjEntries];
     ObjPrimitiveMeta primitives[MaxVisiblePrimitives];
     uint8_t primitiveCount;  // Actor primitives requiring a depth test.
-    uint8_t matrixCount;     // Includes priority-3 room planes for publication.
+    uint8_t matrixCount;     // One matrix per entry, including room planes and side walls.
     uint16_t spriteCycleBound;
+    uint32_t wallWordCount;
+    uint32_t wallWords[WallWordCapacity];
 };
 
 struct SpriteDiagnostics {
@@ -94,3 +101,5 @@ void buildObjFrame(const bsp::MapData&, const Camera&,
 void finalizeObjPriorities(const RenderFrame&, const MapDepthFrame&, ObjFrame&);
 
 bool appendPortalPlanes(ObjFrame&, const Camera&, bsp::SidedefId);
+// Returns true only when the live room and its walls fit together.
+bool appendWalls(ObjFrame&, const Camera&, bsp::SectorId, bsp::SidedefId = bsp::InvalidId);

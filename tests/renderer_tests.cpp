@@ -962,12 +962,14 @@ void assertObjPriorityBands() {
 }
 
 void hideOam(ObjFrame& frame) {
+    frame.matrixCount = 0;
     for (auto& entry : frame.oam) entry = {0x0200, 0, 0, 0};
 }
 
 void identityObject(ObjFrame& frame, uint8_t entryIndex, uint8_t matrix,
                     int16_t left, int16_t top, uint16_t tile,
                     uint8_t priority, uint8_t paletteBank) {
+    if (entryIndex >= frame.matrixCount) frame.matrixCount = entryIndex + 1;
     frame.oam[entryIndex].attr0 = uint16_t((top & 0xff) | 0x0100);
     frame.oam[entryIndex].attr1 = uint16_t((left & 0x1ff) |
         (uint16_t(matrix) << 9) | (2u << 14));
@@ -1030,6 +1032,12 @@ void assertSoftwareObjSemantics() {
     renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
                         overlap, overlapPixels);
     assert(overlapPixels[16 * 240 + 16] == pixels[16 * 240 + 16]);
+    // A shorter publication retires the old attributes without clearing
+    // the interleaved affine matrix storage.
+    overlap.matrixCount = 0;
+    renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
+                        overlap, overlapPixels);
+    assert(std::memcmp(overlapPixels, baseline, sizeof(baseline)) == 0);
 
     ObjFrame wrapped{};
     hideOam(wrapped);
@@ -1044,6 +1052,154 @@ void assertSoftwareObjSemantics() {
     assert(any);
 }
 
+constexpr unsigned wallTileBase = sizeof(generated::assets::objTiles) / 32;
+bool hasRoomPlanes(const ObjFrame& objects) {
+    for (unsigned i = objects.primitiveCount; i < objects.matrixCount; ++i) {
+        const auto& obj = objects.oam[i];
+        if (!(obj.attr0 & 0x100)) continue;
+        const unsigned tile = obj.attr2 & 1023;
+        if (tile >= generated::assets::roomPlanes::tile &&
+            tile < wallTileBase) return true;
+    }
+    return false;
+}
+
+// Reconstruct scanline charges from the published hardware attributes,
+// independently of the renderer's admission bookkeeping.
+void checkObjBudget(const ObjFrame& objects) {
+    static constexpr int widths[3][4] = {{8,16,32,64}, {16,32,32,64}, {8,8,16,32}};
+    static constexpr int heights[3][4] = {{8,16,32,64}, {8,8,16,32}, {16,32,32,64}};
+    int cycles[160]{};
+    assert(objects.matrixCount <= MaxObjAffineMatrices);
+    for (unsigned i = 0; i < objects.matrixCount; ++i) {
+        const auto& obj = objects.oam[i];
+        if ((obj.attr0 & 0x300) == 0x200) continue;
+        assert(obj.attr0 & 0x100);
+        const int shape = obj.attr0 >> 14, size = obj.attr1 >> 14;
+        assert(shape < 3);
+        const int width = widths[shape][size], height = heights[shape][size];
+        const int scale = obj.attr0 & 0x200 ? 2 : 1;
+        const unsigned tile = obj.attr2 & 1023;
+        if (tile < wallTileBase)
+            assert(tile + width * height / 64 <= wallTileBase);
+        else {
+            assert(objects.wallWordCount <= WallWordCapacity);
+            assert(tile < wallTileBase + objects.wallWordCount / 8);
+            assert(tile + width * height / 64 <= 1024);
+        }
+        for (int row = 0; row < 160; ++row) {
+            if (((row - obj.attr0) & 255) >= height * scale) continue;
+            cycles[row] += 10 + 2 * width * scale;
+            assert(cycles[row] <= ObjScanlineCycles);
+        }
+    }
+}
+
+void assertSideWalls() {
+    World world;
+    RenderFrame frame{};
+    LightingFrame lighting{};
+    MapDepthFrame depth{};
+    ObjFrame objects{};
+    PaletteFrame palette{};
+    EffectFrame effects{};
+    uint32_t pixels[240 * 160];
+    world.camera.projection.setVerticalFov(angle90);
+    for (int pitch : {-5461, -2000, 0, 2000, 5461}) {
+        world.camera.projection.setPitch(SignedAngle{int16_t(pitch)});
+        for (int x : {-6, 0, 6}) {
+            world.camera.x = WorldX::fromInteger(x);
+            world.BuildSprites(objects);
+            world.Render(frame, lighting, depth, &objects);
+            finalizeObjPriorities(frame, depth, objects);
+            checkObjBudget(objects);
+            if (x || pitch) continue;
+            buildLightingOutput(lighting, palette, effects);
+            renderSoftwareFrame(frame, palette, effects, objects, pixels);
+            ObjFrame empty{};
+            hideOam(empty);
+            uint32_t shadow[240 * 160];
+            renderSoftwareFrame(RenderFrame{}, palette, effects, empty, shadow);
+            for (unsigned side : {0u, 239u}) {
+                bool varied = false;
+                for (unsigned y = 0; y < 160; ++y) {
+                    unsigned at = 240 * y + side;
+                    assert(pixels[at] != shadow[at]);
+                    varied |= pixels[at] != pixels[side];
+                }
+                assert(varied);
+            }
+        }
+    }
+    // Camera movement is 1/8 unit per refresh. Track the rendered
+    // stonework along a strip that stays outside both BG windows.
+    // At this distance a four-unit material repeat is 32 refreshes.
+    world.camera.projection.setPitch(SignedAngle{0});
+    world.camera.x = WorldX::fromInteger(0);
+    uint32_t first[160][12]{}, previous[160][12]{};
+    for (int step = 0; step <= 32; ++step) {
+        world.camera.z = MapCoord::fromRaw(4 * 256 + step * 32);
+        world.BuildSprites(objects);
+        world.Render(frame, lighting, depth, &objects);
+        finalizeObjPriorities(frame, depth, objects);
+        checkObjBudget(objects);
+        buildLightingOutput(lighting, palette, effects);
+        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        bool moved = false;
+        for (unsigned y = 24; y < 136; ++y) {
+            for (unsigned col = 0; col < 12; ++col) {
+                unsigned x = 4 + col;
+                assert(x < renderLeft(frame, y, 0));
+                uint32_t sample = pixels[y * 240 + x];
+                assert(sample == pixels[y * 240 + 240 - x]);
+                if (!step) first[y][col] = sample;
+                if (step == 32) assert(sample == first[y][col]);
+                moved |= sample != previous[y][col];
+                previous[y][col] = sample;
+            }
+        }
+        assert(moved);
+    }
+    // Looking down at 90° FOV, the ray through the center of the
+    // (34,28) sample hits Z = 12.17 at X = -8, inside the joint at
+    // Z = 12..12.1875. One step forward moves it to column 32.
+    world.camera.projection.setPitch(SignedAngle{-2000});
+    for (int step = 0; step < 2; ++step) {
+        world.camera.z = MapCoord::fromRaw(4 * 256 + step * 32);
+        world.BuildSprites(objects);
+        world.Render(frame, lighting, depth, &objects);
+        finalizeObjPriorities(frame, depth, objects);
+        buildLightingOutput(lighting, palette, effects);
+        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        const auto* row = pixels + 28 * 240;
+        int joint = 34 - step * 2;
+        assert(joint + 2 < renderLeft(frame, 28, 0));
+        assert(row[joint] < row[joint - 2] && row[joint] < row[joint + 2]);
+    }
+    // Near the first handoff, the two windows show a wide entrance and
+    // a narrower room. Its inner wall must be visible through both.
+    world.camera.projection.setVerticalFov(angle60);
+    world.camera.projection.setPitch(SignedAngle{0});
+    world.camera.x = WorldX::fromInteger(0);
+    world.camera.z = MapCoord::fromInteger(14);
+    world.BuildSprites(objects);
+    world.Render(frame, lighting, depth, &objects);
+    finalizeObjPriorities(frame, depth, objects);
+    checkObjBudget(objects);
+    buildLightingOutput(lighting, palette, effects);
+    renderSoftwareFrame(frame, palette, effects, objects, pixels);
+    for (unsigned i = objects.primitiveCount; i < objects.matrixCount; ++i)
+        if ((objects.oam[i].attr2 & 1023) >= wallTileBase)
+            objects.oam[i].attr0 = 0x0200;
+    uint32_t withoutWalls[240 * 160];
+    renderSoftwareFrame(frame, palette, effects, objects, withoutWalls);
+    bool seen = false;
+    const auto back = renderLayer(frame, 80, 1);
+    for (unsigned x = 70; x < back.left; ++x)
+        seen |= pixels[80 * 240 + x] != withoutWalls[80 * 240 + x];
+    assert(seen);
+}
+
 void assertPortalPlanes() {
     World world;
     ObjFrame objects{};
@@ -1054,7 +1210,7 @@ void assertPortalPlanes() {
     const auto actors = objects;
     world.Render(baked, lighting, depth);
     world.Render(frame, lighting, depth, &objects);
-    assert(objects.matrixCount == actors.matrixCount + 3);
+    assert(hasRoomPlanes(objects));
     assert(objects.primitiveCount == actors.primitiveCount);
     for (unsigned i = 0; i < actors.primitiveCount; ++i) {
         assert(objects.oam[i].attr0 == actors.oam[i].attr0);
@@ -1066,6 +1222,7 @@ void assertPortalPlanes() {
     finalizeObjPriorities(frame, depth, objects);
     for (unsigned i = actors.matrixCount; i < objects.matrixCount; ++i) {
         const auto& obj = objects.oam[i];
+        if ((obj.attr0 & 0x300) == 0x200) continue;
         assert(obj.attr0 & 0x100);
         assert(((obj.attr2 >> 10) & 3) == 3);
         assert((obj.attr2 & 1023) >= generated::assets::roomPlanes::tile);
@@ -1079,9 +1236,8 @@ void assertPortalPlanes() {
     objects = actors;
     objects.spriteCycleBound = ObjScanlineCycles - 300;
     world.Render(frame, lighting, depth, &objects);
-    assert(objects.matrixCount == actors.matrixCount);
-    for (unsigned i = actors.primitiveCount; i < MaxObjEntries; ++i)
-        assert((objects.oam[i].attr0 & 0x300) == 0x200);
+    assert(!hasRoomPlanes(objects));
+    checkObjBudget(objects);
     assert(std::memcmp(frame.affine, baked.affine, sizeof(frame.affine)) == 0);
 
     // Sample every movement step until the first doorway fills the screen.
@@ -1090,13 +1246,14 @@ void assertPortalPlanes() {
         world.BuildSprites(objects);
         world.Render(frame, lighting, depth, &objects);
         assert(world.diagnostics.rejectedHits == 0);
-        assert(objects.matrixCount == objects.primitiveCount + (z < 12 * 256 ? 3 : 0));
+        assert(hasRoomPlanes(objects) == (z < 12 * 256));
+        checkObjBudget(objects);
     }
     world.camera.z = MapCoord::fromInteger(4);
     world.camera.projection.setVerticalFov(angle30);
     world.BuildSprites(objects);
     world.Render(frame, lighting, depth, &objects);
-    assert(objects.matrixCount == objects.primitiveCount);
+    assert(!hasRoomPlanes(objects));
     assert(frame.affine[80].bg3Y >= 128 * 256);
 }
 
@@ -1136,6 +1293,8 @@ void assertResourceDrops() {
                   mobjs, frame, diagnostics);
     assert(diagnostics.droppedObjects > 0);
     assert(frame.primitiveCount < MaxMobjs);
+    appendWalls(frame, camera, 0);
+    checkObjBudget(frame);
 }
 
 }
@@ -1194,6 +1353,7 @@ int main() {
     assertObjPriorityBands();
     assertSoftwareObjSemantics();
     assertPortalPlanes();
+    assertSideWalls();
     assertResourceDrops();
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(15));
     assertBspTraversal(MapCoord::fromInteger(-8), MapCoord::fromInteger(16));

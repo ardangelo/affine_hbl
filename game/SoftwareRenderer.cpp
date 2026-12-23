@@ -44,13 +44,11 @@ struct ObjSample {
 };
 
 ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
-    for (uint16_t entryIndex = 0; entryIndex < MaxObjEntries; ++entryIndex) {
+    // Match the active attribute range published during VBlank. The
+    // remaining entries only supply interleaved matrix components.
+    for (uint16_t entryIndex = 0; entryIndex < frame.matrixCount; ++entryIndex) {
         const OamEntry& entry = frame.oam[entryIndex];
-        const bool affine = (entry.attr0 & 0x0100u) != 0;
-        if (!affine) {
-            if (entry.attr0 & 0x0200u) continue;
-            continue;
-        }
+        if (!(entry.attr0 & 0x0100u)) continue;
         if (entry.attr0 & 0x2000u) continue;
         int32_t sourceWidth = 0, sourceHeight = 0;
         if (!dimensions(uint8_t(entry.attr0 >> 14),
@@ -90,9 +88,10 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
             uint32_t(sourceX >> 3);
         const uint32_t wordIndex = tile * 16u +
             uint32_t(sourceY & 7) * 2u + uint32_t((sourceX & 7) >> 2);
-        if (wordIndex >= sizeof(generated::assets::objTiles) / sizeof(uint16_t))
-            continue;
-        const uint16_t word = generated::assets::objTiles[wordIndex];
+        constexpr unsigned base = sizeof(generated::assets::objTiles) / 2;
+        if (wordIndex >= base + 2 * frame.wallWordCount) continue;
+        const uint16_t word = wordIndex < base ? generated::assets::objTiles[wordIndex] :
+            uint16_t(frame.wallWords[(wordIndex - base) >> 1] >> ((wordIndex & 1) * 16));
         const uint8_t index = uint8_t(
             (word >> (uint32_t(sourceX & 3) * 4u)) & 15u);
         if (index == 0) continue;
@@ -132,7 +131,7 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 pixels[y * 240 + x] = rgba(object.color);
                 continue;
             }
-            uint16_t color = paletteColor(paletteLine, index);
+            uint16_t color = index ? paletteColor(paletteLine, index) : WallShadowColor;
             if (sampledLayer < 2)
                 color = applyLightingEffect(
                     color, sampledLayer, effects.rows[y]);

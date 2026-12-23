@@ -72,6 +72,44 @@ Each row includes simulation, two demo objects, lighting, publication and waitin
 
 The 6,027 matched samples using the live path cost an additional 11,809 cycles at median, 12,678 at p95 and 12,897 at peak. The lateral sweep used the planes on 20,163 samples. The slowest measured frame leaves 24,874 cycles to the hardware refresh interval and 3,978 cycles to the 260,000 target. Production IWRAM totals 27,984 bytes, leaving 688 audited bytes after moving the infrequent sprite budget reservation routine to ROM. A larger crowd could pay more for this change. There is little margin for sidewalls on the heaviest frames. Retain the baked option as a resource fallback and measure simultaneous sidewall and actor workloads before expanding the live region.
 
+## Sidewalls behind portal spans
+
+A fixed affine shear can follow the horizon, but it cannot move the vertical mortar joints at different rates across the wall. Instead, `game/SideWalls.cpp` intersects the current camera rays with the side planes every render. The background windows, actor depth tests, and 160-row IRQ layout are unchanged. Priority-3 affine objects carry the resulting wall texture behind the actors, room planes and both backgrounds.
+
+### Projection and material
+
+For a wall at lateral distance D, let u be horizontal offset from center, h the distance above row 80, f the focal length and p the pitch. At the center of each 2×2 screen sample the hit is
+
+    Y = eyeY + D * (f * sin(p) + h * cos(p)) / abs(u)
+    Z = eyeZ + D * (f * cos(p) - h * sin(p)) / abs(u)
+
+The reciprocal table is shared by all rooms and both sides. Y and Z are linear down each column. A column advances in Q12 and starts each eight-sample run from its own center to limit accumulated error. At zero pitch a single Z lookup covers the entire column. Centered views share the projected tiles between the two sides. With pitch, the doorway can cross a column. The renderer trims the nearer strip in the opaque gap between wall and jamb to reveal the next lighting bank.
+
+`tools/side_walls.py` generates 62,464 bytes of packed course and joint samples. Both axes repeat every four world units at 128 phases. The two tables use 81 and 41 slope steps respectively, reflecting negative Z steps around phase 3. The renderer combines two words into eight 4bpp stone samples. Phase and slope rounding can make fine grain shimmer. This representation supports the procedural stone pattern and would need a different material encoder for arbitrary artwork.
+
+### Publication and limits
+
+Each OBJ frame holds up to 6 KiB of new wall data. Transposing the tiles puts eight consecutive vertical samples into one word. Three doubled 32×32 squares cover a full strip. A narrow strip can use five doubled 16×16 squares to reduce scanline cost. Only the tile rows facing the screen need separate storage. VBlank copies the completed tiles with 16-bit DMA3 before rearming the window stream. The four HBlank streams remain unchanged. SDL and Wasm read the same tile words from the OBJ frame.
+
+- Static assets use 736 OBJ tiles and the upload reserves up to 192 more, leaving 96 free. Production IWRAM uses 28,340 of 28,672 audited bytes.
+- Actors can use up to 26 affine slots. Six slots and 276 scanline cycles are reserved for walls. Admission charges the full transformed width, including offscreen pixels. Under heavy sprite pressure, strips at the end of the room traversal can be dropped, exposing the dark backdrop.
+- Doorway's live third room falls back to the existing bake if it needs more than four wall strips or exceeds the tile, matrix or scanline budget. Off center, the live path also caps scenery at 17 slots, or 12 when the upload exceeds 832 words. The centered 60° approach retains the live planes. The symmetry and pitched depth bounds are checked against the compiled map.
+
+### Validation and timing
+
+The first streaming prototype missed 449 refreshes across the two replays. The final build limits rasterization to potentially visible columns, shares centered tiles, specializes level views and copies only active OAM attributes and the extra matrix halfwords. Level door spans also reuse depth and horizontal mapping. In 18,000 host poses, map-only output matched `d8d7a50` byte for byte for flags and every visible layer's bounds, affine coordinates, depth and lighting.
+
+Each mGBA path excludes ten startup refreshes and includes simulation, the two demo objects, lighting and publication. Values are cycles to the VBlank wait.
+
+| Replay | Samples | Median | p95 | Peak | Above 260,000 | Missed refreshes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 108 general paths | 70,560 | 174,247 | 239,678 | 268,866 | 366 | 0 |
+| 144 lateral paths | 90,336 | 196,345 | 246,549 | 276,711 | 825 | 0 |
+
+The worst frame left 4,185 cycles to the 280,896-cycle refresh interval. The project target was exceeded on 1,191 frames. The 90° lateral views have little headroom for additional actors or game logic. Physical hardware and crowd timing remain unverified.
+
+A host ray comparison sampled 2,049,790 exposed wall points over 28,874 in-map poses, excluding occluded pixels, rows without a map hit and the optical axis. It found no holes or incorrect room lighting banks. The selected stone shade differed from the unquantized ray reference at 88,065 points (4.3%). A separate admission sweep retained 88,606 poses including 22,131 with 32 candidate actors. The busiest sampled row cost 1,208 of 1,210 OBJ cycles. The forward-motion regression checks each 1/8-unit step through a full material repeat and a pitched joint crossing.
+
 ## Fixed-point hot path
 
 The public division operations live in `math/division.hpp`:

@@ -74,7 +74,7 @@ def main():
             {"observation": "visible_primitives", "equals": 4},
             {"observation": "dropped_objects", "equals": 0},
             {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "ba9b610bb2104d553f34ef806024362007ba4dbe57c7d3d5fde18cd2a8926a02"},
+            {"artifact": "screenshots/doorway.png", "sha256": "ebdbd2b1b8488180f44ae4a7e8c58efe8825c497dbc552dd9d3147144e5ca442"},
         ],
     })
     if "trigSelfTestFailures" in table:

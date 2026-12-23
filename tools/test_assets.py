@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from tools.compile_map import compile_assets, compile_map, emit_header
+from tools.side_walls import joint
 from tools.portal_views import bake_portal_views, build_room_planes
 from tools.generate_demo_assets import (
     allocate_grouped_assets, build_residual_effect, channel_errors,
@@ -39,6 +40,10 @@ def decode_indexed_png(path):
 
 
 class AssetTests(unittest.TestCase):
+    def test_wall_joint_is_symmetric_for_negative_pitch(self):
+        for z in range(128):
+            self.assertEqual(joint(z), joint(6 - z))
+
     def test_indexed_png_and_transparent_tile(self):
         width, height, pixels, palette, alpha = decode_indexed_png(ROOT / "maps/demo.png")
         self.assertEqual((width, height), (128, 8))

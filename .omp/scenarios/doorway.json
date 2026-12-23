@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33656092,
+      "address": 33730396,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33656094,
+      "address": 33730398,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33656096,
+      "address": 33730400,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33656098,
+      "address": 33730402,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33656100,
+      "address": 33730404,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33656102,
+      "address": 33730406,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33656104,
+      "address": 33730408,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33656106,
+      "address": 33730410,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33656080,
+      "address": 33730384,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33656082,
+      "address": 33730386,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33656084,
+      "address": 33730388,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33656086,
+      "address": 33730390,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33656088,
+      "address": 33730392,
       "width": 16
     },
     {
@@ -182,7 +182,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "ba9b610bb2104d553f34ef806024362007ba4dbe57c7d3d5fde18cd2a8926a02"
+      "sha256": "ebdbd2b1b8488180f44ae4a7e8c58efe8825c497dbc552dd9d3147144e5ca442"
     }
   ]
 }

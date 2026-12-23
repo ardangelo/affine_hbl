@@ -50,6 +50,9 @@ Game::Game()
     sys.blendAlpha.writeRaw(0);
     sys.blendY.writeRaw(0);
     for (uint16_t i = 0; i < 256; ++i) GBA::palette()[i] = generated::assets::palette[i];
+    // Palette index zero still punches through each BG. This is the
+    // backdrop seen only when no layer or OBJ covers a pixel.
+    GBA::palette()[0] = WallShadowColor;
     static_assert(sizeof(generated::assets::tiles) % 2 == 0);
     for (uint16_t i = 0; i < sizeof(generated::assets::tiles); i += 2)
         GBA::charBase0()[i / 2] = uint16_t(generated::assets::tiles[i] |

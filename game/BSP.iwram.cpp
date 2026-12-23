@@ -7,6 +7,7 @@
 #include <array>
 
 #include "math/division.hpp"
+#include "system/Optimize.hpp"
 
 bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive) {
@@ -161,11 +162,7 @@ bool equalTo(
         first.low == second.low;
 }
 
-#ifdef SYS_GBA
-__attribute__((noinline, optimize("no-unroll-loops")))
-#else
-__attribute__((noinline))
-#endif
+__attribute__((noinline)) GBA_OPTIMIZE("no-unroll-loops")
 uint16_t divideBounded8(uint64_t numerator, uint64_t denominator) {
     uint16_t quotient = 0;
     for (int bit = 7; bit >= 0; --bit) {
@@ -777,9 +774,51 @@ struct Span {
     LightingFrame* lighting;
     MapDepthFrame* depth;
 };
+// With level sight the front and back door planes have constant depth
+// and screen bounds. Advance just the V coordinate between anchor rows.
+__attribute__((noinline)) GBA_OPTIMIZE("Os") unsigned
+repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStepper mu) {
+    const auto& ctx = span.context;
+    const int l = bounds.left[row], r = bounds.right[row];
+    if (l >= r)
+        return 0;
+    int pa = dist >> 6;
+    if (pa > 32767)
+        return end - row;
+    const int width = r - l - 1;
+    if (pa * width >= ctx.uEnd - ctx.uBegin)
+        pa = fixedRatioQ16(ctx.uEnd - ctx.uBegin - 1, width << 16);
+    int x = ctx.xBase - pa * 120;
+    const int lo = ctx.uBegin - pa * l;
+    const int hi = ctx.uEnd - 1 - pa * (r - 1);
+    if (x < lo)
+        x = lo;
+    if (x > hi)
+        x = hi;
+    const int k = span.layer;
+    const auto light = LayerLighting{uint8_t(span.group), uint8_t(span.level)};
+    auto& frame = *span.frame;
+    const int base = ctx.vBase;
+    for (; row < end; ++row, mu.advance()) {
+        // Exactly round the 64-texel V range and clamp the exclusive end.
+        int v = (mu.current() + 2) >> 2;
+        if (v < 0)
+            v = 0;
+        if (v > 16383)
+            v = 16383;
+        setRenderLayer(frame.affine[row], frame.window[row], k,
+                       {int16_t(pa), uint8_t(l), uint8_t(r), x, base + v});
+        frame.flags[row] |= 1u << k;
+        auto& d = span.depth->rows[row];
+        (k ? d.backQ16 : d.frontQ16) = dist;
+        auto& line = span.lighting->rows[row];
+        (k ? line.back : line.front) = light;
+    }
+    return 0;
+}
 template <unsigned k>
-__attribute__((noinline)) unsigned emit(const Span& span, unsigned row, unsigned end,
-                                        ParameterStepper lambda, ParameterStepper mu) {
+__attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-im", "no-ivopts") unsigned
+emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, ParameterStepper mu) {
     const auto ctx = span.context;
     const auto& surf = *span.surface;
     unsigned rejected = 0;
@@ -806,7 +845,7 @@ __attribute__((noinline)) unsigned emit(const Span& span, unsigned row, unsigned
             localV = origin + int32_t((product + 32768 - int(product < 0)) >> 16);
         }
         int dist = lambda.current();
-        int pa = int((int64_t(dist) * texels) >> 16);
+        int pa = uniformScale == 1024 ? dist >> 6 : int((int64_t(dist) * texels) >> 16);
         // Quantizing the last in-range Q16 fraction may round to the
         // exclusive edge. Keep its last texel instead of losing a whole row.
         if (localV == ctx.vLimit) --localV;
@@ -824,7 +863,8 @@ __attribute__((noinline)) unsigned emit(const Span& span, unsigned row, unsigned
         if (x > hi) x = hi;
         setRenderLayer(frame.affine[row], frame.window[row], k,
                        {int16_t(pa), uint8_t(l), uint8_t(r), x, ctx.vBase + localV});
-        frame.flags[row] |= uint8_t(1 << k);
+        if constexpr (k) frame.flags[row] |= 2;
+        else frame.flags[row] = 1;
         MapDepthLine& d = depth.rows[row];
         (k ? d.backQ16 : d.frontQ16) = dist;
         auto& light = lighting.rows[row];
@@ -833,14 +873,21 @@ __attribute__((noinline)) unsigned emit(const Span& span, unsigned row, unsigned
     }
     return rejected;
 }
-__attribute__((noinline)) void draw(const Span& span, const ProjectedEdge& edge, unsigned index,
-                                    unsigned row, unsigned last, uint16_t& rejected) {
+__attribute__((noinline)) GBA_OPTIMIZE("O2") void draw(const Span& span, const ProjectedEdge& edge,
+                                                    unsigned index, unsigned row, unsigned last,
+                                                    uint16_t& rejected) {
     unsigned anchor = edge.firstRow + ((row - edge.firstRow) & ~15u);
     int32_t startL, startT;
     geometryRatiosAt(edge, index, anchor, startL, startT);
+    const bool flat = generated::doorway::uniformScaleQ8 == 1024 && !edge.denominatorStep &&
+                      span.group != unsigned(bsp::LightingGroup::Horizontal) &&
+                      span.surface->textureVDeltaQ8 == 16384 && !span.surface->textureV0Q8 &&
+                      span.context.vLimit == 16384 && bounds.left[row] == bounds.left[last] &&
+                      bounds.right[row] == bounds.right[last];
     while (row <= last) {
         unsigned stop = anchor + 16;
-        if (stop > edge.lastRow) stop = edge.lastRow;
+        if (stop > edge.lastRow)
+            stop = edge.lastRow;
         int32_t endL, endT;
         geometryRatiosAt(edge, index, stop, endL, endT);
         ParameterStepper lambda(startL, endL, stop - anchor);
@@ -848,8 +895,11 @@ __attribute__((noinline)) void draw(const Span& span, const ProjectedEdge& edge,
         lambda.advance(row - anchor);
         mu.advance(row - anchor);
         unsigned end = stop < last ? stop : last + 1;
-        rejected += span.layer ? emit<1>(span, row, end, lambda, mu)
-                               : emit<0>(span, row, end, lambda, mu);
+        if (flat)
+            rejected += repeatWall(span, row, end, lambda.current(), mu);
+        else
+            rejected += span.layer ? emit<1>(span, row, end, lambda, mu)
+                                   : emit<0>(span, row, end, lambda, mu);
         row = end;
         anchor = stop;
         startL = endL;
@@ -904,7 +954,7 @@ struct Portal {
 };
 // At most two hardware slots. Only the root queues children and each child
 // emits directly into slot 1, clipped to the parent's open rows.
-static void drawSector(const View& view, Portal range, unsigned k) {
+static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsigned k) {
     const auto& map = view.map;
     const auto& camera = view.camera;
     const auto& sector = map.sectors[range.id];
@@ -1146,8 +1196,8 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     const View ctx{map, camera, view, map.sectors[sectorId], frame, lighting, depth,
                    rejectedHits, horizonRow, run};
     drawSector(ctx, {sectorId, entered, 0, 159}, 0);
-    if (objects && !rejectedHits && run.surface != bsp::InvalidId &&
-        appendPortalPlanes(*objects, camera, run.surface)) {
+    if (objects && appendWalls(*objects, camera, sectorId,
+                               rejectedHits ? bsp::InvalidId : run.surface)) {
         for (unsigned row = run.first; row < run.end; ++row)
             if (frame.flags[row] & 2) frame.affine[row].bg3Y -= run.offset;
     }
