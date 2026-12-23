@@ -174,16 +174,8 @@ struct Elevation {
     }
 };
 constexpr Elevation art;
-EWRAM_BSS uint32_t rotated[16][16];
 
 void expand() {
-    for (int y = 0; y < 16; ++y)
-        for (int z = 0; z < 16; ++z) {
-            unsigned word = 0;
-            for (int i = 0; i < 8; ++i)
-                word |= unsigned(bulkhead::panel[y][(z + i) & 15] - '0') << (4 * i + 1);
-            rotated[y][z] = word;
-        }
     for (unsigned n = 0; n < patterns.count; ++n) {
         unsigned weight[3]{};
         for (unsigned i = 0; i < 8; ++i)
@@ -396,7 +388,7 @@ struct Seam {
     int first, last, wallStart, width, light;
     int ratio, step, scale;
 };
-IWRAM_CODE GBA_OPTIMIZE("Os")
+GBA_OPTIMIZE("Os")
     __attribute__((noinline)) void overlay(uint32_t* dst, const View& v, const Strip& strip,
                                            const Seam& s) {
     const int d = strip.distance, inner = d - s.width;
@@ -464,44 +456,75 @@ __attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip&
     overlay(dst, v, strip, s);
 }
 
-// Experimental local affine map around each OBJ center. A shifted copy
-// of the source supplies the integer translation missing from OBJ matrices.
-// The hardware handles both derivatives with independent 8.8 steps.
-GBA_OPTIMIZE("Os") __attribute__((noinline))
-void directPanel(ObjFrame& frame, const Strip& strip, const View& v, uint32_t* dst) {
-    const int u = strip.left + 32;
-    const int sign = strip.side ? 1 : -1;
-    const int inv = fixedRatioQ16(1, u);
-    const int scale = (strip.distance * inv + 2048) >> 12;
-    const int sy = (scale * v.cos + 32768) >> 16;
-    const int sz = (scale * v.sin + 32768) >> 16;
-    const unsigned bias = lightBias(v, scale);
-    for (int k = 0; k < 3; ++k, dst += strip.stride) {
-        const int rayY = v.by - (((17 + k * 128) * v.cos + 16) >> 5);
-        const int rayZ = v.bz + (((17 + k * 128) * v.sin + 16) >> 5);
-        const int y = (scale * rayY + 128) >> 8;
-        const int z = (scale * rayZ + 128) >> 8;
-        int col = (v.z + z + 2048) >> 12;
-        const int row = (v.y + 32768 - y + 2048) >> 12;
-        if (strip.side) col = -col;
-        auto* m = frame.oam + 4 * (frame.matrixCount - 3 + k);
-        const int dy = ((y * inv + 524288) >> 20) * sign;
-        // Center 16 source rows, 32 source columns. Bound all four corners.
-        const int limit = 63 - sy;
-        const int dz = (z * inv + 524288) >> 20;
-        const int maxZ = 127 - (sz < 0 ? -sz : sz);
-        m[0].affine = dz > maxZ ? maxZ : dz;
-        m[1].affine = -sign * sz;
-        m[2].affine = dy < -limit ? -limit : dy > limit ? limit : dy;
-        m[3].affine = sy;
-        for (int j = 0; j < 16; ++j) {
-            const auto* art = panelRuns::rotated[(row + j + 8) & 15];
-            const auto lo = art[col & 15], hi = art[(col + 8) & 15];
-            auto* line = dst + 32 + (j & 7) + (j >> 3) * 32;
-            line[0] = line[16] = bias + lo;
-            line[8] = line[24] = bias + hi;
+IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+void shearBody(const Strip& strip, const View& v, uint32_t* dst, const int* shear) {
+    const int middle = strip.left + 32;
+    for (int u = strip.left; u < strip.end; u += 2) {
+        const int i = (u - strip.left) >> 1;
+        auto* col = dst + (i >> 3) * 32 + (i & 7);
+        int scale = int((strip.distance * reciprocals.factors[u] + 32768u) >> 16);
+        if (scale > 4096) scale = 4096;
+        const unsigned bias = lightBias(v, scale);
+        // Q12 increments per source pixel (four output rows).
+        const int dy = (scale * v.cos + 512) >> 10;
+        int dz = (scale * v.sin + 512) >> 10;
+        const int y = v.y + 32768 - ((scale * v.by + 128) >> 8);
+        int z = v.z + ((scale * v.bz + 128) >> 8);
+        if (strip.side) {
+            dz = -dz;
+            z = 65535 - z;
+        }
+        const auto* index = panelRuns::selectors[dy > 1120 ? 10 : (dy * 73 + 4096) >> 13];
+        const auto* maskTable = panelRuns::masks[dz > 672 ? 12 : dz < -672 ? 0 : 6 + ((dz * 73 + 4096) >> 13)];
+        const auto* tex = panelRuns::art.triples;
+        for (int k = 0; k < 3; ++k) {
+            const int dx2 = 2 * (u - middle) + 1;
+            const int shift = shear[k] * dx2;
+            // Source X = 16 + (row - center)/4 + shift/512.
+            // Quantize the min and max addressed texels outward.
+            const int pad = shear[k] < 0 ? -shear[k] : shear[k];
+            const int lo = ((k ? 4096 : 6144) + shift - pad) >> 12;
+            const int hi = ((k == 2 ? 10112 : 12160) + shift + pad) >> 12;
+            const int first = lo, last = hi;
+            // Shift in 1/128 screen pixels measured from row 7.5.
+            const int origin = (128 * k * 64 + 1088) - shift;
+            for (int word = first; word <= last; ++word) {
+                const int at = origin + (word * 32 - 48) * 128;
+                const int a = y + ((dy * at + 256) >> 9);
+                const int b = z + ((dz * at + 256) >> 9);
+                const auto* row = panelRuns::runs[index[((a + 128) >> 8) & 15]];
+                const unsigned iy = ((a + 128) >> 12) & 15;
+                unsigned packed;
+                if (!dz) {
+                    packed = row[tex[iy | ((b >> 8) & 240)]];
+                } else {
+                    const unsigned pos = iy | (((b - 2016) >> 8) & 240);
+                    const unsigned mask = maskTable[((b - 2016) >> 6) & 63];
+                    packed = (row[tex[pos]] & ~mask) | (row[tex[pos + 16]] & mask);
+                }
+                col[word * 8] = packed + bias;
+            }
+            col += strip.stride;
         }
     }
+}
+
+// Vertical samples live in the OBJ's source X axis. For each band,
+// shear that axis along the projected wall courses. Evaluate Y and Z
+// at the inverse-transformed sample centers, not the old screen grid.
+GBA_OPTIMIZE("Os") __attribute__((noinline))
+void shearPanel(ObjFrame& frame, const Strip& strip, const View& v, uint32_t* dst) {
+    const int middle = strip.left + 32;
+    int shear[3];
+    for (int k = 0; k < 3; ++k) {
+        int ry = v.by - (((17 + k * 128) * v.cos + 16) >> 5);
+        int pa = fixedRatioQ16(ry, middle * v.cos) >> 6;
+        shear[k] = pa < -64 ? -64 : pa > 64 ? 64 : pa;
+        auto* m = frame.oam + 4 * (frame.matrixCount - 3 + k);
+        m[0].affine = strip.side ? shear[k] : -shear[k];
+        m[1].affine = 64;
+    }
+    shearBody(strip, v, dst, shear);
 }
 
 struct Plan {
@@ -658,8 +681,8 @@ struct Plan {
             v.light = strip.light;
             // A's lettering needs distinct data even when centered.
             v.panel = panelRoom && j < frontCount ? (strip.side ? -1 : 1) : 0;
-            if (v.panel && !strip.small && !strip.clipEnd && stride >= 96)
-                directPanel(frame, strip, v, dst);
+            if (v.panel && !strip.small && !strip.clipEnd)
+                shearPanel(frame, strip, v, dst);
             else if (seam.last && j >= frontCount)
                 joined(dst, v, strip, seam);
             else if (!v.sin && !strip.small && !v.panel)
