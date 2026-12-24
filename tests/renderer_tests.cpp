@@ -394,8 +394,7 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
                 expectedX = xMaximum;
             int baseV = surface.materialV0;
             if (layerIndex && surface.vistaV != bsp::InvalidId) {
-                const int station = (camera.x.raw() >= -768) + (camera.x.raw() > 768);
-                baseV = surface.vistaV + station * (material.v1 - material.v0);
+                baseV = surface.vistaV;
             }
             const int32_t expectedY = (baseV << 8) + hit.localV;
             const auto output =
@@ -1372,12 +1371,12 @@ void assertForwardHandoff() {
 void assertPortalPlanes() {
     World world;
     ObjFrame objects{};
-    RenderFrame frame{}, baked{};
+    RenderFrame frame{}, reference{};
     LightingFrame lighting{};
     MapDepthFrame depth{};
     world.BuildSprites(objects);
     const auto actors = objects;
-    world.Render(baked, lighting, depth);
+    world.Render(reference, lighting, depth);
     world.Render(frame, lighting, depth, &objects);
     assert(hasRoomPlanes(objects));
     assert(objects.primitiveCount == actors.primitiveCount);
@@ -1396,12 +1395,12 @@ void assertPortalPlanes() {
         assert(((obj.attr2 >> 10) & 3) == 3);
         assert((obj.attr2 & 1023) >= generated::assets::roomPlanes::tile);
     }
-    assert(baked.affine[80].bg3Y >= 128 * 256);
+    assert(reference.affine[80].bg3Y >= 128 * 256);
     assert(frame.affine[80].bg3Y < 128 * 256);
     assert(frame.affine[80].bg3Y < 64 * 256);
     assert(lighting.rows[80].back.lightLevel == 25);
-    assert(frame.window[80].win1H == baked.window[80].win1H);
-    assert(frame.window[80].win0H != baked.window[80].win0H);
+    assert(frame.window[80].win1H == reference.window[80].win1H);
+    assert(frame.window[80].win0H != reference.window[80].win0H);
 
     // An incomplete set of room planes must never punch a hole in BG3.
     objects = actors;
@@ -1414,7 +1413,17 @@ void assertPortalPlanes() {
     world.Render(frame, lighting, depth, &objects);
     assert(!hasRoomPlanes(objects));
     checkObjBudget(objects);
-    assert(std::memcmp(frame.affine, baked.affine, sizeof(frame.affine)) == 0);
+    assert(objects.portal.tileCount == 12);
+    for (int y = 0; y < 160; ++y) {
+        const auto& actual = frame.affine[y];
+        const auto& original = reference.affine[y];
+        if (lighting.rows[y].back.group == lighting::vistaGroup) {
+            assert(actual.bg3Pa == original.bg3Pa / 2);
+            assert(actual.bg3Y == (original.bg3Y >> 1) + (64 << 8));
+            assert(2 * (actual.bg3X + actual.bg3Pa * 120) ==
+                   ((original.bg3X + original.bg3Pa * 120) & ~1));
+        }
+    }
 
     // A centered walk with the initial actors must stay live all the
     // way from A through B, including wide views with both panels visible.
@@ -1487,6 +1496,46 @@ void assertPortalPlanes() {
     assert(!hasRoomPlanes(objects));
     assert(lighting.rows[80].back.group == lighting::vistaGroup);
     checkObjBudget(objects);
+    assert(objects.portal.tileCount == 48);
+}
+
+void assertSoftwarePortals() {
+    World world;
+    LightingFrame lighting{};
+    MapDepthFrame depth{};
+    RenderFrame frame{};
+    ObjFrame obj{};
+    world.camera.projection.setVerticalFov(angle30);
+    for (int sector : {0, 1}) {
+        world.camera.z = MapCoord::fromInteger(sector ? 23 : 4);
+        auto capture = [&](int x) {
+            world.camera.x = WorldX::fromRaw(x);
+            obj = {};
+            obj.spriteCycleBound = ObjScanlineCycles;
+            assert(!rasterizeView(generated::doorway::map, world.camera, sector, frame,
+                                  lighting, depth, &obj));
+            const auto& p = obj.portal;
+            assert(p.tileCount == (sector ? 24 : 48));
+            assert(p.firstTile * 64 == sizeof(generated::assets::tiles));
+            unsigned banks = 0;
+            for (unsigned i = 0; i < p.tileCount * 16u; ++i) {
+                for (int j = 0; j < 32; j += 8) {
+                    uint8_t color = uint8_t(p.words[i] >> j);
+                    assert((color & 15) >= 1 && (color & 15) <= 11);
+                    banks |= 1u << (color >> 4);
+                }
+            }
+            assert(banks == (sector ? 16u : 24u));
+            return p;
+        };
+        const auto a = capture(sector ? -1536 : 0);
+        const auto b = capture(sector ? -1408 : 128);
+        assert(std::memcmp(a.words, b.words, 64 * a.tileCount) != 0);
+    }
+    // Reusing a frame for a view with no portal must cancel the upload.
+    world.camera.z = MapCoord::fromInteger(56);
+    rasterizeView(generated::doorway::map, world.camera, 3, frame, lighting, depth, &obj);
+    assert(obj.portal.tileCount == 0);
 }
 
 void assertResourceDrops() {
@@ -1588,6 +1637,7 @@ int main() {
     assertForwardHandoff();
     assertPitchedFloorContinuity();
     assertPortalPlanes();
+    assertSoftwarePortals();
     assertTileStreams();
     assertSideWalls();
     assertResourceDrops();

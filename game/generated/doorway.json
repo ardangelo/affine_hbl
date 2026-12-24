@@ -688,15 +688,13 @@
   "portal_views": [
     {
       "destination": 2,
-      "eye_z": 2048,
       "surface": 13,
       "v": 128
     },
     {
       "destination": 3,
-      "eye_z": 6400,
       "surface": 17,
-      "v": 320
+      "v": 192
     }
   ],
   "probes": [
@@ -998,7 +996,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 0,
       "texture_v_delta_q8": 16384,
-      "vista_v": 320,
+      "vista_v": 192,
       "x_left_q8": -2048,
       "x_right_q8": 2048
     },
@@ -1442,10 +1440,10 @@
       "linedef": 12,
       "material": 5,
       "side": 0,
+      "software_portal": true,
       "stable_id": 2855503983,
       "texture_v0": 0,
-      "texture_v1": 16384,
-      "vista_eye_z": 2048
+      "texture_v1": 16384
     },
     {
       "id": "door-b-c:back:layer-a",
@@ -1483,10 +1481,10 @@
       "linedef": 15,
       "material": 2,
       "side": 0,
+      "software_portal": true,
       "stable_id": 166998776,
       "texture_v0": 0,
-      "texture_v1": 16384,
-      "vista_eye_z": 6400
+      "texture_v1": 16384
     },
     {
       "id": "door-c-d:back:layer-b",

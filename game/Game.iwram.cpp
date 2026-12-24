@@ -70,6 +70,14 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
                                          sizeof(generated::assets::objTiles));
             sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (objects.wallWordCount * 2));
         }
+        const auto& portal = objects.portal;
+        if (portal.tileCount) {
+            sys.dma3Control.writeRaw(0);
+            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(portal.words)));
+            sys.dma3Destination.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(
+                GBA::charBase0() + portal.firstTile * 32)));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount * 32));
+        }
         previousCount = count;
         programmedObjIndex = displayIndex;
     }
@@ -111,7 +119,8 @@ IWRAM_CODE void onVBlank() {
 #endif
 
 namespace isr {
-IWRAM_CODE void install() {
+// Only registration runs from EWRAM. The VBlank handler stays in IWRAM.
+GBA_COLD_CODE void install() {
 #ifdef SYS_GBA
     irqInit();
     irqSet(IRQ_VBLANK, onVBlank);

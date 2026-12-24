@@ -10,10 +10,10 @@ from PIL import Image
 
 try:
     from .compile_map import LIGHTING_GROUPS, compile_assets, compile_map
-    from .portal_views import bake_portal_views, build_room_planes
+    from .portal_views import allocate_portal_tiles, build_room_planes
 except ImportError:
     from compile_map import LIGHTING_GROUPS, compile_assets, compile_map
-    from portal_views import bake_portal_views, build_room_planes
+    from portal_views import allocate_portal_tiles, build_room_planes
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
@@ -441,10 +441,8 @@ def main() -> None:
     )
     obj_tiles, obj_palette = load_obj_assets(asset_data)
     write_png(tiles, palette)
-    # Keep the authored tileset unchanged. Only the hardware atlas contains
-    # precomposed distant views, which are also sampled by SDL and Wasm.
     world = compile_map(ROOT / "maps/doorway.json", ASSET_MAP)
-    bake_portal_views(world, tiles, remapped_tilemap)
+    allocate_portal_tiles(world, tiles, remapped_tilemap)
     planes = build_room_planes(world, tiles, remapped_tilemap, palette, obj_tiles)
     write_header(tiles, remapped_tilemap, palette, offsets, counts, materials,
                  obj_tiles, obj_palette, planes)

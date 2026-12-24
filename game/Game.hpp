@@ -28,7 +28,7 @@ extern "C" SpriteDiagnostics spriteDiagnostics;
 
 
 namespace isr {
-IWRAM_CODE void install();
+void install();
 }
 
 class TicTimer {

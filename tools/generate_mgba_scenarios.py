@@ -40,7 +40,9 @@ def main():
         "name": "doorway",
         "frame_budget": 420,
         "actions": [
-            {"op": "run_frames", "count": 128},
+            # The current multiboot build produces its first frame at
+            # refresh 15. Target game frame 373 after the 256 inputs.
+            {"op": "run_frames", "count": 131},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 256, "count": 40}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 1, "count": 16}},
@@ -74,7 +76,32 @@ def main():
             {"observation": "visible_primitives", "equals": 4},
             {"observation": "dropped_objects", "equals": 0},
             {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "c1ca46f8f5e22d2d99603c3f22d918812f74da3d0cc11cfce8b663209569981f"},
+            {"artifact": "screenshots/doorway.png", "sha256": "d0f01327e8858848309eaa5052af000bcf8fdc74429001e5111f66760610230b"},
+        ],
+    })
+    # A centered walk stays on live planes. Strafe at 30 degrees to
+    # exercise both sizes of the software page and its VBlank transfer.
+    def hold(mask, count):
+        return {"op": "adapter_action", "name": "hold_mask",
+                "args": {"mask": mask, "count": count}}
+
+    def idle(count):
+        return {"op": "run_frames", "count": count}
+
+    write(args.out / "portals.json", {
+        **common,
+        "name": "portals",
+        "frame_budget": 320,
+        "actions": [
+            idle(60), hold(4, 6), idle(4), hold(4, 6), idle(4),
+            hold(32, 24), hold(64, 68), idle(5),
+            {"op": "screenshot", "file": "screenshots/c.png"},
+            hold(32, 24), hold(64, 80), idle(5),
+            {"op": "screenshot", "file": "screenshots/d.png"},
+        ],
+        "expect": [
+            {"artifact": "screenshots/c.png", "sha256": "a57d7063482274aa45068aa761cb4b2ff8e4033df366ce5ea2b1f44aacb73132"},
+            {"artifact": "screenshots/d.png", "sha256": "f605a2e67c89349938aa95e82e3c41ba03ce434c13128ccc1f2c43cd4bd79d87"},
         ],
     })
     if "trigSelfTestFailures" in table:

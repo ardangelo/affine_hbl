@@ -630,7 +630,12 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
     const auto savedCost = frame.spriteCycleBound;
     const auto savedCount = frame.matrixCount;
     PortalBackdrop back;
-    bool live = span.surface != bsp::InvalidId && appendPortalPlanes(frame, camera, span, back);
+    // Off-center pitched views need independent strips. At 90 degrees
+    // avoid projecting three extra OBJ planes only to roll them back.
+    const bool software = span.surface == generated::assets::roomPlanes::surface &&
+                          p.forwardY && x && p.verticalFov.raw() > angle60.raw();
+    bool live = !software && span.surface != bsp::InvalidId &&
+                appendPortalPlanes(frame, camera, span, back);
     const bool chain = live && span.surface == generated::assets::roomPlanes::surface;
     const int layers = (span.thirdRoomOnBg || chain) && !span.seamEnd ? 3 : 2;
     Plan plan;

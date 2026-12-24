@@ -6,7 +6,7 @@
 #include "game/generated/demo_assets.gen.hpp"
 
 namespace {
-uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX) {
+uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX, const PortalFrame& portal) {
     const int32_t u = affine.X + int32_t(affine.PA) * screenX;
     const int32_t v = affine.Y;
     const int32_t x = u >> 8;
@@ -15,8 +15,12 @@ uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX) {
     if (x < 0 || x >= size * 8 || y < 0 || y >= size * 8) return 0;
     const uint8_t tile = generated::assets::tilemap[
         (y >> 3) * size + (x >> 3)];
-    return generated::assets::tiles[
-        tile * 64 + (y & 7) * 8 + (x & 7)];
+    const unsigned pixel = (y & 7) * 8 + (x & 7);
+    if (tile * 64u < sizeof(generated::assets::tiles))
+        return generated::assets::tiles[tile * 64 + pixel];
+    const unsigned offset = unsigned(tile) - portal.firstTile;
+    if (offset >= portal.tileCount) return 0;
+    return uint8_t(portal.words[offset * 16 + pixel / 4] >> (8 * (pixel & 3)));
 }
 
 uint32_t rgba(uint16_t color) {
@@ -117,12 +121,12 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
             uint8_t index = 0;
             uint8_t sampledLayer = 0xff;
             if ((flags & 1u) && x >= front.left && x < front.right) {
-                index = sampleBg(front, x);
+                index = sampleBg(front, x, objects.portal);
                 if (index != 0) sampledLayer = 0;
             }
             if (index == 0 && (flags & 2u) &&
                 x >= back.left && x < back.right) {
-                index = sampleBg(back, x);
+                index = sampleBg(back, x, objects.portal);
                 if (index != 0) sampledLayer = 1;
             }
             const ObjSample object = sampleObj(objects, x, y);

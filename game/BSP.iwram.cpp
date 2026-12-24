@@ -11,37 +11,26 @@
 #include "math/division.hpp"
 #include "system/Optimize.hpp"
 
-bool clipAffineRows(uint8_t& first, uint8_t& last,
+__attribute__((noinline)) bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive) {
-    const auto passes = [strictPositive](int64_t value) {
-        return strictPositive ? value > 0 : value >= 0;
-    };
-    const auto valueAt = [intercept, step](uint8_t row) {
-        return intercept + step * row;
-    };
     if (first > last) return false;
-    if (step == 0) return passes(intercept);
-    if (step > 0) {
-        if (!passes(valueAt(last))) return false;
-        if (passes(valueAt(first))) return true;
-        uint8_t low = first, high = last;
-        while (low < high) {
-            const uint8_t middle = uint8_t(low + (high - low) / 2);
-            if (passes(valueAt(middle))) high = middle;
-            else low = uint8_t(middle + 1);
-        }
-        first = low;
-        return true;
+    const auto passes = [=](unsigned row) {
+        return intercept + step * row >= int(strictPositive);
+    };
+    if (!step) return passes(0);
+    // Search from the failing endpoint towards the passing one. This
+    // works in either direction, with the same inclusive edge rules.
+    unsigned good = step > 0 ? last : first;
+    unsigned bad = step > 0 ? first : last;
+    if (!passes(good)) return false;
+    if (passes(bad)) return true;
+    for (;;) {
+        const unsigned middle = (good + bad) >> 1;
+        if (middle == good || middle == bad) break;
+        if (passes(middle)) good = middle;
+        else bad = middle;
     }
-    if (!passes(valueAt(first))) return false;
-    if (passes(valueAt(last))) return true;
-    uint8_t low = first, high = last;
-    while (low < high) {
-        const uint8_t middle = uint8_t(low + (high - low + 1) / 2);
-        if (passes(valueAt(middle))) low = middle;
-        else high = uint8_t(middle - 1);
-    }
-    last = low;
+    (step > 0 ? first : last) = uint8_t(good);
     return true;
 }
 
@@ -1182,13 +1171,9 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                       &view.depth};
             if (prepareSurface(surface, camera, span.context)) {
                 if (k && !reuse && surface.vistaV != bsp::InvalidId) {
-                    // The back portal has no free BG behind it. Its three
-                    // generated views differ only inside the transparent cut.
+                    // Reserve BG3's writable aperture until the OBJ plan is known.
                     span.group = lighting::vistaGroup;
-                    const int x = camera.x.raw();
-                    const int station = x < -3 * 256 ? 0 : x > 3 * 256 ? 2 : 1;
-                    const int32_t offset = (int(surface.vistaV) << 8) +
-                        station * span.context.vLimit - span.context.vBase;
+                    const int32_t offset = (int(surface.vistaV) << 8) - span.context.vBase;
                     span.context.vBase += offset;
                     // A single uninterrupted run can be switched atomically
                     // to the original transparent material after rasterization.
@@ -1237,7 +1222,40 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     }
 }
 }
-bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
+// Verify that only the two end walls of each sector can intersect the
+// fast lookup band, and that each end is the next sector's start.
+constexpr bool hasCentralBand() {
+    using namespace generated::doorway;
+    if (map.sectors.count != 4) return false;
+    for (int i = 0; i < 4; ++i) {
+        const int start = i ? openings[i-1].z : vertices[0].z;
+        const int end = i == 3 ? vertices[14].z : openings[i].z;
+        const auto& room = sectors[i];
+        int walls = 0;
+        for (int j = 0; j < room.polygonCount; ++j) {
+            const auto& a = vertices[polygonVertices[room.polygonOffset + j]];
+            const auto& b = vertices[polygonVertices[room.polygonOffset + (j+1) % room.polygonCount]];
+            if (a.z < start || a.z > end) return false;
+            if ((a.y <= -4*256 && b.y <= -4*256) || (a.y >= 7*256 && b.y >= 7*256))
+                continue;
+            if (a.z != b.z || (a.z != start && a.z != end)) return false;
+            walls |= a.z == start ? 1 : 2;
+        }
+        if (walls != 3) return false;
+    }
+    return true;
+}
+
+// Doorway's sectors have disjoint Z interiors. Within the shared vertical
+// band every slice is solid, including the stair steps. Keep the general
+// polygon test for points near the floor, ceiling, or in another map.
+GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
+    constexpr bool fast = hasCentralBand();
+    if (fast && &map == &generated::doorway::map && y.raw() > -4 * 256 && y.raw() < 7 * 256) {
+        using namespace generated::doorway;
+        if (z.raw() < vertices[0].z || z.raw() > vertices[14].z) return bsp::InvalidId;
+        return (z.raw() > openings[0].z) + (z.raw() > openings[1].z) + (z.raw() > openings[2].z);
+    }
     for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {
         const auto& sector = map.sectors[sectorId];
         bool inside = false;
@@ -1295,6 +1313,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
 #ifdef RENDER_BENCHMARK
     beginRasterBenchmark();
 #endif
+    if (objects) objects->portal.tileCount = 0;
     lighting.rows[160] = {
         {InvalidLightingGroup, 0},
         {InvalidLightingGroup, 0}
@@ -1366,6 +1385,8 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                 frame.affine[row].bg3Y -= run.offset;
                 lighting.rows[row].back.group = map.renderSurfaces[span.surface].lightingGroup;
             }
+    } else if (objects && span.end) {
+        drawPortal(objects->portal, camera, span, frame, run.offset);
     }
 #ifdef RENDER_BENCHMARK
     endRasterBenchmark();

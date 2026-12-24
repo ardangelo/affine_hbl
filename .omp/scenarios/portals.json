@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "seed": 0,
+  "name": "portals",
+  "frame_budget": 320,
+  "actions": [
+    {
+      "op": "run_frames",
+      "count": 60
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 4,
+        "count": 6
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 4
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 4,
+        "count": 6
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 4
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 32,
+        "count": 24
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 64,
+        "count": 68
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 5
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/c.png"
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 32,
+        "count": 24
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 64,
+        "count": 80
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 5
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/d.png"
+    }
+  ],
+  "expect": [
+    {
+      "artifact": "screenshots/c.png",
+      "sha256": "a57d7063482274aa45068aa761cb4b2ff8e4033df366ce5ea2b1f44aacb73132"
+    },
+    {
+      "artifact": "screenshots/d.png",
+      "sha256": "f605a2e67c89349938aa95e82e3c41ba03ce434c13128ccc1f2c43cd4bd79d87"
+    }
+  ]
+}

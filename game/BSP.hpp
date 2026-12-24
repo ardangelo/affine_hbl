@@ -279,7 +279,7 @@ constexpr bool validateMap(const MapData& map) {
             surface.texelsPerUnitQ8 <= 0 ||
             surface.materialV0 >= surface.materialV1 ||
             (surface.vistaV != InvalidId && (surface.vistaV % 8 != 0 ||
-             surface.vistaV + 3 * (surface.materialV1 - surface.materialV0) > 1024)))
+             surface.vistaV + (surface.materialV1 - surface.materialV0) > 1024)))
             return false;
     }
     for (uint16_t i = 0; i < map.segs.count; ++i) {

@@ -535,8 +535,10 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         item = {"id": f"{line_name}:{side_name}:{layer_name}", "stable_id": stable_id(f"{line_name}:{side_name}:{layer_name}"),
                 "linedef": line_id, "side": side, "layer": layer_id, "material": material_ids[material_name],
                 "texture_v0": q24(props.get("texture_v0")), "texture_v1": q24(props.get("texture_v1"))}
-        if "vista_eye_z" in props:
-            item["vista_eye_z"] = q24(props["vista_eye_z"])
+        if "software_portal" in props:
+            if not isinstance(props["software_portal"], bool):
+                raise MapError("software_portal must be a boolean")
+            item["software_portal"] = props["software_portal"]
         by_line[line_id].append(item)
     for line_id, group in enumerate(by_line):
         group.sort(key=lambda item: (item["side"], item["layer"]))
@@ -591,12 +593,12 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         })
 
     # The original material stays transparent. Reserve separate tile-aligned
-    # copies below the authored atlas for distant, static portal views.
+    # surrounds with writable openings below the authored atlas.
     vistas = []
     vista_y = (max((mat["v1"] for mat in materials), default=0) + 7) & ~7
     for index, (side, surface) in enumerate(zip(sidedefs, render_surfaces)):
         surface["vista_v"] = INVALID
-        if "vista_eye_z" not in side:
+        if not side.get("software_portal"):
             continue
         line = linedefs[side["linedef"]]
         a, b = vertices[line["v0"]], vertices[line["v1"]]
@@ -605,18 +607,16 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         source = line["back_sector"] if side["side"] else line["front_sector"]
         dest = line["front_sector"] if side["side"] else line["back_sector"]
         if (INVALID in (source, dest) or source == dest or a["z"] != b["z"]
-                or side["vista_eye_z"] >= a["z"]
                 or side["layer"] != stacks[sectors[source]["stack_offset"]]):
-            raise MapError(f"{side['id']} vista needs a facing portal ahead of its eye")
+            raise MapError(f"{side['id']} vista needs a facing portal")
         if (any(mat[k] % 8 for k in ("u0", "u1", "v0", "v1"))
                 or side["texture_v0"] != 0 or side["texture_v1"] != height * Q):
             raise MapError(f"{side['id']} vista needs a full tile-aligned material")
-        if vista_y + 3 * height > 1024:
+        if vista_y + height > 1024:
             raise MapError("portal views exceed the affine atlas")
         surface["vista_v"] = vista_y
-        vistas.append({"surface": index, "destination": dest, "eye_z": side["vista_eye_z"],
-                       "v": vista_y})
-        vista_y += 3 * height
+        vistas.append({"surface": index, "destination": dest, "v": vista_y})
+        vista_y += height
 
     # Rays always travel toward increasing Z (pitch <= 30, half-FOV <= 45).
     # Resolve material/side and the next sector once. A descending far-Z key

@@ -1,117 +1,66 @@
-"""Bake distant static geometry into the cutout of a second-slot portal.
-
-A pixel center on the portal determines a ray from the chosen eye. One YZ
-intersection sequence suffices for a whole horizontal texture row. Trace
-against the original transparent materials, never against another bake.
-"""
-from fractions import Fraction
-
-if __package__:
-    from . import side_walls
-else:
-    import side_walls
+"""Reserve Doorway's software portal textures and build live OBJ planes."""
 
 INVALID = 0xffff
 Q = 256
 
 
-def _ray_hits(world, sector, eye_z, dy, dz):
-    vertices = world["vertices"]
-    previous = Fraction(1)
-    while sector != INVALID:
-        room = world["sectors"][sector]
-        start = room["polygon_offset"]
-        best = None
-        for edge in world["visibility_chains"][start:start + room["polygon_count"]]:
-            line = world["linedefs"][edge["linedef"]]
-            a = vertices[line["v0"]]
-            sy, sz = edge["dy"], edge["dz"]
-            cy, cz = a["y"], a["z"] - eye_z
-            denom = dy * sz - dz * sy
-            if not denom:
-                continue
-            distance = (cy * sz - cz * sy) / denom
-            along = (cy * dz - cz * dy) / denom
-            if distance <= previous or not 0 <= along <= 1:
-                continue
-            key = distance, edge["linedef"]
-            if best is None or key < best[0]:
-                best = key, edge, along
-        if best is None:
-            break
-        (previous, _), edge, along = best
-        if edge["surface"] != INVALID:
-            surface = world["render_surfaces"][edge["surface"]]
-            local = surface["texture_v0_q8"] + along * surface["texture_v_delta_q8"]
-            v = min(surface["material_v1"] - 1, surface["material_v0"] + local // Q)
-            yield previous, surface, v, sector
-        sector = edge["destination"]
-
-
-def bake_portal_views(world, tiles, tilemap):
-    """Append deduplicated 8bpp tiles and populate reserved atlas rows."""
+def allocate_portal_tiles(world, tiles, tilemap):
+    """Build prelit surrounds. Only one aperture is active in a frame."""
     indices = {bytes(tile): i for i, tile in enumerate(tiles)}
-
-    # A BG3 vista contains independent sectors. Encode them in the static
-    # palette so the foreground wall's blend coefficient cannot relight it.
-    def lit(sector, color):
-        if sector >= 15 or not 1 <= color <= 15:
-            raise ValueError("portal palette requires 15 sectors and 15 material colors or fewer")
-        return ((sector + 1) << 4) | color
-
-    def sample(u, v):
-        number = tilemap[(v // 8) * 128 + u // 8]
-        return tiles[number][(v % 8) * 8 + u % 8]
-
-    for view in world["portal_views"]:
+    holes = []
+    # Full C, D, and the reduced C view. Each cut uses the beginning of
+    # the same contiguous tile block. The source materials stay transparent.
+    views = world["portal_views"]
+    if len(views) != 2 or [v["v"] for v in views] != [128, 192]:
+        raise ValueError("expected the two Doorway atlas bands")
+    for view, width, u0 in zip(views, (16, 8), (32, 16)):
         side = world["sidedefs"][view["surface"]]
         mat = world["materials"][side["material"]]
-        line = world["linedefs"][side["linedef"]]
-        a, b = (world["vertices"][line[v]] for v in ("v0", "v1"))
-        layer = world["layers"][side["layer"]]
-        width, height = mat["u1"] - mat["u0"], mat["v1"] - mat["v0"]
-        dz = a["z"] - view["eye_z"]
-        columns = [layer["x_offset"] + Fraction((2 * u + 1) * layer["x_width"], 2 * width)
-                   for u in range(width)]
-        rows = []
-        for v in range(height):
-            dy = a["y"] + Fraction((2 * v + 1) * (b["y"] - a["y"]), 2 * height)
-            rows.append((dy, list(_ray_hits(world, view["destination"], view["eye_z"], dy, dz))))
+        bank = (world["linedefs"][side["linedef"]]["front_sector"] + 1) << 4
+        if (mat["u0"] != 8 * u0 or mat["u1"] != 8 * (u0 + width)
+                or mat["v1"] - mat["v0"] != 64):
+            raise ValueError("unexpected Doorway portal dimensions")
+        hole = []
+        for y in range(8):
+            for x in range(width):
+                src = tiles[tilemap[(mat["v0"] // 8 + y) * 128 + u0 + x]]
+                dest = (view["v"] // 8 + y) * 128 + u0 + x
+                if not any(src):
+                    if not (y < 6 and width // 4 <= x < 3 * width // 4):
+                        raise ValueError("unexpected opening in portal surround")
+                    hole.append(dest)
+                    continue
+                if not all(1 <= c <= 15 for c in src) or bank >= 256:
+                    raise ValueError("portal surround needs opaque, bankable tiles")
+                tile = bytes(bank | c for c in src)
+                if tile not in indices:
+                    indices[tile] = len(tiles)
+                    tiles.append(list(tile))
+                tilemap[dest] = indices[tile]
+        if len(hole) != 3 * width:
+            raise ValueError("portal opening must cover the central six tile rows")
+        holes.append(hole)
 
-        def pixel(x, y, eye_x):
-            original = sample(mat["u0"] + x, mat["v0"] + y)
-            if original:
-                return lit(line["front_sector"], original)
-            dy, hits = rows[y]
-            for distance, surface, v, sector in hits:
-                hit = eye_x + distance * (columns[x] - eye_x)
-                if not surface["x_left_q8"] <= hit < surface["x_right_q8"]:
-                    # Intersect the side plane first. Use the live stone
-                    # profiles at 32 phases per unit, mapped to BG brick.
-                    edge = (surface["x_left_q8"] if hit < surface["x_left_q8"]
-                            else surface["x_right_q8"])
-                    t = (edge - eye_x) / (columns[x] - eye_x)
-                    course = side_walls.color(round(-t * dy * 32 / Q))
-                    joint = side_walls.joint(round((view["eye_z"] + t * dz) * 32 / Q))
-                    pattern = course & joint
-                    return lit(sector, (5, 7, 8, 10)[(pattern ^ (pattern >> 2)) & 3])
-                u = (hit - surface["x_left_q8"]) * surface["texels_per_unit_q8"] // (Q * Q)
-                color = sample(surface["material_u0"] + u, v)
-                if color:
-                    return lit(sector, color)
-            return 0
-
-        for station, eye_x in enumerate((-6 * Q, 0, 6 * Q)):
-            base = view["v"] + station * height
-            for y in range(0, height, 8):
-                for x in range(0, width, 8):
-                    tile = bytes(pixel(x + i, y + j, eye_x) for j in range(8) for i in range(8))
-                    if tile not in indices:
-                        if len(tiles) >= 256:
-                            raise ValueError("portal views exceed the 256 affine tile limit")
-                        indices[tile] = len(tiles)
-                        tiles.append(list(tile))
-                    tilemap[((base + y) // 8) * 128 + (mat["u0"] + x) // 8] = indices[tile]
+    # The reduced B wall occupies the free space to the left of the
+    # full-size one. Its surround repeats the same two masonry tiles.
+    small = []
+    for y in range(4):
+        for x in range(8):
+            dest = (16 + y) * 128 + 16 + x
+            if tilemap[dest]:
+                raise ValueError("reduced B wall overlaps another material")
+            if y < 3 and 2 <= x < 6:
+                small.append(dest)
+            else:
+                tilemap[dest] = tilemap[(16 + y) * 128 + 32 + (x & 1)]
+    holes.append(small)
+    capacity = max(map(len, holes))
+    if len(tiles) + capacity > 256:
+        raise ValueError("portal tiles exceed the 256 affine tile limit")
+    for hole in holes:
+        for i, dest in enumerate(hole, len(tiles)):
+            tilemap[dest] = i
+    return capacity
 
 
 def build_room_planes(world, tiles, tilemap, palette, obj_tiles):

@@ -37,7 +37,7 @@ HEADERS := gfx/panel.hpp event.hpp register.hpp system/Optimize.hpp system/Syste
 	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
 	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp game/generated/wall_runs.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
-	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp game/SideWalls.cpp \
+	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp \
 	math/division.iwram.cpp math/division_benchmark.iwram.cpp \
 	math/division_self_test.cpp math/trig_self_test.cpp
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=%.gba.o) math/trig.asm.gba.o math/division.asm.gba.o
@@ -51,7 +51,7 @@ $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	g++ $(SDL_OBJS) $(SDL_LDFLAGS) -o $@
 %.iwram.gba.o: %.iwram.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
-game/Sprites.gba.o game/SideWalls.gba.o: %.gba.o: %.cpp $(HEADERS)
+game/Sprites.gba.o game/SideWalls.gba.o game/Portal.gba.o: %.gba.o: %.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
 %.gba.o: %.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c $< -o $@

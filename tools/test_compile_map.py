@@ -107,7 +107,7 @@ class CompilerTests(unittest.TestCase):
 
     def test_vista_requires_a_portal(self):
         side = self.map["layers"][3]["objects"][0]
-        side["properties"].append(prop("vista_eye_z", -1))
+        side["properties"].append(prop("software_portal", True))
         self.path.write_text(json.dumps(self.map))
         with self.assertRaisesRegex(MapError, "vista needs a facing portal"):
             compile_map(self.path)

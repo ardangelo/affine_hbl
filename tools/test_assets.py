@@ -9,7 +9,7 @@ from PIL import Image
 
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.side_walls import joint
-from tools.portal_views import bake_portal_views, build_room_planes
+from tools.portal_views import allocate_portal_tiles, build_room_planes
 from tools.generate_demo_assets import (
     allocate_grouped_assets, build_residual_effect, channel_errors, compact_affine_map,
     darken_color, load_obj_assets, load_source_tiles, material_cells,
@@ -188,34 +188,29 @@ class AssetTests(unittest.TestCase):
         tiles, _, table, _, _ = allocate_grouped_assets(
             src, colors, assets["tilemap"], assets["materials"])
         original = table.copy()
-        bake_portal_views(world, tiles, table)
+        allocate_portal_tiles(world, tiles, table)
         self.assertLessEqual(len(tiles), 256)
         self.assertEqual(table[:16 * 128], original[:16 * 128])
         self.assertEqual(len(world["portal_views"]), 2)
 
-        def pixel(u, v):
-            return tiles[table[v // 8 * 128 + u // 8]][v % 8 * 8 + u % 8]
-
         for view in world["portal_views"]:
             side = world["sidedefs"][view["surface"]]
             mat = world["materials"][side["material"]]
-            views = set()
-            for station in range(3):
-                base = view["v"] + station * (mat["v1"] - mat["v0"])
-                inside = []
-                for y in range(mat["v1"] - mat["v0"]):
-                    for u in range(mat["u0"], mat["u1"]):
-                        old, new = pixel(u, mat["v0"] + y), pixel(u, base + y)
-                        if old:
-                            self.assertEqual(new & 15, old)
-                            self.assertEqual((new >> 4) - 1,
-                                             world["linedefs"][side["linedef"]]["front_sector"])
-                        else:
-                            inside.append(new)
-                self.assertTrue(all(inside))
-                self.assertIn(view["destination"], {(c >> 4) - 1 for c in inside})
-                views.add(bytes(inside))
-            self.assertEqual(len(views), 3)
+            bank = world["linedefs"][side["linedef"]]["front_sector"] + 1
+            dynamic = []
+            for y in range(8):
+                for x in range(mat["u0"] // 8, mat["u1"] // 8):
+                    src = tiles[table[(mat["v0"] // 8 + y) * 128 + x]]
+                    tile = table[(view["v"] // 8 + y) * 128 + x]
+                    if any(src):
+                        self.assertEqual(tiles[tile], [(bank << 4) | c for c in src])
+                    else:
+                        dynamic.append(tile)
+            count = 48 if view["destination"] == 2 else 24
+            self.assertEqual(dynamic, list(range(len(tiles), len(tiles) + count)))
+        small = [table[(16 + y) * 128 + 18 + x] for y in range(3) for x in range(4)]
+        self.assertEqual(small, list(range(len(tiles), len(tiles) + 12)))
+        self.assertLess(max(table), 256)
 
     def test_room_planes_share_obj_storage(self):
         world = compile_map(ROOT / "maps/doorway.json")
@@ -223,7 +218,7 @@ class AssetTests(unittest.TestCase):
         src, colors = load_source_tiles()
         tiles, palette, table, _, _ = allocate_grouped_assets(
             src, colors, assets["tilemap"], assets["materials"])
-        bake_portal_views(world, tiles, table)
+        allocate_portal_tiles(world, tiles, table)
         words, _ = load_obj_assets(assets)
         original = words.copy()
         colors, params = build_room_planes(world, tiles, table, palette, words)

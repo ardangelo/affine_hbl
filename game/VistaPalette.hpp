@@ -4,7 +4,7 @@
 #include "generated/demo_assets.gen.hpp"
 #include "generated/doorway_map.gen.hpp"
 
-// Baked views are beyond the falloff range. Their pixels retain the
+// Software portal views are beyond the falloff range. Their pixels retain the
 // source sector in the high nibble and the material index in the low.
 constexpr uint16_t backgroundColor(unsigned index) {
     using namespace generated;

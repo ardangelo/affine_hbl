@@ -76,7 +76,7 @@ projectPoint(const Camera& camera, const Vec3& point, ProjectedPoint& projected)
                              MapCoord::fromRaw(point.z), projected);
 }
 
-bool objShapeSize(uint8_t width, uint8_t height, uint8_t& shape, uint8_t& size) {
+__attribute__((noinline)) bool objShapeSize(uint8_t width, uint8_t height, uint8_t& shape, uint8_t& size) {
     if (width == height) {
         shape = 0;
         if (width == 8) size = 0;
@@ -108,18 +108,13 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
                            const Vec3& center, const Vec3& uHalf, const Vec3& vHalf,
                            MobjId mobj, uint8_t face, int8_t lightOffset,
                            VisiblePrimitive& result) {
-    const Vec3 corners[4] = {
-        {center.x - uHalf.x - vHalf.x, center.y - uHalf.y - vHalf.y,
-         center.z - uHalf.z - vHalf.z},
-        {center.x + uHalf.x - vHalf.x, center.y + uHalf.y - vHalf.y,
-         center.z + uHalf.z - vHalf.z},
-        {center.x - uHalf.x + vHalf.x, center.y - uHalf.y + vHalf.y,
-         center.z - uHalf.z + vHalf.z},
-        {center.x + uHalf.x + vHalf.x, center.y + uHalf.y + vHalf.y,
-         center.z + uHalf.z + vHalf.z},
-    };
-    for (const auto& corner : corners)
-        if (cameraDepth(camera, corner) <= ObjNearDepthQ8) return false;
+    // All patch axes are world-aligned. Depth is independent of X,
+    // so only the nearest YZ corner needs the near-plane test.
+    const int dy = __builtin_abs(uHalf.y) + __builtin_abs(vHalf.y);
+    const int dz = __builtin_abs(uHalf.z) + __builtin_abs(vHalf.z);
+    const Vec3 closest{center.x, center.y + (camera.projection.forwardY < 0 ? dy : -dy),
+                       center.z - dz};
+    if (cameraDepth(camera, closest) <= ObjNearDepthQ8) return false;
 
     ProjectedPoint projectedCenter{}, projectedU{}, projectedV{};
     if (!projectPoint(camera, center, projectedCenter) ||
@@ -129,16 +124,22 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
                                center.z + vHalf.z}, projectedV))
         return false;
 
+    uint8_t shape = 0, size = 0;
+    if (patch.width == 32 && patch.height == 32) size = 2;
+    else if (!objShapeSize(patch.width, patch.height, shape, size)) return false;
     const int32_t halfWidth = patch.width / 2;
     const int32_t halfHeight = patch.height / 2;
-    const int32_t a = roundShift(fixedRatioQ16(
-        projectedU.xQ8 - projectedCenter.xQ8, halfWidth << 8), 8);
-    const int32_t c = roundShift(fixedRatioQ16(
-        projectedU.yQ8 - projectedCenter.yQ8, halfWidth << 8), 8);
-    const int32_t b = roundShift(fixedRatioQ16(
-        projectedV.xQ8 - projectedCenter.xQ8, halfHeight << 8), 8);
-    const int32_t d = roundShift(fixedRatioQ16(
-        projectedV.yQ8 - projectedCenter.yQ8, halfHeight << 8), 8);
+    // Legal patch sizes are powers of two. The Q16 ratio cancels
+    // exactly against the final Q8 rounding, even for a negative axis.
+    static constexpr uint8_t shifts[] = {2, 3, 4, 0, 5};
+    const auto axis = [](int delta, int half) __attribute__((always_inline)) {
+        const int bias = half / 2 - int(delta < 0);
+        return (delta + bias) >> shifts[half / 8];
+    };
+    const int32_t a = axis(projectedU.xQ8 - projectedCenter.xQ8, halfWidth);
+    const int32_t c = axis(projectedU.yQ8 - projectedCenter.yQ8, halfWidth);
+    const int32_t b = axis(projectedV.xQ8 - projectedCenter.xQ8, halfHeight);
+    const int32_t d = axis(projectedV.yQ8 - projectedCenter.yQ8, halfHeight);
     const int64_t determinant = int64_t(a) * d - int64_t(b) * c;
     if (determinant == 0) return false;
     const int32_t pa = normalizedRatioQ16(d, determinant);
@@ -166,8 +167,6 @@ IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::S
     if (left >= 240 || top >= 160 || left + boundWidth <= 0 || top + boundHeight <= 0)
         return false;
 
-    uint8_t shape = 0, size = 0;
-    if (!objShapeSize(patch.width, patch.height, shape, size)) return false;
     result = {{int16_t(pa), int16_t(pb), int16_t(pc), int16_t(pd)},
               fixedRatioQ16(projectedCenter.depthQ8,
                             camera.projection.focalDistance),

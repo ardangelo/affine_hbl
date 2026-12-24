@@ -1,10 +1,38 @@
 # Doorway wall experiments
 
-## Recommendation
+## Software portals
 
-Keep the projected columns of 36c6617 and the smaller affine tilemap. The hardware affine tests improved throughput on wide walls but split continuous lines at the object edges. For the next experiment, give BG3 a small writable texture inside its visible doorway and draw the distant scene there in software.
+The six fixed BG views are gone. Keep the projected sidewall columns from 36c6617 and the compact affine map from b9f0364. The software page removes the X = ±3 camera switches. It uses the current eye for every new frame. The live OBJ room art remains, including the reference-shaped C slopes and padded D backdrop.
 
-## Physical and packed costs
+| Doorway resource | b9f0364 | Software portals |
+|---|---:|---:|
+| Multiboot file | 74,896 B | 70,624 B |
+| Packed BG characters and map | 7,624 B | 824 B |
+| BG slots including transparent tile | 214 | 56 |
+| BG character residency | 13,696 B | 3,584 B |
+| Free EWRAM after link | 71,916 B | 70,044 B |
+| Audited IWRAM use of 28,672 B | 28,548 B | 28,620 B |
+| Free OBJ slots after peak wall reservation | 224 | 224 |
+
+The two 3,076-byte pages consume some of the image savings in EWRAM. The tile count is eight static tiles and 48 writable slots shared between all three aperture sizes. This relies on Doorway having one final composite per frame. The palette still uses sector-specific far light. The software material is a simplified brick pattern. C's side strips lack the full sidewall projection, and smaller views use a flat lava tone. The renderer still needs an independent solution for objects inside the composite.
+
+The direct D sampler produced 242 repeated refreshes in the 41,960-refresh stress test. Sharing joint masks and optimizing sector lookup brought the D-only trial to 118. The first full C version produced 3,065 repeats. These were development probes, some above the IWRAM audit limit. The final version passes the audit and produces 125 repeats versus 139 at b9f0364. It also uses a single clipping search in either direction, a compile-time check for the central sector band and cheaper sprite plane setup. The totals compare whole builds.
+
+The larger libmgba replay uses two actors. The table groups the 324,138 measured refreshes by actual FOV, including the settling periods after a switch. A repeat means that the display index did not change. p95 measures cycles to the VBlank wait for completed frames. A refresh allows 280,896 cycles. These are emulator results.
+
+| Vertical FOV | Refreshes | Baseline repeats | New repeats | Baseline p95 | New p95 |
+|---|---:|---:|---:|---:|---:|
+| 30° | 75,990 | 0 | 0 | 180,723 | 204,043 |
+| 60° | 126,630 | 15 | 4 | 211,115 | 212,703 |
+| 90° | 121,518 | 138 | 131 | 236,078 | 239,497 |
+
+The lateral suite had zero repeats in 89,472 refreshes. The remaining misses occurred during mixed movement. In a separate 591-refresh 30° replay both builds presented every refresh. Software C appeared on 63 refreshes and D on 108. A narrow view of C cost up to 217,354 cycles on that path, compared with 122,220 for the old composite. This change saves graphics storage and improves parallax. It spends some of the frame budget to do so.
+
+The coverage probe built an aperture in 5,301 of 30,000 poses. In 4,707 poses it was visible before actors. Median and peak portal uploads were 768 and 3,072 bytes. The largest combined portal and OBJ tile transfer observed was 7,424 bytes. The independent capacities sum to 9,216 bytes. Additional timings on hardware would help verify VBlank margin. The next CPU experiment should skip fully obscured pages or clip to visible tile rows. Preserve the previous page only when its projection is unchanged. The next art experiment should improve the angled C side strips without restoring fixed camera images.
+
+Use `.omp/scenarios/portals.json` for the two targeted mGBA captures. The centered Doorway regression continues to exercise live geometry. Its warmup is 131 refreshes to reach game frame 373. Regenerate the scenario addresses from the current ELF.
+
+## Historical physical and packed costs at b9f0364
 
 These figures apply to the demo art. The linker discards the original BG and OBJ arrays on GBA. The generator packs three streams of halfwords. The following table assigns a stream's incremental packed cost in generation order, including the map index changes caused by each new BG view. Compression can cross patch boundaries. Packed subtotals exclude palettes, executable code, shape metadata and alignment.
 
@@ -45,7 +73,7 @@ The direct test shifts copies of the material into the middle of the source text
 
 A separate least-squares fit gives each patch perfect visibility and a free fractional origin, quantizing only its two slopes per axis to 8.8. The real OBJ center is fixed. The fit is a geometric estimate, not a hardware capture. In 125 poses at 90° the wrong-shade rates were 16.33%, 8.14%, 4.43% and 1.49% for 64×64, 32×64, 16×64 and 8×32 bounds. The respective median counts were 9, 17, 31 and 86 independently fitted patches for A alone. The renderer assigns one matrix per patch and has 32 total. The 16×64 test reached 36 at p95. Matrix sharing would require compatible transforms across the patches.
 
-## Next experiments in priority order
+## Original experiment proposals at b9f0364
 
 1. **Software portal texture.** Of 30,000 deterministic A/B poses, 4,297 exposed a baked opening before actor occlusion. Among them the median, p95 and maximum coverage was 1,656 / 9,562 / 28,476 screen pixels, 1,102 / 2,802 / 3,072 distinct source texels and 30 / 48 / 48 source tiles. Allocate separate 64×48 and 32×48 writable holes in the atlas. These need 48 + 24 BG tiles, plus four prelit surround tiles and four base tiles. Reuse BG3's existing perspective transform. Compile each sector's YZ intersections and material spans, then compute the horizontal origin, increment and edge clipping for each active texture row from the eye. Shade using the existing sector and palette encoding. Stage a coherent update with the matching frame and measure the worst transfer alongside 6 KiB of OBJ data. Start with D's 1,536 texels. No timing claim is implied. If the worst cost is excessive, try a lower-resolution interior with exact aperture edges or cache spans whose quantized mapping has not changed.
 2. **Stream the existing stations as a control.** Key each atlas cell by its three tile IDs. Sharing identical triples needs only 80 resident tiles including the base. Changing stations swaps 72 slots or 4,608 bytes if both destinations update. This keeps the current images, their abrupt station changes and most of the image cost. Test prefetch and synchronized VBlank publication at the station boundaries. Keeping all three sets in separate character blocks is another control that trades physical space for a register switch.
@@ -59,9 +87,9 @@ python3 tools/renderer_budget.py
 python3 tools/probe_wall_strips.py  # NumPy
 g++ -std=c++17 -O3 -I. -DSYS_SDL -DRENDER_BENCHMARK \
     tools/probe_portal_coverage.cpp game/BSP.iwram.cpp game/World.cpp \
-    game/World.iwram.cpp game/Sprites.cpp game/SideWalls.cpp \
+    game/World.iwram.cpp game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp \
     math/division.iwram.cpp -o /tmp/doorway-coverage
 /tmp/doorway-coverage
 ```
 
-The coverage probe samples eye X within ±6, eye Y within ±5, pitch within ±30°, and vertical FOV of 30°, 60° or 90°. Its median, p95 and maximum OBJ upload sizes were 3,456 / 5,376 / 6,144 bytes. Total active matrices were 11 / 19 / 31. The probe uses Doorway's existing station offsets and its two demo actors.
+The coverage probe samples eye X within ±6, eye Y within ±5, pitch within ±30°, and vertical FOV of 30°, 60° or 90°. Its median, p95 and maximum OBJ upload sizes were 3,456 / 5,376 / 6,144 bytes. Total active matrices were 11 / 19 / 31. Those original measurements used three station offsets and two demo actors. The current probe follows dynamic tile IDs and validates the sampled page.

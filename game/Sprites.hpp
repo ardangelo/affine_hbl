@@ -60,6 +60,13 @@ struct ObjPrimitiveMeta {
     uint8_t reserved[3];
 };
 
+// One writable BG aperture shared by the two portal destinations. Stage
+// its tiles alongside the OBJ page for the same frame, in EWRAM.
+struct PortalFrame {
+    uint16_t firstTile, tileCount;
+    uint32_t words[48 * 16];
+};
+
 struct ObjFrame {
     OamEntry oam[MaxObjEntries];
     ObjPrimitiveMeta primitives[MaxVisiblePrimitives];
@@ -68,6 +75,7 @@ struct ObjFrame {
     uint16_t spriteCycleBound;
     uint32_t wallWordCount;
     uint32_t wallWords[WallWordCapacity];
+    PortalFrame portal;
 };
 
 struct SpriteDiagnostics {
@@ -119,6 +127,7 @@ struct PortalSpan {
     uint8_t seamStart = 0, seamEnd = 0, wallStart = 0;
 };
 
+void drawPortal(PortalFrame&, const Camera&, const PortalSpan&, RenderFrame&, int32_t offset);
 bool appendDoorJambs(ObjFrame&, const Camera&, const bsp::Opening& front,
                      const bsp::Opening& back, int first, int last);
 bool appendPortalPlanes(ObjFrame&, const Camera&, const PortalSpan&, PortalBackdrop&);
