@@ -1,0 +1,839 @@
+{
+  "type": "map",
+  "version": "1.10",
+  "tiledversion": "1.11.2",
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "width": 128,
+  "height": 128,
+  "tilewidth": 8,
+  "tileheight": 8,
+  "infinite": false,
+  "properties": [
+    {
+      "name": "viewer_atlas",
+      "value": "demo-atlas.png"
+    },
+    {
+      "name": "obj_image",
+      "value": "../gfx/lava-castle/actors.png"
+    }
+  ],
+  "tilesets": [
+    {
+      "firstgid": 1,
+      "source": "demo.tsj"
+    }
+  ],
+  "layers": [
+    {
+      "type": "objectgroup",
+      "name": "sprite-patches",
+      "objects": [
+        {
+          "name": "sentry-0-0",
+          "x": 0,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-0-1",
+          "x": 32,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-0-2",
+          "x": 64,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-0-3",
+          "x": 96,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-0-4",
+          "x": 128,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-1-0",
+          "x": 160,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-1-1",
+          "x": 192,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-1-2",
+          "x": 224,
+          "y": 0,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-1-3",
+          "x": 0,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "sentry-1-4",
+          "x": 32,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "brazier-0-0",
+          "x": 64,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "brazier-1-0",
+          "x": 96,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-0-0",
+          "x": 128,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-0-1",
+          "x": 160,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-0-2",
+          "x": 192,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-0-3",
+          "x": 224,
+          "y": 32,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-0-4",
+          "x": 0,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-1-0",
+          "x": 32,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-1-1",
+          "x": 64,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-1-2",
+          "x": 96,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-1-3",
+          "x": 128,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "wraith-1-4",
+          "x": 160,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "urn-0-0",
+          "x": 192,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        },
+        {
+          "name": "beacon-0-0",
+          "x": 224,
+          "y": 64,
+          "width": 32,
+          "height": 32,
+          "properties": [
+            {
+              "name": "pivot_x",
+              "value": 16
+            },
+            {
+              "name": "pivot_y",
+              "value": 32
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-frames",
+      "objects": [
+        {
+          "name": "sentry-0",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "sentry-0-0"
+            },
+            {
+              "name": "rotation1",
+              "value": "sentry-0-1"
+            },
+            {
+              "name": "rotation2",
+              "value": "sentry-0-2"
+            },
+            {
+              "name": "rotation3",
+              "value": "sentry-0-3"
+            },
+            {
+              "name": "rotation4",
+              "value": "sentry-0-4"
+            }
+          ]
+        },
+        {
+          "name": "sentry-1",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "sentry-1-0"
+            },
+            {
+              "name": "rotation1",
+              "value": "sentry-1-1"
+            },
+            {
+              "name": "rotation2",
+              "value": "sentry-1-2"
+            },
+            {
+              "name": "rotation3",
+              "value": "sentry-1-3"
+            },
+            {
+              "name": "rotation4",
+              "value": "sentry-1-4"
+            }
+          ]
+        },
+        {
+          "name": "brazier-0",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "brazier-0-0"
+            }
+          ]
+        },
+        {
+          "name": "brazier-1",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "brazier-1-0"
+            }
+          ]
+        },
+        {
+          "name": "wraith-0",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "wraith-0-0"
+            },
+            {
+              "name": "rotation1",
+              "value": "wraith-0-1"
+            },
+            {
+              "name": "rotation2",
+              "value": "wraith-0-2"
+            },
+            {
+              "name": "rotation3",
+              "value": "wraith-0-3"
+            },
+            {
+              "name": "rotation4",
+              "value": "wraith-0-4"
+            }
+          ]
+        },
+        {
+          "name": "wraith-1",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "wraith-1-0"
+            },
+            {
+              "name": "rotation1",
+              "value": "wraith-1-1"
+            },
+            {
+              "name": "rotation2",
+              "value": "wraith-1-2"
+            },
+            {
+              "name": "rotation3",
+              "value": "wraith-1-3"
+            },
+            {
+              "name": "rotation4",
+              "value": "wraith-1-4"
+            }
+          ]
+        },
+        {
+          "name": "urn-0",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "urn-0-0"
+            }
+          ]
+        },
+        {
+          "name": "beacon-0",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "beacon-0-0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-states",
+      "objects": [
+        {
+          "name": "sentry-0",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "sentry-0"
+            },
+            {
+              "name": "tics",
+              "value": 6
+            },
+            {
+              "name": "next_state",
+              "value": "sentry-1"
+            }
+          ]
+        },
+        {
+          "name": "sentry-1",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "sentry-1"
+            },
+            {
+              "name": "tics",
+              "value": 6
+            },
+            {
+              "name": "next_state",
+              "value": "sentry-0"
+            }
+          ]
+        },
+        {
+          "name": "brazier-0",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "brazier-0"
+            },
+            {
+              "name": "tics",
+              "value": 4
+            },
+            {
+              "name": "next_state",
+              "value": "brazier-1"
+            }
+          ]
+        },
+        {
+          "name": "brazier-1",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "brazier-1"
+            },
+            {
+              "name": "tics",
+              "value": 4
+            },
+            {
+              "name": "next_state",
+              "value": "brazier-0"
+            }
+          ]
+        },
+        {
+          "name": "wraith-0",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "wraith-0"
+            },
+            {
+              "name": "tics",
+              "value": 8
+            },
+            {
+              "name": "next_state",
+              "value": "wraith-1"
+            }
+          ]
+        },
+        {
+          "name": "wraith-1",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "wraith-1"
+            },
+            {
+              "name": "tics",
+              "value": 8
+            },
+            {
+              "name": "next_state",
+              "value": "wraith-0"
+            }
+          ]
+        },
+        {
+          "name": "urn-0",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "urn-0"
+            },
+            {
+              "name": "tics",
+              "value": 0
+            },
+            {
+              "name": "next_state",
+              "value": "urn-0"
+            }
+          ]
+        },
+        {
+          "name": "beacon-0",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "beacon-0"
+            },
+            {
+              "name": "tics",
+              "value": 0
+            },
+            {
+              "name": "next_state",
+              "value": "beacon-0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "thing-types",
+      "objects": [
+        {
+          "name": "sentry",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "enemy"
+            },
+            {
+              "name": "size_x",
+              "value": 7
+            },
+            {
+              "name": "size_y",
+              "value": 7
+            },
+            {
+              "name": "spawn_state",
+              "value": "sentry-0"
+            }
+          ]
+        },
+        {
+          "name": "brazier",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "prop"
+            },
+            {
+              "name": "size_x",
+              "value": 5
+            },
+            {
+              "name": "size_y",
+              "value": 5
+            },
+            {
+              "name": "spawn_state",
+              "value": "brazier-0"
+            }
+          ]
+        },
+        {
+          "name": "wraith",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "enemy"
+            },
+            {
+              "name": "size_x",
+              "value": 6
+            },
+            {
+              "name": "size_y",
+              "value": 6
+            },
+            {
+              "name": "spawn_state",
+              "value": "wraith-0"
+            }
+          ]
+        },
+        {
+          "name": "urn",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "prop"
+            },
+            {
+              "name": "size_x",
+              "value": 3.5
+            },
+            {
+              "name": "size_y",
+              "value": 3.5
+            },
+            {
+              "name": "spawn_state",
+              "value": "urn-0"
+            }
+          ]
+        },
+        {
+          "name": "beacon",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "prop"
+            },
+            {
+              "name": "size_x",
+              "value": 5
+            },
+            {
+              "name": "size_y",
+              "value": 5
+            },
+            {
+              "name": "spawn_state",
+              "value": "beacon-0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

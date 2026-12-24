@@ -9,10 +9,12 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
-    from .compile_map import compile_assets, compile_map
+    from .compile_map import compile_level, write_outputs
+    from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles, portal_geometry
 except ImportError:
-    from compile_map import compile_assets, compile_map
+    from compile_map import compile_level, write_outputs
+    from diagnostics import write_diagnostics
     from portal_views import allocate_portal_tiles, portal_geometry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,10 +85,14 @@ def compose(surfaces, materials):
 
 
 def update_asset_map(materials, data):
-    doc = json.loads(ASSET_MAP.read_text())
-    layers = {layer["name"]: layer for layer in doc["layers"]}
-    layers["affine-map"]["data"] = data
-    layers["materials"]["objects"] = materials
+    doc = json.loads((ROOT / "maps/actors.json").read_text())
+    if any(layer["name"] in ("affine-map", "materials") for layer in doc["layers"]):
+        raise ValueError("actors.json must only contain authored layers")
+    doc["layers"][:0] = [
+        {"type": "tilelayer", "name": "affine-map", "width": MAP_WIDTH,
+         "height": MAP_HEIGHT, "data": data},
+        {"type": "objectgroup", "name": "materials", "objects": materials},
+    ]
     ASSET_MAP.write_text(json.dumps(doc, indent=2) + "\n")
 
 
@@ -125,9 +131,9 @@ def write_png(tiles, palette):
     image.save(PNG, transparency=0, compress_level=9)
     PNG.with_suffix('.pal').write_bytes(bytes(image.getpalette()))
     path = PNG.with_suffix(".tsj")
-    doc = json.loads(path.read_text())
-    doc.update(tilecount=columns * rows, columns=columns, imagewidth=image.width,
-               imageheight=image.height)
+    doc = dict(type="tileset", version="1.10", tiledversion="1.11.2", name=PNG.stem,
+               tilewidth=TILE_SIZE, tileheight=TILE_SIZE, tilecount=columns * rows,
+               columns=columns, image=PNG.name, imagewidth=image.width, imageheight=image.height)
     path.write_text(json.dumps(doc, indent=2) + "\n")
 
 
@@ -457,8 +463,7 @@ def main():
     update_asset_map(materials, data)
     write_viewer_atlas(data, tiles, palette)
     write_png(tiles, palette)
-    assets, _ = compile_assets(ASSET_MAP)
-    world = compile_map(ROOT / "maps/doorway.json", ASSET_MAP)
+    world, assets = compile_level(ROOT / "maps/doorway.json", ASSET_MAP)
     banks, table = allocate_banks(tiles, data, assets["materials"])
     layouts = {}
     allocate_portal_tiles(world, banks, table, layouts)
@@ -466,6 +471,10 @@ def main():
     if not geometry:
         raise ValueError("unsupported Doorway portal chain")
     write_header(banks, table, palette, *load_obj_assets(assets), geometry, surfaces, world, layouts)
+    out = HEADER.parent
+    write_outputs(world, "doorway", out / "doorway.json", out / "doorway_map.gen.hpp",
+                  out / "doorway.analysis.json")
+    write_diagnostics(ROOT)
 
 
 if __name__ == "__main__":

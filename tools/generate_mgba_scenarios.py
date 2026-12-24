@@ -5,6 +5,16 @@ import re
 import subprocess
 from pathlib import Path
 
+if __package__:
+    from .diagnostics import RENDERER, SPRITES
+else:
+    from diagnostics import RENDERER, SPRITES
+
+
+def read_fields(address, fields):
+    return [{"op": "read", "id": label, "address": address + 2 * index, "width": 16}
+            for index, (_, label) in enumerate(fields) if label]
+
 
 def symbols(elf: Path):
     output = subprocess.check_output(["arm-none-eabi-nm", "-C", str(elf)], text=True)
@@ -49,20 +59,8 @@ def main():
         "actions": [
             # Walk into B and back to A, looking down over the step.
             idle(149), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(11),
-            {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
-            {"op": "read", "id": "sector", "address": diagnostics + 2, "width": 16},
-            {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
-            {"op": "read", "id": "secondary", "address": diagnostics + 6, "width": 16},
-            {"op": "read", "id": "empty", "address": diagnostics + 8, "width": 16},
-            {"op": "read", "id": "rejected", "address": diagnostics + 10, "width": 16},
-            {"op": "read", "id": "conflicts", "address": diagnostics + 12, "width": 16},
-            {"op": "read", "id": "transitions", "address": diagnostics + 14, "width": 16},
-            *[{"op": "read", "id": name, "address": sprite_diagnostics + 2 * index, "width": 16}
-              for index, name in enumerate((
-                  "active_mobjs", "visible_objects", "visible_primitives", "dropped_objects",
-                  "masked_objects", "admitted", "fragment_bytes", "peak_cycles", "line_drops",
-                  "tile_drops", "entry_drops", "matrix_drops", "matrices", "entries", "shadows"
-              ))],
+            *read_fields(diagnostics, RENDERER),
+            *read_fields(sprite_diagnostics, SPRITES),
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [

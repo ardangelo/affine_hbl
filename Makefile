@@ -93,9 +93,6 @@ check-gba-link: $(ROMNAME).elf
 
 generate:
 	python3 tools/generate_demo_assets.py
-	python3 tools/compile_map.py --map maps/doorway.json --assets maps/demo-assets.json \
-		--json game/generated/doorway.json --header game/generated/doorway_map.gen.hpp \
-		--analysis game/generated/doorway.analysis.json
 
 check:
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py

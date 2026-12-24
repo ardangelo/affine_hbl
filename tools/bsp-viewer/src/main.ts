@@ -1,57 +1,186 @@
-import * as THREE from "three";
-import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
+import { createScene } from "./structural";
 import "./style.css";
-import {CanonicalMap,StructuralSurfaceKind,ViewerState,decodeCanonical,initialCamera,resolveProvenance,structuralSurface,traceRow,worldToThree} from "./model";
-import {renderCore} from "./wasm";
+import {
+  CanonicalMap,
+  ViewerState,
+  decodeCanonical,
+  initialCamera,
+  resolveProvenance,
+  traceRow,
+} from "./model";
+import { renderCore } from "./wasm";
 
-const element=<T extends HTMLElement>(id:string)=>{const found=document.getElementById(id);if(!found)throw new Error(`missing #${id}`);return found as T};
-const structural=element<HTMLDivElement>("structural"),engine=element<HTMLDivElement>("engine"),tree=element<HTMLDivElement>("tree"),properties=element<HTMLElement>("properties"),trace=element<HTMLElement>("trace"),status=element<HTMLElement>("status"),counts=element<HTMLElement>("counts"),diagnostics=element<HTMLElement>("diagnostics"),preview=element<HTMLCanvasElement>("preview");
-const state:ViewerState={tab:"structural",camera:{x:0,y:0,z:4,pitch:0,fov:60},showNodes:true,showSegs:true,showFrustum:true,scanline:80};
-let map:CanonicalMap,previewGeneration=0;
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x25282c);scene.add(new THREE.HemisphereLight(0xffffff,0x4b4d50,2));
-const camera3d=new THREE.PerspectiveCamera(55,1,.1,200);camera3d.position.set(38,48,-24);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));structural.append(renderer.domElement);
-const orbit=new OrbitControls(camera3d,renderer.domElement);orbit.target.set(0,0,34);orbit.enableDamping=true;
-const content=new THREE.Group(),nodeGroup=new THREE.Group(),segGroup=new THREE.Group(),frustumGroup=new THREE.Group(),thingGroup=new THREE.Group();content.add(nodeGroup,segGroup,frustumGroup,thingGroup);scene.add(content);
-const pickables:THREE.Object3D[]=[];let structuralMaterials:Record<StructuralSurfaceKind,THREE.MeshBasicMaterial>,spriteMaterials:THREE.MeshBasicMaterial[]=[],atlasWidth=1024,atlasHeight=1024;
-function lineGeometry(a:[number,number,number],b:[number,number,number]){return new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a),new THREE.Vector3(...b)])}
-function spritePlane(center:THREE.Vector3,uHalf:THREE.Vector3,vHalf:THREE.Vector3){
- const corner=(u:number,v:number)=>center.clone().addScaledVector(uHalf,u).addScaledVector(vHalf,v),topLeft=corner(-1,-1),topRight=corner(1,-1),bottomLeft=corner(-1,1),bottomRight=corner(1,1);
- const geometry=new THREE.BufferGeometry().setFromPoints([topLeft,topRight,bottomLeft,topRight,bottomRight,bottomLeft]);
- geometry.setAttribute("uv",new THREE.BufferAttribute(new Float32Array([0,1,1,1,0,0,1,1,1,0,0,0]),2));
- geometry.computeVertexNormals();
- return geometry;
+const element = <T extends HTMLElement>(id: string) => {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`missing #${id}`);
+  return found as T;
+};
+const structural = element<HTMLDivElement>("structural"),
+  engine = element<HTMLDivElement>("engine"),
+  tree = element<HTMLDivElement>("tree"),
+  properties = element<HTMLElement>("properties"),
+  trace = element<HTMLElement>("trace"),
+  status = element<HTMLElement>("status"),
+  counts = element<HTMLElement>("counts"),
+  diagnostics = element<HTMLElement>("diagnostics"),
+  preview = element<HTMLCanvasElement>("preview");
+const state: ViewerState = {
+  tab: "structural",
+  camera: { x: 0, y: 0, z: 4, pitch: 0, fov: 60 },
+  showNodes: true,
+  showSegs: true,
+  showFrustum: true,
+  scanline: 80,
+};
+let map: CanonicalMap,
+  previewGeneration = 0;
+let updateView = () => {};
+function resetCamera() {
+  state.camera = initialCamera(map);
+  for (const key of ["fov", "pitch"] as const) {
+    element<HTMLInputElement>(key).value = String(Math.round(state.camera[key]));
+  }
 }
-function addTexturedThings(){
- map.map_things.forEach((thing,index)=>{
-  const type=map.thing_types[thing.type],stateDef=type&&map.sprite_states[type.spawn_state],frame=stateDef&&map.sprite_frames[stateDef.frame];if(!type||!frame)return;
-  const view=Math.atan2(state.camera.x-thing.x_q8/256,state.camera.z-thing.z_q8/256);
-  const dir=frame.patches.length===1?0:Math.round(view*4/Math.PI-thing.angle/8192)&7;
-  const id=frame.patches[dir]!,patch=map.sprite_patches[id]!,mirror=(frame.mirror_mask>>dir)&1;
-  const sx=type.size_x_q8/256*(mirror?-1:1),sy=type.size_y_q8/256;
-  const center=new THREE.Vector3(thing.x_q8/256+sx*(.5-patch.pivot_x/patch.width),
-     thing.y_q8/256+sy*(patch.pivot_y/patch.height-.5),thing.z_q8/256);
-  const mesh=new THREE.Mesh(spritePlane(center,new THREE.Vector3(sx/2,0,0),new THREE.Vector3(0,-sy/2,0)),spriteMaterials[id]);
-  mesh.userData={kind:"thing",index};thingGroup.add(mesh);pickables.push(mesh);
- });
+function buildTree() {
+  tree.replaceChildren();
+  const add = (label: string, kind: string, index: number, depth: number) => {
+    const button = document.createElement("button");
+    button.className = `tree-row depth-${depth}`;
+    button.textContent = label;
+    button.type = "button";
+    button.setAttribute("role", "treeitem");
+    button.onclick = () => select(kind, index, button);
+    tree.append(button);
+  };
+  map.sectors.forEach((sector, i) => {
+    add(`Sector ${sector.id}`, "sector", i, 0);
+    map.layer_stacks
+      .slice(sector.stack_offset, sector.stack_offset + sector.stack_count)
+      .forEach((layer) => add(`Layer ${map.layers[layer]?.id ?? layer}`, "layer", layer, 1));
+  });
+  map.map_things.forEach((thing, i) => add(`Thing ${thing.id}`, "thing", i, 0));
+  map.nodes.forEach((_, i) => add(`BSP node ${i}`, "node", i, 0));
+  map.linedefs.forEach((line, i) => add(`Linedef ${line.id}`, "linedef", i, 1));
 }
-function rebuildScene(){content.clear();nodeGroup.clear();segGroup.clear();frustumGroup.clear();thingGroup.clear();content.add(nodeGroup,segGroup,frustumGroup,thingGroup);pickables.length=0;
- map.sidedefs.forEach((_,index)=>{const surface=structuralSurface(map,index,atlasWidth,atlasHeight),geometry=new THREE.BufferGeometry();geometry.setAttribute("position",new THREE.BufferAttribute(surface.positions,3));geometry.setAttribute("uv",new THREE.BufferAttribute(surface.uvs,2));const mesh=new THREE.Mesh(geometry,structuralMaterials[surface.kind]);mesh.userData={kind:"linedef",index:surface.linedef};content.add(mesh);pickables.push(mesh)});
- map.segs.forEach((seg,index)=>{const a=worldToThree(map.vertices[seg.v0]!,.02),b=worldToThree(map.vertices[seg.v1]!,.02);const object=new THREE.Line(lineGeometry(a,b),new THREE.LineBasicMaterial({color:0xffd54f}));object.userData={kind:"linedef",index:seg.linedef};segGroup.add(object);pickables.push(object)});
- map.nodes.forEach(node=>{const scale=8,a=worldToThree({y:node.y-node.dz*scale,z:node.z+node.dy*scale}),b=worldToThree({y:node.y+node.dz*scale,z:node.z-node.dy*scale});nodeGroup.add(new THREE.Line(lineGeometry(a,b),new THREE.LineDashedMaterial({color:0x71c9a0,dashSize:.5,gapSize:.35}))) });
- const c=state.camera,half=Math.tan(c.fov*Math.PI/360)*12,origin:[number,number,number]=[c.x,c.y,c.z];frustumGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...origin),new THREE.Vector3(c.x-half,c.y,c.z+12),new THREE.Vector3(...origin),new THREE.Vector3(c.x+half,c.y,c.z+12)]),new THREE.LineBasicMaterial({color:0xffffff})));
- addTexturedThings();
- nodeGroup.visible=state.showNodes;segGroup.visible=state.showSegs;frustumGroup.visible=state.showFrustum}
-function buildTree(){tree.replaceChildren();const add=(label:string,kind:string,index:number,depth:number)=>{const button=document.createElement("button");button.className=`tree-row depth-${depth}`;button.textContent=label;button.type="button";button.setAttribute("role","treeitem");button.onclick=()=>select(kind,index,button);tree.append(button)};map.sectors.forEach((sector,i)=>{add(`Sector ${sector.id}`,"sector",i,0);map.layer_stacks.slice(sector.stack_offset,sector.stack_offset+sector.stack_count).forEach(layer=>add(`Layer ${map.layers[layer]?.id??layer}`,"layer",layer,1))});map.map_things.forEach((thing,i)=>add(`Thing ${thing.id}`,"thing",i,0));map.nodes.forEach((_,i)=>add(`BSP node ${i}`,"node",i,0));map.linedefs.forEach((line,i)=>add(`Linedef ${line.id}`,"linedef",i,1))}
-function select(kind:string,index:number,row?:HTMLElement){state.selected={kind,index};tree.querySelectorAll(".selected").forEach(item=>item.classList.remove("selected"));row?.classList.add("selected");const values=resolveProvenance(map,kind,index);properties.replaceChildren(...Object.entries(values).flatMap(([key,value])=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=key;dd.textContent=String(value);return[dt,dd]}))}
-async function renderPreview(){const generation=++previewGeneration,ctx=preview.getContext("2d");if(!ctx)return;try{const result=await renderCore(state.camera,element<HTMLInputElement>("shadows").checked);if(generation!==previewGeneration)return;const image=ctx.createImageData(240,160);image.data.set(result.pixels);ctx.putImageData(image,0,0);ctx.fillStyle="#fff";ctx.fillRect(0,state.scanline,240,1);trace.textContent=JSON.stringify({...traceRow(map,state),...result.diagnostics,...result.spriteDiagnostics,frameAddress:`0x${result.frameAddress.toString(16)}`},null,2);if(result.diagnostics.compositionConflicts)diagnostics.textContent=`${result.diagnostics.compositionConflicts} composition conflicts`;else diagnostics.textContent="Strict analysis and shared core passed"}catch(error){diagnostics.textContent=error instanceof Error?error.message:String(error);diagnostics.classList.add("status-error")}}
-async function loadMap(){status.textContent="Loading canonical arrays…";diagnostics.classList.remove("status-error");try{map=decodeCanonical(await(await fetch("/api/map")).json());const loader=new THREE.TextureLoader(),[atlas,sprites]=await Promise.all([loader.loadAsync(`/api/atlas?asset=${encodeURIComponent(map.asset_hash)}`),loader.loadAsync(`/api/sprites?asset=${encodeURIComponent(map.asset_hash)}`)]);for(const texture of [atlas,sprites]){texture.colorSpace=THREE.SRGBColorSpace;texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.generateMipmaps=false}atlasWidth=atlas.image.width;atlasHeight=atlas.image.height;const opaqueMaterial=new THREE.MeshBasicMaterial({map:atlas,alphaTest:1/255,side:THREE.DoubleSide});structuralMaterials={wall:opaqueMaterial,floor:opaqueMaterial,ceiling:new THREE.MeshBasicMaterial({map:atlas,alphaTest:1/255,side:THREE.DoubleSide,transparent:true,opacity:.35,depthWrite:false})};const spriteWidth=sprites.image.width,spriteHeight=sprites.image.height;spriteMaterials=map.sprite_patches.map(patch=>{const texture=sprites.clone();texture.repeat.set(patch.width/spriteWidth,patch.height/spriteHeight);texture.offset.set(patch.x/spriteWidth,1-(patch.y+patch.height)/spriteHeight);texture.needsUpdate=true;return new THREE.MeshBasicMaterial({map:texture,alphaTest:1/255,side:THREE.DoubleSide})});state.camera=initialCamera(map);rebuildScene();buildTree();renderPreview();counts.textContent=`${map.sectors.length} sectors · ${map.linedefs.length} linedefs · ${map.nodes.length} nodes · ${map.map_things.length} things`;diagnostics.textContent=map.analysis.strict?"Strict analysis passed":"Non-strict data";status.textContent=`${map.name} · ${map.asset_hash.slice(0,12)}`}catch(error){diagnostics.textContent=error instanceof Error?error.message:String(error);diagnostics.classList.add("status-error");status.textContent="Canonical map failed validation"}}
-function setTab(tab:"structural"|"engine"){state.tab=tab;structural.classList.toggle("hidden",tab!=="structural");engine.classList.toggle("hidden",tab!=="engine");element("structural-tab").setAttribute("aria-selected",String(tab==="structural"));element("engine-tab").setAttribute("aria-selected",String(tab==="engine"));if(tab==="engine")renderPreview()}
-element("reset-camera").onclick=()=>{state.camera=initialCamera(map);rebuildScene();renderPreview()};element("structural-tab").onclick=()=>setTab("structural");element("engine-tab").onclick=()=>setTab("engine");
-element<HTMLInputElement>("shadows").onchange=()=>renderPreview();
-element<HTMLInputElement>("fov").oninput=event=>{state.camera.fov=Number((event.target as HTMLInputElement).value);rebuildScene();renderPreview()};element<HTMLInputElement>("pitch").oninput=event=>{state.camera.pitch=Number((event.target as HTMLInputElement).value);renderPreview()};element<HTMLInputElement>("scanline").oninput=event=>{state.scanline=Number((event.target as HTMLInputElement).value);renderPreview()};
-for(const [id,key] of [["show-nodes","showNodes"],["show-segs","showSegs"],["show-frustum","showFrustum"]] as const)element<HTMLInputElement>(id).onchange=event=>{state[key]=(event.target as HTMLInputElement).checked;rebuildScene()};
-window.addEventListener("keydown",event=>{if((event.target as HTMLElement).matches("input,select"))return;const amount=event.shiftKey?1:.25;if(event.key==="ArrowUp")state.camera.z+=amount;else if(event.key==="ArrowDown")state.camera.z-=amount;else if(event.key==="ArrowLeft")state.camera.x-=amount;else if(event.key==="ArrowRight")state.camera.x+=amount;else if(event.key==="PageUp")state.camera.y+=amount;else if(event.key==="PageDown")state.camera.y-=amount;else return;event.preventDefault();rebuildScene();renderPreview()});
-renderer.domElement.addEventListener("click",event=>{const bounds=renderer.domElement.getBoundingClientRect(),mouse=new THREE.Vector2((event.clientX-bounds.left)/bounds.width*2-1,-(event.clientY-bounds.top)/bounds.height*2+1),ray=new THREE.Raycaster();ray.setFromCamera(mouse,camera3d);const hit=ray.intersectObjects(pickables)[0]?.object;if(hit)select(hit.userData.kind,hit.userData.index)});
-new ResizeObserver(entries=>{const box=entries[0]?.contentRect;if(!box)return;renderer.setSize(box.width,box.height,false);camera3d.aspect=box.width/box.height;camera3d.updateProjectionMatrix()}).observe(structural);
-function animate(){orbit.update();renderer.render(scene,camera3d);requestAnimationFrame(animate)}animate();void loadMap();
+function select(kind: string, index: number, row?: HTMLElement) {
+  state.selected = { kind, index };
+  tree.querySelectorAll(".selected").forEach((item) => item.classList.remove("selected"));
+  row?.classList.add("selected");
+  const values = resolveProvenance(map, kind, index);
+  properties.replaceChildren(
+    ...Object.entries(values).flatMap(([key, value]) => {
+      const dt = document.createElement("dt"),
+        dd = document.createElement("dd");
+      dt.textContent = key;
+      dd.textContent = String(value);
+      return [dt, dd];
+    }),
+  );
+}
+async function renderPreview() {
+  const generation = ++previewGeneration,
+    ctx = preview.getContext("2d");
+  if (!ctx || !map) return;
+  try {
+    const result = await renderCore(state.camera, element<HTMLInputElement>("shadows").checked);
+    if (generation !== previewGeneration) return;
+    const image = ctx.createImageData(240, 160);
+    image.data.set(result.pixels);
+    ctx.putImageData(image, 0, 0);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, state.scanline, 240, 1);
+    trace.textContent = JSON.stringify(
+      {
+        ...traceRow(map, state),
+        ...result.diagnostics,
+        ...result.spriteDiagnostics,
+        frameAddress: `0x${result.frameAddress.toString(16)}`,
+      },
+      null,
+      2,
+    );
+    diagnostics.classList.remove("status-error");
+    if (result.diagnostics.compositionConflicts)
+      diagnostics.textContent = `${result.diagnostics.compositionConflicts} composition conflicts`;
+    else
+      diagnostics.textContent = map.analysis.strict
+        ? "Strict analysis and shared core passed"
+        : "Non-strict data";
+  } catch (error) {
+    diagnostics.textContent = error instanceof Error ? error.message : String(error);
+    diagnostics.classList.add("status-error");
+  }
+}
+async function loadMap() {
+  status.textContent = "Loading canonical arrays…";
+  diagnostics.classList.remove("status-error");
+  try {
+    map = decodeCanonical(await (await fetch("/api/map")).json());
+    resetCamera();
+    updateView = await createScene(structural, map, state, select);
+    buildTree();
+    renderPreview();
+    counts.textContent = `${map.sectors.length} sectors · ${map.linedefs.length} linedefs · ${map.nodes.length} nodes · ${map.map_things.length} things`;
+    diagnostics.textContent = map.analysis.strict ? "Strict analysis passed" : "Non-strict data";
+    status.textContent = `${map.name} · ${map.asset_hash.slice(0, 12)}`;
+  } catch (error) {
+    diagnostics.textContent = error instanceof Error ? error.message : String(error);
+    diagnostics.classList.add("status-error");
+    status.textContent = "Canonical map failed validation";
+  }
+}
+function setTab(tab: "structural" | "engine") {
+  state.tab = tab;
+  structural.classList.toggle("hidden", tab !== "structural");
+  engine.classList.toggle("hidden", tab !== "engine");
+  element("structural-tab").setAttribute("aria-selected", String(tab === "structural"));
+  element("engine-tab").setAttribute("aria-selected", String(tab === "engine"));
+  if (tab === "engine") renderPreview();
+}
+element("reset-camera").onclick = () => {
+  if (!map) return;
+  resetCamera();
+  updateView();
+  renderPreview();
+};
+element("structural-tab").onclick = () => setTab("structural");
+element("engine-tab").onclick = () => setTab("engine");
+element<HTMLInputElement>("shadows").onchange = () => renderPreview();
+element<HTMLInputElement>("fov").oninput = (event) => {
+  state.camera.fov = Number((event.target as HTMLInputElement).value);
+  updateView();
+  renderPreview();
+};
+element<HTMLInputElement>("pitch").oninput = (event) => {
+  state.camera.pitch = Number((event.target as HTMLInputElement).value);
+  renderPreview();
+};
+element<HTMLInputElement>("scanline").oninput = (event) => {
+  state.scanline = Number((event.target as HTMLInputElement).value);
+  renderPreview();
+};
+for (const [id, key] of [
+  ["show-nodes", "showNodes"],
+  ["show-segs", "showSegs"],
+  ["show-frustum", "showFrustum"],
+] as const)
+  element<HTMLInputElement>(id).onchange = (event) => {
+    state[key] = (event.target as HTMLInputElement).checked;
+    updateView();
+  };
+window.addEventListener("keydown", (event) => {
+  if ((event.target as HTMLElement).matches("input,select")) return;
+  if (!map) return;
+  const amount = event.shiftKey ? 1 : 0.25;
+  if (event.key === "ArrowUp") state.camera.z += amount;
+  else if (event.key === "ArrowDown") state.camera.z -= amount;
+  else if (event.key === "ArrowLeft") state.camera.x -= amount;
+  else if (event.key === "ArrowRight") state.camera.x += amount;
+  else if (event.key === "PageUp") state.camera.y += amount;
+  else if (event.key === "PageDown") state.camera.y -= amount;
+  else return;
+  event.preventDefault();
+  updateView();
+  renderPreview();
+});
+void loadMap();

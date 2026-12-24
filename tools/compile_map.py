@@ -410,6 +410,13 @@ def build_segment_bsp(vertices: list[dict[str, int]], linedefs: list[dict[str, A
 
 
 def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = True) -> dict[str, Any]:
+    world, _ = compile_level(map_path, assets_path, strict)
+    return world
+
+
+def compile_level(map_path: Path, assets_path: Path | None = None,
+                  strict: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the canonical map and the same validated assets used to compile it."""
     doc = load_json(map_path)
     top = properties(doc)
     declared_assets = require_string(top, "asset_map")
@@ -789,7 +796,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
             "sprite_frames": asset_data["sprite_frames"],
             "sprite_states": asset_data["sprite_states"],
             "thing_types": asset_data["thing_types"], "map_things": map_things,
-            "probes": probes, "root": root, "analysis": report}
+            "probes": probes, "root": root, "analysis": report}, asset_data
 
 def cpp_array(name: str, type_name: str, rows: list[str]) -> str:
     if not rows: return f"inline constexpr {type_name} {name}[1]{{}};\n"
@@ -867,6 +874,20 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append("inline constexpr auto runtime = bsp::runtimeMap(map);\n}\n")
     return "".join(p)
 
+def write_outputs(data: dict[str, Any], namespace: str, canonical: Path | None,
+                  header: Path | None, analysis: Path | None) -> None:
+    if canonical or not (header or analysis):
+        encoded = json.dumps(data, sort_keys=True, indent=2) + "\n"
+        if canonical:
+            canonical.write_text(encoded)
+        else:
+            print(encoded, end="")
+    if analysis:
+        analysis.write_text(json.dumps(data["analysis"], sort_keys=True, indent=2) + "\n")
+    if header:
+        header.write_text(emit_header(data, namespace))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--map", required=True, type=Path)
@@ -879,11 +900,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         data = compile_map(args.map, args.assets, not args.no_strict)
-        encoded = json.dumps(data, sort_keys=True, indent=2) + "\n"
-        if args.json: args.json.write_text(encoded)
-        if args.analysis: args.analysis.write_text(json.dumps(data["analysis"], sort_keys=True, indent=2) + "\n")
-        if args.header: args.header.write_text(emit_header(data, args.namespace or args.map.stem.replace("-", "_")))
-        if not any((args.json, args.header, args.analysis)): print(encoded, end="")
+        write_outputs(data, args.namespace or args.map.stem.replace("-", "_"),
+                      args.json, args.header, args.analysis)
     except MapError as exc:
         parser.error(str(exc))
     return 0

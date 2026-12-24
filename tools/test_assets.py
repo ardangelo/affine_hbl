@@ -38,6 +38,14 @@ def decode_indexed_png(path):
 
 
 class AssetTests(unittest.TestCase):
+    def test_asset_map_preserves_authored_actors(self):
+        source = json.loads((ROOT / "maps/actors.json").read_text())
+        packed = json.loads((ROOT / "maps/demo-assets.json").read_text())
+        self.assertEqual([layer["name"] for layer in packed["layers"][:2]],
+                         ["affine-map", "materials"])
+        self.assertEqual(packed["layers"][2:], source["layers"])
+        self.assertEqual(packed["properties"], source["properties"])
+
     def test_affine_map_crops_only_transparent_cells(self):
         source = [0] * (128 * 128)
         source[63 * 128 + 63] = 7
