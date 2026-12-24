@@ -1,5 +1,4 @@
 #include "Mobj.hpp"
-#include "game/generated/profile.gen.hpp"
 
 #include "game/level/Sector.hpp"
 
@@ -34,7 +33,7 @@ bool SpawnMobj(const bsp::MapData& map, Mobj& slot, const bsp::MapThing& thing) 
             sector,
             Angle{thing.angle},
             0,
-            1};
+            1, thing.patrolHalfQ8};
     SetMobjState(map, slot, map.thingTypes[thing.type].spawnState);
     return slot.active;
 }
@@ -49,8 +48,13 @@ void SpawnMapThings(const bsp::MapData& map, Mobj (&pool)[MaxMobjs]) {
 }
 
 namespace {
-void patrol(Mobj& m) {
-    constexpr int laneHalfWidth = generated::profile::patrol;
+int lane(const bsp::MapData& map, const Mobj& m, bsp::SectorId sector) {
+    const auto half = -map.layers[map.layerStacks[map.sectors[sector].stackOffset]].xOffset;
+    return m.patrolHalfQ8 && m.patrolHalfQ8 < half ? m.patrolHalfQ8 : half;
+}
+
+void patrol(const bsp::MapData& map, Mobj& m) {
+    const int laneHalfWidth = lane(map, m, m.sector);
     if (m.velocityX.raw() && __builtin_abs(m.x.raw() + m.velocityX.raw()) > laneHalfWidth) {
         m.velocityX = WorldX::fromRaw(-m.velocityX.raw());
         m.facing = Angle{uint16_t(-m.facing.raw())};
@@ -62,7 +66,8 @@ void moveMobj(const bsp::MapData& map, Mobj& m) {
         const auto y = m.y + m.velocityY;
         const auto z = m.z + m.velocityZ;
         const auto sector = locateSector(map, y, z);
-        if (sector == bsp::InvalidId) {
+        if (sector == bsp::InvalidId ||
+            (sector != m.sector && __builtin_abs(m.x.raw() + m.velocityX.raw()) > lane(map, m, sector))) {
             m.velocityX = WorldX{};
             m.velocityY = MapCoord{};
             m.velocityZ = MapCoord::fromRaw(-m.velocityZ.raw());
@@ -79,7 +84,7 @@ void moveMobj(const bsp::MapData& map, Mobj& m) {
 
 void TickMobj(const bsp::MapData& map, Mobj& m) {
     if (!m.active) return;
-    if (map.thingTypes[m.type].kind == bsp::ThingKind::Enemy) patrol(m);
+    if (map.thingTypes[m.type].kind == bsp::ThingKind::Enemy) patrol(map, m);
     moveMobj(map, m);
     // Zero-duration states hold indefinitely, including the urn and beacon.
     if (m.stateTics && --m.stateTics == 0) SetMobjState(map, m, map.spriteStates[m.state].next);

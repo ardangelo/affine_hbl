@@ -663,6 +663,7 @@
     {
       "angle": 32768,
       "id": "gate-watch",
+      "patrol_half_q8": 1024,
       "sector": 1,
       "stable_id": 1213172336,
       "type": 0,
@@ -676,6 +677,7 @@
     {
       "angle": 32768,
       "id": "gate-fire",
+      "patrol_half_q8": 0,
       "sector": 0,
       "stable_id": 1500137809,
       "type": 1,
@@ -689,6 +691,7 @@
     {
       "angle": 32768,
       "id": "crossing",
+      "patrol_half_q8": 0,
       "sector": 1,
       "stable_id": 2730650365,
       "type": 2,
@@ -702,6 +705,7 @@
     {
       "angle": 32768,
       "id": "west-urn",
+      "patrol_half_q8": 0,
       "sector": 1,
       "stable_id": 1454624356,
       "type": 3,
@@ -715,6 +719,7 @@
     {
       "angle": 32768,
       "id": "stair-beacon",
+      "patrol_half_q8": 0,
       "sector": 1,
       "stable_id": 2038281597,
       "type": 4,
@@ -728,6 +733,7 @@
     {
       "angle": 32768,
       "id": "spillway-fire",
+      "patrol_half_q8": 0,
       "sector": 2,
       "stable_id": 2985074911,
       "type": 1,
@@ -741,6 +747,7 @@
     {
       "angle": 24576,
       "id": "spillway-watch",
+      "patrol_half_q8": 1024,
       "sector": 2,
       "stable_id": 861940434,
       "type": 0,
@@ -754,6 +761,7 @@
     {
       "angle": 32768,
       "id": "throne-shade",
+      "patrol_half_q8": 1024,
       "sector": 3,
       "stable_id": 2507442867,
       "type": 2,
@@ -1324,7 +1332,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 2328480481,
+  "profile_hash": 1717920603,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1480,7 +1488,6 @@
       12,
       19
     ],
-    "patrol": 1024,
     "portal": {
       "exitOpening": 2,
       "exitSurface": 34,
@@ -1670,6 +1677,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 12288,
       "texture_v_delta_q8": 4096,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -2048,
       "x_right_q8": 2048
@@ -1700,6 +1708,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 15616,
       "texture_v_delta_q8": 768,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -2048,
       "x_right_q8": 2048
@@ -1730,6 +1739,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 15616,
       "texture_v_delta_q8": 768,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -2048,
       "x_right_q8": 2048
@@ -1850,6 +1860,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 14848,
       "texture_v_delta_q8": 1536,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -2048,
       "x_right_q8": 2048
@@ -1955,6 +1966,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 13312,
       "texture_v_delta_q8": 3072,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -4096,
       "x_right_q8": 4096
@@ -1985,6 +1997,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 13824,
       "texture_v_delta_q8": 2560,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -4096,
       "x_right_q8": 4096
@@ -2030,6 +2043,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 15360,
       "texture_v_delta_q8": 1024,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -4096,
       "x_right_q8": 4096
@@ -2060,6 +2074,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 15360,
       "texture_v_delta_q8": 1024,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -4096,
       "x_right_q8": 4096
@@ -2090,6 +2105,7 @@
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 15360,
       "texture_v_delta_q8": 1024,
+      "trim_v": 320,
       "vista_v": 65535,
       "x_left_q8": -4096,
       "x_right_q8": 4096

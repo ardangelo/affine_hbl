@@ -729,7 +729,15 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
         if angle_degrees < 0 or angle_degrees >= 360:
             raise MapError(f"map thing {name} angle_deg must be in [0,360)")
         angle = round_away(angle_degrees * Fraction(65536, 360)) & 0xffff
+        primary = layers[stacks[sectors[owners[0]]["stack_offset"]]]
+        half = -primary["x_offset"]
+        patrol = q24(props["patrol_half_width"], positive=True) if "patrol_half_width" in props else 0
+        if patrol and (patrol > half or not asset_data["thing_types"][type_id]["kind"]):
+            raise MapError(f"map thing {name} needs an enemy patrol within the room")
+        if profile and abs(q24(props.get("x", 0))) > (patrol or half):
+            raise MapError(f"map thing {name} outside lateral bounds")
         map_things.append({
+            "patrol_half_q8": patrol,
             "id": name, "stable_id": stable_id(name),
             "x_q8": q24(props.get("x", 0)), "y_q8": y, "z_q8": z,
             "velocity_x_q8": signed_q8(props.get("velocity_x", 0)),
@@ -822,7 +830,7 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("authored", "bsp::AuthoredLinedef", [f"{{{x['stable_id']}u, {x['canonical']}}}" for x in data["authored_linedefs"]]))
     p.append(cpp_array("linedefs", "bsp::Linedef", [f"{{{x['v0']}, {x['v1']}, {x['front_sector']}, {x['back_sector']}, {x['sidedef_offset']}, {x['sidedef_count']}, 0, {x['stable_id']}u}}" for x in data["linedefs"]]))
     p.append(cpp_array("sidedefs", "bsp::Sidedef", [f"{{{x['linedef']}, {x['layer']}, {x['material']}, {x['side']}, 0, {x['texture_v0']}, {x['texture_v1']}, {x['stable_id']}u}}" for x in data["sidedefs"]]))
-    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, {x['lighting_group']}, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x['material_v0']}, {x['material_v1']}, {x['vista_v']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
+    p.append(cpp_array("renderSurfaces", "bsp::RenderSurface", [f"{{{x['layer']}, {x['side']}, {x['lighting_group']}, {x['x_left_q8']}, {x['x_right_q8']}, {x['texels_per_unit_q8']}, {x['material_u0']}, {x.get('trim_v', x['material_v0'])}, {x.get('trim_v', 0) + x['material_v1']}, {x['vista_v']}, {x['texture_v0_q8']}, {x['texture_v_delta_q8']}}}" for x in data["render_surfaces"]]))
     p.append(cpp_array("segs", "bsp::Seg", [f"{{{x['v0']}, {x['v1']}, {x['linedef']}, {x['authored_order']}, {x['texture_v0']}, {x['texture_v1']}}}" for x in data["segs"]]))
     p.append(cpp_array("nodes", "bsp::BspNode", [f"{{{x['y']}, {x['z']}, {x['dy']}, {x['dz']}, {x['seg_offset']}, {x['seg_count']}, 0, {x['front']}, {x['back']}}}" for x in data["nodes"]]))
     p.append(cpp_array("sectors", "bsp::Sector", [f"{{{x['stable_id']}u, {x['polygon_offset']}, {x['polygon_count']}, {x['stack_offset']}, {x['stack_count']}, {x['light_level']}, {x['opening']}}}" for x in data["sectors"]]))
@@ -857,7 +865,7 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("mapThings", "bsp::MapThing", [
         f"{{{x['stable_id']}u, {x['x_q8']}, {x['y_q8']}, {x['z_q8']}, "
         f"{x['velocity_x_q8']}, {x['velocity_y_q8']}, {x['velocity_z_q8']}, "
-        f"{x['type']}, {x['angle']}, {x['sector']}, 0}}"
+        f"{x['type']}, {x['angle']}, {x['sector']}, {x['patrol_half_q8']}}}"
         for x in data["map_things"]]))
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
     if "profile_hash" in data:

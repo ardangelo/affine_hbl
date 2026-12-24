@@ -8,6 +8,28 @@
 #include <initializer_list>
 
 int main() {
+#if EXPECTED == 0
+    World w;
+    Mobj m{};
+    assert(play::SpawnMobj(level::runtime, m, level::mapThings[0]));
+    for (int i = 0; i < 64; ++i) play::TickMobj(level::runtime, m);
+    assert(m.x.raw() == 8 * 256);
+    play::TickMobj(level::runtime, m);
+    assert(m.x.raw() == 8 * 256 - 8);
+    for (int z : {1, 5, 10}) {
+        RenderFrame frame{};
+        LightingFrame light{};
+        MapDepthFrame depth{};
+        ObjFrame obj{};
+        PaletteFrame pal{};
+        w.SetView(WorldX{}, MapCoord::fromRaw(-7 * 256), MapCoord::fromRaw(z * 256),
+                  SignedAngle{}, angle60);
+        w.Render(frame, light, depth, &obj);
+        buildLightingOutput(light, pal);
+        assert(pal.gateLevels[0] == 15 + z);
+    }
+    puts("full-height riser and local patrol passed");
+#else
     static_assert(profile::rooms == EXPECTED);
     static_assert(profile::firstZ == 3 * 256);
     World w;
@@ -34,11 +56,11 @@ int main() {
     const Angle angles[] = {angle30, angle60, angle90};
     int start = profile::firstZ;
     for (int i = 0; i < profile::rooms; ++i) {
-        for (int x : {0, 7 * 256})
+        for (int x : {0, -7 * 256, 7 * 256})
             for (auto fov : angles) {
                 for (int z = start + 128; z < profile::ends[i]; z += 384) {
                     w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(0), MapCoord::fromRaw(z),
-                              SignedAngle{0}, fov);
+                              SignedAngle{int16_t(x < 0 ? -2400 : x ? 2400 : 0)}, fov);
                     w.Tick();
                     w.Render(frame, light, depth, &obj);
                     assert(w.diagnostics.currentSector == i);
@@ -65,4 +87,5 @@ int main() {
     if (profile::hasTerminal) assert(routes & (1u << PortalFrame::Terminal));
     if (profile::nested) assert(routes & (1u << PortalFrame::Full));
     if (profile::reduced.tiles()) assert(routes & (1u << PortalFrame::Reduced));
+#endif
 }

@@ -73,7 +73,6 @@ export type CanonicalMap = {
       sideUV: [number, number][];
     }[];
     holes: [number, number, number, number][];
-    patrol: number;
     gateBase: number;
     palette: number[];
     joined: number[];
@@ -394,7 +393,7 @@ export function resolveProvenance(
       "Near light": plan.palette[plan.gateBase + index]!,
       "Side walls": room.walls.join(" / "),
       "Width": q8(2 * room.half),
-      "Patrol half-width": q8(plan.patrol),
+      "Default patrol half-width": q8(room.half),
       "Exit mask": hole ? `${hole[1]-hole[0]} × ${hole[3]-hole[2]} texels` : "closed",
       "Software view": view ? `V = ${view.v}` : "none",
       "Joined strip": plan.joined.includes(index) ? "yes" : "no",

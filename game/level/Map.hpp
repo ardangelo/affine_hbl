@@ -146,7 +146,7 @@ struct MapThing {
     ThingTypeId type;
     uint16_t angle;
     SectorId sector;
-    uint16_t reserved;
+    uint16_t patrolHalfQ8;
 };
 struct Probe {
     int32_t x, y, z;

@@ -25,6 +25,7 @@ def compile_profile(world, assets, authored):
     )
     owners = {}
     rooms, trims, holes = [], {}, []
+    trim_faces = []
     density = world["layers"][world["layer_stacks"][0]]["texels_per_unit"]
     require(density in (2 * Q, 4 * Q, 8 * Q), "density must be 2, 4 or 8 texels per unit")
     # Convert a Q8 world distance to a horizontal texel count with one shift.
@@ -109,11 +110,15 @@ def compile_profile(world, assets, authored):
                     surface=e["surface"],
                 )
             elif e["destination"] == INVALID:
-                if side["texture_v1"] - side["texture_v0"] < 64 * Q:
-                    first = side["texture_v0"] // (8 * Q)
-                    trims[mid] = min(first, trims.get(mid, 8))
-                else:
-                    require(mat["id"] not in profile["holes"], f"{name}: opaque wall needed")
+                # A riser stays static even when it spans the full texture.
+                hole = profile["holes"].get(mat["id"])
+                require(
+                    not hole or side["texture_v0"] >= (hole[3] - mat["v0"]) * Q,
+                    "trim crosses transparent aperture",
+                )
+                first = side["texture_v0"] // (8 * Q)
+                trims[mid] = min(first, trims.get(mid, 8))
+                trim_faces.append(e["surface"])
         require("endLine" in room, f"{name}: missing far wall")
         require(
             sorted(connections) == [j for j in (i - 1, i + 1) if 0 <= j < n],
@@ -160,15 +165,6 @@ def compile_profile(world, assets, authored):
     require(len(used) == len(sides), "profile accepts primary-layer sidedefs only")
     for i, gate in enumerate(openings):
         require(gate["right"] <= rooms[i + 1]["half"], "opening wider than destination")
-    for mid in trims:
-        mat = materials[mid]
-        hole = profile["holes"].get(mat["id"])
-        for side in sides:
-            if side["material"] == mid and side["texture_v1"] - side["texture_v0"] != 64 * Q:
-                require(
-                    not hole or side["texture_v0"] >= (hole[3] - mat["v0"]) * Q,
-                    "trim crosses transparent aperture",
-                )
     require(len(owners) == len(materials), "unbound material in profile")
     for side, surface in zip(sides, world["render_surfaces"]):
         surface["kind"] = kinds[materials[side["material"]]["id"]]
@@ -178,7 +174,8 @@ def compile_profile(world, assets, authored):
     gate_base = n + 1
     far_flat = 3 * n + 1
     free = [1] + list(range(15, far_flat + max(0, n - 2) - 1, -1))
-    require(len(trims) <= len(free), "insufficient BG palette banks for trim")
+    trim_banks = dict.fromkeys(owners[m] for m in trims)
+    require(len(trim_banks) <= len(free), "insufficient BG palette banks for trim")
     palette = [0] * 16
     light = profile["lighting"]
     tints = []
@@ -197,8 +194,9 @@ def compile_profile(world, assets, authored):
             room["flatTint"] = (far_flat + i - 2) * 16
     for mid in range(len(materials)):
         tints.append((gate_base + owners[mid] + (0 if materials[mid]["lighting_group"] else n)) * 16)
-    for mid, bank in zip(trims, free):
-        palette[bank] = palette[gate_base + owners[mid]]
+    for owner, bank in zip(trim_banks, free):
+        trim_banks[owner] = bank
+        palette[bank] = palette[gate_base + owner]
     first_v = max(m["v1"] for m in materials)
     for i in range(1, n - 1):
         surface = rooms[i]["surface"]
@@ -206,8 +204,8 @@ def compile_profile(world, assets, authored):
         world["portal_views"].append(dict(surface=surface, destination=i + 1, v=first_v))
         first_v += 64
     require(first_v + 64 <= 512, "no space for trim in affine map")
-    # Movers can cross an exit in either direction. Keep one safe corridor.
-    patrol = min([room["half"] for room in rooms] + [g["right"] for g in openings])
+    for face in trim_faces:
+        world["render_surfaces"][face]["trim_v"] = first_v
     return dict(
         rooms=rooms,
         holes=holes,
@@ -217,8 +215,7 @@ def compile_profile(world, assets, authored):
         gateBase=gate_base,
         trimV=first_v,
         texelShift=texel_shift,
-        patrol=patrol,
-        trims=[dict(material=m, first=trims[m], tint=b * 16) for m, b in zip(trims, free)],
+        trims=[dict(material=m, first=trims[m], tint=trim_banks[owners[m]] * 16) for m in trims],
         bandLow=floor_max,
         bandHigh=ceiling_min,
     )

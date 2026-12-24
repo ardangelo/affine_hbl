@@ -178,14 +178,14 @@
       "type": "objectgroup",
       "name": "things",
       "objects": [
-        {"name": "gate-watch", "x": 20, "y": 7.48, "properties": [{"name": "type", "value": "sentry"}, {"name": "x", "value": -2}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0.03125}, {"name": "velocity_z", "value": 0}]},
+        {"name": "gate-watch", "x": 20, "y": 7.48, "properties": [{"name": "type", "value": "sentry"}, {"name": "x", "value": -2}, {"name": "angle_deg", "value": 180}, {"name": "patrol_half_width", "value": 4}, {"name": "velocity_x", "value": 0.03125}, {"name": "velocity_z", "value": 0}]},
         {"name": "gate-fire", "x": 15.5, "y": 7.98, "properties": [{"name": "type", "value": "brazier"}, {"name": "x", "value": 4}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0}, {"name": "velocity_z", "value": 0}]},
         {"name": "crossing", "x": 28, "y": 1, "properties": [{"name": "type", "value": "wraith"}, {"name": "x", "value": -2.75}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0}, {"name": "velocity_z", "value": -0.0234375}]},
         {"name": "west-urn", "x": 24, "y": 7.48, "properties": [{"name": "type", "value": "urn"}, {"name": "x", "value": -10}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0}, {"name": "velocity_z", "value": 0}]},
         {"name": "stair-beacon", "x": 32.5, "y": 6.48, "properties": [{"name": "type", "value": "beacon"}, {"name": "x", "value": 5}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0}, {"name": "velocity_z", "value": 0}]},
         {"name": "spillway-fire", "x": 39, "y": 5.7, "properties": [{"name": "type", "value": "brazier"}, {"name": "x", "value": -4.5}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0}, {"name": "velocity_z", "value": 0}]},
-        {"name": "spillway-watch", "x": 43, "y": 5, "properties": [{"name": "type", "value": "sentry"}, {"name": "x", "value": 2}, {"name": "angle_deg", "value": 135}, {"name": "velocity_x", "value": -0.03125}, {"name": "velocity_z", "value": 0}]},
-        {"name": "throne-shade", "x": 60, "y": 4, "properties": [{"name": "type", "value": "wraith"}, {"name": "x", "value": 0}, {"name": "angle_deg", "value": 180}, {"name": "velocity_x", "value": 0.015625}, {"name": "velocity_z", "value": 0}]}
+        {"name": "spillway-watch", "x": 43, "y": 5, "properties": [{"name": "type", "value": "sentry"}, {"name": "x", "value": 2}, {"name": "angle_deg", "value": 135}, {"name": "patrol_half_width", "value": 4}, {"name": "velocity_x", "value": -0.03125}, {"name": "velocity_z", "value": 0}]},
+        {"name": "throne-shade", "x": 60, "y": 4, "properties": [{"name": "type", "value": "wraith"}, {"name": "x", "value": 0}, {"name": "angle_deg", "value": 180}, {"name": "patrol_half_width", "value": 4}, {"name": "velocity_x", "value": 0.015625}, {"name": "velocity_z", "value": 0}]}
       ]
     },
     {

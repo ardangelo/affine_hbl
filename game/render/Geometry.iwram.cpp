@@ -1222,10 +1222,6 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                                                  ObjFrame::Entrance::Vista};
                     }
                 }
-                // Short risers sample the fixed-palette copy of the trim.
-                if (surface.lightingGroup == uint8_t(bsp::LightingGroup::Ambient) &&
-                    surface.textureVDeltaQ8 < 64 * 256)
-                    span.context.vBase = profile::trimV << 8;
                 draw(span, e, row, last, view.rejected);
             }
         }

@@ -18,6 +18,7 @@ struct Mobj {
     Angle facing{};
     uint8_t stateTics;
     uint8_t active;
+    uint16_t patrolHalfQ8;
 };
 
 namespace play {

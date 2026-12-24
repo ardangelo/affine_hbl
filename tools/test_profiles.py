@@ -1,6 +1,7 @@
 """Build disposable Tiled profiles, including their indexed artwork and C++ headers."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,11 @@ def fixture(root, count, joined=False, density=4):
             faces.append(dict(id=wall, sheet="source.png", kind="side", rect=[128 + k * 64, y, 64, 64]))
         sheet.paste(i + 2, (0, y, w, y + 64))
         sheet.paste(10 - i, (128, y, 256, y + 64))
+        # Distinguish both axes and the handedness of the elevation.
+        for x in range(128):
+            for v in range(64):
+                if (x % 64) // 8 in (1, 4) and v // 8 in (2, 3, 6):
+                    sheet.putpixel((128 + x, y + v), 12 + x // 64)
         if i + 1 < count:
             gap = 64 if joined and i == 1 else 32
             height = 40 if i == 0 else 32
@@ -160,6 +166,27 @@ def fixture(root, count, joined=False, density=4):
     return doc, dict(lighting=lighting, faces=faces[::-1])
 
 
+def riser(root):
+    doc = json.loads((gen.ROOT / "maps/doorway.json").read_text())
+    doc["properties"] = props(asset_map="assets.json")
+    spec = json.loads((gen.ROOT / "maps/surfaces.json").read_text())
+    for sheet in ("walls.png", "flats.png"):
+        shutil.copy(gen.ART / sheet, root / sheet)
+    spec["faces"].append(dict(id="riser", kind="gate", sheet="walls.png",
+                              rect=[128, 0, 64, 64], atlas=[64, 0]))
+    for group in doc["layers"]:
+        if group["name"] == "things":
+            group["objects"] = [dict(name="outer", x=5, y=0, properties=props(
+                x=6, velocity_x=0.03125, type="sentry", angle_deg=180))]
+        if group["name"] == "sidedefs":
+            for face in group["objects"]:
+                fields = {p["name"]: p for p in face["properties"]}
+                if fields["linedef"]["value"] == "a-sill":
+                    fields["material"]["value"] = "riser"
+                    fields["texture_v0"]["value"] = 0
+    return doc, spec
+
+
 def build(root, doc, manifest):
     surfaces, mats, colors = gen.artwork(manifest, root)
     tiles, data = gen.compose(surfaces, mats)
@@ -209,6 +236,15 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(plan["palette"][plan["gateBase"]], 11)
                 if n > 1:
                     self.assertEqual(w["openings"][0]["top"], (13 * 5 - 48) * 32)
+
+    def test_patrol(self):
+        doc, spec = riser(self.root)
+        w = build(self.root, doc, spec)
+        self.assertEqual(w["map_things"][0]["patrol_half_q8"], 0)
+        things = next(g for g in doc["layers"] if g["name"] == "things")
+        things["objects"][0]["properties"] += props(patrol_half_width=4)
+        with self.assertRaisesRegex(MapError, "outside lateral"):
+            build(self.root, doc, spec)
 
     def test_depth_limit(self):
         with self.assertRaisesRegex(MapError, "one to four"):
@@ -285,10 +321,10 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 
 if __name__ == "__main__":
     if "--render" in sys.argv:
-        for count, joined, density in CASES:
+        for count, joined, density in CASES + [(0, False, 4)]:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                build(root, *fixture(root, count, joined, density))
+                build(root, *(fixture(root, count, joined, density) if count else riser(root)))
                 sources = Path("game/core.sources").read_text().split()
                 subprocess.run(
                     [

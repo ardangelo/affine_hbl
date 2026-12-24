@@ -508,7 +508,7 @@ def profile_header(world):
         emit(key, cfg[key])
     lines.append(f"inline constexpr uint32_t hash = {world['profile_hash']}u;")
     emit("actorBase", 1 + len(cfg["wallLevels"]))
-    for key in ("patrol", "texelShift", "gateBase", "trimV", "textureBytes", "bandLow", "bandHigh"):
+    for key in ("texelShift", "gateBase", "trimV", "textureBytes", "bandLow", "bandHigh"):
         emit(key, plan[key])
     emit("rooms", len(rooms))
     emit("gates", len(plan["holes"]))

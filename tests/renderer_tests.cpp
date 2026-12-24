@@ -398,8 +398,6 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             if (layerIndex && surface.vistaV != bsp::InvalidId) {
                 baseV = surface.vistaV;
             }
-            if (surface.lightingGroup == 1 && surface.textureVDeltaQ8 < 64 * 256)
-                baseV = 320;
             const int32_t expectedY = (baseV << 8) + hit.localV;
             const auto output =
                 renderLayer(
