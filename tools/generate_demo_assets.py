@@ -561,8 +561,38 @@ def profile_header(world):
     lines += emit_array("elevations", "uint32_t", plan["sideOffsets"])
     emit("denseSides", int(all(v == i * 8192 for i, v in enumerate(plan["sideOffsets"]))))
     lines += route_header(world)
+    lines += graph_header(world)
     lines.append("} // namespace generated::profile")
     return "\n".join(lines) + "\n"
+
+
+def graph_header(world):
+    plan = world["render_plan"]
+    views = {v["edge"]: v for v in world["portal_views"] if "edge" in v}
+    lines = [
+        f"inline constexpr int pageTiles = {plan.get('pageTiles', 0)};",
+        "struct Page { Layout area; unsigned base; };",
+        "inline constexpr Page pages[gates ? gates : 1] = {",
+    ]
+    for i in range(len(world["openings"])):
+        v = views.get(i)
+        if v:
+            lines.append("    {{" + ", ".join(map(str, v["layout"])) + "}, " + str(v["base"]) + "},")
+        else:
+            lines.append("    {},")
+    lines += ["};",
+              "struct Chamber { int bottom, top, width, cache, high, invHeight, wall, flat, ratio; };",
+              "inline constexpr Chamber chambers[rooms] = {"]
+    for room in plan["rooms"]:
+        if views and "cache" in room:
+            data = [room["bottom"], room["top"], room["width"], room["cache"], room["high"],
+                    (1 << 24) // (room["high"] - room["low"]), room["wallTint"], room["flatTint"],
+                    (64 << 16) // (world["vertices"][room["top"]]["y"] -
+                                   world["vertices"][room["bottom"]]["y"])]
+            lines.append("    {" + ", ".join(map(str, data)) + "},")
+        else:
+            lines.append("    {},")
+    return lines + ["};"]
 
 
 def route_header(world):

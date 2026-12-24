@@ -115,4 +115,18 @@ inline constexpr Route routes[routeCount ? routeCount : 1] = {
     {1, 3, 2, {1, 2}},
     {2, 3, 1, {2}},
 };
+inline constexpr int pageTiles = 0;
+struct Page { Layout area; unsigned base; };
+inline constexpr Page pages[gates ? gates : 1] = {
+    {},
+    {},
+    {},
+};
+struct Chamber { int bottom, top, width, cache, high, invHeight, wall, flat, ratio; };
+inline constexpr Chamber chambers[rooms] = {
+    {},
+    {},
+    {},
+    {},
+};
 } // namespace generated::profile

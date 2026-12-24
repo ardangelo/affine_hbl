@@ -5,7 +5,7 @@ def portal_geometry(world):
     plan = world["render_plan"]
     rooms = plan["rooms"]
     # Views are already ordered by forward chain depth.
-    views = world["portal_views"]
+    views = world["portal_views"] if plan["linear"] else []
     # Unused roles alias the terminal wall, so every emitted constexpr
     # vertex reference is valid even in a single closed room.
     tail = rooms[-1]
@@ -40,7 +40,8 @@ def elevation_store(plan, scratch):
 def specialize(world):
     """Resolve all depth roles before emitting JSON and C++ from the same plan."""
     plan = world["render_plan"]
-    rooms, views = plan["rooms"], world["portal_views"]
+    rooms = plan["rooms"]
+    views = world["portal_views"] if plan["linear"] else []
     mats, verts = world["materials"], world["vertices"]
     n = len(rooms)
     params = portal_geometry(world)
@@ -102,7 +103,7 @@ def specialize(world):
     plan["portal"] = params
 
     # Boot copies use the already allocated sidewall store as unpacking scratch.
-    offset = elevation_store(plan, views)
+    offset = elevation_store(plan, views) if plan["linear"] else 0
     copies = []
 
     def add(mid, transpose=False, reverse=False):
@@ -134,7 +135,8 @@ def specialize(world):
         room["cache"] = offset
         for face in ("gate", "floor", "ceiling"):
             add(room[face], reverse=face == "ceiling")
-    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)
+    if plan["linear"]:
+        plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)
 
     for role, room in (("middle", rooms[-2] if nested else rooms[-1]), ("last", rooms[-1])):
         params.update(
@@ -181,12 +183,13 @@ def allocate_portal_tiles(world, banks, tilemap):
         tilemap[cell] = indices[tile]
 
     def surround(view, reduced):
-        rank = view["destination"] - 1
+        rank = view.get("source", view["destination"] - 1)
         room = plan["rooms"][rank]
-        mat = world["materials"][room["gate"]]
+        mat = world["materials"][world["sidedefs"][view["surface"]]["material"]]
         layout = plan["layouts"][
             "reduced" if reduced else "terminal" if view == world["portal_views"][-1] else "full"
         ]
+        layout = view.get("layout", layout)
         scale = 2 if reduced else 1
         tint = room["wallTint"]
         hole = []
@@ -207,7 +210,7 @@ def allocate_portal_tiles(world, banks, tilemap):
                 if not all(values):
                     raise ValueError("unexpected transparency outside aperture")
                 store(cell, bytes(tint | value for value in values))
-        holes.append(hole)
+        holes.append((view.get("base", 0), hole))
 
     for view in world["portal_views"]:
         surround(view, False)
@@ -221,10 +224,10 @@ def allocate_portal_tiles(world, banks, tilemap):
                 dst = (plan["trimV"] // 8 + y) * 128 + x
                 reserve(dst)
                 store(dst, bytes(trim["tint"] | (c & 15) if c else 0 for c in src))
-    capacity = max(map(len, holes), default=0)
+    capacity = max((base + len(hole) for base, hole in holes), default=0)
     if len(tiles) + capacity > 192:
         raise ValueError("portal page overlaps screen blocks 30 and 31")
-    for hole in holes:
-        for i, cell in enumerate(hole, len(tiles)):
+    for base, hole in holes:
+        for i, cell in enumerate(hole, len(tiles) + base):
             tilemap[cell] = i
     return capacity

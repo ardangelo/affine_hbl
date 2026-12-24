@@ -1,0 +1,133 @@
+"""Allocate the extended profile from the proven, bounded forward routes."""
+try:
+    from .portal_views import elevation_store
+except ImportError:
+    from portal_views import elevation_store
+
+
+def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift, graph):
+    cfg = profile["lighting"]
+    materials = world["materials"]
+    # The foreground is always a single sector. Every live rear exit
+    # uses its static surround, so only the front can write bank one.
+    palette = [0] * 16
+    banks = {}
+
+    def static(level, tag=0):
+        key = level, tag
+        bank = banks.setdefault(key, 2 + len(banks))
+        if bank >= 16:
+            raise ValueError("graph exceeds 15 opaque palette banks")
+        palette[bank] = level
+        return 16 * bank
+
+    slots = []
+    for i, room in enumerate(rooms):
+        light = world["sectors"][i]["light_level"]
+        peak = min(31, light + cfg["nearBoost"])
+        far = (light * cfg["farSixteenths"] + 8) // 16
+        boost = cfg["horizontalBoost"]
+        room["peak"] = peak
+        slots.append(0 if graph["exits"][i] else 255)
+        room["wallTint"] = static(far)
+        room["flatTint"] = static(min(31, far + boost))
+        room["nearFlat"] = static(min(31, peak + boost))
+    tints = []
+    for mid, material in enumerate(materials):
+        i = owners[mid]
+        room = rooms[i]
+        if material["lighting_group"]:
+            tints.append(16 if slots[i] == 0 else static(room["peak"]))
+        else:
+            tints.append(room["nearFlat"])
+    first_v = max(m["v1"] for m in materials)
+    trim_v = first_v + 64
+    for face in trim_faces:
+        world["render_surfaces"][face]["trim_v"] = trim_v
+    trim_data = [dict(material=m, first=start, tint=static(rooms[owners[m]]["peak"]))
+                 for m, start in trims.items()]
+    return dict(rooms=rooms, holes=holes, palette=palette, lighting=cfg, tints=tints, gateBase=1,
+                gateSlots=slots, dynamicBanks=1, linear=False, trimV=trim_v, texelShift=shift,
+                trims=trim_data, bandLow=0, bandHigh=0, joined=[], visibility=graph)
+
+
+def specialize_graph(world):
+    plan = world["render_plan"]
+    graph, rooms = plan["visibility"], plan["rooms"]
+    openings, lines = world["openings"], world["linedefs"]
+    views, verts = world["portal_views"], world["vertices"]
+    software = {r["destination"] for r in graph["routes"] if len(r["path"]) >= 2}
+    for i in software:
+        room = rooms[i]
+        room["width"] = room["half"] * 2 >> plan["texelShift"]
+    # Only adjacent apertures at depths one and two need BG3 copies.
+    # All full-scale surrounds share an atlas band. Disjoint U comes
+    # from the original authored gate rectangles.
+    live = {}
+    for route in graph["routes"]:
+        path = route["path"]
+        if len(path) < 2:
+            continue
+        edge = path[1]
+        gate = openings[edge]
+        line = lines[gate["linedef"]]
+        source = line["front_sector"]
+        origin = rooms[source]
+        target = rooms[route["destination"]]
+        # Check both projection axes at the closest legal Z. A graph
+        # keeps the root on BG2 for the whole frame, including near gates.
+        distance = origin["end"] - origin["start"]
+        scale = ((target["end"] - origin["start"]) * 4096 + distance - 1) // distance
+        h = verts[line["v1"]]["y"] - verts[line["v0"]]["y"]
+        root = rooms[route["root"]]
+        span = max(abs(x - y) for x in (root["low"], root["high"])
+                   for y in (origin["low"], origin["high"], target["low"], target["high"]))
+        if (span * (scale + 4096) >= 2**31 or h * scale >= 2**31 or
+                (root["half"] + gate["right"]) * scale >= 2**31):
+            raise ValueError("graph exceeds fixed-point projection range")
+        wall = verts[target["bottom"]]["y"]
+        ratio = (64 << 16) // (verts[target["top"]]["y"] - wall)
+        dv = h * scale // 64
+        if dv * ratio >= 2**31:
+            raise ValueError("graph exceeds fixed-point row step")
+        for eye in (root["low"], root["high"]):
+            for t in (4096, scale):
+                v = (eye - wall) * 4096 + (verts[line["v0"]]["y"] - eye) * t
+                if abs(((v + dv // 2) >> 6) * ratio) >= 2**31:
+                    raise ValueError("graph exceeds fixed-point wall projection")
+        if len(path) == 2:
+            live.setdefault(edge, set()).add(route["root"])
+    occupied = {}
+    capacity = 0
+    for edge, roots in sorted(live.items()):
+        gate = openings[edge]
+        line = lines[gate["linedef"]]
+        face = line["sidedef_offset"]
+        x0, x1, y0, y1 = plan["holes"][edge]
+        y = plan["trimV"] - 64
+        count = (x1 - x0) * (y1 - y0) // 64
+        base = 0
+        while any(roots & occupied.get(tile, set()) for tile in range(base, base + count)):
+            base += 1
+        if x1 - x0 > 64 or count + base > 48:
+            raise ValueError("simultaneous graph apertures exceed 64 columns or 48 writable tiles")
+        for tile in range(base, base + count):
+            occupied.setdefault(tile, set()).update(roots)
+        capacity = max(capacity, base + count)
+        world["render_surfaces"][face]["vista_v"] = y
+        views.append(dict(surface=face, destination=gate["next"], v=y, source=line["front_sector"],
+                          edge=edge, layout=[x0, x1, y, y + y1 - y0], base=base))
+    plan["pageTiles"] = capacity
+    offset = elevation_store(plan, views)
+    copies = []
+    for i in sorted(software):
+        room = rooms[i]
+        room["cache"] = offset
+        for key in ("gate", "floor", "ceiling"):
+            material = world["materials"][room[key]]
+            copies.append(dict(offset=offset, u=material["u0"], v=material["v0"], width=room["width"],
+                               transpose=False, reverse=key == "ceiling", block=material["v0"] // 64))
+            offset += room["width"] * 64
+    if offset > 80 * 1024:
+        raise ValueError("software cache exceeds 80 KiB. Reuse elevations or reduce face widths")
+    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)

@@ -9,14 +9,20 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def compile_profile(world, assets, authored):
+try:
+    from .graph_plan import compile_graph
+except ImportError:
+    from graph_plan import compile_graph
+
+
+def compile_profile(world, assets, authored, graph):
     sectors, vertices = world["sectors"], world["vertices"]
     lines, sides = world["linedefs"], world["sidedefs"]
     materials, openings = world["materials"], world["openings"]
     profile = assets["profile"]
     kinds = profile["kinds"]
     n = len(sectors)
-    require(1 <= n <= 4, "profile needs one to four sectors (two live and two software)")
+    require(1 <= n <= 16, "sector ID exceeds four-bit lighting field")
     require(len(openings) == n - 1, "each nonterminal sector needs one rectangular exit")
     require(not world["portal_views"], "software views are derived from forward depth")
     require(
@@ -168,6 +174,9 @@ def compile_profile(world, assets, authored):
     require(len(owners) == len(materials), "unbound material in profile")
     for side, surface in zip(sides, world["render_surfaces"]):
         surface["kind"] = kinds[materials[side["material"]]["id"]]
+    if n > 4:
+        return compile_graph(world, profile, rooms, owners, trims, trim_faces, holes,
+                             texel_shift, graph)
     # Allocate 16-color banks by role. Keep the dynamic gate banks contiguous.
     # Zero is transparent. Bank 1 and any space after the distant flats
     # can hold trim. Only rooms after the first need distant wall shades.

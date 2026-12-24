@@ -1166,7 +1166,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         int64_t d = e.lambdaNumerator > 0 ? bestD : -bestD;
         int64_t step = e.lambdaNumerator > 0 ? e.denominatorStep : -e.denominatorStep;
         const unsigned after = last + 1;
-        const bool reuse = destination != bsp::InvalidId && view.portalRun.objects &&
+        const bool reuse = profile::linear && destination != bsp::InvalidId && view.portalRun.objects &&
                            !view.portalRun.span.seamEnd &&
                            advanceRows(view, e, row, last, k, cut);
         if (reuse) {
@@ -1221,7 +1221,12 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                     }
                     run.end = last + 1;
                     auto* obj = view.portalRun.objects;
-                    if (obj) {
+                    if (!profile::linear && obj) {
+                        auto& entry = obj->entrances[profile::gateByLine[e.linedef]];
+                        if (!entry.end) entry.first = row;
+                        entry.end = last + 1;
+                        entry.route = ObjFrame::Entrance::Vista;
+                    } else if (obj) {
                         for (unsigned r = range.id; r < profile::gates; ++r)
                             obj->entrances[r] = {uint8_t(run.first), uint8_t(run.end),
                                                  ObjFrame::Entrance::Vista};
@@ -1319,7 +1324,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     };
 
     bsp::LinedefId entered = bsp::InvalidId;
-    if (sector.opening != bsp::InvalidId) {
+    if (profile::linear && sector.opening != bsp::InvalidId) {
         const auto& gate = map.openings[sector.opening];
         if (fillsScreen(gate, camera, view)) {
             sectorId = gate.next;
@@ -1333,8 +1338,12 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     if (objects) {
         if (!run.span.seamEnd)
             appendWalls(*objects, camera, run.wallRoot, run.span);
-        if (run.span.end)
-            drawPortal(objects->portal, camera, run.span, frame);
+        if (run.span.end) {
+            if constexpr (profile::linear)
+                drawPortal(objects->portal, camera, run.span, frame);
+            else
+                drawGraphPortals(*objects, camera);
+        }
     }
 #ifdef RENDER_BENCHMARK
     endRasterBenchmark();

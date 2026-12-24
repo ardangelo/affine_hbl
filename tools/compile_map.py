@@ -15,10 +15,12 @@ if __package__:
     from .render_plan import compile_profile
     from .portal_views import specialize
     from .visibility import analyze, resources
+    from .graph_plan import specialize_graph
 else:
     from render_plan import compile_profile
     from portal_views import specialize
     from visibility import analyze, resources
+    from graph_plan import specialize_graph
 
 Q = 256
 INVALID = 0xFFFF
@@ -801,8 +803,10 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
     if profile is not None:
         try:
             visibility_plan = analyze(world)
-            world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects])
+            world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects], visibility_plan)
             world["render_plan"]["visibility"] = visibility_plan
+            if not world["render_plan"]["linear"]:
+                specialize_graph(world)
             specialize(world)
             report.update(resources(world))
             report["portal_views"] = len(vistas)

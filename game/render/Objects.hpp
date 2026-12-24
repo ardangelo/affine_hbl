@@ -35,7 +35,7 @@ struct OamEntry {
 // its tiles alongside the OBJ page for the same frame, in EWRAM.
 struct PortalFrame {
     // Equal-sized holes can have different locations and occlusion semantics.
-    enum View : uint16_t { Empty, Full, Reduced, Terminal };
+    enum View : uint16_t { Empty, Full, Reduced, Terminal, Graph };
     uint16_t firstTile;
     View view;
     static constexpr unsigned capacity = 48;
@@ -46,6 +46,7 @@ struct PortalFrame {
     }
     unsigned tileCount() const {
         namespace p = generated::profile;
+        if constexpr (!p::linear) return view == Graph ? p::pageTiles : 0;
         return view == Full ? p::full.tiles() : view == Reduced ? p::reduced.tiles()
              : view == Terminal ? p::terminal.tiles() : 0;
     }

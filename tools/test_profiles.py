@@ -19,8 +19,10 @@ def props(**kw):
     return [prop(k, v) for k, v in kw.items()]
 
 
-def fixture(root, count, joined=False, density=4):
+def fixture(root, count, joined=False, density=4, long=False):
     widths = (64, 96) if joined else (96, 64)
+    if long:
+        widths = (32, 32)
     zones, lines, sides, things, faces = [], [], [], [], []
     sheet = Image.new("P", (256, count * 64), 1)
     sheet.putpalette([i % 256 for i in range(768)])
@@ -45,6 +47,11 @@ def fixture(root, count, joined=False, density=4):
     depths = [3, 15, 31, 48, 61, 77]
     floors, tops = [-5, -6, -4, -5, -6, -5], [6, 7, 8, 7, 6, 8]
 
+    if long:
+        depths = [3 + i * 16 for i in range(count + 1)]
+        floors = [-5, -5, -5, -5, 3, 3, 3, -5, -5][:count + 1]
+        tops = [f + 10 for f in floors]
+
     def point(i, heights):
         return dict(x=depths[i], y=-heights[i])
 
@@ -54,7 +61,9 @@ def fixture(root, count, joined=False, density=4):
         walls = [name + "east", name + "west"]
         w, y = widths[i % 2], i * 64
         for j, kind in enumerate(("gate", "floor", "ceiling")):
-            if not j:
+            if long:
+                u, v = i * 32, 64 * j
+            elif not j:
                 u, v = (416, 320, 208, 112, 0)[i], 0
             else:
                 v = 64 * (1 + i // 3)
@@ -80,11 +89,16 @@ def fixture(root, count, joined=False, density=4):
         if i + 1 < count:
             gap = 64 if joined and i == 1 else 32
             height = 40 if i == 0 else 32
+            if long:
+                gap = height = 16
             sheet.paste(0, ((w - gap) // 2, y + 64 - height, (w + gap) // 2, y + 64))
         polygon = [point(i, floors), point(i, tops), point(i + 1, tops), point(i + 1, floors)]
         p = props(
             layer0=layer, left_wall=walls[i % 2], right_wall=walls[1 - i % 2], light_level=8 + i * 3
         )
+        if long:
+            p = props(layer0=layer, left_wall="vault0east", right_wall="vault0west",
+                      light_level=8 + (i % 2) * 3)
         if count > 1:
             p += props(layer1=f"x{1 - i % 2}")
         zones.append(dict(name=name, x=0, y=0, polygon=polygon, properties=p))
@@ -129,7 +143,7 @@ def fixture(root, count, joined=False, density=4):
             dict(
                 name=name + "prop",
                 x=depths[i + 1] - 2,
-                y=0,
+                y=-floors[i + 1] - 5 if long else 0,
                 properties=props(type="urn", x=0, angle_deg=0),
             )
         )
@@ -139,7 +153,7 @@ def fixture(root, count, joined=False, density=4):
         dict(
             name=f"probe{i}{j}",
             x=depths[i + 1] + 2 * j - 1,
-            y=0,
+            y=-floors[i + 1] - 1 if long else 0,
             properties=props(
                 x=0,
                 expect_sector=f"vault{i + j}",
@@ -270,6 +284,14 @@ class Profiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "advance"):
             sightline([(1, 1, 2), (1, 2, 3)])
 
+    def test_long_routes(self):
+        for count in (5, 8):
+            world = build(self.root, *fixture(self.root, count, long=True))
+            self.assertEqual(world["analysis"]["max_visible_depth"], 4)
+            self.assertGreater(world["analysis"]["blocked_paths"], 0)
+            self.assertEqual(world["analysis"]["writable_tiles"], 4)
+            self.assertEqual(len(world["portal_views"]), count - 2)
+
     def test_depth_limit(self):
         with self.assertRaisesRegex(MapError, "fifth room"):
             build(self.root, *fixture(self.root, 5))
@@ -356,10 +378,12 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 
 if __name__ == "__main__":
     if "--render" in sys.argv:
-        for count, joined, density in CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]:
+        extended = [(8, False, 4)]
+        cases = CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]
+        for count, joined, density in ([] if "--graph" in sys.argv else cases) + extended:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                source = fixture(root, count, joined, density) if count and density else (
+                source = fixture(root, count, joined, density, long=count > 4) if count and density else (
                     wide(root, count) if count else riser(root))
                 build(root, *source)
                 sources = Path("game/core.sources").read_text().split()

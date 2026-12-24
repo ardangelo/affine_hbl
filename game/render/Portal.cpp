@@ -52,17 +52,13 @@ struct Row {
     unsigned tint;
 };
 constexpr int unit = 4096;
-template <bool terminal>
-IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) Row
-    trace(const Aperture& entry, const Aperture& wall) {
-    constexpr int width = terminal ? lastWidth : firstWidth;
-    constexpr int h0 = terminal ? lintel.y - gate.y : top.y - near.y;
-    constexpr int h1 = terminal ? high.y - far.y : lintel.y - gate.y;
-    const auto* src = textures::pixels() + (terminal ? planes::lastOffset : planes::middleOffset);
+__attribute__((always_inline)) inline Row traceRoom(
+    const Aperture& entry, const Aperture& wall, int width, int h0, int h1,
+    const uint8_t* src, unsigned wallTint, unsigned flatTint) {
     const int mid = width * unit / 2;
     if (unsigned(wall.v) < 64 * unit)
         return {src + (wall.v >> 12) * width, wall.u + mid, wall.du,
-                unsigned(terminal ? planes::lastWall : planes::middleWall)};
+                wallTint};
     const bool floor = wall.v < 0;
     const int a = int((int64_t(floor ? entry.v : 64 * unit - entry.v) * h0) >> 8);
     const int b = int((int64_t(floor ? -wall.v : wall.v - 64 * unit) * h1) >> 8);
@@ -70,7 +66,19 @@ IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) Row
     const auto lerp = [=](int start, int end) { return start + int((int64_t(end - start) * t) >> 16); };
     const int row = t >= 65536 ? 63 : t >> 10;
     return {src + ((floor ? 64 : 128) + row) * width, lerp(entry.u, wall.u) + mid,
-            lerp(entry.du, wall.du), unsigned(terminal ? planes::lastFlat : planes::middleFlat)};
+            lerp(entry.du, wall.du), flatTint};
+}
+
+template <bool terminal>
+IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) Row
+    trace(const Aperture& entry, const Aperture& wall) {
+    constexpr int width = terminal ? lastWidth : firstWidth;
+    constexpr int h0 = terminal ? lintel.y - gate.y : top.y - near.y;
+    constexpr int h1 = terminal ? high.y - far.y : lintel.y - gate.y;
+    const auto* src = textures::pixels() + (terminal ? planes::lastOffset : planes::middleOffset);
+    return traceRoom(entry, wall, width, h0, h1, src,
+                     terminal ? planes::lastWall : planes::middleWall,
+                     terminal ? planes::lastFlat : planes::middleFlat);
 }
 
 using Side = workspace::SideColumn;
@@ -102,29 +110,21 @@ void middleSides(Side* sides, const Aperture& entry, const Aperture& c) {
 
 // Build only columns that can leave a room. A row that strikes a flat
 // before reaching the side still uses trace's ordinary in-bounds sample.
-void rearSides(Side* columns, const Aperture& entry, const Aperture& wall) {
-    constexpr int width = lastWidth;
-    constexpr int half = width * unit / 2;
-    constexpr int offset = planes::lastSideOffset;
-    constexpr int topY = planes::lastTop;
-    constexpr auto a = gate, b = far;
-    constexpr int h0 = lintel.y - a.y;
-    constexpr int h1 = high.y - b.y;
-    // Wall V in Q12 texels becomes Q12 world height times 64. Preserve
-    // sub-quarter-unit terminal slopes, normalizing only at the intersection.
-    constexpr int height = planes::lastExtent;
-    constexpr int inv = (1 << 24) / height;
-    auto normalize = [](int64_t v) { return int(((v >> 6) * inv) >> 18); };
+inline __attribute__((always_inline)) void sideColumns(
+    Side* columns, const Aperture& entry, const Aperture& wall, int width, int apertureWidth,
+    int offset, int topY, bsp::Vertex a, bsp::Vertex b, int h0, int h1, int inv) {
+    const int half = width * unit / 2;
+    auto normalize = [inv](int64_t v) { return int(((v >> 6) * inv) >> 18); };
     for (int i = 0; i < wall.columns; ++i) {
         const int end = wall.u + i * wall.du;
         // Interpolation rounds U and dU separately, up to one tick per column.
         const int start = entry.u + i * entry.du;
-        if (unsigned(end + half - 64) < width * unit - 128 ||
-            unsigned(start + apertureWidth * unit / 2) >= apertureWidth * unit) continue;
+        if (unsigned(end + half - 64) < unsigned(width * unit - 128) ||
+            unsigned(start + apertureWidth * unit / 2) >= unsigned(apertureWidth * unit)) continue;
         const unsigned right = end >= half - 64;
         const int edge = right ? half : -half;
         int t = 65536;
-        if (unsigned(end + half) >= width * unit && end != start)
+        if (unsigned(end + half) >= unsigned(width * unit) && end != start)
             t = fixedRatioQ16(edge - start, end - start);
         if (unsigned(t) > 65536) t = 0; // Occluded by the preceding jamb.
         auto at = [=](int v0, int v1, int y0, int y1) {
@@ -136,6 +136,12 @@ void rearSides(Side* columns, const Aperture& entry, const Aperture& wall) {
                       at(entry.v, wall.v, topY - a.y, topY - b.y),
                       at(entry.dv, wall.dv, 0, 0)};
     }
+}
+
+void rearSides(Side* columns, const Aperture& entry, const Aperture& wall) {
+    sideColumns(columns, entry, wall, lastWidth, apertureWidth, planes::lastSideOffset,
+                planes::lastTop, gate, far, lintel.y - gate.y, high.y - far.y,
+                (1 << 24) / planes::lastExtent);
 }
 
 inline unsigned sampleSide(const Side& s, int y, unsigned tint) {
@@ -258,4 +264,88 @@ void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span,
         rearSides(side.rear, c, d);
     paint(page.words, entry, c, d,
           page.view == PortalFrame::Reduced ? planes::reduced.height() : planes::full.height(), side);
+}
+
+namespace {
+// The same row and column intersections as the compact path. Graph
+// profiles supply the two participating chambers through gate indices.
+struct Remote {
+    const planes::Chamber* room;
+    Aperture entry, wall;
+    int h0, h1;
+    Side* columns;
+
+    void prepare(const Camera& eye, unsigned edge, const bsp::Vertex& origin,
+                 const bsp::Vertex& upper, Aperture start, Side* side) {
+        const auto& opening = level::openings[edge];
+        const auto& line = level::linedefs[opening.linedef];
+        const auto a = level::vertices[line.v0];
+        room = &planes::chambers[opening.next];
+        const auto b = level::vertices[room->bottom];
+        h0 = level::vertices[line.v1].y - a.y;
+        h1 = level::vertices[room->top].y - b.y;
+        entry = start;
+        wall = project(eye, start.columns, origin, upper, b, room->ratio);
+        columns = side;
+        sideColumns(side, entry, wall, room->width, planes::apertures[edge].width(),
+                    planes::elevations[opening.next], room->high, a, b, h0, h1, room->invHeight);
+    }
+
+    Row next() {
+        auto row = traceRoom(entry, wall, room->width, h0, h1,
+                             textures::pixels() + room->cache, room->wall, room->flat);
+        entry.v += entry.dv;
+        wall.v += wall.dv;
+        return row;
+    }
+
+    unsigned sample(const Row& row, int x, int y) const {
+        int u = row.u + x * row.du;
+        if (unsigned(u) >= unsigned(room->width * unit))
+            return sampleSide(columns[x], y, room->wall);
+        const unsigned value = row.pixels[u >> 12];
+        return value ? row.tint | value : 0;
+    }
+};
+} // namespace
+
+void drawGraphPortals(ObjFrame& obj, const Camera& eye) {
+    if constexpr (planes::linear) return;
+    auto& scratch = *::new (&workspace::storage.portal) workspace::PortalColumns;
+    obj.portal.firstTile = sizeof(generated::assets::tiles) / 64;
+    obj.portal.view = PortalFrame::Graph;
+    for (int i = 0; i < planes::routeCount; ++i) {
+        const auto& path = planes::routes[i];
+        if (path.root != obj.root || path.depth != 2) continue;
+        const auto edge = path.path[1];
+        const auto& entry = obj.entrances[edge];
+        if (!entry.end || !obj.entrances[path.path[0]].end) continue;
+        const auto& page = planes::pages[edge];
+        const auto& line = level::linedefs[level::openings[edge].linedef];
+        const auto a = level::vertices[line.v0], b = level::vertices[line.v1];
+        const int width = page.area.width();
+        Remote front, rear{};
+        front.prepare(eye, edge, a, b, {width, (1 - width) * unit / 2, unit, unit / 2, unit},
+                      scratch.front);
+        bool nested = false;
+        // The compiler emits paths in preorder. A software room has
+        // at most one forward exit, so its continuation is adjacent.
+        if (i + 1 < planes::routeCount && planes::routes[i + 1].depth == 3) {
+            const auto next = planes::routes[i + 1].path[2];
+            obj.entrances[next] = entry;
+            rear.prepare(eye, next, a, b, front.wall, scratch.rear);
+            nested = true;
+        }
+        auto* dst = reinterpret_cast<uint8_t*>(obj.portal.words) + page.base * 64;
+        for (int y = 0; y < page.area.height(); ++y) {
+            const Row row = front.next();
+            const Row back = nested ? rear.next() : Row{};
+            auto* out = dst + (y >> 3) * width * 8 + (y & 7) * 8;
+            for (int x = 0; x < width; ++x) {
+                unsigned color = front.sample(row, x, y);
+                if (!color && nested) color = rear.sample(back, x, y);
+                out[(x >> 3) * 64 + (x & 7)] = color;
+            }
+        }
+    }
 }

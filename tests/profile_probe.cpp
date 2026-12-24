@@ -8,7 +8,43 @@
 #include <initializer_list>
 
 int main() {
-#if WIDE
+#if EXPECTED > 4
+    static_assert(!profile::linear);
+    World w;
+    RenderFrame frame{};
+    LightingFrame light{};
+    MapDepthFrame depth{};
+    ObjFrame obj{};
+    PaletteFrame palette{};
+    static uint32_t pixels[240 * 160];
+    unsigned pages = 0;
+    for (int pass : {0, 1})
+        for (int j = 0; j < EXPECTED; ++j) {
+            int room = pass ? EXPECTED - 1 - j : j;
+            const auto& end = level::vertices[level::linedefs[profile::endLines[room]].v0];
+            for (int x : {-512, 0, 512}) {
+                w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(end.y + 2 * 256),
+                          MapCoord::fromRaw(end.z - 768), SignedAngle{int16_t(x * 4)}, angle60);
+                w.Render(frame, light, depth, &obj);
+                assert(w.diagnostics.currentSector == room);
+                assert(obj.portal.tileCount() <= 48);
+                if (obj.portal.tileCount()) {
+                    ++pages;
+                    assert(obj.portal.view == PortalFrame::Graph);
+                    const auto* data = reinterpret_cast<const uint8_t*>(obj.portal.words);
+                    assert(data[0] != 0);
+                    if (!room && !x) {
+                        // The lower center ray crosses three inline gates.
+                        assert(data[64 + 6 * 8] == (profile::chambers[3].flat | 7));
+                    }
+                }
+                buildLightingOutput(light, palette);
+                renderSoftwareFrame(frame, palette, obj, pixels);
+            }
+        }
+    assert(pages);
+    printf("%d rooms, %u graph pages\n", EXPECTED, pages);
+#elif WIDE
     World w;
     for (auto fov : {angle30, angle60}) {
         RenderFrame frame{};

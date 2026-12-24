@@ -67,7 +67,7 @@ def resources(world):
         possible_paths=len(graph["routes"]),
         blocked_paths=len(graph["blocked"]),
         software_texture_bytes=plan["textureBytes"],
-        writable_tiles=max(((x1 - x0) * (y1 - y0) // 64
+        writable_tiles=plan.get("pageTiles") or max(((x1 - x0) * (y1 - y0) // 64
                             for x0, x1, y0, y1 in plan["layouts"].values()), default=0),
         palette_banks=len({v >> 4 for v in plan["tints"]} |
                           {item["tint"] >> 4 for item in plan["trims"]} |
