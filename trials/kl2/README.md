@@ -31,6 +31,8 @@ The two presets use vertical FOV. Position, pitch and lens controls lock during 
 
 ## Four-room round trip
 
+Both four-room profiles use the [shared turn renderer](../../docs/architecture.md#optional-rolling-turns). The engine owns the track cursor, partial preparation, two cache slots, actor refresh and single-plane projection. The trial supplies the route, camera controls, sector filtering and frame budgets. `prepare.py` writes `turn_profile.hpp` in each private build directory. The original single-elbow comparisons keep their uncached scheduling and optional two-depth projection in `Runtime.iwram.cpp`. They use the same [sampling kernels](../../game/render/TurnRaster.hpp).
+
 Open `build/kl2/chain/LastCopy.gba`. Hold **Up** through Arcade, Stacks, Lobby and Gallery. Hold **Down** to back out. The track turns right, left and right. Release travel halfway through a bend, try the camera controls, then reverse. Four wardens keep patrolling throughout.
 
 | Chain ROM control | Action |
@@ -81,13 +83,13 @@ At 0.25 units per tic the default gives **3 straight units** from bend exit to t
 | Native comparison using the same wide reference | All 180 intermediate preset captures and 180 height captures matched within seven RGB levels |
 | Backtracking | 60 sustained about-faces across the middle bend, both preset reversal scripts and a held 45° camera sweep followed by immediate retreat |
 | Continuous controls | 24 round trips with repeated lens switches, pitch, strafe and mixed input, plus 24 with the shoulders sweeping height throughout. The held-turn test covers both height limits, opposite inputs, reset and backtracking |
-| Entire chain suite | 307,768 two-refresh intervals at 29.86 FPS. Peak timed build 509,056 of 561,792 cycles |
+| Entire chain suite | 307,768 two-refresh intervals at 29.86 FPS. Peak timed build 509,120 of 561,792 cycles |
 
 The replay checks displayed page cadence, route position, readiness, height relative to spawn and all four patrol positions. Timer 2 measures the build before publication in 64-cycle increments. These are emulator results. The time left after a build also pays for the flip and interrupts.
 
 ### Scheduling and memory
 
-The trial uses a third code overlay at the same IWRAM address as geometry and actor code. The link audit opts in with `--turn-overlay`. It verifies the placement of the sampler, actor patcher and projection routines. The largest overlay still determines the peak. The padded multiboot image is **117,840 bytes**, up 128 bytes from the fixed-height chain. Free audited IWRAM remains **1,108 bytes**. Free EWRAM is **1,576 bytes**, down 128 bytes. Height adds no new image buffers or per-pose data.
+The trial uses a third code overlay at the same IWRAM address as geometry and actor code. The link audit opts in with `--turn-overlay`. It verifies the placement of the sampler, actor patcher and projection routines. The largest overlay still determines the peak. The padded multiboot image is **117,872 bytes**. Free audited IWRAM remains **1,108 bytes**. Free EWRAM is **1,532 bytes**. Height adds no new image buffers or per-pose data.
 
 During yaw the predictor uses spare time after composition to rasterize the next pair into the other half of each packed byte. Reversing redirects prediction. In-flight rows can continue on the exit and the next straight tic. Each static image carries a key for X, Y, anchor Z, pitch and FOV. Only fully sampled images publish a cache key. A matching partial prediction can continue using its scratch geometry. Two steps past an elbow, preparation switches to the next pair. Returning to the previous boundary can reuse its cached pixels. The live projections always use separate byte-wide surfaces. Geometry jobs during yaw start below 298,000 elapsed cycles. Row sampling stops admitting work at 457,000 cycles, or 504,000 for predictable padding copies. Recheck these thresholds for new sectors, apertures and actor loads.
 
@@ -100,9 +102,48 @@ During yaw the predictor uses spare time after composition to rasterize the next
 | Projection surfaces | 36,864 | Two 128 × 144 byte images including padding |
 | Geometry and depth scratch | 19,132 | One reusable job |
 | Mirrored tilemap prefix | 3,072 | Depends on atlas occupancy. Immutable character pixels come from VRAM |
-| Turn overlay load image | 3,972 | Shared code, counted in multiboot size |
+| Turn overlay load image | 3,976 | Shared code, counted in multiboot size |
 
-No baked turn frames, per-pose warp tables or per-corner depth maps are stored. The buffer rows above exclude small keys, dirty bands, counters and ordinary engine state. A hundred route records would take 1,600 bytes, 1,552 more than three. In multiboot that would leave only 24 bytes at the current footprint before any extra map, art or actor data. The existing texture storage alone is 45,056 bytes. A larger level would need a separate budget for sectors, visibility, portal caches, actors and art. The trial assumes a linear route and one relevant neighbour in each direction. A branching map would need destination selection and explicit cache invalidation for changing scenery.
+No baked turn frames, per-pose warp tables or per-corner depth maps are stored. The buffer rows above exclude small keys, dirty bands, counters and ordinary engine state. A hundred route records would take 1,600 bytes, 1,552 more than three. That would exceed the flat build’s multiboot budget by 20 bytes before adding map, art or actor data. The existing texture storage alone is 45,056 bytes. A larger level would need a separate budget for sectors, visibility, portal caches, actors and art. The trial assumes a linear route and one relevant neighbour in each direction. A branching map would need destination selection and explicit cache invalidation for changing scenery.
+
+## Terrain stress test
+
+```sh
+make -C trials/kl2 KL2_MODE=terrain compare moving heights
+```
+
+Use `build/kl2/terrain/LastCopy.gba` with the four-room controls above. Run `compare` for the native and mGBA comparisons, `moving` for the motion suite and `heights` for the full pose matrix. The output directory is separate from `chain`. Doorway leaves turns disabled and its multiboot image stays byte-identical.
+
+- `Height.mp4` shows two eye heights at the same pitch and X. Watch the first exit under the lintel, then the opposing height sweeps during the second turn.
+- `PoseChanges.mp4` compares Select on the first yaw input with a host reference prepared for each preset. `FourRooms.mp4` compares the two steady presets.
+- `Sightlines.png` shows two centerline visibility checks from the compiled YZ geometry. The turquoise ray reaches the gold point. The pink ray intersects solid geometry first.
+
+| Room | Geometry in world units | Minimum vertical eye clearance |
+|---|---|---:|
+| Arcade | Three steps rise 0.5, 0.5 and 0.25 at Z 4, 6 and 8. The landing drops 1.25 at Z 13 | 0.25 |
+| Stacks | Raised sill and lintel leave a four-unit opening at Z 38.5–39.75. A second lintel spans Z 45–46 | 0.50 |
+| Lobby | Floor falls two units over 30 | 2.45 |
+| Gallery | Floor rises two units over 20 | 2.70 |
+
+The trial crosses all three risers and the low opening. The drop and second lintel are visible beyond the turn anchors. The last two rooms use single-span sloped floors because the software portal views require straight flats. `terrain_walk` uses scripted shoulder input to climb and duck, then retraces the path. These tests cover the eye and renderer. Player body clearance, collision response and automatic stair following remain separate.
+
+### Results and constraints
+
+The flat profile's 12-tic straights produced waits on the held-angle retreat and a wide-lens reversal. The terrain default uses 16 straight tics (4 units) between bends. Starts are at 26, 58 and 90, with 16 tics of yaw each way. The minimum can vary with the rendered view. Cold sampling during the stair approach caused up to eight tics of waiting in the initial six probes. Extending the approach to 35 tics still missed a publication. The trial builds only the starting pair at load time. In the stair replay the first displayed page arrived at emulator refresh 43. The other pairs are prepared during play.
+
+| Final mGBA run | Observed result |
+|---|---|
+| 910 combinations of height, pitch, X and lens | 5,460 turn entries with both views ready and no extra travel holds |
+| Reversal and motion checks | Both directions, all 15 intermediate angles in the middle bend, held-angle edits, continuous input, stair climb and retreat passed |
+| Entire terrain suite after first publication | 328,648 intervals across 310 replays, each two refreshes (29.86 FPS). Worst timed build 539,712 / 561,792 cycles |
+| Start after the first pair has been evicted | Four trials held at spawn for 6–13 tics as the cache refilled. Guards and page publication continued |
+| Link audit | 119,824-byte padded multiboot image, 676 bytes free EWRAM, 1,108 bytes free audited IWRAM |
+
+The first link exceeded EWRAM by 1,096 bytes. The terrain build reduces replicated rows from 32 to 28 per edge, saving 2,048 bytes across two surfaces. The sampler bounds both extreme lookups. All 540 native turn frames matched their full-padding counterparts in the initial 12-tic fixture. Padding stays at 32 elsewhere. The terrain host comparison mirrors the ARM integer bearing calculation when selecting billboard frames. The Lobby patrol passes close enough to a 22.5° boundary for libm and ARM to choose different poses for two frames. All 360 final intermediate mGBA captures across the two presets and height sweeps matched the native reference within seven RGB levels.
+
+### Where reprojection loses information
+
+`terrain_probe.py` tests the compiled local profile in a vertical slice at X 0. It checks upper and lower clearance at each straight step and casts rays toward samples on the lower floor and second lintel. At Y +1.5 the live eye sees floor samples around Z 14.65–15.85 hidden behind the landing from the reference eye. At Y −1.5 it sees a narrow strip of the far lintel past the first. These are geometry visibility differences, independent of palette or pixel rounding. The two prepared images cannot recover the missing detail. Avoid placing important targets there. Check the lead time and sightlines per bend when selecting a new route.
 
 ## Original single-elbow rolling motion
 
@@ -110,7 +151,7 @@ Hold Up to walk at 0.25 units/tic for 44 tics. Yaw eases through 90° over tics 
 
 The larger curve needs room. On reset the trial moves the camera back from the map spawn at Z 3 to Z 0.578 to retain the 12-tic preparation window. The entry view is at Z 3.578 with the arcade corner still at Z 6. In the separately authored gallery the exit view is at Z 20, leaving 16 straight tics to Z 24. These route choices keep the camera clear of both counters without editing the map.
 
-`Track.hpp` stores 17 signed Q8 offsets (34 bytes). Integrating forward travel along the eased heading gives the curve. Reading the offsets in reverse gives the other axis by symmetry. The host exports right, forward and anchor Z in Q8 to `track.txt` for Blender and the comparison movie.
+[TurnTrack.hpp](../../game/render/TurnTrack.hpp) stores 17 signed Q8 offsets (34 bytes). Integrating forward travel along the eased heading gives the curve. Reading the offsets in reverse gives the other axis by symmetry. The host exports right, forward and anchor Z in Q8 to `track.txt` for Blender and the comparison movie.
 
 ## Incremental preparation
 

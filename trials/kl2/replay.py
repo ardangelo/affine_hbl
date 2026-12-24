@@ -9,12 +9,12 @@ root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root))
 from tools import profile_renderer as meter
 
-from variant import mode, out, join_limit
+from variant import chain_mode, mode, out, ready_pair, join_limit
 symbols = meter.symbols(out/'gba/main.elf')
 
 
 def replay(keys, name, captures=False, sequence=False, midpoints=None, hold=20, starts=(12,)):
-    fields = 14 if mode == 'chain' else 10
+    fields = 14 if chain_mode else 10
     # The next build may already have started. Read telemetry from the
     # displayed page only. Check every interval from the first publication.
     script = f"""
@@ -63,7 +63,7 @@ assert(n==#keys+1)
     samples = [tuple(map(int, line.split('|')[-(fields+1):])) for line in rows]
     assert len(samples) == len(keys)+1, (name, len(samples))
     for frame, a, b, x, pitch, left, right, step, primed, wide, *guards in samples:
-        assert not any(t < step < t+16 for t in starts) or left == right == 113, (name, frame, step, left, right)
+        assert not any(t < step < t+16 for t in starts) or (left,right) == ready_pair, (name, frame, step, left, right)
         assert (a+b)*64 < 561792
     print(f'{name} passed {len(keys)} two-refresh intervals. '
           f'Peak timed build {max((s[1]+s[2])*64 for s in samples)} cycles.')

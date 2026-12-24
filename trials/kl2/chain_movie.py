@@ -2,9 +2,9 @@
 import json
 import subprocess
 from PIL import Image, ImageDraw, ImageFont
-from variant import mode, out
+from variant import chain_mode, mode, out
 
-assert mode == 'chain'
+assert chain_mode
 runs = [(name,json.loads((out/f'{name}.json').read_text())) for name in ('chain','chainwide')]
 lifts = [(name,json.loads((out/f'{name}.json').read_text())) for name in ('lowwide','highwide')]
 snap = json.loads((out/'snap.json').read_text())
@@ -16,6 +16,8 @@ label = ImageFont.truetype('NotoSans-Regular.ttf',23)
 small = ImageFont.truetype('NotoSans-Bold.ttf',20)
 white,grey,aqua,rose = '#eef2ff','#acb9ce','#5ce2d3','#f490b3'
 rooms = ['Arcade','Stacks','Lobby','Gallery']
+if mode == 'terrain':
+    rooms = ['Stairs','Low gate','Downhill','Uphill']
 legs = list(zip([0]+[t+16 for t in starts], starts+[end]))
 bends = list(zip(starts,('Right','Left','Right')))
 
@@ -37,6 +39,8 @@ def frame(n, file):
     title = 'LAST COPY    /    LAST-TIC CAMERA CHANGE' if comparison else 'LAST COPY    /    FOUR ROOMS'
     if vertical:
         title = 'LAST COPY    /    CAMERA HEIGHT'
+    if mode == 'terrain':
+        title = title.replace('LAST COPY','TERRAIN')
     draw.text((24,16),title,fill=white,font=bold)
     heading = next((rooms[i] for i,(a,b) in enumerate(legs) if a<=pos<=b),None)
     for t,turn in bends:

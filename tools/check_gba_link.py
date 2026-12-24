@@ -102,7 +102,7 @@ def audit(args: argparse.Namespace) -> list[str]:
         for fn in ("sample", "predictRow", "(anonymous namespace)::span",
                    "(anonymous namespace)::staticRow", "(anonymous namespace)::objects",
                    "(anonymous namespace)::project"):
-            if not any(section == ".iwram2" and name.startswith("shop::" + fn + "(")
+            if not any(section == ".iwram2" and name.startswith("turns::" + fn + "(")
                        for _, section, name in sym):
                 errors.append(f"{fn} missing from turn overlay")
         print(f"turnCode={sections.get('.iwram2', 0)}")
@@ -169,7 +169,7 @@ def audit(args: argparse.Namespace) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--turn-overlay", action="store_true", help="require the KL2 trial's third overlay")
+    parser.add_argument("--turn-overlay", action="store_true", help="require the cached turn renderer's third overlay")
     parser.add_argument("--rom", help="also verify the padded multiboot file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)

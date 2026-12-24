@@ -1,4 +1,5 @@
 #include "Route.hpp"
+#include "math/trig.hpp"
 #include "Depth.hpp"
 #include "game/render/SoftwareRenderer.hpp"
 #include <cassert>
@@ -15,6 +16,42 @@ PaletteFrame palette;
 uint32_t pixels[240*160];
 int serial;
 shop::Route route{};
+
+#if KL2_CHAIN
+// Finish the round trips first so this check starts on a fully prepared
+// first bend. Choose a new reference pose to force a prediction miss.
+void checkPrediction() {
+    using namespace turns;
+    const auto& next = shop::elbows[1];
+    assert(route.index == 0 && ready() && !predicting());
+    auto pose = route.reference;
+    pose.x = WorldX::fromRaw(32);
+    assert(predict(pose,next) && predicting());
+    beginSampling();
+    predictRow();
+    cancelPrediction();
+    assert(ready() && !predicting());
+    assert(predict(pose,next) && predicting());
+    assert(!predict(pose,next));
+    beginSampling();
+    for (int i = 0; i < 9; ++i) predictRow();
+    const auto builds = activeBuilds;
+    request(pose,MapCoord::fromRaw(next.inZ),MapCoord::fromRaw(next.outZ),1);
+    assert(!ready() && !predicting() && !needsGeometry(0) && needsGeometry(1));
+    assert(!predict(pose,next));
+    beginSampling();
+    sample(0,layers(0));
+    assert(progress[0] == 9); // Geometry and eight restored rows.
+    sample(0,layers(0));
+    assert(progress[0] == 10);
+    while (progress[0] < complete) sample(0,layers(0));
+    assert(activeBuilds == builds);
+    // Changing the reference mid-job must discard the partial pose.
+    pose.x = WorldX::fromRaw(-32);
+    request(pose,MapCoord::fromRaw(next.inZ),MapCoord::fromRaw(next.outZ),1);
+    assert(needsGeometry(0) && needsGeometry(1) && !progress[0] && !progress[1]);
+}
+#endif
 
 #if !KL2_CHAIN
 // Test a different profile, including a falling step in front of the rail.
@@ -77,6 +114,38 @@ void matchPreset(Projection& p) {
     }
 }
 
+#if KL2_TERRAIN
+// The raised-floor patrol crosses the 22.5 degree sprite boundary.
+// Mirror the integer rotations of math/trig.gba.s for the native
+// reference. At (-2496,-1032) libm gives 36857 and ARM gives 36874.
+constexpr uint16_t armBearing(int x, int y) {
+    int angle = 0;
+    if (((x+y) ^ (x-y)) < 0) {
+        const int old = x;
+        x = y;
+        y = -old;
+        angle = 0x4000;
+    }
+    if (x < 0) {
+        x = -x;
+        y = -y;
+        angle += 0x8000;
+    }
+    if (!y) return uint16_t(angle);
+    constexpr int rotations[] = {8192,4836,2555,1297,651,326,163,81,41,20};
+    for (int i = 0; i < 10; ++i) {
+        const int sign = y < 0 ? -1 : 1;
+        angle += sign * rotations[i];
+        const int old = x;
+        // The assembly omits the X update at refinement six.
+        if (i != 6) x += sign * (y >> i);
+        y -= sign * (old >> i);
+    }
+    return uint16_t(angle);
+}
+static_assert(armBearing(-2496,-1032) == 36874);
+#endif
+
 void paint() {
     assert(world.camera.z.raw() == route.z());
     const unsigned slot = serial++ & 1;
@@ -86,7 +155,20 @@ void paint() {
     auto& depth = depths[slot];
     const auto& last = pages[slot^1];
     route.beforeRender(last, last.words + last.wallWordCount);
-    route.render(world, [&] { world.Render(frame, lights, depth, &page, &history[slot]); });
+    route.render(world, [&] {
+#if KL2_TERRAIN
+        // Compensate only the host's billboard angle during projection.
+        auto& actor = world.actor(route.index + int(route.outgoing));
+        const auto facing = actor.facing;
+        const int z = world.camera.z.raw() - actor.z.raw();
+        const int x = world.camera.x.raw() - actor.x.raw();
+        actor.facing = Angle{uint16_t(facing.raw() + _cordic_atan2(z,x) - armBearing(z,x))};
+#endif
+        world.Render(frame, lights, depth, &page, &history[slot]);
+#if KL2_TERRAIN
+        actor.facing = facing;
+#endif
+    });
     assert(!world.diagnostics.rejectedHits && !world.diagnostics.compositionConflicts);
     assert(!world.spriteDiagnostics.droppedObjects);
     const bool composed = route.finish(world.camera, page, page.words + page.wallWordCount);
@@ -161,7 +243,8 @@ int main() {
             }
         }
     }
-    std::printf("%d native frames, preset, height and pose-specific round trips OK\n",serial);
+    checkPrediction();
+    std::printf("%d native frames, round trips and partial prediction recovery OK\n",serial);
 #else
     checkDepths();
     checkTrack();

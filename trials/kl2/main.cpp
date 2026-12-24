@@ -30,7 +30,7 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
         // Run one indivisible job with the geometry overlay still loaded
         // for the live view. A shared scratch page holds one job at a time.
         const unsigned side = progress[0] == complete;
-        if (!prepared && needsGeometry(side) &&
+        if (!prepared && (!KL2_TERRAIN || shopRoute.position != 0) && needsGeometry(side) &&
             !buildGeometry(shopRoute.source(c),side)) ++shopFailures;
     } else {
         const bool preset = c.x.raw() == (shopRoute.wide ? 128 : 0) &&
@@ -54,6 +54,15 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
                 if (i != current && needsGeometry(i) && elapsed(start) < geometryDeadline[i] &&
                     !buildGeometry(c,i)) ++shopFailures;
         }
+#if KL2_TERRAIN
+        // A reset from another room can evict the starting pair. The
+        // first two spawn frames need both live geometry pages rebuilt.
+        // Admit the private job only once a cheap live page is available.
+        if (!shopRoute.position && rendered < 200000/64) {
+            const unsigned side = progress[0] == complete;
+            if (needsGeometry(side) && !buildGeometry(shopRoute.reference,side)) ++shopFailures;
+        }
+#endif
         if constexpr (KL2_CHAIN) beginSampling();
         const auto slot = frames::buildIndex;
         for (unsigned i = 0; i < 2; ++i) {
@@ -64,7 +73,7 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
                 : layers(i);
             // Padding copies are fixed cost and need no VRAM reads.
             while (progress[i] < complete &&
-                   elapsed(start) < (KL2_CHAIN && progress[i]>=81 ? 504000/64 : rowDeadline))
+                   elapsed(start) < (KL2_CHAIN && progress[i]>imageRows ? 504000/64 : rowDeadline))
                 sample(i, src);
         }
     }
@@ -73,7 +82,7 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     if (shopRoute.turning() && !shopRoute.entering) {
         const int next = shopRoute.index + (shopRoute.backwards ? -1 : 1);
         if (unsigned(next)<count && !predicting() && elapsed(start)<298000/64 &&
-            !predict(shopRoute.reference,next)) ++shopFailures;
+            !predict(shopRoute.reference,elbows[next])) ++shopFailures;
     }
     // Keep sampling an in-flight neighbour on the exit and first
     // straight tic. The active pair still owns the projection surfaces.
@@ -110,6 +119,16 @@ int main() {
     shop::initialize();
     sys.timer2Control.writeRaw(0x81);
     shopRoute.reset(game.world);
+#if KL2_TERRAIN
+    // The stair approach competes with cold raster work. Prepare only
+    // the first pair during load, before the first timed publication.
+    for (unsigned side = 0; side < 2; ++side) {
+        if (!shop::buildGeometry(shopRoute.reference,side)) ++shopFailures;
+        shop::beginSampling();
+        const auto layers = shop::layers(side);
+        while (shop::progress[side] < shop::complete) shop::sample(side, layers);
+    }
+#endif
     unsigned previous = 0;
     for (;;) {
         const auto start = sys.timer2Data.read();
@@ -128,7 +147,8 @@ int main() {
             const int horizontal = axis(Key::Right, Key::Left);
             const int vertical = axis(Key::Up, Key::Down);
             if (held & mask(Key::Start)) shopRoute.reset(game.world);
-            else if (moved) game.world.Tick();
+            else if (moved || (KL2_TERRAIN && !shopRoute.position && !shop::ready()))
+                game.world.Tick();
             else if constexpr (KL2_CHAIN) {
                 // Left/right controls pitch while walking, B changes it
                 // to a lateral shift. A retains stationary adjustments.

@@ -1,7 +1,7 @@
 """Change the approach and both straights without regenerating the BSP."""
 import json
 import os
-from variant import out
+from variant import mode, out
 
 
 def read():
@@ -11,7 +11,7 @@ def read():
 
 def configure():
     approach = int(os.environ.get('KL2_APPROACH', 26))
-    gap = int(os.environ.get('KL2_GAP', 12))
+    gap = int(os.environ.get('KL2_GAP', 16 if mode == 'terrain' else 12))
     if not (1 <= approach <= 35 and 4 <= gap <= 60):
         raise ValueError('Expected KL2_APPROACH in 1..35 and KL2_GAP in 4..60')
     starts = [approach+i*(16+gap) for i in range(3)]

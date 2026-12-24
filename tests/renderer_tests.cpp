@@ -12,12 +12,55 @@
 #include "game/assets/TileStream.hpp"
 #include "game/assets/SurfaceTextures.hpp"
 #include "game/render/SoftwareRenderer.hpp"
+#include "game/render/TurnTrack.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "math/division.hpp"
 
 namespace {
+constexpr turns::Elbow route[] = {{2,320,2560,true}, {24,2944,7040,false}};
+constexpr turns::Elbow discontinuous[] = {{2,320,2560,true}, {24,2945,7040,false}};
+constexpr turns::Elbow overlapping[] = {{2,320,2560,true}, {20,2688,7040,false}};
+static_assert(turns::continuous(route));
+static_assert(!turns::continuous(discontinuous));
+static_assert(!turns::continuous(overlapping));
+
+void checkTurnTrack() {
+    turns::Cursor<route,42> c{};
+    c.rewind();
+    assert(c.left && c.z() == 192);
+    c.move(1,false);
+    c.move(1,false);
+    c.move(1,false);
+    assert(c.position == 2 && c.atEndpoint() && !c.turning());
+    c.move(-1,false);
+    assert(c.position == 1);
+    c.move(1,true);
+    c.move(1,true);
+    assert(c.entering && c.redirect && !c.outgoing && c.z() == 320);
+    c.move(0,true);
+    assert(!c.entering && !c.redirect && c.outgoing && c.z() == 2560);
+    c.move(1,true);
+    c.move(-1,true);
+    assert(c.backwards && c.redirect && c.turn().step == 1);
+    c.move(-1,true);
+    assert(!c.turning() && c.position == 2);
+    for (int pos = 3; pos <= 19; ++pos) assert(!c.move(1,true));
+    assert(c.move(1,true) && c.index == 1 && !c.left && c.z() == 2688);
+    assert(c.move(-1,false) && c.index == 0 && c.z() == 2624);
+    c.move(-1,false);
+    c.move(-1,false);
+    assert(c.position == 18 && c.outgoing);
+    c.move(-1,true);
+    assert(c.entering && c.backwards && c.outgoing && c.turn().step == 15);
+    for (int i = 1; i <= turns::steps; ++i) {
+        const auto a = turns::turnEye(i-1), b = turns::turnEye(i);
+        const int dx = b.right-a.right, dz = b.forward-a.forward;
+        assert(dx >= 0 && dz >= 0 && dx*dx+dz*dz >= 63*63 && dx*dx+dz*dz <= 65*65);
+    }
+}
+
 int64_t cross(int32_t ay, int32_t az, int32_t by, int32_t bz) {
     return int64_t(ay) * bz - int64_t(az) * by;
 }
@@ -1749,6 +1792,7 @@ void assertResourceDrops() {
 }
 
 int main() {
+    checkTurnTrack();
     {
         using namespace spatial;
         constexpr Body body{128,1088,64,64};

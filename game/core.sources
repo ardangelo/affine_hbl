@@ -15,4 +15,5 @@ game/render/Geometry.iwram.cpp
 game/render/Sprites.cpp
 game/render/SideWalls.cpp
 game/render/Portal.cpp
+game/render/Turn.iwram.cpp
 math/division.iwram.cpp

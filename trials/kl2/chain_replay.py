@@ -3,9 +3,10 @@ import json
 from random import Random
 import sys
 from PIL import Image, ImageChops
-from replay import replay, out, mode
+from replay import replay, out
+from variant import chain_mode, mode, ready_pair
 
-assert mode == 'chain'
+assert chain_mode
 from spacing import read
 starts,end = read()
 trip = [64]*end + [128]*end
@@ -80,7 +81,7 @@ def heights(wide, pitch, level):
             group = data[start+n:start+n+16]
             assert group[1][14]==group[-1][14]==(level+6)*64
             assert all(s[3:5]==(128+64*offset,1092+364*pitch) and s[9]==wide
-                       and s[5:7]==(113,113) and s[8]==group[0][8] for s in group)
+                       and s[5:7]==ready_pair and s[8]==group[0][8] for s in group)
 
 
 def late(wide, pitch):
@@ -109,7 +110,7 @@ def late(wide, pitch):
             pose = (128+offset*64,1092+pitch*364)
             assert group[0][3:5]!=pose and group[1][3:5]==pose
             assert group[7][3:5]!=pose and group[11][3:5]==pose
-            assert all(s[5:7]==(113,113) and s[8]==group[0][8] and s[9]==wide
+            assert all(s[5:7]==ready_pair and s[8]==group[0][8] and s[9]==wide
                        for s in group[:16])
 
 
@@ -275,11 +276,44 @@ def lift_scrub():
     moves = [64]*pos + hold + [128 | (256 if i%2 else 512) for i in range(pos)]
     samples = run(moves+[256]*7+[8],'lift-scrub')
     group = samples[pos:pos+len(hold)+1]
-    assert all(s[7]==pos and s[5:7]==(113,113) and s[8]==group[0][8] for s in group)
+    assert all(s[7]==pos and s[5:7]==ready_pair and s[8]==group[0][8] for s in group)
     assert group[10][14]==768 and group[24][14]==0 and group[-1][14]==384
     assert group[10][4]==0 and group[24][3]==0 and group[-1][9]==1
     assert [s[7] for s in samples[len(hold)+pos:len(moves)+1]]==list(range(pos,-1,-1))
     assert samples[-1][14]==384
+
+
+def terrain_reset():
+    # Cold resets after cache eviction may hold at spawn while actors
+    # keep ticking. Once travel resumes there must be no further hold.
+    for wide in (0,1):
+        for pos in (starts[1]+8,end):
+            keys = [4 if wide else 8,8]+[64]*pos+[8]+[64]*(end+32)
+            data = run(keys,f'reset-{wide}-{pos}')[pos+3:]
+            first = next(i for i,s in enumerate(data) if s[7])
+            assert first<=33 and data[first-1][5:7]==ready_pair
+            assert [s[7] for s in data[first:first+end]]==list(range(1,end+1))
+            print('Reset at',pos,'held',first-1,'tics at spawn')
+
+
+def terrain_walk():
+    # Follow the 0.5, 0.5 and 0.25 risers with shoulder input, duck
+    # during the first bend and cross the threshold in both directions.
+    keys = trip.copy()
+    a,b,c = starts
+    for n in (a-22,a-21,a-14,a-13,a-5):
+        if n>=0:
+            keys[n] |= 256
+    for n in range(a+4,a+14):
+        keys[n] |= 512
+    for n in range(b,b+5):
+        keys[n] |= 256
+    for n in range(end):
+        keys[-1-n] |= (keys[n]&256)*2 | (keys[n]&512)//2
+    samples = run(keys,'terrain-walk')
+    check_path(samples,0,'terrain-walk')
+    assert [s[14] for s in samples]==[s[14] for s in reversed(samples)]
+    print('First displayed frame', samples[0][0])
 
 
 def scrub():
@@ -309,8 +343,8 @@ def edits():
         assert samples[n][9] != wide
         for s in samples[n+1:n+17]:
             assert s[9]==wide and s[3:5]==(128+128*wide,1092+1092*wide)
-            assert s[5:7]==(113,113)
-        assert samples[n][5:7]==(113,113)
+            assert s[5:7]==ready_pair
+        assert samples[n][5:7]==ready_pair
         assert all(s[8]==samples[n][8] for s in samples[n:n+16])
         # Same target camera, same patrol tic, different input history.
         name = 'chainwide' if wide else 'chain'
@@ -347,6 +381,9 @@ if __name__=='__main__':
             compare_turns(name,data)
             reverse(wide)
             (out/(name+'.json')).write_text(json.dumps(data[2:]))
+        if mode=='terrain':
+            terrain_walk()
+            terrain_reset()
         edits()
         scrub()
         lift_scrub()

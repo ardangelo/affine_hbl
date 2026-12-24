@@ -42,6 +42,12 @@ endif
 CONFIG := gba$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
+# Even an empty ARM object changes linker stub ordering. Preserve the
+# original multiboot image for profiles that do not enable cached turns.
+TURN_PROFILE := $(if $(PROFILE_DIR),$(wildcard $(PROFILE_DIR)/turn_profile.hpp))
+ifeq ($(TURN_PROFILE),)
+GBA_OBJS := $(filter-out $(GB)/game/render/Turn.iwram.gba.o,$(GBA_OBJS))
+endif
 SDL_OBJS := $(COMMON_SOURCES:%.cpp=build/sdl/%.o) build/sdl/game/render/SoftwareRenderer.o build/sdl/system/SDL.o
 GBA_LDFLAGS := $(GBA_SPECS) -Wl,-Map,$(GB)/main.map -L$(DEVKITPRO)/libgba/lib -lgba
 
@@ -97,7 +103,7 @@ main.gba: main.elf $(GB)/main.gba
 -include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
 check-gba-link: $(ROMNAME).gba
-	python3 tools/check_gba_link.py --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+	python3 tools/check_gba_link.py $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
 generate:
 	python3 tools/generate_demo_assets.py

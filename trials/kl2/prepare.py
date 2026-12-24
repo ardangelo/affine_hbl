@@ -4,7 +4,7 @@ import json
 import shutil
 import subprocess
 import sys
-from variant import mode, out, layout
+from variant import chain_mode, mode, padding, out, layout
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -19,11 +19,11 @@ for script in (root/"tools").glob("*.py"):
     shutil.copyfile(script, build/"tools"/script.name)
 draft = src.inputs[src.map]
 if mode not in ('dual','single'):
-    if mode == 'chain':
+    if chain_mode:
         from spacing import configure
         configure()
         from chain import build_chain
-        build_chain(src)
+        build_chain(src, terrain=mode=='terrain')
     else:
         layout(src.doc)
     # The map compiler requires every material in the staged pack to be bound.
@@ -33,6 +33,11 @@ if mode not in ('dual','single'):
         src.inputs[src.assets.parent/'surfaces.json'] = json.dumps(src.manifest).encode()
     draft = json.dumps(src.doc).encode()
 paths = src.stage(build, draft)
-(build/'turn_config.hpp').write_text(f'#define KL2_SINGLE {int(mode != "dual")}\n#define KL2_CHAIN {int(mode == "chain")}\n')
+if chain_mode:
+    (build/'turn_profile.hpp').write_text(f'#define TURN_CACHE_PADDING {padding}\n')
+(build/'turn_config.hpp').write_text(
+    f'#define KL2_SINGLE {int(mode != "dual")}\n'
+    f'#define KL2_CHAIN {int(chain_mode)}\n'
+    f'#define KL2_TERRAIN {int(mode == "terrain")}\n')
 subprocess.run([sys.executable,"-c","from generate_demo_assets import generate; from pathlib import Path; "
                 "import sys; generate(*map(Path,sys.argv[1:]))", *paths],cwd=build/"tools",check=True)

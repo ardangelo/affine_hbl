@@ -3,21 +3,14 @@
 #include "Turn.hpp"
 
 namespace shop {
-struct Route {
+struct Route : Cursor<elbows,end> {
 #if KL2_CHAIN
     // Overscan both lenses with a common horizontal eye and level pitch.
     Camera reference;
     static constexpr int liftLimit = 6*64; // Q8 displacement from spawn
 #endif
-    int position, index;
-    const Elbow& corner() const { return elbows[KL2_CHAIN ? index : 0]; }
-    int z() const { return corner().source(position,outgoing); }
-    bool outgoing, entering, wide, primed, left;
+    bool wide, primed;
     uint16_t spawnFov;
-    bool backwards, redirect;
-    bool turning() const { return position > corner().start && position < corner().stop(); }
-    bool atEndpoint() const { return position == corner().start || position == corner().stop(); }
-    Turn turn() const { return {position - corner().start, outgoing, entering, left}; }
 
     const Camera& source([[maybe_unused]] const Camera& live) const {
 #if KL2_CHAIN
@@ -35,8 +28,8 @@ struct Route {
         TicCommand cmd{};
         cmd.reset = true;
         world.Tick(cmd);
-        position = index = 0;
-        backwards = redirect = outgoing = entering = primed = left = false;
+        rewind();
+        primed = false;
         spawnFov = world.camera.projection.verticalFov.raw();
         world.SetView(wide ? WorldX::fromRaw(128) : world.camera.x, world.camera.y,
                       MapCoord::fromRaw(z()),
@@ -84,38 +77,14 @@ struct Route {
                 world.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y), c.z, SignedAngle{int16_t(pitch)}, fov);
             if constexpr (!KL2_CHAIN) target(world);
         }
-        const bool previous = turning();
-        const int next = position + direction;
-        // Reject only travel into a stale turn. Backing out, changing
-        // the pose again and ticking actors remain possible at the line.
-        const bool blocked = !previous && next > corner().start && next < corner().stop() &&
-                             (!ready() || (!KL2_CHAIN && position == corner().stop() && !primed));
-        if (!blocked && next >= 0 && next <= end) position = next;
-        // Start the next job two steps past an elbow. On an about-face
-        // restore the cached pair one step before reaching its boundary.
-        if constexpr (KL2_CHAIN) {
-            const int prior = index;
-            if (index+1<count && position>corner().stop() &&
-                (position>=elbows[index+1].start-1 ||
-                 (direction>0 && position==corner().stop()+2))) ++index;
-            else if (index && position<corner().start &&
-                     (position<=elbows[index-1].stop()+1 ||
-                      (direction<0 && position==corner().start-2))) --index;
-            left = corner().left;
-            if (prior != index) target(world);
-        }
+        const bool prepared = ready() && (KL2_CHAIN || position != corner().stop() || primed);
+        if (move(direction,prepared)) target(world);
         primed = false;
-        entering = turning() && !previous;
-        if constexpr (KL2_CHAIN) {
-            // The other slot may now belong to a different neighbour.
-            redirect = entering || (turning() && direction && backwards != (direction < 0));
-            if (redirect) backwards = direction < 0;
+        if (!KL2_CHAIN && entering) {
+            // The comparison can borrow actors from the previous page.
+            outgoing = !outgoing;
+            if (KL2_SINGLE && direction > 0) left = chooseLeft;
         }
-        // Latch only on successful forward entry. Reverse traversal and
-        // mid-turn holds keep the same elbow even after B is released.
-        if (KL2_SINGLE && !KL2_CHAIN && entering && next == corner().start+1) left = chooseLeft;
-        // The build buffers alternate. Each gets a stable camera during the turn.
-        if (!KL2_CHAIN || !entering) outgoing = turning() ? !outgoing : position >= corner().stop();
         world.Tick();
         const int z = this->z();
         if (world.camera.z.raw() != z)

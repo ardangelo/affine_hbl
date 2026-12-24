@@ -35,3 +35,16 @@ The optional [grounded player](gameplay.md#grounded-player) binds one actor. The
 - The viewer calls [viewer_core.cpp](../tools/bsp-viewer/viewer_core.cpp) for each preview, starting from spawn states and using `SetView`. This produces a reproducible still. The separate Three.js scene is an authoring aid.
 
 The foreground renderer uses one shared workspace and one projected-sector cache. Render calls must run serially. A frame that will be displayed again must retain all its persistent pages. See [buffer ownership](gba.md) and [render stages](renderer.md).
+
+## Optional rolling turns
+
+[TurnTrack.hpp](../game/render/TurnTrack.hpp) describes a linear sequence of authored quarter turns over an unfolded YZ profile. Each elbow has a start tic, two independent Q8 camera anchors and a left/right flag. A straight advances 64 Q8 units per tic. The 16-tic curve shares one table across the route. The compile-time continuity check requires adjacent anchors to agree along the connecting straight and leaves room for both reversal zones. Actual preparation time depends on scene cost.
+
+[Turn.hpp](../game/render/Turn.hpp) exposes a single pair of active views and one neighbouring pair. To opt in, put a private `turn_profile.hpp` defining `TURN_CACHE_PADDING` in the profile include root. Use a separate build directory for each profile. Padding counts half-resolution rows on **each** edge and must be a positive multiple of four. The renderer expects the OBJ palette immediately below the actor banks to contain the 15 opaque turn colours. The GBA [overlay audit](gba.md) checks the extra code phase.
+
+1. Initialize the tile reader after asset upload. Rewind a `turns::Cursor<elbows,end>` and request its two anchors using the same reference camera and slot `index & 1`. Each tic call `move` with −1, 0 or +1 and the pair's readiness. Request the new pair when the index changes. Pending work blocks entry only. Keep ticking the world.
+2. Prepare one side at a time. If `needsGeometry` is true, run `buildGeometry` with the reference camera before sampling. Both sides share one scratch page. Call `beginSampling` after any other render phase, then `sample` with that side's layers until complete or out of time. A restored row batch can advance progress by eight.
+3. On straights render the live camera. Inside a turn render the source page with the reference lens, X, height and pitch at the cursor's Z. Pass the live camera at that Z and the reference camera to `compose` before flipping. It replaces the build page's actor prefix and fragments with the projected image. Keep sector filtering and gameplay in the client.
+4. Cancel stale predictions on `redirect`. While the active pair is complete, `predict` can begin the adjacent elbow in the opposite slot. Use `beginSampling` and `predictRow` while `predicting` and within budget. A matching request resumes a partial prediction. Completed keys assume static scenery for the lifetime of the profile.
+
+The [four-room example](../trials/kl2/README.md#four-room-round-trip) owns the controls, reference lens, actor selection, startup policy and measured timer cutoffs. Its two views approximate parallax on a single plane. Check visibility, entry delays and publication cadence in both directions for each new route.
