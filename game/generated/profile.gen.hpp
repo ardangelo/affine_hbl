@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 10;
 inline constexpr int horizontalBoost = 3;
 inline constexpr int fadeDistance = 16;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 3605447977u;
+inline constexpr uint32_t hash = 2371644550u;
 inline constexpr int actorBase = 8;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 5;
@@ -94,6 +94,10 @@ inline constexpr int lastExtent = 3840;
 inline constexpr int sideHeight = 62;
 inline constexpr int sideTop = 2304;
 inline constexpr int sideOffset = 16384;
+inline constexpr uint32_t elevations[] = {
+    0, 8192, 16384, 24576,
+};
+inline constexpr int denseSides = 1;
 inline constexpr uint16_t gateByLine[] = {
     65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 0, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 1, 65535, 65535,
     2, 65535, 65535, 65535,

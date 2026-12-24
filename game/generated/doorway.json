@@ -1334,7 +1334,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 3605447977,
+  "profile_hash": 2371644550,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1647,6 +1647,13 @@
           "d-right"
         ]
       }
+    ],
+    "sideBytes": 32768,
+    "sideOffsets": [
+      0,
+      8192,
+      16384,
+      24576
     ],
     "texelShift": 6,
     "textureBytes": 77824,

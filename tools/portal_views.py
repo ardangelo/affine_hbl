@@ -24,6 +24,19 @@ def portal_geometry(world):
     )
 
 
+def elevation_store(plan, scratch):
+    # Joined strips have a different high nibble for each member.
+    # Identical ordinary elevation pairs share a single transposed copy.
+    pairs = {}
+    offsets = []
+    for i, room in enumerate(plan["rooms"]):
+        key = (*room["walls"], i if i in plan["joined"] else None)
+        offsets.append(pairs.setdefault(key, len(pairs) * 8192))
+    plan["sideOffsets"] = offsets
+    plan["sideBytes"] = max(len(pairs) * 8192, 20480 if scratch else 0)
+    return plan["sideBytes"]
+
+
 def specialize(world):
     """Resolve all depth roles before emitting JSON and C++ from the same plan."""
     plan = world["render_plan"]
@@ -89,7 +102,7 @@ def specialize(world):
     plan["portal"] = params
 
     # Boot copies use the already allocated sidewall store as unpacking scratch.
-    offset = n * 8192
+    offset = elevation_store(plan, views)
     copies = []
 
     def add(mid, transpose=False, reverse=False):
@@ -133,7 +146,7 @@ def specialize(world):
             }
         )
     tail = rooms[-1]
-    params.update(lastSideOffset=(n - 1) * 8192, lastTop=tail["high"],
+    params.update(lastSideOffset=plan["sideOffsets"][-1], lastTop=tail["high"],
                   lastExtent=tail["high"] - tail["low"])
     if nested:
         mid = rooms[-2]
@@ -142,7 +155,7 @@ def specialize(world):
         extent = mid["high"] - mid["low"]
         if any(d % 64 for d in (a, b, extent)) or extent // 64 > 128:
             raise ValueError("nested wall projection needs quarter-unit heights up to 32 units")
-        params.update(sideHeight=extent // 64, sideTop=mid["high"], sideOffset=(n - 2) * 8192)
+        params.update(sideHeight=extent // 64, sideTop=mid["high"], sideOffset=plan["sideOffsets"][-2])
     else:
         params.update(sideHeight=1, sideTop=0, sideOffset=0)
 

@@ -1050,7 +1050,7 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
 }
 
 // Projection into the shared YZ profile is invariant under a strafe.
-// Retain one clipped list per sector. Window positions, portal choices,
+// Retain up to four clipped lists. Window positions, portal choices,
 // texture U, depth comparisons and OBJ admission still run every frame.
 struct ProjectedSector {
     ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
@@ -1062,16 +1062,20 @@ struct ProjectedSector {
 
 __attribute__((noinline)) GBA_OPTIMIZE("Os")
 const ProjectedSector& projectedSector(const View& view, Portal range) {
-    EWRAM_BSS static ProjectedSector cache[std::size(level::sectors)];
+    constexpr unsigned slots = profile::rooms > 4 ? 4 : profile::rooms;
+    EWRAM_BSS static ProjectedSector cache[slots];
     const auto& map = view.map;
     const auto& camera = view.camera;
     const auto& sector = map.sectors[range.id];
     const bool reusable = &map == &level::runtime;
-    auto& saved = cache[reusable ? range.id : 0];
+    auto& saved = cache[reusable ? (profile::rooms > 4 ? range.id % slots : range.id) : 0];
     const auto& p = view.projection;
     // Pack the incoming edge and half-open row range. An exclusive
     // end is always positive, leaving zero for invalid entries.
-    const unsigned clip = (unsigned(range.line) << 16) | (range.first << 8) | (range.last + 1);
+    // The 64-segment cap leaves the top byte free for the owner on
+    // maps with direct-mapped slots. 255 denotes no incoming edge.
+    unsigned clip = (unsigned(range.line) << 16) | (range.first << 8) | (range.last + 1);
+    if constexpr (profile::rooms > 4) clip = (clip & 0xffffff) | (unsigned(range.id) << 24);
     if (reusable && saved.clip == clip && saved.y == camera.y.raw() && saved.z == camera.z.raw() &&
         saved.projection.rayY == p.rayY && saved.projection.rayZ == p.rayZ &&
         saved.projection.rayStepY == p.rayStepY && saved.projection.rayStepZ == p.rayStepZ)

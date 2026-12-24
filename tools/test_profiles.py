@@ -282,6 +282,17 @@ class Profiles(unittest.TestCase):
         self.assertFalse(any(plan["layouts"]["reduced"]))
         self.assertEqual(plan["layouts"]["full"][0], 344)
 
+    def test_repeated_elevations(self):
+        doc, manifest = fixture(self.root, 4)
+        for zone in doc["layers"][1]["objects"]:
+            for field in zone["properties"]:
+                if field["name"] in ("left_wall", "right_wall"):
+                    field["value"] = "vault0east"
+        plan = build(self.root, doc, manifest)["render_plan"]
+        self.assertEqual(plan["sideOffsets"], [0] * 4)
+        self.assertEqual(plan["sideBytes"], 20480)
+        self.assertEqual(min(c["offset"] for c in plan["copies"]), 20480)
+
     def test_missing_wall(self):
         doc, manifest = fixture(self.root, 2)
         doc["layers"][1]["objects"][0]["properties"][1]["value"] = "unknown"

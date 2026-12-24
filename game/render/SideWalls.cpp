@@ -55,7 +55,8 @@ void column(uint32_t* dst, const View& v, int scale, const Offsets& offsets) {
     unsigned u = unsigned(z - bounds[0]) * bounds[2];
     unsigned t = unsigned(y + bounds[1]) * bounds[3];
     const unsigned du = unsigned(dz) * bounds[2], dt = unsigned(dy) * bounds[3];
-    auto* src = textures::pixels() + (v.room * 2 + v.side) * 4096;
+    const auto* src = profile::denseSides ? textures::pixels() + (v.room * 2 + v.side) * 4096
+                                          : textures::pixels() + profile::elevations[v.room] + v.side * 4096;
     if constexpr (!tilted) src += (u >> 26) * 64;
     const int first = v.first;
     t += dt * (first * 8);

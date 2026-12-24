@@ -413,6 +413,8 @@ def software_textures(surfaces, world, remap):
         dz, dy = max(z) - min(z), max(y) - min(y)
         bounds += [min(z) * 16, max(y) * 16, (2**28 + dz//2) // dz,
                    (2**28 + dy//2) // dy, dy * 16]
+        if plan["sideOffsets"][i] < len(pixels):
+            continue
         for side, name in enumerate(room["walls"]):
             face = surfaces[name]
             if side:
@@ -425,6 +427,7 @@ def software_textures(surfaces, world, remap):
                 pixels.extend(c | (remap[base + c] << 4) for c in column_data)
             else:
                 pixels.extend(column_data)
+    pixels.extend([0] * (plan["sideBytes"] - len(pixels)))
     return pixels, bounds
 
 
@@ -555,6 +558,8 @@ def profile_header(world):
         lines.append(f"inline constexpr Layout {name}{rect(bounds)};")
     for key, value in plan["portal"].items():
         emit(key, value)
+    lines += emit_array("elevations", "uint32_t", plan["sideOffsets"])
+    emit("denseSides", int(all(v == i * 8192 for i, v in enumerate(plan["sideOffsets"]))))
     lines += route_header(world)
     lines.append("} // namespace generated::profile")
     return "\n".join(lines) + "\n"
