@@ -8,7 +8,7 @@ EWRAM_BSS alignas(Game) static uint8_t gameStorage[sizeof(Game)];
 extern "C" {
 EWRAM_BSS alignas(shop::Route) static uint8_t routeStorage[sizeof(shop::Route)];
 EWRAM_BSS volatile unsigned shopFailures;
-EWRAM_BSS volatile uint16_t shopCost[2][KL2_CHAIN ? 13 : 10];
+EWRAM_BSS volatile uint16_t shopCost[2][KL2_CHAIN ? 14 : 10];
 }
 
 namespace {
@@ -93,6 +93,7 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     cost[6] = shopRoute.position;
 #if KL2_CHAIN
     cost[7] = activeBuilds;
+    cost[13] = c.y.raw() - shopRoute.reference.y.raw() + shop::Route::liftLimit;
 #else
     cost[7] = shopRoute.primed;
 #endif
@@ -134,7 +135,8 @@ int main() {
                 const bool strafe = held & mask(Key::B);
                 shopRoute.advance(game.world, adjust ? 0 : vertical,
                                   adjust || strafe ? horizontal : 0,
-                                  adjust ? vertical : strafe ? 0 : horizontal, select);
+                                  adjust ? vertical : strafe ? 0 : horizontal, select, false,
+                                  axis(Key::R, Key::L));
             } else shopRoute.advance(game.world, adjust ? 0 : forward - back,
                                    adjust ? axis(Key::Right, Key::Left) : 0,
                                    adjust ? axis(Key::Up, Key::Down) : 0, select, held & mask(Key::B));

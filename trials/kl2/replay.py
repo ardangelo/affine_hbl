@@ -14,7 +14,7 @@ symbols = meter.symbols(out/'gba/main.elf')
 
 
 def replay(keys, name, captures=False, sequence=False, midpoints=None, hold=20, starts=(12,)):
-    fields = 13 if mode == 'chain' else 10
+    fields = 14 if mode == 'chain' else 10
     # The next build may already have started. Read telemetry from the
     # displayed page only. Check every interval from the first publication.
     script = f"""

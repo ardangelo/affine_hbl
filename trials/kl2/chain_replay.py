@@ -24,7 +24,13 @@ def run(keys, name, capture=False):
                 if abs(x[j]+v[j])>1280:
                     v[j] = -v[j]
                 x[j] += v[j]
-        assert list(s[10:]) == [a & 65535 for a in x], (name,i,x,s)
+        if not i or keys[i-1] & 8:
+            height = 0
+        else:
+            height += bool(keys[i-1]&256) - bool(keys[i-1]&512)
+            height = max(-6,min(6,height))
+        assert s[14]==(height+6)*64, (name,i,height,s)
+        assert list(s[10:14]) == [a & 65535 for a in x], (name,i,x,s)
     return samples
 
 
@@ -47,6 +53,34 @@ def prepare_pose(keys,wide,pitch,offset):
         if j < abs(dy):
             move |= 64 if dy>0 else 128
         keys.append(move)
+
+
+def heights(wide, pitch, level):
+    keys, cases = [], []
+    for offset in range(-2,3):
+        prepare_pose(keys,wide,pitch,offset)
+        cases.append((len(keys),offset))
+        moves = trip.copy()
+        for i in range(abs(level)):
+            moves[i] |= 256 if level>0 else 512
+        # Return to the tested height on the first turn tic. Keep
+        # moving vertically through the diagonal, then retrace the input.
+        up,down = (256,512) if level<0 else (512,256)
+        for n in entries:
+            moves[n-1] |= up
+            moves[n] |= down
+            for i in range(6):
+                moves[n+2+i] |= up
+                moves[n+8+i] |= down
+        keys.extend(moves)
+    data = run(keys,f'height-{wide}-{pitch}-{level}')
+    for start,offset in cases:
+        check_path(data,start,(wide,pitch,level,offset))
+        for n in entries:
+            group = data[start+n:start+n+16]
+            assert group[1][14]==group[-1][14]==(level+6)*64
+            assert all(s[3:5]==(128+64*offset,1092+364*pitch) and s[9]==wide
+                       and s[5:7]==(113,113) and s[8]==group[0][8] for s in group)
 
 
 def late(wide, pitch):
@@ -191,7 +225,7 @@ def rollback(wide):
                 assert s[7]==pos, (wide,key,depth,pos,s)
 
 
-def continuous(phase):
+def continuous(phase, lift=False):
     # Four consecutive round trips from one boot. First alternate Select
     # presses, then sweep pitch, strafe and finally mix the controls.
     rng = Random(101+phase)
@@ -207,11 +241,45 @@ def continuous(phase):
                 key |= 18 if x%8<4 else 34
             else:
                 key |= rng.choice([16,32,18,34,4,16,32])
+            if lift:
+                key |= 256 if (j+phase)%24<12 else 512
             keys.append(key)
-    data = run(keys,f'continuous-{phase}')
+    name = 'climb' if lift else 'continuous'
+    data = run(keys,f'{name}-{phase}')
     for n,s in enumerate(data):
         q = n%len(trip)
         assert s[7]==min(q,2*end-q), (n,s)
+
+
+def lift_capture(high):
+    name = 'highwide' if high else 'lowwide'
+    keys = trip.copy()
+    raise_eye,lower_eye = (256,512) if high else (512,256)
+    for i in range(6):
+        keys[i] |= raise_eye
+        keys[-1-i] |= lower_eye
+    for i in range(starts[1]+2,starts[1]+14):
+        keys[i] |= lower_eye
+        keys[-1-i] |= raise_eye
+    data = run([4,8]+keys,name,True)
+    check_path(data,2,name)
+    compare_turns(name,data)
+    (out/(name+'.json')).write_text(json.dumps(data[2:]))
+
+
+def lift_scrub():
+    # At 45 degrees exercise both clamps, opposed shoulders and all
+    # four camera controls. Keep the clock running through the reversal.
+    pos = starts[1]+8
+    hold = [256|32]*8 + [768,768] + [512|34]*14 + [256|4] + [256]*5
+    moves = [64]*pos + hold + [128 | (256 if i%2 else 512) for i in range(pos)]
+    samples = run(moves+[256]*7+[8],'lift-scrub')
+    group = samples[pos:pos+len(hold)+1]
+    assert all(s[7]==pos and s[5:7]==(113,113) and s[8]==group[0][8] for s in group)
+    assert group[10][14]==768 and group[24][14]==0 and group[-1][14]==384
+    assert group[10][4]==0 and group[24][3]==0 and group[-1][9]==1
+    assert [s[7] for s in samples[len(hold)+pos:len(moves)+1]]==list(range(pos,-1,-1))
+    assert samples[-1][14]==384
 
 
 def scrub():
@@ -253,7 +321,14 @@ def edits():
 
 
 if __name__=='__main__':
-    if '--stress' in sys.argv or '--moving' in sys.argv:
+    if '--heights' in sys.argv:
+        for phase in range(6):
+            continuous(phase,True)
+        for level in range(-6,7):
+            for wide in range(2):
+                for pitch in range(-3,4):
+                    heights(wide,pitch,level)
+    elif '--stress' in sys.argv or '--moving' in sys.argv:
         if '--moving' in sys.argv:
             for phase in range(6):
                 continuous(phase)
@@ -274,3 +349,6 @@ if __name__=='__main__':
             (out/(name+'.json')).write_text(json.dumps(data[2:]))
         edits()
         scrub()
+        lift_scrub()
+        lift_capture(False)
+        lift_capture(True)

@@ -6,6 +6,7 @@ from variant import mode, out
 
 assert mode == 'chain'
 runs = [(name,json.loads((out/f'{name}.json').read_text())) for name in ('chain','chainwide')]
+lifts = [(name,json.loads((out/f'{name}.json').read_text())) for name in ('lowwide','highwide')]
 snap = json.loads((out/'snap.json').read_text())
 from spacing import read
 starts,end = read()
@@ -23,14 +24,19 @@ def axis(pos):
     return round(24+1456*pos/end)
 
 
-def frame(n, comparison):
+def frame(n, file):
+    comparison = file == 'PoseChanges'
+    vertical = file == 'Height'
+    pair = lifts if vertical else runs
     pos = min(n,2*end-n)
-    assert all(data[n][7]==pos for _,data in runs)
+    assert all(data[n][7]==pos for _,data in pair)
     back = n>end
     ink = rose if back else aqua
     image = Image.new('RGB',(1504,820),'#0d1525')
     draw = ImageDraw.Draw(image)
     title = 'LAST COPY    /    LAST-TIC CAMERA CHANGE' if comparison else 'LAST COPY    /    FOUR ROOMS'
+    if vertical:
+        title = 'LAST COPY    /    CAMERA HEIGHT'
     draw.text((24,16),title,fill=white,font=bold)
     heading = next((rooms[i] for i,(a,b) in enumerate(legs) if a<=pos<=b),None)
     for t,turn in bends:
@@ -63,11 +69,15 @@ def frame(n, comparison):
         if turning:
             draw.text((1480,76),'Select at entry',font=label,fill=ink,anchor='ra')
     else:
-        for x,(name,data),lens in zip((24,760),runs,('68° level','78°   /   pitch +6°   /   X +0.5')):
-            draw.text((x,76),lens,font=label,fill=white)
+        for x,(name,data),lens in zip((24,760),pair,('68° level','78°   /   pitch +6°   /   X +0.5')):
             sample = data[n]
+            if vertical:
+                y = (sample[14]-384)/256
+                lens = f'Y {y:+.2f}   /   78°   /   pitch +6°   /   X +0.5'
+            draw.text((x,76),lens,font=label,fill=white)
             cycles = (sample[1]+sample[2])*64
-            draw.text((x+720,76),f'{100*cycles/561792:.1f}% of budget',font=label,fill=grey,anchor='ra')
+            load = f'{100*cycles/561792:.1f}%'
+            draw.text((x+720,76),load if vertical else load+' of budget',font=label,fill=grey,anchor='ra')
             with Image.open(out/f'{name}{n+2:02}.png') as shot:
                 image.paste(shot.resize((720,480),Image.Resampling.NEAREST),(x,122))
             draw.rectangle((x,612,x+719,616),fill='#263349')
@@ -85,13 +95,13 @@ def frame(n, comparison):
     return image
 
 
-for file in ('FourRooms','PoseChanges'):
+for file in ('Height','FourRooms','PoseChanges'):
     with subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-s','1504x820',
             '-pix_fmt','rgb24','-framerate','16777216/561792','-i','-','-c:v','libx264',
             '-crf','15','-pix_fmt','yuv420p','-threads','4','-movflags','+faststart',
             str(out/(file+'.mp4'))],stdin=subprocess.PIPE) as process:
         for n in range(2*end+1):
-            shot = frame(n,file=='PoseChanges')
+            shot = frame(n,file)
             if n==starts[int(file=='FourRooms')]+8:
                 shot.save(out/(file+'.png'))
             process.stdin.write(shot.tobytes())

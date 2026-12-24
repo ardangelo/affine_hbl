@@ -36,19 +36,21 @@ Open `build/kl2/chain/LastCopy.gba`. Hold **Up** through Arcade, Stacks, Lobby a
 | Chain ROM control | Action |
 |---|---|
 | Up / Down | Advance / reverse |
+| L / R | Lower / raise the camera by 0.25 units per tic, up to ±1.5 from spawn. Both together cancel. Works while moving, turning or holding |
 | Left / Right | Pitch down / up in 2° steps, from −6° through +6°. Combine with travel or hold the current turn angle |
 | B + Left / Right | Shift the player laterally by 0.25 units per tic, within ±0.5. Works while travelling |
 | A + D-pad | Adjust in place. Up / Down changes pitch, Left / Right changes X |
-| Select | Toggle between 68° level at X 0 and 78° at pitch +6° and X +0.5. Try pressing exactly as yaw starts |
+| Select | Toggle between 68° level at X 0 and 78° at pitch +6° and X +0.5. Height stays unchanged. Try pressing exactly as yaw starts |
 | Start | Reset the route to the selected preset |
 
 ```sh
-make -C trials/kl2 KL2_MODE=chain moving
+make -C trials/kl2 KL2_MODE=chain moving heights
 KL2_MODE=chain python3 trials/kl2/chain_movie.py
 ```
 
-For just the ROM use the `gba` target. `mgba` adds host comparisons, preset switches, holds and reversals. `stress` adds full pose sweeps and about-faces. `moving` also tests edits on the straights and consecutive runs with continuous camera input. `compare` runs `mgba` and makes both movies using the local FFmpeg and font prerequisites.
+For just the ROM use the `gba` target. `mgba` adds host comparisons, preset switches, holds and reversals. `stress` adds full pose sweeps and about-faces. `moving` also tests edits on the straights and consecutive runs with continuous camera input. `heights` checks all 13 height levels against both lenses, five X offsets and seven pitches. It also varies height while cycling the other controls. `compare` runs `mgba` and makes all three movies using the local FFmpeg and font prerequisites.
 
+- `Height.mp4` compares two mGBA runs at the same pitch, lateral position and lens. The cameras start at opposite height limits by the first bend, cross at 45° in the middle bend and retrace the route. Y is relative to the spawn. The bars show the timed share of the frame budget.
 - `FourRooms.mp4` shows the two preset mGBA runs side by side.
 - `PoseChanges.mp4` toggles Select on all six turn entries. The left panel shows mGBA. During each bend the right shows a native control with static endpoints built specifically for that pose and the same patrol timing. The bar shows the measured GBA build time. The reference images only exist on the host.
 
@@ -62,11 +64,11 @@ For just the ROM use the `gba` target. `mgba` adds host comparisons, preset swit
 
 ### Live camera and spacing
 
-Each corner uses two runtime views, both at X 0 with a level 80° vertical FOV. This extra coverage reduces edge stretching when the player switches to the 78° lens. Each output column uses the live focal length for the ray direction and the prepared focal length for its source coordinates. The sampler shifts its origin by the difference in horizons and applies lateral displacement at the common 16-unit plane. It checks the top and bottom sampling limits before entering the pixel loop. No second image pass is required.
+Each corner uses two runtime views, both at X 0 with a level 80° vertical FOV. This extra coverage reduces edge stretching when the player switches to the 78° lens. Each output column uses the live focal length for the ray direction and the prepared focal length for its source coordinates. Pitch changes the horizon of the live ray. Both lateral and vertical displacement use the same 16-unit plane. At the 80° source lens, raising the eye by one unit subtracts about 2.97 half-resolution rows from the lookup origin. The image moves down as it would for a raised eye. The offset stays in Q12 through the column calculation. Bounds for the first and last sample use the shifted origin before entering the pixel loop. No second image pass is required.
 
-On straight sections the renderer uses the actual camera. During turns it projects moving actors at the reference pose, stamps them onto the prepared images and warps the result using the requested pose. The nearer side refreshes first. Both source pages then alternate. The live camera remains editable while moving, holding or reversing. Only the display warp changes when the player adjusts pitch, X or lens. The ordinary actor renderer maintains its own geometry pages and the predictor can still work on the next corner.
+On straight sections the renderer uses the actual camera. During turns it projects moving actors at the reference pose, stamps them onto the prepared images and warps the result using the requested pose. The nearer side refreshes first. Both source pages then alternate. The live camera remains editable while moving, holding or reversing. Only the display warp changes when the player adjusts pitch, X, height or lens. The source stays at its reference height for both endpoint images and actor rendering. The ordinary actor renderer maintains its own geometry pages and the predictor can still work on the next corner.
 
-This approximation cannot reveal hidden surfaces. Nearby actors and shop fittings share the plane's lateral shift. Inclined walls, ceiling lights and shelf edges can move differently in the pose-specific render. The 120 × 80 source also loses some detail when cropping to 68°. Pitch uses a horizon shift. Height stays fixed and yaw follows the track. Free yaw, arbitrary lenses and dynamic scenery are outside the test.
+This approximation cannot reveal hidden surfaces. Nearby actors and shop fittings share the plane's lateral shift. Inclined walls, ceiling lights and shelf edges can move differently in the pose-specific render. The 120 × 80 source also loses some detail when cropping to 68°. At the height limits, nearby floors and shelving can shift when the display switches between live rendering and the turn. Yaw follows the track. The trial assumes the reference and live eyes remain in the same sector with the same visible portals. Test that assumption before extending this technique to stairs, low openings or stacked rooms. Free yaw, arbitrary lenses and dynamic scenery are outside the test.
 
 At 0.25 units per tic the default gives **3 straight units** from bend exit to the next entry, or 7 units between starts including a 16-tic bend. The earlier pose-specific build needed 5 straight units for the tested early edits and held 10–12 tics for a last-input preset switch. The current trial passed both at 3 units. This is a tested spacing for this map. `KL2_GAP` and `KL2_APPROACH` set the straight and initial preparation times in tics (12 and 26 by default). There are 24 tics after the last bend. Changing the gap shifts exit anchors within the same sectors. A genuinely unprepared corner can still block travel.
 
@@ -75,16 +77,17 @@ At 0.25 units per tic the default gives **3 straight units** from bend exit to t
 | Two FOVs × seven pitches × five X offsets | 70 steady round trips, 70 with edits on the straights and 70 with edits at entry and during yaw. No skipped steps or extra waits |
 | Last-input X or pitch edits | 420 turn entries. Both static views stayed complete and the active geometry build counter stayed unchanged through yaw |
 | Select on all six entries | Zero waits. All 90 intermediate captures matched the same ROM with the target preset chosen in advance, pixel for pixel |
-| Native comparison using the same wide reference | All 180 intermediate preset captures matched within seven RGB levels |
+| Height sweep | 910 round trips and 5,460 turn entries. Each approach changes height, restores the target level on entry and sweeps six steps during yaw. Both views stayed ready and the active build count stayed fixed through each bend |
+| Native comparison using the same wide reference | All 180 intermediate preset captures and 180 height captures matched within seven RGB levels |
 | Backtracking | 60 sustained about-faces across the middle bend, both preset reversal scripts and a held 45° camera sweep followed by immediate retreat |
-| Continuous controls | 24 further round trips with repeated lens switches, pitch, strafe and mixed input |
-| Entire suite | 71,938 two-refresh intervals at 29.86 FPS. Peak timed build 508,864 of 561,792 cycles |
+| Continuous controls | 24 round trips with repeated lens switches, pitch, strafe and mixed input, plus 24 with the shoulders sweeping height throughout. The held-turn test covers both height limits, opposite inputs, reset and backtracking |
+| Entire chain suite | 307,768 two-refresh intervals at 29.86 FPS. Peak timed build 509,056 of 561,792 cycles |
 
-The replay checks displayed page cadence, route position, readiness and all four patrol positions. Timer 2 measures the build before publication in 64-cycle increments. These are emulator results. The time left after a build also pays for the flip and interrupts.
+The replay checks displayed page cadence, route position, readiness, height relative to spawn and all four patrol positions. Timer 2 measures the build before publication in 64-cycle increments. These are emulator results. The time left after a build also pays for the flip and interrupts.
 
 ### Scheduling and memory
 
-The trial uses a third code overlay at the same IWRAM address as geometry and actor code. The link audit opts in with `--turn-overlay`. It verifies the placement of the sampler, actor patcher and projection routines. The largest overlay still determines the peak. The padded multiboot image is **117,712 bytes**, up 128 bytes from the earlier pose-specific chain. Free audited IWRAM remains **1,108 bytes**. Free EWRAM is **1,704 bytes**, down 176 bytes.
+The trial uses a third code overlay at the same IWRAM address as geometry and actor code. The link audit opts in with `--turn-overlay`. It verifies the placement of the sampler, actor patcher and projection routines. The largest overlay still determines the peak. The padded multiboot image is **117,840 bytes**, up 128 bytes from the fixed-height chain. Free audited IWRAM remains **1,108 bytes**. Free EWRAM is **1,576 bytes**, down 128 bytes. Height adds no new image buffers or per-pose data.
 
 During yaw the predictor uses spare time after composition to rasterize the next pair into the other half of each packed byte. Reversing redirects prediction. In-flight rows can continue on the exit and the next straight tic. Each static image carries a key for X, Y, anchor Z, pitch and FOV. Only fully sampled images publish a cache key. A matching partial prediction can continue using its scratch geometry. Two steps past an elbow, preparation switches to the next pair. Returning to the previous boundary can reuse its cached pixels. The live projections always use separate byte-wide surfaces. Geometry jobs during yaw start below 298,000 elapsed cycles. Row sampling stops admitting work at 457,000 cycles, or 504,000 for predictable padding copies. Recheck these thresholds for new sectors, apertures and actor loads.
 
@@ -99,7 +102,7 @@ During yaw the predictor uses spare time after composition to rasterize the next
 | Mirrored tilemap prefix | 3,072 | Depends on atlas occupancy. Immutable character pixels come from VRAM |
 | Turn overlay load image | 3,972 | Shared code, counted in multiboot size |
 
-No baked turn frames, per-pose warp tables or per-corner depth maps are stored. The buffer rows above exclude small keys, dirty bands, counters and ordinary engine state. A hundred route records would take 1,600 bytes, 1,552 more than three. In multiboot that would leave only 152 bytes at the current footprint before any extra map, art or actor data. The existing texture storage alone is 45,056 bytes. A larger level would need a separate budget for sectors, visibility, portal caches, actors and art. The trial assumes a linear route and one relevant neighbour in each direction. A branching map would need destination selection and explicit cache invalidation for changing scenery.
+No baked turn frames, per-pose warp tables or per-corner depth maps are stored. The buffer rows above exclude small keys, dirty bands, counters and ordinary engine state. A hundred route records would take 1,600 bytes, 1,552 more than three. In multiboot that would leave only 24 bytes at the current footprint before any extra map, art or actor data. The existing texture storage alone is 45,056 bytes. A larger level would need a separate budget for sectors, visibility, portal caches, actors and art. The trial assumes a linear route and one relevant neighbour in each direction. A branching map would need destination selection and explicit cache invalidation for changing scenery.
 
 ## Original single-elbow rolling motion
 

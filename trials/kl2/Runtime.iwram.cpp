@@ -337,7 +337,7 @@ GBA_COLD_CODE void makeWarps(Warp* warps, int step, int f) {
 
 __attribute__((noinline))
 TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
-                       int sourceF, int sourceH, int dx) {
+                       int sourceF, int origin, int dx) {
     const int step = turn.step;
     const int c = sine[steps-step], s = sine[step];
     Warp warps[2];
@@ -351,10 +351,10 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
     warps[0].shift = hand*warps[0].shift + sourceF*dx;
     warps[1].shift = hand*warps[1].shift + sourceF*dx;
 #if KL2_CHAIN
-    // Bound both extreme samples before the unchecked 80-pixel loop.
-    // Only needed for large pitch or lens differences near the seam.
-    const int top = fixedRatioQ16(64+sourceH,horizon-1)>>4;
-    const int bottom = fixedRatioQ16(223-sourceH,159-horizon)>>4;
+    // First/last samples sit (1-horizon)/2 and (159-horizon)/2
+    // slopes from the shifted Q12 origin. Bound before the hot loop.
+    const int top = fixedRatioQ16(origin, (horizon-1)<<15);
+    const int bottom = fixedRatioQ16(((height+64)<<12)-1-origin, (159-horizon)<<15);
     const int limit = top < bottom ? top : bottom;
 #endif
 #else
@@ -395,7 +395,7 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
         const int slope = nearScale > scale ? nearScale : scale;
         bool near = false;
 #endif
-        int v = (32<<12) + sourceH*2048 + ((1-horizon)*scale>>1);
+        int v = origin + ((1-horizon)*scale>>1);
         // Transpose in OAM. Eight vertically adjacent samples make a tile word.
         int offset = (x>>5)*128 + ((x>>3)&3)*32 + (x&7);
         for (int b = 0; b < 10; ++b) {
@@ -623,7 +623,7 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
     // The user controls keep the output lens and horizon in this range.
     if (focal > 120 || focal < 79 || p.horizon < 66 || p.horizon > 94) return false;
     const auto& src = baseCamera.projection;
-    const Pose pose{baseCamera.x.raw(), camera.y.raw(), camera.z.raw(),
+    const Pose pose{baseCamera.x.raw(), baseCamera.y.raw(), camera.z.raw(),
                     src.pitch.raw(), src.verticalFov.raw()};
     if (!poses[side].matches(pose)) return false;
     if (KL2_CHAIN || !turn.entering) refresh(side, page, fragments);
@@ -631,10 +631,16 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
         return false;
     if (!KL2_CHAIN && turn.entering) loadTurn();
 #if KL2_CHAIN
-    project(turn, focal, p.horizon, fragments, (src.focalDistance+128)>>8,
-            src.horizon, camera.x.raw() - pose.x);
+    // Camera Y points up and source rows point down. On the same
+    // 16-unit plane as X, Q8 displacement gives a Q12 offset in
+    // full pixels. Keep fractional half-rows until the final lookup.
+    const int sourceF = (src.focalDistance+128)>>8;
+    const int dy = camera.y.raw() - pose.y;
+    const int origin = (64+src.horizon)*2048 - (sourceF*dy >> 1);
+    if (unsigned(origin) >= ((height+64)<<12)) return false;
+    project(turn, focal, p.horizon, fragments, sourceF, origin, camera.x.raw() - pose.x);
 #else
-    project(turn, focal, p.horizon, fragments, focal, p.horizon, 0);
+    project(turn, focal, p.horizon, fragments, focal, (64+p.horizon)*2048, 0);
 #endif
     return true;
 }

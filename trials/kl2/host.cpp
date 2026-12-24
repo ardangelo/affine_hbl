@@ -115,8 +115,9 @@ int main() {
 #if KL2_CHAIN
     using namespace shop;
     initialize();
-    for (int pass = 0; pass < 4; ++pass) {
-        const bool wide = pass & 1, fresh = pass >= 2;
+    for (int pass = 0; pass < 6; ++pass) {
+        const bool wide = pass >= 4 || (pass & 1), fresh = pass == 2 || pass == 3;
+        const int lift = pass == 4 ? -1 : pass == 5 ? 1 : 0;
         route.wide = wide;
         route.reset(world);
         if (fresh) {
@@ -127,8 +128,18 @@ int main() {
             route.target(world);
         }
         for (int n = 0; n <= 2*end; ++n) {
-            if (n) route.advance(world,n <= end ? 1 : -1);
             const int pos = n <= end ? n : 2*end-n;
+            // Reach opposite limits on the approach, cross through
+            // spawn height at 45 degrees in the second bend and retrace.
+            const int mid = pos - elbows[1].start;
+            int level = 8 - mid;
+            if (level > 6) level = 6;
+            if (level < -6) level = -6;
+            if (level > pos) level = pos;
+            const int height = lift * level * 64;
+            const int delta = height - (world.camera.y.raw() - route.reference.y.raw());
+            if (n) route.advance(world,n <= end ? 1 : -1,0,0,false,false,delta/64);
+            assert(world.camera.y.raw() == route.reference.y.raw() + height);
             assert(route.position == pos);
             int k = 0;
             while (k+1<count && pos >= (n<=end ? elbows[k].stop()+2 : elbows[k+1].start-1)) ++k;
@@ -144,13 +155,13 @@ int main() {
             assert(world.diagnostics.currentSector == k+route.outgoing);
             if (route.turning()) {
                 char name[48];
-                std::snprintf(name,sizeof name,"%s%s%02d.rgba",
-                              fresh ? "fresh" : "chain",wide ? "wide" : "",n+2);
+                const char* prefix = lift ? (lift < 0 ? "low" : "high") : fresh ? "fresh" : "chain";
+                std::snprintf(name,sizeof name,"%s%s%02d.rgba",prefix,wide ? "wide" : "",n+2);
                 write(name);
             }
         }
     }
-    std::printf("%d native frames, two preset and two pose-specific round trips OK\n",serial);
+    std::printf("%d native frames, preset, height and pose-specific round trips OK\n",serial);
 #else
     checkDepths();
     checkTrack();

@@ -34,7 +34,9 @@ mgba: gba check
 	python3 $(T)/chain_replay.py
 stress: mgba
 	python3 $(T)/chain_replay.py --stress
-.PHONY: moving
+.PHONY: moving heights
+heights: mgba
+	python3 $(T)/chain_replay.py --heights
 moving: stress
 	python3 $(T)/chain_replay.py --moving
 compare: mgba

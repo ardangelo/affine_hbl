@@ -7,6 +7,7 @@ struct Route {
 #if KL2_CHAIN
     // Overscan both lenses with a common horizontal eye and level pitch.
     Camera reference;
+    static constexpr int liftLimit = 6*64; // Q8 displacement from spawn
 #endif
     int position, index;
     const Elbow& corner() const { return elbows[KL2_CHAIN ? index : 0]; }
@@ -53,7 +54,8 @@ struct Route {
 
     // Hold A to shift the track laterally or pitch the camera. Select
     // switches the lens and example pose without restarting simulation.
-    void advance(World& world, int direction, int strafe = 0, int tilt = 0, bool select = false, bool chooseLeft = false) {
+    void advance(World& world, int direction, int strafe = 0, int tilt = 0, bool select = false, bool chooseLeft = false,
+                 [[maybe_unused]] int lift = 0) {
         if (KL2_CHAIN || !turning()) {
             const auto& c = world.camera;
             int x = c.x.raw(), pitch = c.projection.pitch.raw();
@@ -70,8 +72,16 @@ struct Route {
             if (x < -128) x = -128;
             if (pitch > 1092) pitch = 1092;
             if (pitch < -1092) pitch = -1092;
-            if (x != c.x.raw() || pitch != c.projection.pitch.raw() || fov != c.projection.verticalFov)
-                world.SetView(WorldX::fromRaw(x), c.y, c.z, SignedAngle{int16_t(pitch)}, fov);
+            int y = c.y.raw();
+#if KL2_CHAIN
+            const int base = reference.y.raw();
+            y += lift * 64;
+            if (y > base + liftLimit) y = base + liftLimit;
+            if (y < base - liftLimit) y = base - liftLimit;
+#endif
+            if (x != c.x.raw() || y != c.y.raw() || pitch != c.projection.pitch.raw() ||
+                fov != c.projection.verticalFov)
+                world.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y), c.z, SignedAngle{int16_t(pitch)}, fov);
             if constexpr (!KL2_CHAIN) target(world);
         }
         const bool previous = turning();
