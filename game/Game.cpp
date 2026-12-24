@@ -23,5 +23,5 @@ Game::Game() { video::initialize(); }
 void Game::Simulate() {
     sys.PumpEvents(events_);
     while (!events_.empty()) input_.Respond(events_.pop());
-    while (clock_.consume()) world.Tick(input_.command());
+    while (consumeTic()) world.Tick(input_.command());
 }

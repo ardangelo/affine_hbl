@@ -21,6 +21,7 @@ public:
 
     World();
     void Tick(TicCommand cmd = {});
+    Mobj& actor(unsigned slot) { return mobjs_[slot]; }
     void SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov);
     void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
                 ObjFrame* objects = nullptr, GeometryReuse* reuse = nullptr, bool shadows = true);

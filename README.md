@@ -33,6 +33,10 @@ Open `main.gba` in mGBA. Plain `make` also builds SDL when `sdl2-config` is avai
 | Cycle vertical FOV | Select | Backspace |
 | Reset spawn and actors | Start | Enter |
 
+## Play the separate Sump 07 trial
+
+Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The [encounter guide](trials/sump07/README.md) covers controls, art sources and the timed replay. The trial links the engine with its own entry point and generated assets. Doorway stays the default build.
+
 ## Edit maps in Blender
 
 Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.

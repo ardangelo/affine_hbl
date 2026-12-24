@@ -18,6 +18,8 @@ class Game {
 public:
     World world;
     Game();
+    // Alternate game loops consume the same publication clock.
+    bool consumeTic() { return clock_.consume(); }
     void Simulate();
     IWRAM_CODE void Render();
     void FlipAffineBuffer();

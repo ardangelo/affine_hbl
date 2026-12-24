@@ -33,7 +33,8 @@ GBA_CXXFLAGS += -fstack-usage
 endif
 
 CORE := $(shell cat game/core.sources)
-COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
+ENTRY ?= main.cpp
+COMMON_SOURCES := $(ENTRY) game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
 	math/division_benchmark.iwram.cpp math/division_self_test.cpp math/trig_self_test.cpp
 ifneq (,$(UNCAPPED))
 GBA_CXXFLAGS += -DUNCAPPED

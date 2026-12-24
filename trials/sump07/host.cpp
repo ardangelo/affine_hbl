@@ -1,0 +1,33 @@
+// Native and browser software presentation for the same gameplay code.
+#include "encounter.hpp"
+#include "game/render/SoftwareRenderer.hpp"
+#include <new>
+
+namespace {
+alignas(World) uint8_t storage[sizeof(World)];
+World* world;
+RenderFrame frame;
+LightingFrame lights;
+MapDepthFrame depth;
+ObjFrame objects;
+PaletteFrame palette;
+uint32_t pixels[240*160];
+Status status;
+}
+
+extern "C" void restart() {
+    if (!world) world = new (storage) World;
+    status.reset(*world);
+}
+extern "C" void advance(unsigned keys) { status.advance(*world, keys); }
+extern "C" uintptr_t paint() {
+    world->Render(frame, lights, depth, &objects);
+    status.project(*world);
+    buildLightingOutput(lights, palette);
+    renderSoftwareFrame(frame, palette, objects, pixels);
+    status.drops = world->spriteDiagnostics.droppedObjects;
+    status.rejects = world->diagnostics.rejectedHits;
+    status.conflicts = world->diagnostics.compositionConflicts;
+    return reinterpret_cast<uintptr_t>(pixels);
+}
+extern "C" uintptr_t readStatus() { return reinterpret_cast<uintptr_t>(&status); }
