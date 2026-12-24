@@ -32,7 +32,7 @@ profile:
 
 wasm: profile
 	emcc $(FLAGS) $(TRIAL)/host.cpp $(CORE) -sSTANDALONE_WASM --no-entry \
-		-Wl,--export=restart -Wl,--export=advance -Wl,--export=paint -Wl,--export=readStatus \
+		-Wl,--export=restart -Wl,--export=advance -Wl,--export=paint -Wl,--export=paintPlayer -Wl,--export=readStatus \
 		-Wl,--export-memory -o $(OUT)/shift.wasm
 
 pack:

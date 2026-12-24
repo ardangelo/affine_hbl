@@ -82,7 +82,7 @@ function release(key){held.delete(key);highlight()}
 function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
 function draw(){
   if(!api)return;
-  const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),27);
+  const a=api.paintPlayer(), s=new Int32Array(api.memory.buffer,api.readStatus(),27);
   const [mode,hp,ammo,duck,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
   phase=mode;
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
@@ -120,7 +120,6 @@ function draw(){
           rect(x+dx*r-(w>>1),y+dy*r-(dy===1?3:0)-(w>>1),w,3+w,w===1?c:ink);
         }
       }
-      if(kick>1){rect(119,117,2,26,gold);rect(114,126,12,3,cream)}
     }
     if(mode<4){
       if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}

@@ -5,7 +5,34 @@ local function phase() return word(0) end
 local function shot(name)
     if not cost then emu:screenshot(out.."/"..name..".png") end
 end
-local frame, last = 0, nil
+-- Inspect published hardware OAM, including overlays. Charge full bounding widths
+-- even at a clipped edge, using the same conservative costs as the renderer.
+local widths = {8,16,32,64, 16,32,32,64, 8,8,16,32}
+local heights = {8,16,32,64, 8,8,16,32, 16,32,32,64}
+local function objects()
+    local rows, entries, peak = {}, 0, 0
+    for i=0,127 do
+        local addr = 0x07000000+i*8
+        local a = emu:read16(addr)
+        if (a & 0x300) ~= 0x200 then
+            entries = entries+1
+            local k = 1 + (a>>14)*4 + (emu:read16(addr+2)>>14)
+            local scale = (a & 0x300)==0x300 and 2 or 1
+            local w,h = widths[k]*scale, heights[k]*scale
+            local cycles = (a & 0x100)~=0 and 10+2*w or w
+            for dy=0,h-1 do
+                local y = (a+dy)&255
+                if y<160 then
+                    rows[y] = (rows[y] or 0)+cycles
+                    peak = math.max(peak,rows[y])
+                end
+            end
+        end
+    end
+    assert(peak<=1210, "published OBJ row over budget")
+    return peak, entries
+end
+local frame, last, capture = 0, nil, 0
 local route, sequence = nil, 0
 local function step(keys)
     emu:setKeys(keys)
@@ -21,13 +48,16 @@ local function step(keys)
         end
     end
     if route and not cost and index ~= last then
+        local peak, count = objects()
+        if record and (route=="intake" or route=="crossing" or route=="turbines") then
+            emu:screenshot(string.format("%s/movie/%04d.png",out,capture))
+            capture = capture+1
+        end
         print("PROFILE|FLIP|"..route.."|"..frame.."|"..ticks().."|"..phase().."|"..
-              emu:read16(sprites+14).."|"..emu:read16(sprites+26))
+              emu:read16(sprites+14).."|"..emu:read16(sprites+26).."|"..peak.."|"..count)
     end
     if route then
         assert(emu:read16(sprites+6)==0, "actor dropped")
-        -- Even charging all 64 HUD tiles to one row must fit the OBJ budgets.
-        assert(emu:read16(sprites+14)+64*8<=1210, "OBJ row budget")
         assert(emu:read16(sprites+26)+64<=128, "OAM budget")
         assert(emu:read16(diag+10)==0 and emu:read16(diag+12)==0, "invalid geometry")
     end
@@ -64,12 +94,16 @@ assert(word(1)==0, "loss")
 hold(8,4)
 assert(phase()==0 and word(1)==3, "retry")
 route="intake"
+untilTick(32,11)
+shot("raise")
 untilTick(32,12)
 untilTick(0,18)
 shot("lock")
 assert(word(8)==0, "aim lock")
 untilTick(0,38)
 shot("warning")
+untilTick(128,42)
+shot("duck")
 untilTick(128,56)
 shot("block")
 assert(word(14)>0 and word(1)==3, "blocked shot")
@@ -77,13 +111,19 @@ untilTick(0,65)
 shot("watch")
 untilTick(1,68)
 shot("fire")
+untilTick(1,70)
+shot("recover")
 untilTick(1,77)
 assert(phase()==1, "intake")
 untilTick(0,85)
 shot("push")
+untilTick(2,92)
+shot("eject")
 untilTick(2,105)
 shot("reload")
 assert(word(4)>0, "reload")
+untilTick(0,114)
+shot("seat")
 untilTick(0,127)
 assert(word(2)==3, "magazine")
 route="crossing"
@@ -99,6 +139,8 @@ untilTick(16,start+18)
 untilTick(1,start+30)
 assert(word(21)==0, "right guard")
 untilTick(160,start+54)
+untilTick(130,start+65)
+shot("coverreload")
 untilTick(130,start+92)
 shot("covered")
 untilTick(128,start+104)
@@ -119,6 +161,7 @@ while phase()~=3 do step(64) end
 route="sweep"
 start=ticks()
 untilTick(16,start+18)
+shot("right")
 for i=1,4 do
     local base=start+18+(i-1)*72
     untilTick(32+128,base+36)

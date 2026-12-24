@@ -13,11 +13,11 @@ struct Status {
     int phase, health, ammo, crouch, reload, recoil, hurt, hit, lock, shots, ticks;
     int drops, rejects, conflicts, block;
     Guard enemies[3];
-    int cooldown;
+    int cooldown, aim, framing;
 
     bool engaged(int i) const;
     void project(World& world);
     void reset(World& world);
     void advance(World& world, unsigned keys);
 };
-static_assert(sizeof(Status) == 28 * sizeof(int32_t));
+static_assert(sizeof(Status) == 30 * sizeof(int32_t));

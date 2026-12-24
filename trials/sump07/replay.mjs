@@ -14,6 +14,8 @@ function step(keys, count) {
 function compare(name) {
   const start = game.paint();
   assert(Buffer.from(game.memory.buffer, start, 240*160*4).equals(read(name + '.rgba')), name);
+  const composed = game.paintPlayer();
+  assert(Buffer.from(game.memory.buffer, composed, 240*160*4).equals(read(name + '-player.rgba')), name);
 }
 compare('spawn');
 step(1, 12);
@@ -39,4 +41,4 @@ const stats = new Int32Array(game.memory.buffer, game.readStatus(), 27);
 assert.equal(stats[0], 4);
 assert.equal(stats[1], 3);
 assert.equal(stats[9], 7);
-console.log('Six exact frame matches and a full-health clear in the offline build');
+console.log('Six exact scene and player frame pairs and a full-health clear in the offline build');

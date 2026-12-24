@@ -1,4 +1,5 @@
 #include "Hud.hpp"
+#include "../Runner.hpp"
 #include "system/GBA.hpp"
 #include "system/Optimize.hpp"
 
@@ -8,9 +9,9 @@ namespace {
 static_assert(!generated::profile::joined);
 constexpr unsigned base = FirstStreamTile + (WallWordCapacity + FragmentWords) / 8;
 enum Color { ClearPixel, Ink, Cream, Ice, Red, Gold, Dim };
-constexpr uint16_t palette[] = {0, 0x0c41, 0x6fbf, 0x77ef, 0x313f, 0x2eff, 0x3548};
+using runner::palette;
 enum Icon {
-    Blank = 36, Health, Round, Empty, Alert, Accent, Flash, Trail, Deflect,
+    Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
     Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Count = Progress + 9
 };
 struct Tiles {
@@ -44,7 +45,6 @@ struct Tiles {
                     if (t==Empty && x>0 && x<7 && y>0 && y<7) c = Dim;
                     if (t==Alert && x>=2 && x<=5) c = Red;
                     if (t==Accent && x>=2 && x<=5) c = Ice;
-                    if (t==Flash) c = x==3 || y==3 ? Cream : x==4 || y==4 ? Gold : ClearPixel;
                     if (t==Trail || t==Deflect)
                         c = x>=2 && x<5 && y>=2 && y<5 ? (t==Trail ? Gold : Ice) : ClearPixel;
                     if (t>=Aim && t<=Hit) {
@@ -60,7 +60,8 @@ struct Tiles {
     }
 };
 constexpr Tiles tiles{};
-static_assert(base + Count <= 1024);
+constexpr unsigned playerBase = base + Count;
+static_assert(playerBase + sizeof(runner::tiles)/32 <= 1024);
 
 // Ordinary 8x8 sprites cost eight cycles on each touched row. A prefix wins
 // OBJ priority. Only move the three attributes, keeping matrix slots fixed.
@@ -85,6 +86,13 @@ struct Overlay {
     void bar(int x, int y, int kind, int amount, int width) {
         for (int i=0; i<width; ++i, amount-=8)
             put(x+8*i,y,kind + (amount<0 ? 0 : amount>8 ? 8 : amount));
+    }
+    void part(runner::Part p, int x, int y) {
+        if (y>=160 || size>=64) return;
+        const unsigned shape = p.w==p.h ? 0 : 0x8000;
+        const unsigned scale = p.h==64 ? 3 : p.h==32 ? 2 : 1;
+        list[size++] = {uint16_t((y&255)|shape),uint16_t((x&511)|(scale<<14)),
+                        uint16_t(playerBase+p.tile)};
     }
     void publish(ObjFrame& page) const {
         if (page.entryCount + size > MaxObjEntries) return;
@@ -111,14 +119,14 @@ EWRAM_BSS Overlay overlay;
 
 void load() {
     for (unsigned i=0; i<sizeof(palette)/2; ++i) GBA::objPalette()[i] = palette[i];
+    for (unsigned i=0; i<sizeof(runner::tiles)/2; ++i)
+        GBA::objVram()[playerBase*16+i] = runner::tiles[i];
     for (unsigned t=0; t<Count; ++t)
         for (unsigned i=0; i<16; ++i)
             GBA::objVram()[(base+t)*16+i] = tiles.data[t][i];
 }
 
-void draw(ObjFrame& page, const Status& s, Mode mode) {
-    auto& h = overlay;
-    h.size = 0;
+static void labels(Overlay& h, const Status& s, Mode mode) {
     h.text(6,5,"HP");
     h.text(189,5,"MAG");
     for (int i=0; i<3; ++i) {
@@ -161,7 +169,6 @@ void draw(ObjFrame& page, const Status& s, Mode mode) {
             for (int i=0; i<4; ++i)
                 h.put(x+(i&1 ? radius-6 : -radius-1), y+(i&2 ? radius-6 : -radius-1),
                       s.hit ? Hit : s.lock>=0 ? Lock : Aim, i<<12);
-            if (s.recoil>1) h.put(116,120,Flash);
         }
         if (s.hurt) h.tag(19,"HIT",true);
         if (s.reload) {
@@ -175,6 +182,13 @@ void draw(ObjFrame& page, const Status& s, Mode mode) {
         else if (!s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
     }
+}
+
+void draw(ObjFrame& page, const Status& s, Mode mode, bool visible) {
+    auto& h = overlay;
+    h.size = 0;
+    if (visible) labels(h,s,mode);
+    runner::pose(s, [&](runner::Part p, int x, int y) { h.part(p,x,y); });
     h.publish(page);
 }
 } // namespace hud

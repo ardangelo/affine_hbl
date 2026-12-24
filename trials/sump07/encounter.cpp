@@ -9,6 +9,9 @@ bool Status::engaged(int i) const {
 }
 
 void Status::project(World& world) {
+    // Ease down as left-lane targets approach the shoulder on the right strafe.
+    const int lane = world.camera.x.raw();
+    framing = lane<=0 ? 0 : lane>=768 ? 12 : lane/64;
     // Run immediately after rendering while the actor overlay is resident.
     for (int i=0; i<3; ++i) {
         auto& guard = enemies[i];
@@ -71,6 +74,9 @@ void Status::advance(World& world, unsigned keys) {
         }
     }
 
+    const bool raised = !s.crouch && !s.reload && (s.lock>=0 || s.recoil || (keys & Fire));
+    if (raised && s.aim<4) ++s.aim;
+    if (!raised && s.aim>0) --s.aim;
     if ((keys & Fire) && !s.crouch && !s.reload && !cooldown && s.ammo && !crossing) {
         --s.ammo;
         ++s.shots;

@@ -1,7 +1,7 @@
 # Sump 07 · Night Shift
 
 Open **Sump07.gba** in mGBA. The standalone browser version is **Sump07.html**.
-This is a first-person encounter with two fixed firing posts. Both versions run
+The player is a third-person foreground sprite at two fixed firing posts. Both builds run
 the same encounter logic and share the engine and indexed artwork.
 
 ## Play
@@ -48,41 +48,83 @@ both guards kept alive. Inspect `build/sump07/captures/` for native 240 × 160
 screenshots and sample logs. `build/sump07/performance.json` records the
 release ROM hash, display intervals, scene OBJ counters and cycle distributions.
 
+Set `RECORD=1 make -C trials/sump07 mgba` to save one frame per publication
+of the successful run under `captures/movie/`. Play at 16,777,216 / 561,792 fps.
+The replay also verifies the headband position when aiming, recoiling, moving
+right, blocking and reloading in cover. Select hides the HUD and keeps the player.
+
+### Player art and visibility
+
+[Runner.hpp](Runner.hpp) composes up to eight ordinary hardware sprites in
+front of the world. The player is anchored to the camera. This preserves the
+existing shooting lanes, hit tests and two-post camera path. The same pose
+code drives the browser. Stage Designer keeps its unobstructed world preview.
+
+[runner.txt](art/runner.txt) is the editable pixel art. Each block starts with
+a part name and its OBJ dimensions. A dot is transparent. Short rows pad to
+the right. [bake_player.py](bake_player.py) defines the palette symbols and
+packs the parts into 184 tiles (5,888 bytes of OBJ VRAM) at build time.
+Bank zero shares the first seven colors with the HUD. The player needs no
+per-frame tile upload. The other art masters remain independent.
+
+Raising the gun takes four tics and never postpones a valid shot. The four-tic
+kick includes a muzzle flash and recovery. The support hand drops and reseats
+a magazine over the existing 36-tic reload. The six-step duck lowers the head
+and brings the pistol upright. Reloading can continue behind the rail.
+
+The first framing obscured up to 150 guard and shadow pixels when strafing
+right. The foreground now drops by up to 12 pixels as the camera moves right.
+The host check sweeps 37 standing positions per post with live guards. It
+compares the opaque player pixels against a render difference with and without
+the guards. No player pixels covered any of the 37,494 Intake or 65,898
+Turbines guard and shadow pixels sampled. This check covers standing lateral
+movement. It does not measure how quickly people recognize a pose.
+
 ### Measurements on mGBA 0.10.5
 
-| Route | Release intervals | FPS | Median prep | p95 prep | Peak prep |
-|---|---:|---:|---:|---:|---:|
-| Intake | 125 | 29.864 | 76,224 | 326,144 | 334,848 |
-| Crossing | 67 | 29.864 | 275,328 | 310,848 | 313,600 |
-| Turbines | 131 | 29.864 | 55,296 | 238,656 | 240,448 |
-| Complete clear, including transitions | 325 | 29.864 | 108,032 | 306,496 | 334,848 |
-| Two-guard movement sweep | 305 | 29.864 | 251,968 | 264,192 | 283,712 |
-| Exposed until defeat | 256 | 29.864 | 108,800 | 112,128 | 114,432 |
+The same input replay cleared the encounter with seven shots and full health
+on both the original commit `cca6d59` and the third-person build. The separate
+two-guard sweep kept both enemies alive. All 886 measured release intervals
+spanned two refreshes (29.864 FPS) in each build. Peak OBJ costs below use
+published OAM including HUD and player, with conservative full sprite widths.
 
-All 886 release intervals spanned two refreshes. These measure changes of
-the displayed page index with the HUD enabled. The timing build uses timer 2
-at CPU/64 to measure cycles from input through simulation, rendering and HUD
-composition. It stops before the VBlank wait and publication transfers. Those
-costs are reflected in release pacing. HUD work including target projection
-peaked at 11,456 cycles during the clear and 12,928 across all runs. The
-two-refresh budget is 561,792 cycles. These are emulator results for the
-scripted routes. Physical hardware remains untested.
+| Complete clear | Original | Third person |
+|---|---:|---:|
+| Median frame preparation cycles | 108,032 | 109,760 |
+| p95 preparation cycles | 306,496 | 308,160 |
+| Peak preparation cycles | 334,848 | 336,576 |
+| Peak OBJ cycles on one row | 576 | 616 |
+| Peak active OAM entries | 46 | 51 |
+| ROM bytes | 111,792 | 119,408 |
+| EWRAM bytes | 139,504 | 147,128 |
+| IWRAM peak bytes | 24,920 | 24,920 |
 
-The audited release multiboot image was 111,792 bytes. EWRAM used 139,504
-of 262,144 bytes. The IWRAM peak was 24,920 bytes against the 28 KiB project
-limit. There were no rejected hits, composition conflicts or dropped actors.
+| Third-person route | Intervals | Median prep | p95 prep | Peak prep |
+|---|---:|---:|---:|---:|
+| Intake | 125 | 79,040 | 327,808 | 336,576 |
+| Crossing | 67 | 277,056 | 312,640 | 315,392 |
+| Turbines | 131 | 57,856 | 240,768 | 242,176 |
+| Two-guard movement sweep | 305 | 253,824 | 266,112 | 285,440 |
+| Exposed until defeat | 256 | 110,656 | 113,920 | 116,480 |
+
+Release pacing measures changes of the displayed page index with the HUD
+enabled. A separate timing build uses timer 2 at CPU/64 to measure preparation
+from input through simulation, rendering, target projection, player and HUD
+composition. The VBlank wait and publication transfers affect release pacing
+but fall outside the preparation measurement. The two-refresh budget is
+561,792 cycles. Physical hardware remains untested.
 
 ### HUD layout
 
-[Hud.cpp](system/Hud.cpp) stores 8 × 8 glyphs and icons beyond the two OBJ tile
-streams and uses bank zero. This profile has no joined wall strips. A compile
-check enforces that condition. The HUD prepends ordinary sprites to the build
-page, preserving the interleaved affine matrices and reusable wall suffix.
-The engine uploads that page at publication. Project targets immediately
-after rendering while the actor overlay is resident. The replay budgets all
-64 HUD slots on one row as a conservative bound. The scene peaked at 576 OBJ
-cycles per row and 29 entries, leaving room under the 1,210-cycle and 128-entry
-limits even with that bound. The browser uses its own canvas overlay.
+[Hud.cpp](system/Hud.cpp) stores the 8 × 8 glyphs, icons and player beyond
+the two OBJ tile streams. This profile has no joined wall strips. A compile
+check enforces that condition. The HUD and player prepend their attributes
+to the build page, preserving the interleaved affine matrices and reusable
+wall suffix. The engine uploads that page at publication. Project targets
+immediately after rendering while the actor overlay is resident. The replay
+found no dropped guards, rejected hits or composition conflicts. Across all
+measured routes the maximum was 616 of 1,210 OBJ cycles per row and 63 of
+128 OAM entries. The browser uses its own canvas HUD.
 
 ## Edit and rebuild
 
@@ -150,11 +192,11 @@ indexed sheets byte for byte.
 The first barricade used large sprites and dropped five of nine objects at
 spawn. Building the rails as raised floor geometry freed the sprite budget.
 The final native replay covered misses, defeat, restart, blocked shots, a
-seven-round win and lateral sweeps. All 771 rendered frames had zero dropped
+seven-round win and lateral sweeps. All 972 checked frames had zero dropped
 objects, rejected hits and composition conflicts. Blender reproduced the
 spawn, aligned, gate and second-post frames exactly and restored the original
 preview after moving Lookout back. The embedded Wasm matched six native
-captures including cover and reload. Comparisons exclude the browser HUD.
+captures both with and without the player, including cover and guard reload. Comparisons exclude the browser HUD.
 
 The test renders the same view with and without one actor, including its
 shadow. The last column counts pixels with an absolute luma change of at

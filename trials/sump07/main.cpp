@@ -64,10 +64,9 @@ int main() {
 #ifdef RENDER_BENCHMARK
         const auto rendered = sys.timer2Data.read();
 #endif
-        if (!hideHud || shiftMode != hud::Running || shiftStatus.phase >= Won) {
-            shiftStatus.project(game.world);
-            hud::draw(frames::storage.live.objects[frames::buildIndex], shiftStatus, shiftMode);
-        }
+        shiftStatus.project(game.world);
+        hud::draw(frames::storage.live.objects[frames::buildIndex], shiftStatus, shiftMode,
+                  !hideHud || shiftMode != hud::Running || shiftStatus.phase >= Won);
 #ifdef RENDER_BENCHMARK
         const auto end = sys.timer2Data.read();
         shiftCost[0] = end - begin;

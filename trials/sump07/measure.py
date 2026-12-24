@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -16,12 +17,16 @@ from tools import profile_renderer as meter
 build = root / "build/sump07"
 out = build / "captures"
 out.mkdir(parents=True, exist_ok=True)
+record = os.getenv("RECORD") == "1"
+if record:
+    (out / "movie").mkdir(exist_ok=True)
 release = build / "Sump07.gba"
 
 
 def replay(variant, rom):
     syms = meter.symbols(build / variant / "main.elf")
     script = f"""
+local record = {json.dumps(record)}
 local display = {syms["frames::displayIndex"]}
 local status = {syms["shiftStatus"]}
 local sprites = {syms["spriteDiagnostics"]}
@@ -58,6 +63,22 @@ def verify_hud():
         assert count(213,(255,189,90)) == ammo, name
 
 
+def verify_player():
+    # The red headband stays visible with the HUD off and follows the pose.
+    def band(name):
+        with Image.open(out / (name+".png")) as capture:
+            image = capture.convert("RGB")
+        points = [(x,y) for y in range(97,160) for x in range(80)
+                  if image.getpixel((x,y)) == (255,74,99)]
+        assert len(points) >= 10, name
+        return points[0]
+
+    x,y = band("lock")
+    assert band("clean")[0] < x and band("fire")[0] < x
+    assert band("block")[1] > y+15 and band("right")[1] > y
+    assert band("coverreload")[1] > band("reload")[1]+15
+
+
 def distribution(values):
     return dict(median=meter.percentile(values, 1, 2),
                 p95=meter.percentile(values, 95, 100), peak=max(values))
@@ -65,6 +86,7 @@ def distribution(values):
 
 flips = replay("gba", release)
 verify_hud()
+verify_player()
 costs = replay("timing", build / "Sump07-timing.gba")
 report = dict(romSha256=hashlib.sha256(release.read_bytes()).hexdigest(), routes={})
 for stage, rows in flips.items():
@@ -77,6 +99,8 @@ for stage, rows in flips.items():
         fps=round((len(rows)-1)*16777216/280896/(rows[-1][0]-rows[0][0]), 3),
         scenePeakObjCycles=max(row[3] for row in rows),
         scenePeakEntries=max(row[4] for row in rows),
+        publishedPeakObjCycles=max(row[5] for row in rows),
+        publishedPeakEntries=max(row[6] for row in rows),
         timedFrames=len(samples),
         prepCycles=distribution([row[1] for row in samples]),
         hudCycles=distribution([row[2] for row in samples]),
