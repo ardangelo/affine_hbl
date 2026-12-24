@@ -39,6 +39,8 @@ MapThing → ThingType → spawn state → SpriteState → SpriteFrame → Sprit
 
 [SpawnMapThings](../game/play/Mobj.cpp) creates objects in map order in a 32-slot array. `SpawnMobj` validates the requested slot's placement and type. `SetMobjState` assigns a frame timer. An invalid state or frame deactivates the slot. `RemoveMobj` clears its active flag.
 
-Each tic visits active slots in order. Enemies patrol by reflecting lateral velocity and facing at the ±4 lane bounds. Props skip patrol. Both kinds apply velocity, update sector membership and count down the current state. A YZ step outside all sectors cancels lateral and vertical motion, reverses Z and turns the object around. A zero timer holds indefinitely. A positive timer enters `next_state` when it expires.
+Each tic visits active slots in order. Enemies reflect lateral velocity and facing at the current sector's X limits. An optional `patrol_half_width` narrows the lane around X zero. Doorway uses four units for its moving enemies. Props skip patrol.
+
+Both kinds apply velocity, update sector membership and count down the current state. A YZ step outside all sectors or a crossing beyond the destination lane cancels lateral and vertical motion, reverses Z and turns the object around. A zero timer holds indefinitely. A positive timer enters `next_state` when it expires.
 
 This is the current movement model. Collision, combat and AI can extend the play code without changing the renderer. For content-only changes see [maps and assets](maps.md).

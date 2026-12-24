@@ -27,7 +27,7 @@ struct PortalSpan {
     uint8_t seamStart = 0, seamEnd = 0, wallStart = 0;
 };
 
-void drawGraphPortals(ObjFrame&, const Camera&);
+void drawGraphPortals(ObjFrame&, const Camera&, const RenderFrame&);
 void drawPortal(PortalFrame&, const Camera&, const PortalSpan&, RenderFrame&);
 // A joined strip must fit completely before BG3 can be reassigned.
 bool appendWalls(ObjFrame&, const Camera&, bsp::SectorId, const PortalSpan& = {});

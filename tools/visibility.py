@@ -1,4 +1,5 @@
 """Conservative YZ visibility bounds for forward portal chains."""
+
 from fractions import Fraction
 from itertools import combinations
 
@@ -55,8 +56,20 @@ def analyze(world):
 
     for root in range(len(exits)):
         visit(root, root, [])
-    return dict(exits=exits, routes=routes, blocked=blocked,
-                maxDepth=max((len(r["path"]) + 1 for r in routes), default=1))
+    if len(routes) > 255:
+        raise ValueError("too many portal paths for the actor route index")
+    counts = {}
+    for route in routes:
+        key = route["root"], route["destination"]
+        counts[key] = counts.get(key, 0) + 1
+        if counts[key] > 2:
+            raise ValueError("more than two simultaneous paths to a chamber")
+    return dict(
+        exits=exits,
+        routes=routes,
+        blocked=blocked,
+        maxDepth=max((len(r["path"]) + 1 for r in routes), default=1),
+    )
 
 
 def resources(world):
@@ -67,10 +80,11 @@ def resources(world):
         possible_paths=len(graph["routes"]),
         blocked_paths=len(graph["blocked"]),
         software_texture_bytes=plan["textureBytes"],
-        writable_tiles=plan.get("pageTiles") or max(((x1 - x0) * (y1 - y0) // 64
-                            for x0, x1, y0, y1 in plan["layouts"].values()), default=0),
-        palette_banks=len({v >> 4 for v in plan["tints"]} |
-                          {item["tint"] >> 4 for item in plan["trims"]} |
-                          {r[key] >> 4 for r in plan["rooms"]
-                           for key in ("wallTint", "flatTint") if key in r}),
+        writable_tiles=plan.get("pageTiles")
+        or max(((x1 - x0) * (y1 - y0) // 64 for x0, x1, y0, y1 in plan["layouts"].values()), default=0),
+        palette_banks=len(
+            {v >> 4 for v in plan["tints"]}
+            | {item["tint"] >> 4 for item in plan["trims"]}
+            | {r[key] >> 4 for r in plan["rooms"] for key in ("wallTint", "flatTint") if key in r}
+        ),
     )

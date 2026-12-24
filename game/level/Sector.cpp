@@ -18,7 +18,7 @@ constexpr unsigned rankAt(int z) {
 
 GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     const bool fast = &map == &level::runtime;
-    if (profile::linear && fast && y.raw() > profile::bandLow && y.raw() < profile::bandHigh) {
+    if (profile::compact && fast && y.raw() > profile::bandLow && y.raw() < profile::bandHigh) {
         if (z.raw() < profile::firstZ || z.raw() > profile::lastZ) return bsp::InvalidId;
         return rankAt(z.raw());
     }

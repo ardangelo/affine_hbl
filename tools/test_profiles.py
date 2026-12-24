@@ -22,10 +22,10 @@ def props(**kw):
 def fixture(root, count, joined=False, density=4, long=False):
     widths = (64, 96) if joined else (96, 64)
     if long:
-        widths = (32, 32)
+        widths = (24, 24) if count > 8 else (32, 32)
     zones, lines, sides, things, faces = [], [], [], [], []
     sheet = Image.new("P", (256, count * 64), 1)
-    sheet.putpalette([i % 256 for i in range(768)])
+    sheet.putpalette([v for i in range(256) for v in (i * 93 % 256, i * 51 % 256, i * 37 % 256)])
     lighting = dict(
         backdropRGB555=123,
         nearBoost=3,
@@ -49,7 +49,7 @@ def fixture(root, count, joined=False, density=4, long=False):
 
     if long:
         depths = [3 + i * 16 for i in range(count + 1)]
-        floors = [-5, -5, -5, -5, 3, 3, 3, -5, -5][:count + 1]
+        floors = [-5] + [3 if (i // 3) % 2 else -5 for i in range(count)]
         tops = [f + 10 for f in floors]
 
     def point(i, heights):
@@ -62,7 +62,7 @@ def fixture(root, count, joined=False, density=4, long=False):
         w, y = widths[i % 2], i * 64
         for j, kind in enumerate(("gate", "floor", "ceiling")):
             if long:
-                u, v = i * 32, 64 * j
+                u, v = i * w, 64 * j
             elif not j:
                 u, v = (416, 320, 208, 112, 0)[i], 0
             else:
@@ -79,8 +79,8 @@ def fixture(root, count, joined=False, density=4, long=False):
             )
         for k, wall in enumerate(walls):
             faces.append(dict(id=wall, sheet="source.png", kind="side", rect=[128 + k * 64, y, 64, 64]))
-        sheet.paste(i + 2, (0, y, w, y + 64))
-        sheet.paste(10 - i, (128, y, 256, y + 64))
+        sheet.paste(i % 8 + 2, (0, y, w, y + 64))
+        sheet.paste(10 - i % 8, (128, y, 256, y + 64))
         # Distinguish both axes and the handedness of the elevation.
         for x in range(128):
             for v in range(64):
@@ -90,15 +90,19 @@ def fixture(root, count, joined=False, density=4, long=False):
             gap = 64 if joined and i == 1 else 32
             height = 40 if i == 0 else 32
             if long:
-                gap = height = 16
+                gap, height = w - 16, 16
             sheet.paste(0, ((w - gap) // 2, y + 64 - height, (w + gap) // 2, y + 64))
         polygon = [point(i, floors), point(i, tops), point(i + 1, tops), point(i + 1, floors)]
         p = props(
             layer0=layer, left_wall=walls[i % 2], right_wall=walls[1 - i % 2], light_level=8 + i * 3
         )
         if long:
-            p = props(layer0=layer, left_wall="vault0east", right_wall="vault0west",
-                      light_level=8 + (i % 2) * 3)
+            p = props(
+                layer0=layer,
+                left_wall="vault0east",
+                right_wall="vault0west",
+                light_level=8 + (i % 2) * 3,
+            )
         if count > 1:
             p += props(layer1=f"x{1 - i % 2}")
         zones.append(dict(name=name, x=0, y=0, polygon=polygon, properties=p))
@@ -201,14 +205,18 @@ def fork(root):
     def point(z, y):
         return dict(x=z, y=-y)
 
-    for i, (z0, z1, low, high, material_layer) in enumerate([
-        (3, 19, -10, 10, 0), (19, 35, -10, 0, 1),
-        (19, 35, 0, 10, 1), (35, 51, -10, 10, 0)
-    ]):
+    for i, (z0, z1, low, high, material_layer) in enumerate(
+        [(3, 19, -10, 10, 0), (19, 35, -10, 0, 1), (19, 35, 0, 10, 1), (35, 51, -10, 10, 0)]
+    ):
         name = f"vault{i}"
         layer = f"x{material_layer}"
-        p = props(layer0=layer, layer1=f"x{1 - material_layer}", light_level=12,
-                  left_wall=name + "east", right_wall=name + "west")
+        p = props(
+            layer0=layer,
+            layer1=f"x{1 - material_layer}",
+            light_level=12,
+            left_wall=name + "east",
+            right_wall=name + "west",
+        )
         polygon = [point(z0, low)]
         if i == 3:
             polygon.append(point(z0, 0))
@@ -217,25 +225,47 @@ def fork(root):
             polygon.append(point(z1, 0))
         polygon.append(point(z1, low))
         zones.append(dict(name=name, x=0, y=0, polygon=polygon, properties=p))
-        things.append(dict(name=name + "prop", x=z1 - 6, y=-low - 1,
-                           properties=props(type="urn", x=0, angle_deg=0)))
+        things.append(
+            dict(
+                name=name + "prop", x=z1 - 6, y=-low - 1, properties=props(type="urn", x=0, angle_deg=0)
+            )
+        )
 
         def side(label, material, back=False, first=0):
-            sides.append(dict(properties=props(linedef=label, side="back" if back else "front",
-                                               layer=layer, material=material, texture_v0=first,
-                                               texture_v1=64)))
+            sides.append(
+                dict(
+                    properties=props(
+                        linedef=label,
+                        side="back" if back else "front",
+                        layer=layer,
+                        material=material,
+                        texture_v0=first,
+                        texture_v1=64,
+                    )
+                )
+            )
 
         def edge(label, a, b, material, child=None, first=0):
             extra = {} if child is None else dict(back_sector=f"vault{child}")
-            lines.append(dict(name=label, x=0, y=0, polyline=[a, b],
-                              properties=props(front_sector=name, **extra)))
+            lines.append(
+                dict(name=label, x=0, y=0, polyline=[a, b], properties=props(front_sector=name, **extra))
+            )
             side(label, material, first=first)
             if child is not None:
                 for j, who in enumerate((i, child)):
-                    probes.append(dict(name=f"{label}-{j}", x=z1 + 2 * j - 1, y=a["y"] - 1,
-                                       properties=props(x=0, expect_sector=f"vault{who}",
-                                                        connection_linedef=label,
-                                                        connection_side=("front", "back")[j])))
+                    probes.append(
+                        dict(
+                            name=f"{label}-{j}",
+                            x=z1 + 2 * j - 1,
+                            y=a["y"] - 1,
+                            properties=props(
+                                x=0,
+                                expect_sector=f"vault{who}",
+                                connection_linedef=label,
+                                connection_side=("front", "back")[j],
+                            ),
+                        )
+                    )
 
         gate = name + "gate"
         edge(name + "floor", point(z0, low), point(z1, low), name + "floor")
@@ -255,6 +285,76 @@ def fork(root):
     return doc, spec
 
 
+def recessed_fork(root):
+    # One live chamber before the split forces both arms to be software
+    # views and the shared chamber to be the fourth visible depth.
+    doc, spec = fork(root)
+    _, zones, lines, sides, spawn, _, probes = [g["objects"] for g in doc["layers"]]
+    spec["faces"].extend(
+        dict(f, id="entry" + f["kind"], atlas=[160, f["atlas"][1]])
+        for f in list(spec["faces"])
+        if f["id"].startswith("vault0") and "atlas" in f
+    )
+    polygon = [dict(x=z, y=y) for z, y in ((-13, 10), (-13, -10), (3, -10), (3, 10))]
+    zones.append(
+        dict(
+            name="entry",
+            x=0,
+            y=0,
+            polygon=polygon,
+            properties=props(
+                layer0="x1", layer1="x0", left_wall="vault0east", right_wall="vault0west", light_level=12
+            ),
+        )
+    )
+    shared = next(line for line in lines if line["name"] == "rear")
+    shared["polyline"].reverse()
+    shared["properties"] = props(front_sector="entry", back_sector="vault0")
+    for side in sides:
+        if side["properties"][0]["value"] == "rear":
+            side["properties"][1]["value"] = "back"
+    for i, kind in enumerate(("gate", "ceiling", "gate", "floor")):
+        name = "rear" if i == 2 else f"entry{i}"
+        if i != 2:
+            lines.append(
+                dict(
+                    name=name,
+                    x=0,
+                    y=0,
+                    polyline=[polygon[(i + 1) % 4], polygon[i]],
+                    properties=props(front_sector="entry"),
+                )
+            )
+        sides.append(
+            dict(
+                properties=props(
+                    linedef=name,
+                    layer="x1",
+                    material="entry" + kind,
+                    side="front",
+                    texture_v0=56 if i == 0 else 0,
+                    texture_v1=64,
+                )
+            )
+        )
+    for j, side in enumerate(("front", "back")):
+        probes.append(
+            dict(
+                name="entry-" + side,
+                x=2 + 2 * j,
+                y=2,
+                properties=props(
+                    x=0,
+                    expect_sector="vault0" if j else "entry",
+                    connection_linedef="rear",
+                    connection_side=side,
+                ),
+            )
+        )
+    spawn[0].update(x=-10, y=2)
+    return doc, spec
+
+
 def wide(root, count):
     doc, spec = fixture(root, count, count == 3)
     img = Image.open(root / "source.png")
@@ -266,8 +366,9 @@ def wide(root, count):
     for side in range(2):
         for y in range(64):
             for x in range(64):
-                img.putpixel((128 + 64 * side + x, 64 * (count - 1) + y),
-                             10 + 2 * side + ((x // 4 + y // 8) % 2))
+                img.putpixel(
+                    (128 + 64 * side + x, 64 * (count - 1) + y), 10 + 2 * side + ((x // 4 + y // 8) % 2)
+                )
     img.save(root / "source.png", transparency=0)
     return doc, spec
 
@@ -278,12 +379,19 @@ def riser(root):
     spec = json.loads((gen.ROOT / "maps/surfaces.json").read_text())
     for sheet in ("walls.png", "flats.png"):
         shutil.copy(gen.ART / sheet, root / sheet)
-    spec["faces"].append(dict(id="riser", kind="gate", sheet="walls.png",
-                              rect=[128, 0, 64, 64], atlas=[64, 0]))
+    spec["faces"].append(
+        dict(id="riser", kind="gate", sheet="walls.png", rect=[128, 0, 64, 64], atlas=[64, 0])
+    )
     for group in doc["layers"]:
         if group["name"] == "things":
-            group["objects"] = [dict(name="outer", x=5, y=0, properties=props(
-                x=6, velocity_x=0.03125, type="sentry", angle_deg=180))]
+            group["objects"] = [
+                dict(
+                    name="outer",
+                    x=5,
+                    y=0,
+                    properties=props(x=6, velocity_x=0.03125, type="sentry", angle_deg=180),
+                )
+            ]
         if group["name"] == "sidedefs":
             for face in group["objects"]:
                 fields = {p["name"]: p for p in face["properties"]}
@@ -354,6 +462,7 @@ class Profiles(unittest.TestCase):
 
     def test_visibility_envelope(self):
         from tools.visibility import sightline
+
         self.assertTrue(sightline([(1, 1, 2), (2, 2, 2), (3, 3, 4)]))
         self.assertFalse(sightline([(1, 1, 2), (2, 6, 7), (3, 3, 4)]))
         with self.assertRaisesRegex(ValueError, "advance"):
@@ -362,8 +471,9 @@ class Profiles(unittest.TestCase):
     def test_split_and_merge(self):
         world = build(self.root, *fork(self.root))
         plan = world["render_plan"]
-        paths = [r["path"] for r in plan["visibility"]["routes"]
-                 if r["root"] == 0 and r["destination"] == 3]
+        paths = [
+            r["path"] for r in plan["visibility"]["routes"] if r["root"] == 0 and r["destination"] == 3
+        ]
         self.assertEqual(len(paths), 2)
         self.assertEqual(plan["pageTiles"], 24)
         self.assertEqual([v["base"] for v in world["portal_views"]], [0, 12])
@@ -374,13 +484,41 @@ class Profiles(unittest.TestCase):
         with self.assertRaisesRegex(MapError, "sibling walls"):
             build(self.root, doc, manifest)
 
+    def test_recessed_fork(self):
+        w = build(self.root, *recessed_fork(self.root))
+        self.assertEqual(w["analysis"]["max_visible_depth"], 4)
+        self.assertEqual(w["analysis"]["writable_tiles"], 24)
+        self.assertEqual(len(w["portal_views"]), 4)
+        self.assertEqual(
+            len([r for r in w["render_plan"]["visibility"]["routes"] if len(r["path"]) == 3]), 2
+        )
+
     def test_long_routes(self):
-        for count in (5, 8):
+        for count in (5, 8, 16):
             world = build(self.root, *fixture(self.root, count, long=True))
             self.assertEqual(world["analysis"]["max_visible_depth"], 4)
             self.assertGreater(world["analysis"]["blocked_paths"], 0)
-            self.assertEqual(world["analysis"]["writable_tiles"], 4)
+            self.assertEqual(world["analysis"]["writable_tiles"], 2 if count == 16 else 4)
             self.assertEqual(len(world["portal_views"]), count - 2)
+
+    def test_16_sector_field(self):
+        from tools.render_plan import compile_profile
+
+        doc, spec = fixture(self.root, 16, long=True)
+        world = build(self.root, doc, spec)
+        world["sectors"].append(world["sectors"][-1])
+        with self.assertRaisesRegex(ValueError, "four-bit"):
+            compile_profile(world, {"profile": {"kinds": {}}}, [], {})
+
+    def test_joint_aperture_budget(self):
+        from tools.graph_plan import specialize_graph
+
+        world = build(self.root, *fork(self.root))
+        for edge in (2, 3):
+            world["render_plan"]["holes"][edge] = [0, 40, 0, 48]
+        world["portal_views"].clear()
+        with self.assertRaisesRegex(ValueError, "simultaneous"):
+            specialize_graph(world)
 
     def test_depth_limit(self):
         with self.assertRaisesRegex(MapError, "fifth room"):
@@ -468,13 +606,13 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 
 if __name__ == "__main__":
     if "--render" in sys.argv:
-        extended = [(8, False, 4), (4, False, -1)]
+        extended = [(16, False, 4), (8, False, 4), (4, False, -1), (5, False, -1)]
         cases = CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]
         for count, joined, density in ([] if "--graph" in sys.argv else cases) + extended:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 if density < 0:
-                    source = fork(root)
+                    source = fork(root) if count == 4 else recessed_fork(root)
                 elif not count:
                     source = riser(root)
                 elif not density:

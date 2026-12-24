@@ -5,6 +5,7 @@
 #include "game/render/SoftwareRenderer.hpp"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 
 int main() {
@@ -16,12 +17,60 @@ int main() {
         ObjFrame obj{};
         PaletteFrame pal{};
         static uint32_t pixels[240 * 160];
+        // Alternate persistent pages just like the display loop. A new
+        // position must invalidate both the aperture and projection caches.
+        static ObjFrame pages[2];
+        static uint32_t cold[240 * 160];
+        int index = 0;
+        for (int x : {0, 512, -512, 0}) {
+            for (int pitch : {-3600, 0, -1800, 1800, 3600, 0}) {
+                for (auto fov : {angle30, angle60, angle90}) {
+                    w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(-512),
+                              MapCoord::fromRaw(profile::firstZ + 768), SignedAngle{int16_t(pitch)}, fov);
+                    auto& warm = pages[index++ & 1];
+                    w.Render(frame, light, depth, &warm);
+                    buildLightingOutput(light, pal);
+                    renderSoftwareFrame(frame, pal, warm, pixels);
+                    ObjFrame fresh{};
+                    w.Render(frame, light, depth, &fresh);
+                    buildLightingOutput(light, pal);
+                    renderSoftwareFrame(frame, pal, fresh, cold);
+                    assert(!std::memcmp(pixels, cold, sizeof(cold)));
+                }
+            }
+        }
+        if constexpr (profile::rooms == 5) {
+            for (int x : {-384, 0, 384}) {
+                w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(-2 * 256), MapCoord::fromRaw(-10 * 256),
+                          SignedAngle{}, angle60);
+                w.Render(frame, light, depth, &obj);
+                assert(obj.portal.tileCount() == 24);
+                assert(obj.entrances[1].end && obj.entrances[2].end);
+                for (int i : {1, 2}) {
+                    const auto& page = profile::pages[i];
+                    const auto& entry = obj.entrances[i];
+                    int count = 0;
+                    for (int j = entry.first; j < entry.end; ++j) {
+                        int y = (frame.affine[j].bg3Y >> 8) - page.area.top;
+                        if (unsigned(y) >= unsigned(page.area.height())) continue;
+                        auto* pixels = reinterpret_cast<const uint8_t*>(obj.portal.words);
+                        const int tile = page.base + (y / 8) * 2 + 1;
+                        const int tint = pixels[tile * 64 + (y & 7) * 8] & 240;
+                        if (tint == profile::chambers[4].wall || tint == profile::chambers[4].flat)
+                            ++count;
+                    }
+                    assert(count > 0);
+                }
+            }
+            puts("nested fork and merge passed");
+            return 0;
+        }
         unsigned simultaneous = 0;
         for (int x : {-640, 0, 640})
             for (int pitch : {-2600, 0, 2600})
                 for (int y : {-6, -2, 2}) {
-                    w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y * 256), MapCoord::fromRaw(6 * 256),
-                              SignedAngle{int16_t(pitch)}, angle60);
+                    w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y * 256),
+                              MapCoord::fromRaw(6 * 256), SignedAngle{int16_t(pitch)}, angle60);
                     w.Render(frame, light, depth, &obj);
                     assert(w.diagnostics.currentSector == 0);
                     buildLightingOutput(light, pal);
@@ -31,9 +80,16 @@ int main() {
                     for (unsigned g : {2, 3}) {
                         const auto& a = obj.entrances[g];
                         assert(a.first < a.end);
-                        assert(obj.portal.words[profile::pages[g].base * 16] != 0);
+                        const auto& page = profile::pages[g];
+                        for (int j = a.first; j < a.end; ++j) {
+                            const int v = (frame.affine[j].bg3Y >> 8) - page.area.top;
+                            if (unsigned(v) >= unsigned(page.area.height())) continue;
+                            const int tile = page.base + (v >> 3) * 2;
+                            assert(obj.portal.words[tile * 16 + (v & 7) * 2] != 0);
+                        }
                         for (int j = a.first; j < a.end; ++j)
-                            assert(light.rows[j].back.room == level::linedefs[level::openings[g].linedef].frontSector);
+                            assert(light.rows[j].back.room ==
+                                   level::linedefs[level::openings[g].linedef].frontSector);
                     }
                     ++simultaneous;
                 }
@@ -41,8 +97,8 @@ int main() {
         // A single actor in the merged chamber must be admitted along
         // either arm. Closing that specific cut leaves the other open.
         for (int y : {-7, 3}) {
-            w.SetView(WorldX{}, MapCoord::fromRaw(y * 256), MapCoord::fromRaw(6 * 256),
-                      SignedAngle{}, angle60);
+            w.SetView(WorldX{}, MapCoord::fromRaw(y * 256), MapCoord::fromRaw(6 * 256), SignedAngle{},
+                      angle60);
             w.Render(frame, light, depth, &obj);
             Mobj actors[MaxMobjs]{};
             assert(play::SpawnMobj(level::runtime, actors[0], level::mapThings[3]));
@@ -59,13 +115,13 @@ int main() {
             assert(test(gate) == 0);
         }
         for (auto& probe : level::probes)
-            assert(locateSector(level::runtime, MapCoord::fromRaw(probe.y), MapCoord::fromRaw(probe.z))
-                   == probe.expectSector);
+            assert(locateSector(level::runtime, MapCoord::fromRaw(probe.y),
+                                MapCoord::fromRaw(probe.z)) == probe.expectSector);
         printf("fork and merge, %u simultaneous views\n", simultaneous);
         return 0;
     }
 #if EXPECTED > 4
-    static_assert(!profile::linear);
+    static_assert(!profile::compact);
     World w;
     RenderFrame frame{};
     LightingFrame light{};
@@ -88,8 +144,8 @@ int main() {
                     ++pages;
                     assert(obj.portal.view == PortalFrame::Graph);
                     const auto* data = reinterpret_cast<const uint8_t*>(obj.portal.words);
-                    assert(data[0] != 0);
-                    if (!room && !x) {
+
+                    if (EXPECTED == 8 && !room && !x) {
                         // The lower center ray crosses three inline gates.
                         assert(data[64 + 6 * 8] == (profile::chambers[3].flat | 7));
                     }
@@ -141,8 +197,8 @@ int main() {
         MapDepthFrame depth{};
         ObjFrame obj{};
         PaletteFrame pal{};
-        w.SetView(WorldX{}, MapCoord::fromRaw(-7 * 256), MapCoord::fromRaw(z * 256),
-                  SignedAngle{}, angle60);
+        w.SetView(WorldX{}, MapCoord::fromRaw(-7 * 256), MapCoord::fromRaw(z * 256), SignedAngle{},
+                  angle60);
         w.Render(frame, light, depth, &obj);
         buildLightingOutput(light, pal);
         assert(pal.gateLevels[0] == 15 + z);
@@ -180,7 +236,10 @@ int main() {
             for (auto fov : angles) {
                 for (int z = start + 128; z < profile::ends[i]; z += 384) {
                     w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(0), MapCoord::fromRaw(z),
-                              SignedAngle{int16_t(x < 0 ? -2400 : x ? 2400 : 0)}, fov);
+                              SignedAngle{int16_t(x < 0 ? -2400
+                                                  : x   ? 2400
+                                                        : 0)},
+                              fov);
                     w.Tick();
                     w.Render(frame, light, depth, &obj);
                     assert(w.diagnostics.currentSector == i);

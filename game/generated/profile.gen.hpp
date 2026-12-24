@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 10;
 inline constexpr int horizontalBoost = 3;
 inline constexpr int fadeDistance = 16;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 915459932u;
+inline constexpr uint32_t hash = 3712888580u;
 inline constexpr int actorBase = 8;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 5;
@@ -17,14 +17,15 @@ inline constexpr int bandLow = -1024;
 inline constexpr int bandHigh = 1792;
 inline constexpr int rooms = 4;
 inline constexpr int gates = 3;
-inline constexpr int linear = 1;
+inline constexpr int compact = 1;
 inline constexpr int forks = 0;
+inline constexpr int graphNested = 0;
 inline constexpr int dynamicBanks = 3;
 inline constexpr uint8_t gateSlots[] = {
     0, 1, 2, 255,
 };
 constexpr unsigned gateSlot(unsigned room) {
-    return linear ? room : gateSlots[room];
+    return compact ? room : gateSlots[room];
 }
 static_assert(dynamicBanks <= 4 && rooms <= 16, "published frame fields");
 inline constexpr int firstZ = 0;

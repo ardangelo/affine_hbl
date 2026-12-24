@@ -52,13 +52,12 @@ struct Row {
     unsigned tint;
 };
 constexpr int unit = 4096;
-__attribute__((always_inline)) inline Row traceRoom(
-    const Aperture& entry, const Aperture& wall, int width, int h0, int h1,
-    const uint8_t* src, unsigned wallTint, unsigned flatTint) {
+__attribute__((always_inline)) inline Row traceRoom(const Aperture& entry, const Aperture& wall,
+                                                    int width, int h0, int h1, const uint8_t* src,
+                                                    unsigned wallTint, unsigned flatTint) {
     const int mid = width * unit / 2;
     if (unsigned(wall.v) < 64 * unit)
-        return {src + (wall.v >> 12) * width, wall.u + mid, wall.du,
-                wallTint};
+        return {src + (wall.v >> 12) * width, wall.u + mid, wall.du, wallTint};
     const bool floor = wall.v < 0;
     const int a = int((int64_t(floor ? entry.v : 64 * unit - entry.v) * h0) >> 8);
     const int b = int((int64_t(floor ? -wall.v : wall.v - 64 * unit) * h1) >> 8);
@@ -76,8 +75,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) Row
     constexpr int h0 = terminal ? lintel.y - gate.y : top.y - near.y;
     constexpr int h1 = terminal ? high.y - far.y : lintel.y - gate.y;
     const auto* src = textures::pixels() + (terminal ? planes::lastOffset : planes::middleOffset);
-    return traceRoom(entry, wall, width, h0, h1, src,
-                     terminal ? planes::lastWall : planes::middleWall,
+    return traceRoom(entry, wall, width, h0, h1, src, terminal ? planes::lastWall : planes::middleWall,
                      terminal ? planes::lastFlat : planes::middleFlat);
 }
 
@@ -110,9 +108,9 @@ void middleSides(Side* sides, const Aperture& entry, const Aperture& c) {
 
 // Build only columns that can leave a room. A row that strikes a flat
 // before reaching the side still uses trace's ordinary in-bounds sample.
-inline __attribute__((always_inline)) void sideColumns(
-    Side* columns, const Aperture& entry, const Aperture& wall, int width, int apertureWidth,
-    int offset, int topY, bsp::Vertex a, bsp::Vertex b, int h0, int h1, int inv) {
+inline __attribute__((always_inline)) void
+sideColumns(Side* columns, const Aperture& entry, const Aperture& wall, int width, int apertureWidth,
+            int offset, int topY, bsp::Vertex a, bsp::Vertex b, int h0, int h1, int inv) {
     const int half = width * unit / 2;
     auto normalize = [inv](int64_t v) { return int(((v >> 6) * inv) >> 18); };
     for (int i = 0; i < wall.columns; ++i) {
@@ -120,7 +118,8 @@ inline __attribute__((always_inline)) void sideColumns(
         // Interpolation rounds U and dU separately, up to one tick per column.
         const int start = entry.u + i * entry.du;
         if (unsigned(end + half - 64) < unsigned(width * unit - 128) ||
-            unsigned(start + apertureWidth * unit / 2) >= unsigned(apertureWidth * unit)) continue;
+            unsigned(start + apertureWidth * unit / 2) >= unsigned(apertureWidth * unit))
+            continue;
         const unsigned right = end >= half - 64;
         const int edge = right ? half : -half;
         int t = 65536;
@@ -133,15 +132,13 @@ inline __attribute__((always_inline)) void sideColumns(
             return normalize(p + (((q - p) * t) >> 16));
         };
         columns[i] = {textures::pixels() + offset + right * 4096 + (t >= 65536 ? 63 : t >> 10) * 64,
-                      at(entry.v, wall.v, topY - a.y, topY - b.y),
-                      at(entry.dv, wall.dv, 0, 0)};
+                      at(entry.v, wall.v, topY - a.y, topY - b.y), at(entry.dv, wall.dv, 0, 0)};
     }
 }
 
 void rearSides(Side* columns, const Aperture& entry, const Aperture& wall) {
-    sideColumns(columns, entry, wall, lastWidth, apertureWidth, planes::lastSideOffset,
-                planes::lastTop, gate, far, lintel.y - gate.y, high.y - far.y,
-                (1 << 24) / planes::lastExtent);
+    sideColumns(columns, entry, wall, lastWidth, apertureWidth, planes::lastSideOffset, planes::lastTop,
+                gate, far, lintel.y - gate.y, high.y - far.y, (1 << 24) / planes::lastExtent);
 }
 
 inline unsigned sampleSide(const Side& s, int y, unsigned tint) {
@@ -151,7 +148,8 @@ inline unsigned sampleSide(const Side& s, int y, unsigned tint) {
 
 // Most rays through the last opening stay within the side planes for the full
 // depth. Check the endpoints once, then sample eight pixels per tile.
-IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) void terminal(uint32_t* dst, Aperture d, const Side* side) {
+IWRAM_CODE GBA_OPTIMIZE("O2")
+    __attribute__((noinline)) void terminal(uint32_t* dst, Aperture d, const Side* side) {
     Aperture entry{apertureWidth, -apertureWidth / 2 * unit + unit / 2, unit, unit / 2, unit};
     for (int y = 0; y < apertureHeight; ++y, entry.v += unit, d.v += d.dv) {
         const Row row = trace<true>(entry, d);
@@ -237,7 +235,8 @@ void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span,
             project(camera, planes::terminal.width(), gate, lintel, far, (64 << 16) / (high.y - far.y));
         if (d.u < -lastWidth * unit / 2 + 64 ||
             d.u + (apertureWidth - 1) * d.du >= lastWidth * unit / 2 - 64)
-            rearSides(side.rear, {apertureWidth, (1 - apertureWidth) * unit / 2, unit, unit / 2, unit}, d);
+            rearSides(side.rear, {apertureWidth, (1 - apertureWidth) * unit / 2, unit, unit / 2, unit},
+                      d);
         terminal(page.words, d, side.rear);
         return;
     }
@@ -272,11 +271,11 @@ namespace {
 struct Remote {
     const planes::Chamber* room;
     Aperture entry, wall;
-    int h0, h1;
+    int h0, h1, openingHeight;
     Side* columns;
 
-    void prepare(const Camera& eye, unsigned edge, const bsp::Vertex& origin,
-                 const bsp::Vertex& upper, Aperture start, Side* side) {
+    void prepare(const Camera& eye, unsigned edge, const bsp::Vertex& origin, const bsp::Vertex& upper,
+                 Aperture start, Side* side) {
         const auto& opening = level::openings[edge];
         const auto& line = level::linedefs[opening.linedef];
         room = &planes::chambers[opening.next];
@@ -287,33 +286,86 @@ struct Remote {
         // A merge has one full rear cross-section and two smaller
         // entrances. Express the incoming rays in the full cross-section.
         entry = (room->rearBottom == line.v0 && room->rearTop == line.v1)
-                    ? start : project(eye, start.columns, origin, upper, a, room->rearRatio);
+                    ? start
+                    : project(eye, start.columns, origin, upper, a, room->rearRatio);
         wall = project(eye, start.columns, origin, upper, b, room->ratio);
         columns = side;
+        openingHeight = planes::apertures[edge].height() * unit;
+        const int half = room->width * unit / 2;
+        if (wall.u >= -half + 64 && wall.u + (wall.columns - 1) * wall.du < half - 64) return;
         sideColumns(side, entry, wall, room->width, planes::apertures[edge].width(),
                     planes::elevations[opening.next], room->high, a, b, h0, h1, room->invHeight);
     }
 
-    Row next() {
-        auto row = traceRoom(entry, wall, room->width, h0, h1,
-                             textures::pixels() + room->cache, room->wall, room->flat);
-        entry.v += entry.dv;
-        wall.v += wall.dv;
-        return row;
+    __attribute__((always_inline)) Row at(int y) const {
+        auto a = entry, b = wall;
+        a.v += y * a.dv;
+        b.v += y * b.dv;
+        return traceRoom(a, b, room->width, h0, h1, textures::pixels() + room->cache, room->wall,
+                         room->flat);
     }
 
-    unsigned sample(const Row& row, int x, int y) const {
+    __attribute__((always_inline)) unsigned sample(const Row& row, int x, int y) const {
         int u = row.u + x * row.du;
-        if (unsigned(u) >= unsigned(room->width * unit))
-            return sampleSide(columns[x], y, room->wall);
+        if (unsigned(u) >= unsigned(room->width * unit)) return sampleSide(columns[x], y, room->wall);
         const unsigned value = row.pixels[u >> 12];
         return value ? row.tint | value : 0;
     }
 };
-} // namespace
 
-void drawGraphPortals(ObjFrame& obj, const Camera& eye) {
-    if constexpr (planes::linear) return;
+// A pitched BG can magnify or skip source rows. Walk the actual BG3
+// samples and shade a referenced row once, at its full authored width.
+IWRAM_CODE GBA_OPTIMIZE("Os")
+    __attribute__((noinline, unused)) void paintGraph(uint8_t* dst, const Remote& front, const Remote* rear,
+                                              const planes::Layout& area, const RenderFrame& frame,
+                                              ObjFrame::Entrance entry, GraphPage::Mask& done) {
+    const int width = area.width();
+    int previous = -1;
+    for (unsigned j = entry.first; j < entry.end; ++j) {
+        const int y = (frame.affine[j].bg3Y >> 8) - area.top;
+        if (y == previous || unsigned(y) >= unsigned(area.height())) continue;
+        previous = y;
+        auto& bits = done.bits[y >> 5];
+        const unsigned bit = 1u << (y & 31);
+        if (bits & bit) continue;
+        bits |= bit;
+        const Row row = front.at(y);
+        // A floor, ceiling or opaque lintel cannot reveal the next
+        // chamber. Only project it when the sampled gate V can be open.
+        const bool through = planes::graphNested && rear &&
+                             unsigned(front.wall.v + y * front.wall.dv) < unsigned(rear->openingHeight);
+        const Row back = through ? rear->at(y) : Row{};
+        auto* out = dst + (y >> 3) * width * 8 + (y & 7) * 8;
+        if (!through && row.u >= 0 && row.u + (width - 1) * row.du < front.room->width * unit) {
+            int u = row.u;
+            for (int x = 0; x < width; x += 4) {
+                unsigned word = row.tint * 0x01010101;
+#pragma GCC unroll 4
+                for (int k = 0; k < 4; ++k, u += row.du)
+                    word |= unsigned(row.pixels[u >> 12]) << (k * 8);
+                *reinterpret_cast<uint32_t*>(out + (x >> 3) * 64 + (x & 7)) = word;
+            }
+            continue;
+        }
+        for (int x = 0; x < width; ++x) {
+            unsigned color = front.sample(row, x, y);
+            if (!color && through) color = rear->sample(back, x, y);
+            out[(x >> 3) * 64 + (x & 7)] = color;
+        }
+    }
+}
+
+template <class Page>
+void drawPages(ObjFrame& obj, Page& cache, const Camera& eye, const RenderFrame& frame) {
+    if (!cache.valid || cache.root != obj.root || cache.x != eye.x.raw() ||
+        cache.y != eye.y.raw() || cache.z != eye.z.raw()) {
+        for (auto& mask : cache.rows) mask = {};
+        cache.x = eye.x.raw();
+        cache.y = eye.y.raw();
+        cache.z = eye.z.raw();
+        cache.root = obj.root;
+        cache.valid = true;
+    }
     auto& scratch = *::new (&workspace::storage.portal) workspace::PortalColumns;
     obj.portal.firstTile = sizeof(generated::assets::tiles) / 64;
     obj.portal.view = PortalFrame::Graph;
@@ -333,21 +385,18 @@ void drawGraphPortals(ObjFrame& obj, const Camera& eye) {
         bool nested = false;
         // The compiler emits paths in preorder. A software room has
         // at most one forward exit, so its continuation is adjacent.
-        if (i + 1 < planes::routeCount && planes::routes[i + 1].depth == 3) {
+        if (planes::graphNested && i + 1 < planes::routeCount && planes::routes[i + 1].depth == 3) {
             const auto next = planes::routes[i + 1].path[2];
             rear.prepare(eye, next, a, b, front.wall, scratch.rear);
             nested = true;
         }
         auto* dst = reinterpret_cast<uint8_t*>(obj.portal.words) + page.base * 64;
-        for (int y = 0; y < page.area.height(); ++y) {
-            const Row row = front.next();
-            const Row back = nested ? rear.next() : Row{};
-            auto* out = dst + (y >> 3) * width * 8 + (y & 7) * 8;
-            for (int x = 0; x < width; ++x) {
-                unsigned color = front.sample(row, x, y);
-                if (!color && nested) color = rear.sample(back, x, y);
-                out[(x >> 3) * 64 + (x & 7)] = color;
-            }
-        }
+        paintGraph(dst, front, nested ? &rear : nullptr, page.area, frame, entry, cache.rows[edge]);
     }
+}
+
+} // namespace
+
+void drawGraphPortals(ObjFrame& obj, const Camera& eye, const RenderFrame& frame) {
+    if constexpr (!planes::compact) drawPages(obj, obj.portal, eye, frame);
 }

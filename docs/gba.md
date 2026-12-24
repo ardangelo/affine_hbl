@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The GBA multiboot image and zero-initialized storage share 256 KiB of EWRAM. These Doorway sizes include both slots where applicable. Texture storage scales by 8,192 bytes per room plus the selected software faces and any joined jamb. The compiler sorts copies by character block so boot decodes each needed block once. Each projected sector costs 800 bytes.
+The GBA multiboot image and zero-initialized storage share 256 KiB of EWRAM. These Doorway sizes include both slots where applicable. Each distinct pair of transposed side elevations costs 8,192 bytes. Joined strips require their own remaps. Reserve at least 20,480 bytes for the temporary boot block and tilemap when copying software faces. Each cached software chamber adds 192 bytes per texel of face width. A joined jamb adds its own transposed copy. The compiler sorts copies by character block so boot decodes each needed block once. Each projected sector costs 800 bytes. Four slots suffice even for a longer chain. A cached projection must match the sector, entrance, clip range and camera projection.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -18,7 +18,9 @@ The GBA multiboot image and zero-initialized storage share 256 KiB of EWRAM. The
 | `frames::paletteBuffers` | 7,084 | Two independent palette pages containing BG controls, gate shades and blend effects. |
 | `frames::paletteLightingBuffers` | 1,288 | Previous lighting keys for each palette slot. A palette can outlive a geometry swap. |
 | Projected sectors | 3,200 | Cross-frame geometry cache. |
-| `workspace::storage` | 1,600 | Foreground geometry windows and children, then actor clipping and allocation scratch. Never read by an interrupt. |
+| `workspace::storage` | 1,600 | Doorway shares space between geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
+
+Extended profiles add an eye key and one 64-bit row mask per opening to each OBJ page. Each mask is two 32-bit words. Doorway uses the compact page.
 
 The geometry build slot and display slot alternate. If lighting matches the displayed geometry, the palette index stays put. Otherwise [Game::Render](../game/Game.iwram.cpp) updates the other palette page, comparing rows with that page's own history. A page's effects occupy part of the reserved palette space. [Frame.hpp](../game/render/Frame.hpp) asserts the row and page ABI. The remaining padding is still reserved.
 
@@ -26,7 +28,7 @@ The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](..
 
 ## From pages to registers
 
-VBlank installs the selected indices and programs row zero. The handler can rearm the displayed pages when a frame repeats. A new object page uploads active OAM attributes, extra interleaved matrix coefficients, streamed tiles, the aperture and three gate palettes. It disables leftover entries from the prior frame. DMA3 is available for tile uploads before the window stream resumes.
+VBlank installs the selected indices and programs row zero. The handler can rearm the displayed pages when a frame repeats. A new object page uploads active OAM attributes, extra interleaved matrix coefficients, streamed tiles, the portal page and active gate palettes. It disables leftover entries from the prior frame. DMA3 is available for tile uploads before the window stream resumes.
 
 | HBlank stream | Start register | Halfwords per row |
 | --- | --- | ---: |

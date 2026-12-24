@@ -5,7 +5,7 @@ def portal_geometry(world):
     plan = world["render_plan"]
     rooms = plan["rooms"]
     # Views are already ordered by forward chain depth.
-    views = world["portal_views"] if plan["linear"] else []
+    views = world["portal_views"] if plan["compact"] else []
     # Unused roles alias the terminal wall, so every emitted constexpr
     # vertex reference is valid even in a single closed room.
     tail = rooms[-1]
@@ -41,7 +41,7 @@ def specialize(world):
     """Resolve all depth roles before emitting JSON and C++ from the same plan."""
     plan = world["render_plan"]
     rooms = plan["rooms"]
-    views = world["portal_views"] if plan["linear"] else []
+    views = world["portal_views"] if plan["compact"] else []
     mats, verts = world["materials"], world["vertices"]
     n = len(rooms)
     params = portal_geometry(world)
@@ -103,7 +103,7 @@ def specialize(world):
     plan["portal"] = params
 
     # Boot copies use the already allocated sidewall store as unpacking scratch.
-    offset = elevation_store(plan, views) if plan["linear"] else 0
+    offset = elevation_store(plan, views) if plan["compact"] else 0
     copies = []
 
     def add(mid, transpose=False, reverse=False):
@@ -135,7 +135,7 @@ def specialize(world):
         room["cache"] = offset
         for face in ("gate", "floor", "ceiling"):
             add(room[face], reverse=face == "ceiling")
-    if plan["linear"]:
+    if plan["compact"]:
         plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)
 
     for role, room in (("middle", rooms[-2] if nested else rooms[-1]), ("last", rooms[-1])):
@@ -148,8 +148,11 @@ def specialize(world):
             }
         )
     tail = rooms[-1]
-    params.update(lastSideOffset=plan["sideOffsets"][-1], lastTop=tail["high"],
-                  lastExtent=tail["high"] - tail["low"])
+    params.update(
+        lastSideOffset=plan["sideOffsets"][-1],
+        lastTop=tail["high"],
+        lastExtent=tail["high"] - tail["low"],
+    )
     if nested:
         mid = rooms[-2]
         a = verts[params["nearTop"]]["y"] - verts[params["nearBottom"]]["y"]

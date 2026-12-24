@@ -1,4 +1,5 @@
 """Allocate the extended profile from the proven, bounded forward routes."""
+
 try:
     from .portal_views import elevation_store
 except ImportError:
@@ -54,11 +55,28 @@ def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift
     trim_v = first_v + 64
     for face in trim_faces:
         world["render_surfaces"][face]["trim_v"] = trim_v
-    trim_data = [dict(material=m, first=start, tint=static(rooms[owners[m]]["peak"]))
-                 for m, start in trims.items()]
-    return dict(rooms=rooms, holes=holes, palette=palette, lighting=cfg, tints=tints, gateBase=1,
-                gateSlots=slots, dynamicBanks=1, linear=False, trimV=trim_v, texelShift=shift,
-                trims=trim_data, bandLow=0, bandHigh=0, joined=[], visibility=graph)
+    trim_data = [
+        dict(material=m, first=start, tint=static(rooms[owners[m]]["peak"]))
+        for m, start in trims.items()
+    ]
+    return dict(
+        rooms=rooms,
+        holes=holes,
+        palette=palette,
+        lighting=cfg,
+        tints=tints,
+        gateBase=1,
+        gateSlots=slots,
+        dynamicBanks=1,
+        compact=False,
+        trimV=trim_v,
+        texelShift=shift,
+        trims=trim_data,
+        bandLow=0,
+        bandHigh=0,
+        joined=[],
+        visibility=graph,
+    )
 
 
 def specialize_graph(world):
@@ -67,7 +85,7 @@ def specialize_graph(world):
     openings, lines = world["openings"], world["linedefs"]
     views, verts = world["portal_views"], world["vertices"]
     software = {r["destination"] for r in graph["routes"] if len(r["path"]) >= 2}
-    for i in software:
+    for i in sorted(software):
         room = rooms[i]
         room["width"] = room["half"] * 2 >> plan["texelShift"]
     # Only adjacent apertures at depths one and two need BG3 copies.
@@ -90,21 +108,28 @@ def specialize_graph(world):
         scale = ((target["end"] - origin["start"]) * 4096 + distance - 1) // distance
         h = verts[line["v1"]]["y"] - verts[line["v0"]]["y"]
         root = rooms[route["root"]]
-        span = max(abs(x - y) for x in (root["low"], root["high"])
-                   for y in (origin["low"], origin["high"], target["low"], target["high"]))
-        if (span * (scale + 4096) >= 2**31 or h * scale >= 2**31 or
-                (root["half"] + gate["right"]) * scale >= 2**31):
+        span = max(
+            abs(x - y)
+            for x in (root["low"], root["high"])
+            for y in (origin["low"], origin["high"], target["low"], target["high"])
+        )
+        if (
+            span * (scale + 4096) >= 2**31
+            or h * scale >= 2**31
+            or (root["half"] + gate["right"]) * scale >= 2**31
+        ):
             raise ValueError("graph exceeds fixed-point projection range")
-        wall = verts[target["bottom"]]["y"]
-        ratio = (64 << 16) // (verts[target["top"]]["y"] - wall)
-        dv = h * scale // 64
-        if dv * ratio >= 2**31:
-            raise ValueError("graph exceeds fixed-point row step")
-        for eye in (root["low"], root["high"]):
-            for t in (4096, scale):
-                v = (eye - wall) * 4096 + (verts[line["v0"]]["y"] - eye) * t
-                if abs(((v + dv // 2) >> 6) * ratio) >= 2**31:
-                    raise ValueError("graph exceeds fixed-point wall projection")
+        for bottom, top in (("bottom", "top"), ("rearBottom", "rearTop")):
+            wall = verts[target[bottom]]["y"]
+            ratio = (64 << 16) // (verts[target[top]]["y"] - wall)
+            dv = h * scale // 64
+            if dv * ratio >= 2**31:
+                raise ValueError("graph exceeds fixed-point row step")
+            for eye in (root["low"], root["high"]):
+                for t in (4096, scale):
+                    v = (eye - wall) * 4096 + (verts[line["v0"]]["y"] - eye) * t
+                    if abs(((v + dv // 2) >> 6) * ratio) >= 2**31:
+                        raise ValueError("graph exceeds fixed-point wall projection")
         if len(path) == 2:
             live.setdefault(edge, set()).add(route["root"])
     occupied = {}
@@ -125,8 +150,17 @@ def specialize_graph(world):
             occupied.setdefault(tile, set()).update(roots)
         capacity = max(capacity, base + count)
         world["render_surfaces"][face]["vista_v"] = y
-        views.append(dict(surface=face, destination=gate["next"], v=y, source=line["front_sector"],
-                          edge=edge, layout=[x0, x1, y, y + y1 - y0], base=base))
+        views.append(
+            dict(
+                surface=face,
+                destination=gate["next"],
+                v=y,
+                source=line["front_sector"],
+                edge=edge,
+                layout=[x0, x1, y, y + y1 - y0],
+                base=base,
+            )
+        )
     plan["pageTiles"] = capacity
     offset = elevation_store(plan, views)
     copies = []
@@ -135,9 +169,21 @@ def specialize_graph(world):
         room["cache"] = offset
         for key in ("gate", "floor", "ceiling"):
             material = world["materials"][room[key]]
-            copies.append(dict(offset=offset, u=material["u0"], v=material["v0"], width=room["width"],
-                               transpose=False, reverse=key == "ceiling", block=material["v0"] // 64))
+            copies.append(
+                dict(
+                    offset=offset,
+                    u=material["u0"],
+                    v=material["v0"],
+                    width=room["width"],
+                    transpose=False,
+                    reverse=key == "ceiling",
+                    block=material["v0"] // 64,
+                )
+            )
             offset += room["width"] * 64
-    if offset > 80 * 1024:
-        raise ValueError("software cache exceeds 80 KiB. Reuse elevations or reduce face widths")
+    # The final cost also includes compressed art and code. Reject
+    # layouts that cannot fit even with those two costs set to zero.
+    double_buffers = 2 * (16384 + 6924 + 1288 + 644 + 3542 + 644)
+    if offset + double_buffers > 256 * 1024:
+        raise ValueError("software cache and frame buffers exceed multiboot EWRAM")
     plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)

@@ -515,13 +515,14 @@ def profile_header(world):
         emit(key, plan[key])
     emit("rooms", len(rooms))
     emit("gates", len(plan["holes"]))
-    emit("linear", int(plan["linear"]))
+    emit("compact", int(plan["compact"]))
     emit("forks", int(any(len(e) > 1 for e in plan["visibility"]["exits"])))
+    emit("graphNested", int(not plan["compact"] and plan["visibility"]["maxDepth"] == 4))
     emit("dynamicBanks", plan["dynamicBanks"])
     lines += emit_array("gateSlots", "uint8_t", plan["gateSlots"])
     lines += [
         "constexpr unsigned gateSlot(unsigned room) {",
-        "    return linear ? room : gateSlots[room];",
+        "    return compact ? room : gateSlots[room];",
         "}",
         'static_assert(dynamicBanks <= 4 && rooms <= 16, "published frame fields");',
     ]

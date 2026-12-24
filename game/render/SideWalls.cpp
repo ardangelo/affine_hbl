@@ -237,33 +237,49 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     overlay(dst, v, strip, s);
 }
 
-// Siblings occupy disjoint rows of the same second affine layer.
-// Their matching X bounds and lighting let them share an OAM strip.
-// Replace only the texels selected by the other opening's actual cut.
-GBA_COLD_CODE void sibling(uint32_t* dst, const Strip& strip, View v, const ObjFrame& frame) {
-    const auto& root = level::sectors[frame.root];
-    if (profile::exitCounts[frame.root] != 2) return;
-    const unsigned other = root.opening + 1;
-    const auto& gate = frame.entrances[other];
-    if (!gate.end) return;
-    v.room = level::openings[other].next;
-    auto* src = workspace::storage.strip;
+// Each word covers 16 display rows. Only the boundary word can
+// contain both siblings. Shade that word twice and splice its nibbles.
+GBA_COLD_CODE void branchStrip(uint32_t* dst, const Strip& strip, View v, const ObjFrame& frame) {
+    // OBJ samples outside the cuts can extend beyond a tilted BG
+    // window. Leave those texels transparent even on a reused page.
+    const int words = strip.small ? 160 : 3 * strip.stride;
+    for (int i = 0; i < words; ++i) dst[i] = 0;
+    const unsigned gate = level::sectors[frame.root].opening;
     const int stride = strip.small ? -16 : strip.stride - 32;
     const int first = strip.slim() ? 4 : 0;
-    draw(src, v, strip.distance, strip.left, stride, strip.end, first);
-    for (int k = gate.first / 16; k * 16 < gate.end; ++k) {
-        unsigned mask = 0;
-        for (int j = 0; j < 8; ++j) {
-            const int row = k * 16 + 2 * j + 1;
-            if (row >= gate.first && row < gate.end) mask |= 15u << (4 * j);
-        }
-        const int off = strip.small ? k * 8 + (k / 2) * 16
-                                    : 8 + k * 8 + (k >= 3 ? stride : 0) + (k >= 7 ? stride : 0);
-        for (int u = strip.left; u < strip.end; u += 2) {
-            const int col = first + (u - strip.left) / 2;
-            const int at = off + (col / 8) * (strip.small ? 16 : 32) + col % 8;
-            dst[at] = (dst[at] & ~mask) | (src[at] & mask);
-        }
+    auto paint = [&](unsigned edge, int begin, int end, uint32_t* out) {
+        if (end <= begin) return;
+        v.room = level::openings[edge].next;
+        v.first = begin;
+        v.end = end;
+        draw(out, v, strip.distance, strip.left, stride, strip.end, first);
+    };
+    const auto& a = frame.entrances[gate];
+    const auto& b = frame.entrances[gate + 1];
+    const int lo = b.first / 16, hi = (b.end + 15) / 16;
+    const int start = a.first / 16, end = (a.end + 15) / 16;
+    paint(gate, start, end, dst);
+    if (!b.end) return;
+    if (lo >= end || hi <= start) {
+        paint(gate + 1, lo, hi, dst);
+        return;
+    }
+    const int k = lo < start ? start : lo;
+    paint(gate + 1, lo, k, dst);
+    paint(gate + 1, k + 1, hi, dst);
+    auto* src = workspace::storage.strip;
+    paint(gate + 1, k, k + 1, src);
+    unsigned mask = 0;
+    for (int j = 0; j < 8; ++j) {
+        const int row = k * 16 + 2 * j + 1;
+        if (row >= b.first && row < b.end) mask |= 15u << (j * 4);
+    }
+    const int off = strip.small ? k * 8 + (k / 2) * 16
+                                : 8 + k * 8 + (k >= 3 ? stride : 0) + (k >= 7 ? stride : 0);
+    for (int u = strip.left; u < strip.end; u += 2) {
+        const int col = first + (u - strip.left) / 2;
+        const int at = off + (col / 8) * (strip.small ? 16 : 32) + col % 8;
+        dst[at] = (dst[at] & ~mask) | (src[at] & mask);
     }
 }
 
@@ -363,11 +379,11 @@ struct Plan {
             v.shift = shared ? 4 : 0;
             if (shared)
                 joined(dst, v, strip, seam);
+            else if (profile::forks && j >= frontCount && profile::exitCounts[frame.root] == 2)
+                branchStrip(dst, strip, v, frame);
             else
                 draw(dst, v, strip.distance, strip.left, strip.small ? -16 : stride - 32,
                      strip.end, slim ? 4 : 0);
-            if constexpr (profile::forks)
-                if (j >= frontCount) sibling(dst, strip, v, frame);
             if (strip.clipEnd)
                 trim(dst, strip, v);
         }

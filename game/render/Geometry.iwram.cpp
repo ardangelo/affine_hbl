@@ -1121,7 +1121,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     // A child entered by a real BG window, a full-width cut, or the
     // joined jambs. Keep the route even if its parent layer is reused.
     if (auto* obj = view.portalRun.objects; obj && range.id > obj->root) {
-        const auto entrance = profile::linear ? range.id - 1 : profile::gateByLine[range.line];
+        const auto entrance = profile::compact ? range.id - 1 : profile::gateByLine[range.line];
         auto& gate = obj->entrances[entrance];
         using E = ObjFrame::Entrance;
         gate = {range.first, uint8_t(range.last + 1),
@@ -1168,7 +1168,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         int64_t d = e.lambdaNumerator > 0 ? bestD : -bestD;
         int64_t step = e.lambdaNumerator > 0 ? e.denominatorStep : -e.denominatorStep;
         const unsigned after = last + 1;
-        const bool reuse = profile::linear && destination != bsp::InvalidId && view.portalRun.objects &&
+        const bool reuse = profile::compact && destination != bsp::InvalidId && view.portalRun.objects &&
                            !view.portalRun.span.seamEnd &&
                            advanceRows(view, e, row, last, k, cut);
         if (reuse) {
@@ -1223,7 +1223,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                     }
                     run.end = last + 1;
                     auto* obj = view.portalRun.objects;
-                    if (!profile::linear && obj) {
+                    if (!profile::compact && obj) {
                         auto& entry = obj->entrances[profile::gateByLine[e.linedef]];
                         if (!entry.end) entry.first = row;
                         entry.end = last + 1;
@@ -1326,7 +1326,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     };
 
     bsp::LinedefId entered = bsp::InvalidId;
-    if (profile::linear && sector.opening != bsp::InvalidId) {
+    if (profile::compact && sector.opening != bsp::InvalidId) {
         const auto& gate = map.openings[sector.opening];
         if (fillsScreen(gate, camera, view)) {
             sectorId = gate.next;
@@ -1341,10 +1341,10 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         if (!run.span.seamEnd)
             appendWalls(*objects, camera, run.wallRoot, run.span);
         if (run.span.end) {
-            if constexpr (profile::linear)
+            if constexpr (profile::compact)
                 drawPortal(objects->portal, camera, run.span, frame);
             else
-                drawGraphPortals(*objects, camera);
+                drawGraphPortals(*objects, camera, frame);
         }
     }
 #ifdef RENDER_BENCHMARK

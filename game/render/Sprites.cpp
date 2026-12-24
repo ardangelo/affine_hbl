@@ -222,29 +222,21 @@ struct Geometry {
     // A merge can be reached along either arm. Their row ranges
     // are disjoint. Only the first two cuts are hardware windows.
     const portals::Route* route(int room, int row = -1) const {
-        for (int i = 0; i < portals::routeCount; ++i) {
-            const auto& r = portals::routes[i];
-            if (r.root != obj.root || r.destination != room) continue;
-            bool open = true;
-            for (int k = 0; k < min(2, r.depth); ++k) {
-                const auto& e = obj.entrances[r.path[k]];
-                if (!e.end || (row >= 0 && (row < e.first || row >= e.end))) open = false;
-            }
-            if (open) return &r;
-        }
+        for (auto& p : workspace::storage.actors.paths[room])
+            if (p.end && (row < 0 || (row >= p.first && row < p.end))) return &portals::routes[p.index];
         return nullptr;
     }
 
     bool reachable(int room) const {
         if (room == obj.root) return true;
-        if constexpr (portals::linear) return obj.entrances[room - 1].end;
+        if constexpr (portals::compact) return obj.entrances[room - 1].end;
         return route(room);
     }
 
     // BG3 may contain a full, reduced or terminal view.
     // The material generator validates every gate's central opening.
     const portals::Layout& aperture(int gate, bool rear) const {
-        if (!portals::linear && rear) return portals::pages[gate].area;
+        if (!portals::compact && rear) return portals::pages[gate].area;
         return rear ? obj.portal.aperture() : portals::apertures[gate];
     }
 
@@ -273,14 +265,15 @@ struct Geometry {
                                               : 0;
         if (checkDepth && hit > 0 && int64_t(hit) * ray <= (int64_t(c.z) << 26)) return {};
         const portals::Route* path = nullptr;
-        int steps = c.room - obj.root;
-        if (!portals::linear && steps) {
+        int first = obj.root, limit = c.room;
+        if (!portals::compact && c.room != obj.root) {
             path = route(c.room, y);
             if (!path) return {};
-            steps = min(2, path->depth);
+            first = 0;
+            limit = min(2, path->depth);
         }
-        for (int k = 0; k < steps; ++k) {
-            const int i = portals::linear ? obj.root + k : path->path[k];
+        for (int k = first; k < limit; ++k) {
+            const int i = portals::compact ? k : path->path[k];
             const auto& entry = obj.entrances[i];
             if (y < entry.first || y >= entry.end || span.lo >= span.hi) return {};
             using E = ObjFrame::Entrance;
@@ -307,17 +300,17 @@ struct Geometry {
                 const int v = a.Y >> 8;
                 if (v < hole.top || v >= hole.bottom) return {};
                 const int origin = hole.left;
-                if (portals::linear ? portals::nested && i == portals::exitOpening &&
+                if (portals::compact ? portals::nested && i == portals::exitOpening &&
                                       obj.portal.view != PortalFrame::Terminal : path->depth == 3) {
                     auto reachesLast = [&](int sx) {
                         const int u = (a.X + a.PA * sx) >> 8;
-                        const unsigned base = portals::linear ? 0 : portals::pages[i].base;
+                        const unsigned base = portals::compact ? 0 : portals::pages[i].base;
                         const unsigned tile = base +
                             ((v - hole.top) >> 3) * (hole.width() / 8) + ((u - origin) >> 3);
                         const unsigned pixel = tile * 64 + (v & 7) * 8 + (u & 7);
                         const int tint =
                             (obj.portal.words[pixel >> 2] >> ((pixel & 3) * 8 + 4)) & 15;
-                        if constexpr (!portals::linear) {
+                        if constexpr (!portals::compact) {
                             const auto& last = portals::chambers[c.room];
                             return tint == (last.wall >> 4) || tint == (last.flat >> 4);
                         }
@@ -357,7 +350,7 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
     // Intersect all entrances before checking horizontal visibility.
     Interval uniform{c.left, c.right};
     int t = c.top, b = c.bottom;
-    for (int i = g.obj.root; portals::linear && i < c.room; ++i) {
+    for (int i = g.obj.root; portals::compact && i < c.room; ++i) {
         t = max(t, g.obj.entrances[i].first);
         b = min(b, g.obj.entrances[i].end);
     }
@@ -371,7 +364,7 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         !portals::nested || c.room <= portals::exitOpening ||
         g.obj.portal.view == PortalFrame::Terminal ||
         g.obj.entrances[portals::exitOpening].route != E::Vista;
-    if constexpr (!portals::linear) uniformX = c.room == g.obj.root;
+    if constexpr (!portals::compact) uniformX = c.room == g.obj.root;
     const auto& p = g.eye.projection;
     const int step = p.forwardY;
     const int base = int(int64_t(p.forwardZ) * p.focalDistance >> 8) - 80 * step;
@@ -742,7 +735,7 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer&
     const auto& room = map.sectors[m.sector];
     const int z = m.z.raw();
     if (m.sector > g.obj.root) {
-        if constexpr (portals::linear) {
+        if constexpr (portals::compact) {
             if (g.obj.entrances[m.sector - 1].route == ObjFrame::Entrance::Vista) return false;
         } else {
             const auto* path = g.route(m.sector);
@@ -842,6 +835,23 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     scratch.runs[1] = {160, 0};
     scratch.count = 1;
     const Geometry g{map, camera, bg, light, depth, out};
+    if constexpr (!portals::compact) {
+        // Intersect the active cuts once per route, outside the pixel tests.
+        for (auto& pair : scratch.paths) pair[0].end = pair[1].end = 0;
+        for (int i = 0; i < portals::routeCount; ++i) {
+            const auto& route = portals::routes[i];
+            if (route.root != out.root) continue;
+            int begin = 0, end = 160;
+            for (int k = 0; k < min(2, route.depth); ++k) {
+                const auto& entry = out.entrances[route.path[k]];
+                begin = max(begin, entry.first);
+                end = min(end, entry.end);
+            }
+            if (begin >= end) continue;
+            auto& pair = scratch.paths[route.destination];
+            pair[pair[0].end != 0] = {uint8_t(begin), uint8_t(end), uint8_t(i)};
+        }
+    }
     // Parallel upright planes never cross. Their order on every ray is
     // increasing Z, including when pitched. Stable insertion breaks ties by ID.
     int n = 0;

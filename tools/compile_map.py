@@ -805,7 +805,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             visibility_plan = analyze(world)
             world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects], visibility_plan)
             world["render_plan"]["visibility"] = visibility_plan
-            if not world["render_plan"]["linear"]:
+            if not world["render_plan"]["compact"]:
                 specialize_graph(world)
             specialize(world)
             report.update(resources(world))

@@ -34,6 +34,9 @@ struct Actors {
         uint16_t a, b, c;
     } walls[MaxWallEntries];
     MobjId ids[MaxMobjs];
+    struct ActivePath {
+        uint8_t first, end, index;
+    } paths[generated::profile::compact ? 1 : generated::profile::rooms][2];
     struct Contact {
         MobjId id;
         uint8_t radius;

@@ -31,8 +31,8 @@ struct OamEntry {
     int16_t affine;
 };
 
-// One writable BG aperture shared by the two portal destinations. Stage
-// its tiles alongside the OBJ page for the same frame, in EWRAM.
+// One writable BG tile page. Concurrent apertures occupy disjoint
+// ranges. Stage it alongside the OBJ data for the same frame in EWRAM.
 struct PortalFrame {
     // Equal-sized holes can have different locations and occlusion semantics.
     enum View : uint16_t { Empty, Full, Reduced, Terminal, Graph };
@@ -46,12 +46,23 @@ struct PortalFrame {
     }
     unsigned tileCount() const {
         namespace p = generated::profile;
-        if constexpr (!p::linear) return view == Graph ? p::pageTiles : 0;
+        if constexpr (!p::compact) return view == Graph ? p::pageTiles : 0;
         return view == Full ? p::full.tiles() : view == Reduced ? p::reduced.tiles()
              : view == Terminal ? p::terminal.tiles() : 0;
     }
-    static_assert(generated::profile::full.tiles() <= capacity &&
+    static_assert(generated::profile::pageTiles <= capacity &&
+                  generated::profile::full.tiles() <= capacity &&
                   generated::profile::terminal.tiles() <= capacity);
+};
+
+// Pitch and field of view change the BG3 lookup, not the software
+// rays through a fixed gate. Track completed rows on each build page.
+struct GraphPage : PortalFrame {
+    struct Mask { uint32_t bits[2]; };
+    Mask rows[generated::profile::gates ? generated::profile::gates : 1];
+    int x, y, z;
+    bsp::SectorId root;
+    bool valid{};
 };
 
 struct ObjFrame {
@@ -67,7 +78,7 @@ struct ObjFrame {
     } entrances[generated::profile::gates ? generated::profile::gates : 1];
     bsp::SectorId root;
     int jambRatio, jambStep;
-    PortalFrame portal;
+    std::conditional_t<generated::profile::compact, PortalFrame, GraphPage> portal;
 };
 
 // GBA matrices are interleaved with attributes, independently of

@@ -1334,10 +1334,11 @@
       "z": 13312
     }
   ],
-  "profile_hash": 915459932,
+  "profile_hash": 3712888580,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
+    "compact": true,
     "copies": [
       {
         "block": 0,
@@ -1479,7 +1480,6 @@
         29
       ]
     },
-    "linear": true,
     "palette": [
       0,
       31,
