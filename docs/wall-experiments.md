@@ -131,3 +131,17 @@ g++ -std=c++17 -O3 -I. -DSYS_SDL -DRENDER_BENCHMARK \
 ```
 
 The coverage probe samples eye X within ±6, eye Y within ±5, pitch within ±30°, and vertical FOV of 30°, 60° or 90°. Its median, p95 and maximum OBJ upload sizes were 3,456 / 5,376 / 6,144 bytes. Total active matrices were 11 / 19 / 31. Those original measurements used three station offsets and two demo actors. The current probe follows dynamic tile IDs and validates the sampled page.
+
+## Lava Castle geometry stress test
+
+The [castle art](../gfx/lava-castle/README.md) is a separate material workload. These timings isolate the revised Doorway profile with the existing demo textures and two actors. Relative to 380a7b5, the first room gains a recessed channel, sloping vault and projecting beam. The second gains an overhead hoist shaft and lower crossbeam above the stairs. The map now has 39 boundary edges, up from 22. A uses 15 and B reaches the 16-edge limit. The three portal rectangles and the C and D profiles are unchanged.
+
+The beam exposed a shared endpoint at row 22 with the camera at X = −16, Y = 0, Z = 4, zero pitch and 90° vertical FOV. The frontmost edge on the preceding rows could lose a depth tie at that row. The overlap check now isolates ties at the ends of spans, preserving the authored linedef priority. The central-band lookup derives the far boundary from the compiled visibility chain because the vault changes vertex numbering.
+
+| FOV | Measured refreshes | Repeats | p95 cycles to wait |
+|---|---:|---:|---:|
+| 30° | 75,990 | 36 | 214,020 |
+| 60° | 127,062 | 172 | 233,775 |
+| 90° | 121,086 | 8,389 | 288,851 |
+
+Across the five mGBA replays, 8,597 of 324,138 refreshes repeated, compared with 65 on 380a7b5. Counts by actual FOV change slightly when a missed input shifts a switch. The separate 41,960-refresh stress set repeated 2,152 times. The 600-refresh 60° forward and strafe path had no repeats. The ROM is 65,952 bytes. These results identify a geometry bottleneck before the new material work and do not measure performance with the castle art.

@@ -257,15 +257,15 @@ inline constexpr uint8_t residualEffect[] = {
     16, 16, 15, 15, 15, 14, 13, 13, 13, 12, 11, 11, 10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 4, 4, 4, 3, 2, 2, 2, 1, 0,
 };
 namespace portalGeometry {
-inline constexpr uint16_t surface = 13;
-inline constexpr uint16_t nearTop = 4;
-inline constexpr uint16_t nearBottom = 5;
-inline constexpr uint16_t farTop = 12;
-inline constexpr uint16_t farBottom = 13;
-inline constexpr uint16_t exitSurface = 17;
+inline constexpr uint16_t surface = 30;
+inline constexpr uint16_t nearTop = 21;
+inline constexpr uint16_t nearBottom = 22;
+inline constexpr uint16_t farTop = 29;
+inline constexpr uint16_t farBottom = 30;
+inline constexpr uint16_t exitSurface = 34;
 inline constexpr uint16_t exitOpening = 2;
-inline constexpr uint16_t terminalTop = 14;
-inline constexpr uint16_t terminalBottom = 15;
+inline constexpr uint16_t terminalTop = 31;
+inline constexpr uint16_t terminalBottom = 32;
 }
 inline constexpr uint16_t objTiles[] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16384, 0, 16384, 0, 16384, 0, 0, 0, 13107, 0, 13107, 0, 13107,

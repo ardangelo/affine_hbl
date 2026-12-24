@@ -179,7 +179,7 @@ class AssetTests(unittest.TestCase):
                 self.assertEqual(edge["destination"], line["back_sector"]
                                  if line["front_sector"] == i else line["front_sector"])
         self.assertEqual([(g["next"], g["start"], g["z"]) for g in world["openings"]],
-                         [(1, 0, 4096), (2, 7936, 8704), (3, 8704, 12800)])
+                         [(1, 14 * 256, 4096), (2, 7936, 8704), (3, 8704, 12800)])
 
     def test_distant_portals_only_fill_transparent_texels(self):
         world = compile_map(ROOT / "maps/doorway.json")
@@ -211,6 +211,37 @@ class AssetTests(unittest.TestCase):
         small = [table[(16 + y) * 128 + 18 + x] for y in range(3) for x in range(4)]
         self.assertEqual(small, list(range(len(tiles), len(tiles) + 12)))
         self.assertLess(max(table), 256)
+
+    def test_castle_surfaces_match_doorway(self):
+        world = compile_map(ROOT / "maps/doorway.json")
+        with Image.open(ROOT / "gfx/lava-castle/walls.png") as walls, \
+             Image.open(ROOT / "gfx/lava-castle/flats.png") as flats:
+            self.assertEqual(walls.getpalette(), flats.getpalette())
+            for img in (walls, flats):
+                self.assertEqual(img.info["transparency"], 0)
+                self.assertEqual(img.size, (256, 256))
+                self.assertLessEqual(img.getextrema()[1], 15)
+            for row, room in enumerate(world["sectors"]):
+                layer = world["layers"][world["layer_stacks"][room["stack_offset"]]]
+                width = layer["x_width"] * layer["texels_per_unit"] // 65536
+                top = row * 64
+                for sheet, x, w in ((walls, 128, 64), (walls, 192, 64),
+                                    (flats, 0, width), (flats, 128, width)):
+                    self.assertGreater(sheet.crop((x, top, x+w, top+64)).getextrema()[0], 0)
+                # The game stores wall V bottom-first. The art is top-first.
+                expected = bytearray([1]) * (width * 64)
+                if room["opening"] != 0xffff:
+                    gate = world["openings"][room["opening"]]
+                    edge = world["linedefs"][gate["linedef"]]
+                    bottom = world["vertices"][edge["v0"]]["y"]
+                    height = world["vertices"][edge["v1"]]["y"] - bottom
+                    left, right = [(gate[key] - layer["x_offset"]) * width // layer["x_width"]
+                                   for key in ("left", "right")]
+                    self.assertEqual(gate["bottom"], bottom)
+                    for y in range(64 - (gate["top"] - bottom) * 64 // height, 64):
+                        expected[y*width+left:y*width+right] = bytes(right-left)
+                actual = walls.crop((0, top, width, top+64)).tobytes()
+                self.assertEqual(bytes(bool(c) for c in actual), expected)
 
     def test_portal_geometry(self):
         world = compile_map(ROOT / "maps/doorway.json")

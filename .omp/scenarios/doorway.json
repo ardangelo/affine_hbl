@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33619024,
+      "address": 33621684,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33619026,
+      "address": 33621686,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33619028,
+      "address": 33621688,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33619030,
+      "address": 33621690,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33619032,
+      "address": 33621692,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33619034,
+      "address": 33621694,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33619036,
+      "address": 33621696,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33619038,
+      "address": 33621698,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33619012,
+      "address": 33621672,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33619014,
+      "address": 33621674,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33619016,
+      "address": 33621676,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33619018,
+      "address": 33621678,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33619020,
+      "address": 33621680,
       "width": 16
     },
     {
@@ -182,7 +182,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "d0f01327e8858848309eaa5052af000bcf8fdc74429001e5111f66760610230b"
+      "sha256": "42dca44644a974e4f70648196f5624b300a40ef430fb75174a4b2e0b96c02a46"
     }
   ]
 }

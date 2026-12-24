@@ -502,7 +502,16 @@ __attribute__((noinline)) bool projectedHitAt(
 }
 GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
                                         int64_t candidateDenominator, const ProjectedEdge& current,
-                                        int64_t currentDenominator) {
+                                        int64_t currentDenominator, unsigned row,
+                                        uint16_t& last) {
+    // At a reflex corner the two projecting edges overlap. Their depths
+    // tie only on the shared endpoint, whose linedef priority may differ
+    // from the winner immediately beside it. Reconsider that row alone.
+    if (last > row && candidate.lastRow == last && current.lastRow == last) {
+        const auto mu = candidate.muNumerator + candidate.muStep * last;
+        if (mu == 0 || mu == candidate.denominator + candidate.denominatorStep * last)
+            --last;
+    }
     const uint64_t candidateNumerator =
         magnitude(
             candidate.lambdaNumerator);
@@ -528,6 +537,7 @@ GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
         if (candidateDepth != currentDepth)
             return candidateDepth <
                 currentDepth;
+        last = row;
         return candidate.linedef <
             current.linedef;
     }
@@ -543,6 +553,7 @@ GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
             candidateDepth, currentDepth))
         return lessThan(
             candidateDepth, currentDepth);
+    last = row;
     return candidate.linedef <
         current.linedef;
 }
@@ -1101,7 +1112,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
             if (stop < last) last = stop;
             if (!inside && !projectedWindowInterval(e, camera, layer, row, d, last, k))
                 continue;
-            if (winner == count || projectedDepthBefore(e, d, edges[winner], bestD)) {
+            if (winner == count || projectedDepthBefore(e, d, edges[winner], bestD, row, last)) {
                 winner = i;
                 bestD = d;
             }
@@ -1207,6 +1218,13 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     }
 }
 }
+// The compiled chain starts with the farthest edge. Interior vaults
+// and steps change vertex numbering without moving the end of the map.
+constexpr int doorwayEndZ() {
+    using namespace generated::doorway;
+    return visibilityChains[sectors[map.sectors.count - 1].polygonOffset].farZ;
+}
+
 // Verify that only the two end walls of each sector can intersect the
 // fast lookup band, and that each end is the next sector's start.
 constexpr bool hasCentralBand() {
@@ -1214,7 +1232,7 @@ constexpr bool hasCentralBand() {
     if (map.sectors.count != 4) return false;
     for (int i = 0; i < 4; ++i) {
         const int start = i ? openings[i-1].z : vertices[0].z;
-        const int end = i == 3 ? vertices[14].z : openings[i].z;
+        const int end = i == 3 ? doorwayEndZ() : openings[i].z;
         const auto& room = sectors[i];
         int walls = 0;
         for (int j = 0; j < room.polygonCount; ++j) {
@@ -1238,7 +1256,7 @@ GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, Ma
     constexpr bool fast = hasCentralBand();
     if (fast && &map == &generated::doorway::map && y.raw() > -4 * 256 && y.raw() < 7 * 256) {
         using namespace generated::doorway;
-        if (z.raw() < vertices[0].z || z.raw() > vertices[14].z) return bsp::InvalidId;
+        if (z.raw() < vertices[0].z || z.raw() > doorwayEndZ()) return bsp::InvalidId;
         return (z.raw() > openings[0].z) + (z.raw() > openings[1].z) + (z.raw() > openings[2].z);
     }
     for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {

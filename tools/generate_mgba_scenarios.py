@@ -76,7 +76,7 @@ def main():
             {"observation": "visible_primitives", "equals": 4},
             {"observation": "dropped_objects", "equals": 0},
             {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "d0f01327e8858848309eaa5052af000bcf8fdc74429001e5111f66760610230b"},
+            {"artifact": "screenshots/doorway.png", "sha256": "42dca44644a974e4f70648196f5624b300a40ef430fb75174a4b2e0b96c02a46"},
         ],
     })
     # At 30 degrees check the joined jamb, pitch to put C and D on
