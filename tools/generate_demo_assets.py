@@ -534,6 +534,7 @@ def profile_header(world):
         "}",
         'static_assert(dynamicBanks <= 4 && rooms <= 16, "published frame fields");',
     ]
+    emit("packedFlats", int(plan["packedFlats"]))
     emit("firstZ", rooms[0]["start"])
     emit("lastZ", max(room["end"] for room in rooms))
     emit("vistaStart", min([v["v"] for v in world["portal_views"]] + [plan["trimV"]]))

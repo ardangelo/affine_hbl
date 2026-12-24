@@ -1054,14 +1054,18 @@ void assertTileStreams() {
                 const unsigned column = x < margin ? x : x - (width - 2 * margin);
                 const unsigned offset = transpose ? 64 * column + y : width * y + x;
                 const unsigned expected = transpose ? jambIndices[pixel & 15] : pixel & 15;
-                assert(textures::pixels()[base + offset] == expected);
+                const auto raw = textures::pixels()[base + offset];
+                const unsigned actual = generated::profile::packedFlats && face
+                    ? (raw >> (face == 2 ? 4 : 0)) & 15 : raw;
+                assert(actual == expected);
             }
         }
     };
     checkFace(generated::profile::jambOffset, 1, 0, true);
     for (unsigned face = 0; face < 3; ++face) {
-        checkFace(generated::profile::middleOffset + face * 4096, 2, face, false);
-        checkFace(generated::profile::lastOffset + face * 8192, 3, face, false);
+        const unsigned plane = generated::profile::packedFlats && face == 2 ? 1 : face;
+        checkFace(generated::profile::middleOffset + plane * 4096, 2, face, false);
+        checkFace(generated::profile::lastOffset + plane * 8192, 3, face, false);
     }
     uint16_t output[sizeof(objTiles) / 2]{};
     unpackTiles(output, boot.packedObj);

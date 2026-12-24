@@ -13,7 +13,7 @@
     "possible_paths": 6,
     "sector_boundary_edges": 39,
     "sector_transitions": 3,
-    "software_texture_bytes": 65536,
+    "software_texture_bytes": 53248,
     "splits": 0,
     "strict": true,
     "writable_tiles": 48
@@ -1334,7 +1334,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 80964587,
+  "profile_hash": 133428025,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1369,7 +1369,7 @@
       },
       {
         "block": 0,
-        "offset": 40960,
+        "offset": 36864,
         "reverse": false,
         "transpose": false,
         "u": 384,
@@ -1387,7 +1387,7 @@
       },
       {
         "block": 2,
-        "offset": 36864,
+        "offset": 32768,
         "reverse": true,
         "transpose": false,
         "u": 64,
@@ -1396,7 +1396,7 @@
       },
       {
         "block": 2,
-        "offset": 49152,
+        "offset": 45056,
         "reverse": false,
         "transpose": false,
         "u": 128,
@@ -1405,7 +1405,7 @@
       },
       {
         "block": 2,
-        "offset": 57344,
+        "offset": 45056,
         "reverse": true,
         "transpose": false,
         "u": 256,
@@ -1507,6 +1507,7 @@
         29
       ]
     },
+    "packedFlats": true,
     "palette": [
       0,
       31,
@@ -1537,7 +1538,7 @@
       "joined": 1,
       "lastExtent": 3840,
       "lastFlat": 224,
-      "lastOffset": 40960,
+      "lastOffset": 36864,
       "lastTop": 2304,
       "lastWall": 64,
       "lastWidth": 128,
@@ -1645,7 +1646,7 @@
       },
       {
         "bottom": 32,
-        "cache": 40960,
+        "cache": 36864,
         "ceiling": 11,
         "end": 17408,
         "endLine": 35,
@@ -1679,7 +1680,7 @@
     ],
     "sideBytes": 24576,
     "texelShift": 6,
-    "textureBytes": 65536,
+    "textureBytes": 53248,
     "tints": [
       80,
       144,

@@ -52,14 +52,17 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
         uploadOam(GBA::oam(), objects, previousCount);
         // DMA3 is idle during VBlank. Upload the completed page before
         // rearming the window stream. A repeated frame needs no copy.
-        const unsigned words = objects.wallWordCount + objects.fragmentWords;
-        if (words) {
+        const auto stream = reinterpret_cast<uintptr_t>(GBA::objVram()) +
+                            sizeof(generated::assets::objTiles);
+        const auto upload = [&](const uint32_t* src, unsigned offset, unsigned count) {
+            if (!count) return;
             sys.dma3Control.writeRaw(0);
-            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(objects.words)));
-            sys.dma3Destination.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(GBA::objVram())) +
-                                         sizeof(generated::assets::objTiles));
-            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (words * 2));
-        }
+            sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(src));
+            sys.dma3Destination.writeRaw(stream + offset * 4);
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (count * 2));
+        };
+        upload(objects.words, 0, objects.wallWordCount);
+        upload(frames::storage.live.fragments, objects.wallWordCount, objects.fragmentWords);
         const auto& portal = objects.portal;
         if (portal.tileCount()) {
             sys.dma3Control.writeRaw(0);
@@ -68,7 +71,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
                 uint32_t(reinterpret_cast<uintptr_t>(GBA::charBase0() + portal.firstTile * 32)));
             sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount() * 32));
         }
-        const auto& shades = frames::paletteBuffers[frames::paletteDisplayIndex];
+        const auto& shades = frames::storage.live.palettes[frames::paletteDisplayIndex];
         for (unsigned i = 0; i < profile::dynamicBanks; ++i) {
             auto* dst = GBA::palette() + (profile::gateBase + i) * 16;
             const auto* src = gateShades.colors[shades.gateLevels[i]];
@@ -84,7 +87,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     sys.dma2Control.writeRaw(0);
     const auto& display = frames::buffers[displayIndex];
     const uint8_t paletteIndex = frames::paletteDisplayIndex;
-    const auto& palette = frames::paletteBuffers[paletteIndex];
+    const auto& palette = frames::storage.live.palettes[paletteIndex];
     const auto& effects = palette.effects;
     programFrameStart(display, palette);
     sys.dma0Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&display.affine[1])));
@@ -143,7 +146,7 @@ IWRAM_CODE void video::publish() {
 #else
     const uint8_t displayIndex = frames::displayIndex;
     sys.PublishFrame(
-        frames::buffers[displayIndex], frames::paletteBuffers[frames::paletteDisplayIndex],
+        frames::buffers[displayIndex], frames::storage.live.palettes[frames::paletteDisplayIndex],
         frames::storage.live.objects[displayIndex]);
 #endif
 }

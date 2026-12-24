@@ -7,12 +7,12 @@ inline constexpr int farSixteenths = 10;
 inline constexpr int horizontalBoost = 3;
 inline constexpr int fadeDistance = 16;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 80964587u;
+inline constexpr uint32_t hash = 133428025u;
 inline constexpr int actorBase = 8;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 5;
 inline constexpr int trimV = 320;
-inline constexpr int textureBytes = 65536;
+inline constexpr int textureBytes = 53248;
 inline constexpr int bandLow = -1024;
 inline constexpr int bandHigh = 1792;
 inline constexpr int rooms = 4;
@@ -28,6 +28,7 @@ constexpr unsigned gateSlot(unsigned room) {
     return compact ? room : gateSlots[room];
 }
 static_assert(dynamicBanks <= 4 && rooms <= 16, "published frame fields");
+inline constexpr int packedFlats = 1;
 inline constexpr int firstZ = 0;
 inline constexpr int lastZ = 17408;
 inline constexpr int vistaStart = 192;
@@ -46,11 +47,11 @@ inline constexpr Copy copies[copyCount ? copyCount : 1] = {
     {24576, 256, 0, 32, 1, 1, 0},
     {26624, 352, 0, 32, 1, 1, 0},
     {28672, 128, 0, 64, 0, 0, 0},
-    {40960, 384, 0, 128, 0, 0, 0},
+    {36864, 384, 0, 128, 0, 0, 0},
     {32768, 0, 128, 64, 0, 0, 2},
-    {36864, 64, 128, 64, 0, 1, 2},
-    {49152, 128, 128, 128, 0, 0, 2},
-    {57344, 256, 128, 128, 0, 1, 2},
+    {32768, 64, 128, 64, 0, 1, 2},
+    {45056, 128, 128, 128, 0, 0, 2},
+    {45056, 256, 128, 128, 0, 1, 2},
 };
 struct Layout {
     int left, right, top, bottom;
@@ -88,7 +89,7 @@ inline constexpr int middleOffset = 28672;
 inline constexpr int middleWall = 48;
 inline constexpr int middleFlat = 208;
 inline constexpr int lastWidth = 128;
-inline constexpr int lastOffset = 40960;
+inline constexpr int lastOffset = 36864;
 inline constexpr int lastWall = 64;
 inline constexpr int lastFlat = 224;
 inline constexpr int lastTop = 2304;

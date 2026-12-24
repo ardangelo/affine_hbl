@@ -70,7 +70,13 @@ struct ObjFrame {
     uint8_t actorCount, entryCount, matrixCount;
     uint16_t wallCycles; // Each abutting strip charges every row once.
     uint16_t wallWordCount, fragmentWords;
+#ifdef SYS_GBA
+    uint32_t words[WallWordCapacity];
+#else
+    // Software presentation can read any finished page, even after
+    // a subsequent build. Keep that page's actor pixels beside its walls.
     uint32_t words[WallWordCapacity + FragmentWords];
+#endif
     // One row interval per opening in the compiled chain.
     struct Entrance {
         uint8_t first, end;
@@ -114,4 +120,4 @@ inline void uploadOam(volatile uint16_t* dst, const ObjFrame& frame, unsigned pr
 static_assert(sizeof(OamEntry) == 8);
 static_assert(offsetof(OamEntry, affine) == 6);
 static_assert(sizeof(ObjAffine) == 8);
-static_assert(FirstStreamTile + sizeof(ObjFrame::words) / 32 <= 1024);
+static_assert(FirstStreamTile + (WallWordCapacity + FragmentWords) / 8 <= 1024);

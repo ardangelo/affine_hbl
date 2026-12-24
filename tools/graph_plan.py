@@ -1,9 +1,9 @@
 """Allocate the extended profile from the proven, bounded forward routes."""
 
 try:
-    from .portal_views import elevation_store
+    from .portal_views import elevation_store, finish_copies
 except ImportError:
-    from portal_views import elevation_store
+    from portal_views import elevation_store, finish_copies
 
 
 def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift, graph):
@@ -183,7 +183,7 @@ def specialize_graph(world):
             offset += room["width"] * 64
     # The final cost also includes compressed art and code. Reject
     # layouts that cannot fit even with those two costs set to zero.
-    double_buffers = 2 * (16384 + 6924 + 1288 + 644 + 3542 + 644)
-    if offset + double_buffers > 256 * 1024:
+    finish_copies(plan, copies, offset)
+    double_buffers = 2 * (10240 + 6924 + 1288 + 644 + 3542) + 6144
+    if plan["textureBytes"] + double_buffers > 256 * 1024:
         raise ValueError("software cache and frame buffers exceed multiboot EWRAM")
-    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)

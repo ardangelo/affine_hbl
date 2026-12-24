@@ -53,13 +53,20 @@ void textures::load() {
         unpackTiles(storage + 8192, source().packedMap);
         const auto extract = [&](unsigned dst, unsigned u, unsigned v, unsigned width, bool transpose,
                                  bool reverse) {
+            // Flat destinations start in zero-filled storage beyond boot scratch.
+            const bool cFlat = v != 0 && !transpose;
             for (unsigned y = 0; y < 64; ++y) {
                 for (unsigned x = 0; x < width; ++x) {
                     const unsigned t = reverse ? 63 - y : y;
                     const unsigned id = map[((v + t) / 8) * affineMapSize + (u + x) / 8];
                     const unsigned at = transpose ? x * 64 + y : y * width + x;
                     const unsigned index = data[id * 64 + (t & 7) * 8 + (x & 7)] & 15;
-                    data[dst + at] = transpose ? jambIndices[index] : index;
+                    if (p::packedFlats && cFlat && reverse)
+                        data[dst + at] |= index << 4;
+                    else if (p::packedFlats && cFlat)
+                        data[dst + at] |= index;
+                    else
+                        data[dst + at] = transpose ? jambIndices[index] : index;
                 }
             }
         };

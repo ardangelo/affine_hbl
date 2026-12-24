@@ -6,7 +6,7 @@
   "actions": [
     {
       "op": "run_frames",
-      "count": 59
+      "count": 60
     },
     {
       "op": "adapter_action",

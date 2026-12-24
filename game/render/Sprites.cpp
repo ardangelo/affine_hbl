@@ -535,7 +535,7 @@ struct Writer {
         }
     }
     unsigned nextTile() const { return FirstStreamTile + (out.wallWordCount + out.fragmentWords) / 8; }
-    uint32_t* dst() const { return out.words + out.wallWordCount + out.fragmentWords; }
+    uint32_t* dst() const { return actorFragments(out) + out.fragmentWords; }
 };
 unsigned texel(const bsp::SpritePatch& patch, int u, int v) {
     const unsigned tile = patch.tileIndex + (v / 8) * (patch.size / 8) + u / 8;

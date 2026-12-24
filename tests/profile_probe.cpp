@@ -218,8 +218,10 @@ int main() {
                 rank == profile::rooms - 1 ? profile::lastOffset : profile::middleOffset;
             const int width = rank == profile::rooms - 1 ? profile::lastWidth : profile::middleWidth;
             assert(textures::pixels()[offset] == rank + 2);
-            assert(textures::pixels()[offset + width * 64] == 10 - rank);
-            assert(textures::pixels()[offset + width * 128] == 10 - rank);
+            const unsigned flat = textures::pixels()[offset + width * 64];
+            assert((flat & 15) == unsigned(10 - rank));
+            assert((profile::packedFlats ? flat >> 4 : textures::pixels()[offset + width * 128]) ==
+                   unsigned(10 - rank));
         }
     }
     RenderFrame frame{};

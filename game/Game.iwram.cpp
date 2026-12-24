@@ -58,7 +58,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
     } else {
         pendingPaletteIndex_ = uint8_t(frames::paletteDisplayIndex ^ 1u);
         const uint8_t paletteBit = uint8_t(1u << pendingPaletteIndex_);
-        auto& palette = frames::paletteBuffers[pendingPaletteIndex_];
+        auto& palette = frames::storage.live.palettes[pendingPaletteIndex_];
         static_assert(sizeof(palette.reserved) >= sizeof(LightingFrame) + alignof(LightingFrame) - 1);
         auto* bytes = palette.reserved;
         auto* aligned = bytes + (-reinterpret_cast<uintptr_t>(bytes) & (alignof(LightingFrame) - 1));

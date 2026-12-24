@@ -50,6 +50,19 @@ struct Row {
     const uint8_t* pixels;
     int u, du;
     unsigned tint;
+    unsigned shift;
+    __attribute__((always_inline)) unsigned texel(int uQ12) const {
+        const unsigned raw = pixels[uQ12 >> 12];
+        return planes::packedFlats ? (raw >> shift) & 15 : raw;
+    }
+    __attribute__((always_inline)) unsigned word(int uQ12) const {
+        unsigned w = 0;
+#pragma GCC unroll 4
+        for (int j = 0; j < 4; ++j, uQ12 += du)
+            w |= unsigned(pixels[uQ12 >> 12]) << (8 * j);
+        if constexpr (planes::packedFlats) w = (w >> shift) & 0x0f0f0f0f;
+        return w | tint * 0x01010101;
+    }
 };
 constexpr int unit = 4096;
 __attribute__((always_inline)) inline Row traceRoom(const Aperture& entry, const Aperture& wall,
@@ -57,15 +70,15 @@ __attribute__((always_inline)) inline Row traceRoom(const Aperture& entry, const
                                                     unsigned wallTint, unsigned flatTint) {
     const int mid = width * unit / 2;
     if (unsigned(wall.v) < 64 * unit)
-        return {src + (wall.v >> 12) * width, wall.u + mid, wall.du, wallTint};
+        return {src + (wall.v >> 12) * width, wall.u + mid, wall.du, wallTint, 0};
     const bool floor = wall.v < 0;
     const int a = int((int64_t(floor ? entry.v : 64 * unit - entry.v) * h0) >> 8);
     const int b = int((int64_t(floor ? -wall.v : wall.v - 64 * unit) * h1) >> 8);
     const int t = a <= 0 ? 0 : fixedRatioQ16(a, a + b);
     const auto lerp = [=](int start, int end) { return start + int((int64_t(end - start) * t) >> 16); };
     const int row = t >= 65536 ? 63 : t >> 10;
-    return {src + ((floor ? 64 : 128) + row) * width, lerp(entry.u, wall.u) + mid,
-            lerp(entry.du, wall.du), flatTint};
+    return {src + ((floor || planes::packedFlats ? 64 : 128) + row) * width, lerp(entry.u, wall.u) + mid,
+            lerp(entry.du, wall.du), flatTint, floor ? 0u : 4u};
 }
 
 template <bool terminal>
@@ -158,7 +171,7 @@ IWRAM_CODE GBA_OPTIMIZE("O2")
         if (u < 0 || u + (apertureWidth - 1) * row.du >= lastWidth * unit) {
             for (int x = 0; x < apertureWidth; ++x, u += row.du) {
                 reinterpret_cast<uint8_t*>(out)[(x >> 3) * 64 + (x & 7)] =
-                    unsigned(u) < lastWidth * unit ? row.tint | row.pixels[u >> 12]
+                    unsigned(u) < lastWidth * unit ? row.tint | row.texel(u)
                                                    : sampleSide(side[x], y, planes::lastWall);
             }
             continue;
@@ -166,11 +179,8 @@ IWRAM_CODE GBA_OPTIMIZE("O2")
         for (int i = 0; i < apertureWidth / 8; ++i, out += 16) {
 #pragma GCC unroll 2
             for (int k = 0; k < 2; ++k) {
-                unsigned word = row.tint * 0x01010101;
-#pragma GCC unroll 4
-                for (int j = 0; j < 4; ++j, u += row.du)
-                    word |= unsigned(row.pixels[u >> 12]) << (j * 8);
-                out[k] = word;
+                out[k] = row.word(u);
+                u += 4 * row.du;
             }
         }
     }
@@ -188,7 +198,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         for (int x = 0; x < width; ++x, u += front.du, w += rear.du) {
             unsigned color = 0;
             if (unsigned(u) < firstWidth * unit) {
-                const unsigned index = front.pixels[u >> 12];
+                const unsigned index = front.texel(u);
                 if (index) color = front.tint | index;
             } else {
                 const auto& s = side.front[x];
@@ -199,7 +209,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
                 color = planes::middleWall | (s.texels[j] & 15);
             }
             if (!color)
-                color = unsigned(w) < lastWidth * unit ? rear.tint | rear.pixels[w >> 12]
+                color = unsigned(w) < lastWidth * unit ? rear.tint | rear.texel(w)
                                                        : sampleSide(side.rear[x], y, planes::lastWall);
             out[(x >> 3) * 64 + (x & 7)] = color;
         }
@@ -310,7 +320,7 @@ struct Remote {
         int u = row.u + x * row.du;
         if (unsigned(u) >= unsigned(room->width * unit))
             return sampleSide(columns[x], y, room->wall, textures::shift(sector, u >= 0));
-        const unsigned value = row.pixels[u >> 12];
+        const unsigned value = row.texel(u);
         return value ? row.tint | value : 0;
     }
 };
@@ -341,11 +351,8 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         if (!through && row.u >= 0 && row.u + (width - 1) * row.du < front.room->width * unit) {
             int u = row.u;
             for (int x = 0; x < width; x += 4) {
-                unsigned word = row.tint * 0x01010101;
-#pragma GCC unroll 4
-                for (int k = 0; k < 4; ++k, u += row.du)
-                    word |= unsigned(row.pixels[u >> 12]) << (k * 8);
-                *reinterpret_cast<uint32_t*>(out + (x >> 3) * 64 + (x & 7)) = word;
+                *reinterpret_cast<uint32_t*>(out + (x >> 3) * 64 + (x & 7)) = row.word(u);
+                u += 4 * row.du;
             }
             continue;
         }

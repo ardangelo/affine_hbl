@@ -58,6 +58,29 @@ def elevation_store(plan, scratch):
     return plan["sideBytes"]
 
 
+def finish_copies(plan, copies, offset):
+    # A floor and its ceiling share one byte per texel. Either face can
+    # arrive first since extraction is sorted by source character block.
+    packed = True
+    savings = 0
+    for room in plan["rooms"]:
+        if "cache" not in room:
+            continue
+        base = room["cache"]
+        room["cache"] -= savings
+        width = room["half"] * 2 >> plan["texelShift"]
+        faces = [c for c in copies if base <= c["offset"] < base + width * 192]
+        if len(faces) != 3:
+            raise ValueError("invalid software cache extent")
+        for c in faces:
+            c["offset"] -= savings
+        if packed:
+            savings += width * 64
+            faces[2]["offset"] = faces[1]["offset"]
+    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset - savings,
+                packedFlats=packed)
+
+
 def specialize(world):
     """Resolve all depth roles before emitting JSON and C++ from the same plan."""
     plan = world["render_plan"]
@@ -160,7 +183,7 @@ def specialize(world):
         for face in ("gate", "floor", "ceiling"):
             add(room[face], reverse=face == "ceiling")
     if plan["compact"]:
-        plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)
+        finish_copies(plan, copies, offset)
 
     for role, room in (("middle", rooms[-2] if nested else rooms[-1]), ("last", rooms[-1])):
         params.update(

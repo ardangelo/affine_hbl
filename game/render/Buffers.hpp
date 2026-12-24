@@ -7,6 +7,12 @@ extern LightingFrame lightingBuffers[2];
 struct Pages {
     ObjFrame objects[2];
     MapDepthFrame depth[2];
+    PaletteFrame palettes[2];
+#ifdef SYS_GBA
+    // Uploaded once on publication. Repeated VBlanks only rearm the
+    // display hardware, so the next build owns the entire staging area.
+    uint32_t fragments[FragmentWords];
+#endif
 };
 #ifdef SYS_GBA
 // World construction extracts the CPU textures first. Video initialization
@@ -22,7 +28,6 @@ struct Storage {
 #endif
 extern Storage storage;
 extern uint8_t paletteLightingReadyMask;
-extern PaletteFrame paletteBuffers[2];
 extern uint8_t buildIndex;
 extern uint8_t displayIndex;
 extern uint8_t paletteDisplayIndex;
