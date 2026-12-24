@@ -1,0 +1,147 @@
+#include "game/Game.hpp"
+#include "system/Optimize.hpp"
+#include "Route.hpp"
+#include <new>
+
+Sys sys{};
+EWRAM_BSS alignas(Game) static uint8_t gameStorage[sizeof(Game)];
+extern "C" {
+EWRAM_BSS alignas(shop::Route) static uint8_t routeStorage[sizeof(shop::Route)];
+EWRAM_BSS volatile unsigned shopFailures;
+EWRAM_BSS volatile uint16_t shopCost[2][KL2_CHAIN ? 13 : 10];
+}
+
+namespace {
+// Timer 2 runs at CPU/64. Leave room for the last row, publication and
+// interrupts within the 561,792-cycle pair. Geometry is indivisible, so
+// admit it only with the measured headroom for that sector.
+constexpr unsigned rowDeadline = (KL2_CHAIN ? 457000 : 523000)/64;
+constexpr unsigned geometryDeadline[] = {280000/64, 320000/64};
+
+unsigned elapsed(uint16_t start) {
+    return uint16_t(sys.timer2Data.read() - start);
+}
+
+void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
+    using namespace shop;
+    const bool prepared = ready();
+    const auto& c = game.world.camera;
+    if constexpr (KL2_CHAIN) {
+        // Run one indivisible job with the geometry overlay still loaded
+        // for the live view. A shared scratch page holds one job at a time.
+        const unsigned side = progress[0] == complete;
+        if (!prepared && needsGeometry(side) &&
+            !buildGeometry(shopRoute.source(c),side)) ++shopFailures;
+    } else {
+        const bool preset = c.x.raw() == (shopRoute.wide ? 128 : 0) &&
+                            c.projection.pitch.raw() == (shopRoute.wide ? 1092 : 0);
+        if (!prepared && preset && shopRoute.position <= 2 && !progress[1]) {
+            const unsigned side = progress[0] ? 1 : 0;
+            if (!buildGeometry(c, side)) ++shopFailures;
+        }
+    }
+    auto& live = frames::storage.live;
+    shopRoute.beforeRender(live.objects[frames::displayIndex], live.fragments);
+    shopRoute.render(game.world, [&] { game.Render(); });
+    const auto rendered = elapsed(start);
+    if (!shopRoute.finish(c, live.objects[frames::buildIndex], live.fragments)) ++shopFailures;
+    if (!prepared) {
+        // Only the single-elbow profiles can borrow live layers. The
+        // chain's two source images always use the reference lens.
+        const unsigned current = !KL2_CHAIN && shopRoute.atEndpoint() ? unsigned(shopRoute.outgoing) : 2;
+        if constexpr (!KL2_CHAIN) {
+            for (unsigned i = 0; i < 2; ++i)
+                if (i != current && needsGeometry(i) && elapsed(start) < geometryDeadline[i] &&
+                    !buildGeometry(c,i)) ++shopFailures;
+        }
+        if constexpr (KL2_CHAIN) beginSampling();
+        const auto slot = frames::buildIndex;
+        for (unsigned i = 0; i < 2; ++i) {
+            if (KL2_CHAIN && i && progress[0]<complete) break;
+            if (i != current && needsGeometry(i)) continue;
+            const auto src = i == current
+                ? Layers{frames::buffers[slot], frames::lightingBuffers[slot], live.objects[slot]}
+                : layers(i);
+            // Padding copies are fixed cost and need no VRAM reads.
+            while (progress[i] < complete &&
+                   elapsed(start) < (KL2_CHAIN && progress[i]>=81 ? 504000/64 : rowDeadline))
+                sample(i, src);
+        }
+    }
+#if KL2_CHAIN
+    if (shopRoute.redirect) cancelPrediction();
+    if (shopRoute.turning() && !shopRoute.entering) {
+        const int next = shopRoute.index + (shopRoute.backwards ? -1 : 1);
+        if (unsigned(next)<count && !predicting() && elapsed(start)<298000/64 &&
+            !predict(shopRoute.reference,next)) ++shopFailures;
+    }
+    // Keep sampling an in-flight neighbour on the exit and first
+    // straight tic. The active pair still owns the projection surfaces.
+    if (prepared && predicting() && elapsed(start)<rowDeadline) {
+        beginSampling();
+        while (predicting() && elapsed(start)<rowDeadline) predictRow();
+    }
+#endif
+    // Keep telemetry paired with the published page for the mGBA replay.
+    auto& cost = shopCost[frames::buildIndex];
+    cost[0] = rendered;
+    if constexpr (!KL2_CHAIN) cost[1] = elapsed(start) - rendered;
+    cost[2] = c.x.raw() + 128;
+    cost[3] = c.projection.pitch.raw() + 1092;
+    cost[4] = progress[0];
+    cost[5] = progress[1];
+    cost[6] = shopRoute.position;
+#if KL2_CHAIN
+    cost[7] = activeBuilds;
+#else
+    cost[7] = shopRoute.primed;
+#endif
+    cost[8] = shopRoute.wide;
+    for (int i = 0; i < (KL2_CHAIN ? 4 : 1); ++i)
+        cost[9+i] = game.world.actor(i).x.raw();
+    if constexpr (KL2_CHAIN) cost[1] = elapsed(start) - rendered;
+}
+}
+
+int main() {
+    auto& game = *new (gameStorage) Game;
+    auto& shopRoute = *new (routeStorage) shop::Route{};
+    shop::initialize();
+    sys.timer2Control.writeRaw(0x81);
+    shopRoute.reset(game.world);
+    unsigned previous = 0;
+    for (;;) {
+        const auto start = sys.timer2Data.read();
+        bool moved = false;
+        while (game.consumeTic()) {
+            using event::Key;
+            using event::mask;
+            const unsigned held = ~sys.keyInput.read() & 0x3ff;
+            const auto axis = [held](Key positive, Key negative) {
+                return int(bool(held & mask(positive))) - int(bool(held & mask(negative)));
+            };
+            const bool adjust = held & mask(Key::A);
+            const bool select = held & ~previous & mask(Key::Select);
+            int forward = bool(held & (mask(Key::Up) | mask(Key::Right)));
+            int back = bool(held & (mask(Key::Down) | mask(Key::Left)));
+            const int horizontal = axis(Key::Right, Key::Left);
+            const int vertical = axis(Key::Up, Key::Down);
+            if (held & mask(Key::Start)) shopRoute.reset(game.world);
+            else if (moved) game.world.Tick();
+            else if constexpr (KL2_CHAIN) {
+                // Left/right controls pitch while walking, B changes it
+                // to a lateral shift. A retains stationary adjustments.
+                const bool strafe = held & mask(Key::B);
+                shopRoute.advance(game.world, adjust ? 0 : vertical,
+                                  adjust || strafe ? horizontal : 0,
+                                  adjust ? vertical : strafe ? 0 : horizontal, select);
+            } else shopRoute.advance(game.world, adjust ? 0 : forward - back,
+                                   adjust ? axis(Key::Right, Key::Left) : 0,
+                                   adjust ? axis(Key::Up, Key::Down) : 0, select, held & mask(Key::B));
+            previous = held;
+            moved = true;
+        }
+        paint(game, shopRoute, start);
+        game.FlipAffineBuffer();
+    }
+}

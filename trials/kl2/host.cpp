@@ -1,0 +1,210 @@
+#include "Route.hpp"
+#include "Depth.hpp"
+#include "game/render/SoftwareRenderer.hpp"
+#include <cassert>
+#include <cstdio>
+
+namespace {
+World world;
+RenderFrame frames[2];
+LightingFrame lighting[2];
+MapDepthFrame depths[2];
+ObjFrame pages[2];
+GeometryReuse history[2];
+PaletteFrame palette;
+uint32_t pixels[240*160];
+int serial;
+shop::Route route{};
+
+#if !KL2_CHAIN
+// Test a different profile, including a falling step in front of the rail.
+void checkDepths() {
+    constexpr bsp::Sector rooms[] = {{0,0,3}};
+    constexpr bsp::Linedef lines[] = {{0,1},{2,3},{4,5}};
+    constexpr bsp::ChainEdge edges[] = {{3000,1024,0,0},{1600,128,0,1},{900,-128,0,2}};
+    constexpr bsp::Vertex points[] = {{-512,3000},{512,3000},{-512,1600},
+                                     {-384,1600},{-384,900},{-512,900}};
+    bsp::MapData map{};
+    map.sectors = {rooms,1};
+    map.linedefs = {lines,3};
+    map.visibilityChains = {edges,3};
+    map.vertices = {points,6};
+    auto d = shop::depths(map,0,600,64);
+    assert(d.room == 2400 && d.rail == 1000 && d.drop == 448);
+    d = shop::depths(map,0,1700,64);
+    assert(d.room == 1300 && d.rail == d.room && !d.drop);
+}
+
+// Export the trial track in Q8 so Blender can follow the same samples.
+void checkTrack() {
+    using namespace shop;
+    auto file = std::fopen("track.txt","w");
+    assert(file);
+    Offset prev{0,-reach-entryStep*64};
+    for (int i = 0; i <= end; ++i) {
+        const int z = sourceZ(i, i >= exitStep);
+        const Offset eye = i < entryStep ? Offset{0,z-incomingZ} :
+                           i > exitStep ? Offset{z-outgoingZ,0} : turnEye(i-entryStep);
+        const int dx = eye.right-prev.right, dz = eye.forward-prev.forward;
+        assert(dx >= 0 && dz >= 0);
+        if (i) {
+            const int speedSquared = dx*dx + dz*dz;
+            assert(speedSquared >= 63*63 && speedSquared <= 65*65);
+        }
+        if (i == entryStep) assert(eye.forward == z-incomingZ && !eye.right);
+        if (i == exitStep) assert(eye.right == z-outgoingZ && !eye.forward);
+        std::fprintf(file,"%d %d %d\n",eye.right,eye.forward,z);
+        prev = eye;
+    }
+    assert(prev.right == reach+4*256 && !prev.forward);
+    std::fclose(file);
+}
+
+#endif
+
+// The host uses libm, while the ARM trig kernels round these two inputs
+// one unit differently. Match the measured ROM camera for the screenshot
+// references. Check the unadjusted host projection before snapping it.
+void matchPreset(Projection& p) {
+    if (p.verticalFov.raw() == 12379) {
+        assert(p.focalDistance == 30366 || p.focalDistance == 30367);
+        p.focalDistance = 30367;
+    }
+    if (p.pitch.raw() == 1092) {
+        assert(p.forwardY == 27395 || p.forwardY == 27394);
+        p.forwardY = 27394;
+        p.upZ = -p.forwardY;
+    }
+}
+
+void paint() {
+    assert(world.camera.z.raw() == route.z());
+    const unsigned slot = serial++ & 1;
+    auto& page = pages[slot];
+    auto& frame = frames[slot];
+    auto& lights = lighting[slot];
+    auto& depth = depths[slot];
+    const auto& last = pages[slot^1];
+    route.beforeRender(last, last.words + last.wallWordCount);
+    route.render(world, [&] { world.Render(frame, lights, depth, &page, &history[slot]); });
+    assert(!world.diagnostics.rejectedHits && !world.diagnostics.compositionConflicts);
+    assert(!world.spriteDiagnostics.droppedObjects);
+    const bool composed = route.finish(world.camera, page, page.words + page.wallWordCount);
+    assert(composed);
+    if (!shop::ready()) {
+        for (unsigned i = 0; i < 2; ++i) {
+            if (KL2_CHAIN && i && shop::progress[0] < shop::complete) break;
+            if (shop::needsGeometry(i)) {
+                const bool ok = shop::buildGeometry(route.source(world.camera), i);
+                assert(ok);
+            }
+            for (int n = 0; n < (KL2_CHAIN ? 32 : 12) && shop::progress[i] < shop::complete; ++n) shop::sample(i, shop::layers(i));
+        }
+    }
+    buildLightingOutput(lights, palette);
+    renderSoftwareFrame(frame, palette, page, pixels);
+}
+void write(const char* path) {
+    auto f = std::fopen(path, "wb");
+    assert(f && std::fwrite(pixels, sizeof pixels, 1, f) == 1);
+    std::fclose(f);
+}
+}
+
+int main() {
+#if KL2_CHAIN
+    using namespace shop;
+    initialize();
+    for (int pass = 0; pass < 4; ++pass) {
+        const bool wide = pass & 1, fresh = pass >= 2;
+        route.wide = wide;
+        route.reset(world);
+        if (fresh) {
+            // Offline control. Build the endpoints for the requested eye
+            // and lens, bypassing the overscan and pose compensation.
+            matchPreset(world.camera.projection);
+            route.reference = world.camera;
+            route.target(world);
+        }
+        for (int n = 0; n <= 2*end; ++n) {
+            if (n) route.advance(world,n <= end ? 1 : -1);
+            const int pos = n <= end ? n : 2*end-n;
+            assert(route.position == pos);
+            int k = 0;
+            while (k+1<count && pos >= (n<=end ? elbows[k].stop()+2 : elbows[k+1].start-1)) ++k;
+            assert(route.index == k && route.left == (k==1));
+            assert(route.outgoing == (route.turning() ? ((pos-elbows[k].start)&1) ^ (n<=end)
+                                                       : pos >= elbows[k].stop()));
+            for (int i = 0; i < 4; ++i) {
+                const auto& guard = world.actor(i);
+                assert(guard.active && guard.sector == i && guard.velocityX.raw());
+            }
+            matchPreset(world.camera.projection);
+            paint();
+            assert(world.diagnostics.currentSector == k+route.outgoing);
+            if (route.turning()) {
+                char name[48];
+                std::snprintf(name,sizeof name,"%s%s%02d.rgba",
+                              fresh ? "fresh" : "chain",wide ? "wide" : "",n+2);
+                write(name);
+            }
+        }
+    }
+    std::printf("%d native frames, two preset and two pose-specific round trips OK\n",serial);
+#else
+    checkDepths();
+    checkTrack();
+    shop::initialize();
+    for (int n = 0; n < (KL2_SINGLE ? 4 : 2); ++n) {
+        route.wide = n & 1;
+        const bool left = n >= 2;
+        route.reset(world);
+        for (int i = 0; i <= shop::end; ++i) {
+            if (i) route.advance(world, 1, 0, 0, false, left && i == shop::entryStep+1);
+            if (route.turning()) assert(route.left == left);
+            assert(route.position == i);
+            assert(world.actor(0).active);
+            assert(world.actor(0).active == world.actor(1).active);
+            matchPreset(world.camera.projection);
+            paint();
+            char name[64];
+            std::snprintf(name, sizeof name, "%s%s%02d.rgba", left ? "left-" : "", route.wide ? "wide" : "step", i);
+            write(name);
+        }
+        for (int i = shop::end; i >= 0; --i) {
+            route.advance(world, -1);
+            if (route.turning()) assert(route.left == left);
+            assert(route.position == (i ? i-1 : 0));
+            paint();
+            if (route.turn().step == 8) {
+                for (int j = 0; j < 4; ++j) { route.advance(world,0); paint(); }
+            }
+        }
+    }
+    for (int i = 0; i < shop::entryStep+4; ++i) { route.advance(world,1); paint(); }
+    route.reset(world);
+    paint();
+    assert(route.position == 0 && world.camera.z.raw() == shop::sourceZ(0,false));
+    // Replacing a partially prepared pose drops all sampled rows, even
+    // when the next change cancels out the first change.
+    route.advance(world, 0, -1);
+    assert(!shop::ready());
+    paint();
+    assert(shop::progress[0] == 13 && shop::progress[1] == 13);
+    route.advance(world, 0, 1);
+    assert(!shop::progress[0] && !shop::progress[1]);
+    for (int i = 0; i < shop::entryStep; ++i) { route.advance(world,1); paint(); }
+    assert(shop::ready());
+    route.advance(world, 1, 0, -1);
+    assert(!shop::ready() && route.position == shop::entryStep);
+    const auto x = world.actor(0).x;
+    for (int i = 0; i < 10; ++i) {
+        assert(route.position == shop::entryStep);
+        paint();
+        route.advance(world, 1);
+    }
+    assert(route.position == shop::entryStep+1 && world.actor(0).x != x);
+    paint();
+    std::printf("%d native views, both lenses, holds, reset and pose replacement OK\n",serial);
+#endif
+}

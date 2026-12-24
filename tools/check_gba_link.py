@@ -56,10 +56,13 @@ def audit(args: argparse.Namespace) -> list[str]:
     errors: list[str] = []
     sections = section_sizes(args.objdump, elf)
     # GNU ld overlays occupy the same VMA. Verify the shared address
-    # and both load images before charging the larger resident extent.
+    # and all load images before charging the largest resident extent.
     overlays = [name for name in sections if sections[name] and re.fullmatch(r"\.iwram[0-9]", name)]
     iwram = sum(size for name, size in sections.items()
                 if "iwram" in name.lower() and name not in overlays)
+    turn = getattr(args, "turn_overlay", False)
+    if turn and ".iwram2" not in overlays:
+        errors.append("missing turn overlay")
     if overlays:
         addresses = {}
         for line in run(args.objdump, "-h", str(elf)).splitlines():
@@ -73,8 +76,11 @@ def audit(args: argparse.Namespace) -> list[str]:
                 start = addresses[fields[1]]
                 if start & 3 or start < 0x03000000 or start + size > 0x03000000 + IWRAM_LIMIT:
                     errors.append(f"invalid overlay destination: {fields[1]}")
-        if set(addresses) != {".iwram0", ".iwram1"} or len(set(addresses.values())) != 1:
-            errors.append("geometry and actor overlays must share one IWRAM address")
+        expected = {".iwram0", ".iwram1"}
+        if turn:
+            expected.add(".iwram2")
+        if set(addresses) != expected or len(set(addresses.values())) != 1:
+            errors.append(f"expected shared IWRAM overlays {sorted(expected)}")
         peak = max(addresses[name] + sections[name] for name in overlays) - 0x03000000
         print(f"iwramPeakBytes={peak} iwramFree={IWRAM_LIMIT - peak}")
         iwram += max(sections[name] for name in overlays)
@@ -92,6 +98,14 @@ def audit(args: argparse.Namespace) -> list[str]:
         if not any(section == target and name.startswith(function + "(")
                    for _, section, name in sym):
             errors.append(f"{function} missing from {target}")
+    if turn:
+        for fn in ("sample", "predictRow", "(anonymous namespace)::span",
+                   "(anonymous namespace)::staticRow", "(anonymous namespace)::objects",
+                   "(anonymous namespace)::project"):
+            if not any(section == ".iwram2" and name.startswith("shop::" + fn + "(")
+                       for _, section, name in sym):
+                errors.append(f"{fn} missing from turn overlay")
+        print(f"turnCode={sections.get('.iwram2', 0)}")
     if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
         errors.append("trig table missing from EWRAM read-only data")
     for _, section, name in sym:
@@ -155,6 +169,7 @@ def audit(args: argparse.Namespace) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--turn-overlay", action="store_true", help="require the KL2 trial's third overlay")
     parser.add_argument("--rom", help="also verify the padded multiboot file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)

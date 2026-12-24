@@ -1,0 +1,235 @@
+# Last Copy | Scene Inspector and rolling turns
+
+From the checkout root, run `make -C trials/kl2 inspect`. This starts a fresh Blender session with the **Market** tab in the 3D View sidebar. The local Steam installation is read only. Set `KL2_ROOT` to the install directory if it is outside the default Flatpak Steam library. The GBA build has no dependency on the install or Blender.
+
+## Explore
+
+1. Use **Plan** for the five SubMarket zones or **Entry** for the first elbow. Orbit or zoom as usual. Select a box to see its dimensions in the Market tab. Use the visibility switches to separate low objects from partitions, or turn on the two additional groups.
+2. Select **P12** through **P11** in route order to look through each opening. The pink outlines are the measured planes. Green arrows show the stored normals, which can point against travel. Select an outline and inspect Object Properties → Custom Properties for its center, normal, width and height.
+3. Choose **Turn at entry** and scrub or play frames 1–45. The Image Editor on the right follows the same frame. The animated reference camera moves at a fixed height into the elbow between P12 and P8. Its position follows the 45 samples exported by the native trial. Its yaw matches the prototype at frames **13** (0°), **21** (45°) and **29** (90°). The route is illustrative. The scene files contain no playthrough camera recording.
+4. Use **Profile**, **GBA Incoming** and **GBA Outgoing** to see the original trial's two sectors. These are the textured Stage Designer guides. The Image Editor is the authoritative engine picture. The marker for the camera turn on the reference side and the unfolded GBA rooms use different coordinate systems and scales.
+5. For a larger image, hover the Image Editor and scroll or press Ctrl+Space. In a camera, use Numpad 0 to return to the viewport or Shift+` for Blender walk navigation. Home over the timeline fits the frame range.
+
+The map inspector reads the installed PC version's L01 visibility records and one common class of physics bounding volumes. On the inspected installation it checks 35 planes and finds six touching the SubMarket. It shows 1,123 of 1,497 candidate boxes by default. The classifications are heuristic. Nearby scenery can appear and pieces can overlap or be absent. These boxes are useful for studying proportions, offsets, corners and cover. They cannot establish exact triangles, material assignments, collision or walkability. Blender XYZ corresponds to game XZY. The portal locations are scaled by 1/100 to line up with the physics data.
+
+## Original single-elbow prototype
+
+Open `build/kl2/LastCopy.gba` in mGBA. Hold Up from power-on to check the uninterrupted approach. To try a late change, stop at the counter just before the yaw begins, then press Select while moving forward. The new camera appears immediately. If the new views need more time, the player stays at turn entry while actors continue moving. Backing away is always available.
+
+| Control | Action |
+|---|---|
+| Up or Right | Advance |
+| B while advancing into the elbow | Choose a left turn in the single-elbow single-plane builds |
+| Down or Left | Reverse |
+| Release | Hold the current position or turn angle |
+| A + Left or Right | Shift X in quarter-unit steps between −0.5 and +0.5 |
+| A + Up or Down | Adjust pitch in 2° steps between −6° and +6° |
+| Select | Switch in place between the 68° level preset and the 78° preset with X +0.5 and pitch +6° |
+| Start | Reset to the approach with the selected preset |
+
+The two presets use vertical FOV. Position, pitch and lens controls lock during the 15 intermediate angles. The route still accepts forward, reverse, hold and reset. One gallery guard patrols while the camera turns.
+
+## Four-room round trip
+
+Open `build/kl2/chain/LastCopy.gba`. Hold **Up** through Arcade, Stacks, Lobby and Gallery. Hold **Down** to back out. The track turns right, left and right. Release travel halfway through a bend, try the camera controls, then reverse. Four wardens keep patrolling throughout.
+
+| Chain ROM control | Action |
+|---|---|
+| Up / Down | Advance / reverse |
+| Left / Right | Pitch down / up in 2° steps, from −6° through +6°. Combine with travel or hold the current turn angle |
+| B + Left / Right | Shift the player laterally by 0.25 units per tic, within ±0.5. Works while travelling |
+| A + D-pad | Adjust in place. Up / Down changes pitch, Left / Right changes X |
+| Select | Toggle between 68° level at X 0 and 78° at pitch +6° and X +0.5. Try pressing exactly as yaw starts |
+| Start | Reset the route to the selected preset |
+
+```sh
+make -C trials/kl2 KL2_MODE=chain moving
+KL2_MODE=chain python3 trials/kl2/chain_movie.py
+```
+
+For just the ROM use the `gba` target. `mgba` adds host comparisons, preset switches, holds and reversals. `stress` adds full pose sweeps and about-faces. `moving` also tests edits on the straights and consecutive runs with continuous camera input. `compare` runs `mgba` and makes both movies using the local FFmpeg and font prerequisites.
+
+- `FourRooms.mp4` shows the two preset mGBA runs side by side.
+- `PoseChanges.mp4` toggles Select on all six turn entries. The left panel shows mGBA. During each bend the right shows a native control with static endpoints built specifically for that pose and the same patrol timing. The bar shows the measured GBA build time. The reference images only exist on the host.
+
+| Bend | Direction | Default route tics | Unfolded Z at entry | Unfolded Z at exit |
+|---|---|---:|---:|---:|
+| Arcade to Stacks | Right | 26–42 | 9 | 37.5 |
+| Stacks to Lobby | Left | 54–70 | 40.5 | 67.25 |
+| Lobby to Gallery | Right | 82–98 | 70.25 | 84 |
+
+`chain.py` builds one private four-sector map. The three portals use 32 × 32, 32 × 32 and 16 × 32 texel openings. Four wardens keep patrolling. Only the source sector's actors are projected onto each view to avoid showing them twice in the unfolded corridor. The two actor layers refresh on alternate turn tics, so a newly visible enemy can lag at an edge.
+
+### Live camera and spacing
+
+Each corner uses two runtime views, both at X 0 with a level 80° vertical FOV. This extra coverage reduces edge stretching when the player switches to the 78° lens. Each output column uses the live focal length for the ray direction and the prepared focal length for its source coordinates. The sampler shifts its origin by the difference in horizons and applies lateral displacement at the common 16-unit plane. It checks the top and bottom sampling limits before entering the pixel loop. No second image pass is required.
+
+On straight sections the renderer uses the actual camera. During turns it projects moving actors at the reference pose, stamps them onto the prepared images and warps the result using the requested pose. The nearer side refreshes first. Both source pages then alternate. The live camera remains editable while moving, holding or reversing. Only the display warp changes when the player adjusts pitch, X or lens. The ordinary actor renderer maintains its own geometry pages and the predictor can still work on the next corner.
+
+This approximation cannot reveal hidden surfaces. Nearby actors and shop fittings share the plane's lateral shift. Inclined walls, ceiling lights and shelf edges can move differently in the pose-specific render. The 120 × 80 source also loses some detail when cropping to 68°. Pitch uses a horizon shift. Height stays fixed and yaw follows the track. Free yaw, arbitrary lenses and dynamic scenery are outside the test.
+
+At 0.25 units per tic the default gives **3 straight units** from bend exit to the next entry, or 7 units between starts including a 16-tic bend. The earlier pose-specific build needed 5 straight units for the tested early edits and held 10–12 tics for a last-input preset switch. The current trial passed both at 3 units. This is a tested spacing for this map. `KL2_GAP` and `KL2_APPROACH` set the straight and initial preparation times in tics (12 and 26 by default). There are 24 tics after the last bend. Changing the gap shifts exit anchors within the same sectors. A genuinely unprepared corner can still block travel.
+
+| Default 12-tic gap in mGBA | Result |
+|---|---|
+| Two FOVs × seven pitches × five X offsets | 70 steady round trips, 70 with edits on the straights and 70 with edits at entry and during yaw. No skipped steps or extra waits |
+| Last-input X or pitch edits | 420 turn entries. Both static views stayed complete and the active geometry build counter stayed unchanged through yaw |
+| Select on all six entries | Zero waits. All 90 intermediate captures matched the same ROM with the target preset chosen in advance, pixel for pixel |
+| Native comparison using the same wide reference | All 180 intermediate preset captures matched within seven RGB levels |
+| Backtracking | 60 sustained about-faces across the middle bend, both preset reversal scripts and a held 45° camera sweep followed by immediate retreat |
+| Continuous controls | 24 further round trips with repeated lens switches, pitch, strafe and mixed input |
+| Entire suite | 71,938 two-refresh intervals at 29.86 FPS. Peak timed build 508,864 of 561,792 cycles |
+
+The replay checks displayed page cadence, route position, readiness and all four patrol positions. Timer 2 measures the build before publication in 64-cycle increments. These are emulator results. The time left after a build also pays for the flip and interrupts.
+
+### Scheduling and memory
+
+The trial uses a third code overlay at the same IWRAM address as geometry and actor code. The link audit opts in with `--turn-overlay`. It verifies the placement of the sampler, actor patcher and projection routines. The largest overlay still determines the peak. The padded multiboot image is **117,712 bytes**, up 128 bytes from the earlier pose-specific chain. Free audited IWRAM remains **1,108 bytes**. Free EWRAM is **1,704 bytes**, down 176 bytes.
+
+During yaw the predictor uses spare time after composition to rasterize the next pair into the other half of each packed byte. Reversing redirects prediction. In-flight rows can continue on the exit and the next straight tic. Each static image carries a key for X, Y, anchor Z, pitch and FOV. Only fully sampled images publish a cache key. A matching partial prediction can continue using its scratch geometry. Two steps past an elbow, preparation switches to the next pair. Returning to the previous boundary can reuse its cached pixels. The live projections always use separate byte-wide surfaces. Geometry jobs during yaw start below 298,000 elapsed cycles. Row sampling stops admitting work at 457,000 cycles, or 504,000 for predictable padding copies. Recheck these thresholds for new sectors, apertures and actor loads.
+
+| Storage in the linked trial | Bytes | Scaling |
+|---|---:|---|
+| Route records | 48 | 16 per elbow for start, two Q8 anchors and handedness including alignment |
+| Motion and sine tables | 68 | Shared across all turns and poses |
+| Palette remap | 256 | Shared by this art pack |
+| Static endpoint pixels | 19,200 | Four 120 × 80 images at 4 bits/pixel in two reusable slots |
+| Projection surfaces | 36,864 | Two 128 × 144 byte images including padding |
+| Geometry and depth scratch | 19,132 | One reusable job |
+| Mirrored tilemap prefix | 3,072 | Depends on atlas occupancy. Immutable character pixels come from VRAM |
+| Turn overlay load image | 3,972 | Shared code, counted in multiboot size |
+
+No baked turn frames, per-pose warp tables or per-corner depth maps are stored. The buffer rows above exclude small keys, dirty bands, counters and ordinary engine state. A hundred route records would take 1,600 bytes, 1,552 more than three. In multiboot that would leave only 152 bytes at the current footprint before any extra map, art or actor data. The existing texture storage alone is 45,056 bytes. A larger level would need a separate budget for sectors, visibility, portal caches, actors and art. The trial assumes a linear route and one relevant neighbour in each direction. A branching map would need destination selection and explicit cache invalidation for changing scenery.
+
+## Original single-elbow rolling motion
+
+Hold Up to walk at 0.25 units/tic for 44 tics. Yaw eases through 90° over tics 12–28. The camera travels four units along the bend, covering 620/256 units on each axis. Q8 rounding and the straight chord between samples give measured displacements of 0.2491–0.2515 units/tic. Reversing follows the same samples.
+
+The larger curve needs room. On reset the trial moves the camera back from the map spawn at Z 3 to Z 0.578 to retain the 12-tic preparation window. The entry view is at Z 3.578 with the arcade corner still at Z 6. In the separately authored gallery the exit view is at Z 20, leaving 16 straight tics to Z 24. These route choices keep the camera clear of both counters without editing the map.
+
+`Track.hpp` stores 17 signed Q8 offsets (34 bytes). Integrating forward travel along the eased heading gives the curve. Reading the offsets in reverse gives the other axis by symmetry. The host exports right, forward and anchor Z in Q8 to `track.txt` for Blender and the comparison movie.
+
+## Incremental preparation
+
+`Route.hpp` keeps each source camera at its endpoint while the compositor moves the eye. The first two map actors belong to the gallery. They keep ticking when excluded from the arcade view.
+
+1. At video initialization, copy the tilemap and occupied parts of the immutable character blocks into EWRAM. This avoids contention with scanout. No endpoint images or turn frames are stored in ROM.
+2. Predict both endpoint poses from the current X, Y, pitch and FOV and the two target Z coordinates. Walking along the route leaves these keys unchanged. A different key discards the affected geometry and all completed rows before the entry decision.
+3. Use private geometry pages so the live renderer retains its actor fragments and DMA buffers. Each geometry pass is indivisible. The two preset starts can run a pass before the live render. Subsequent passes use the remaining frame budget. At either endpoint the sampler can borrow the matching live geometry for that tic. Only static wall strips, background spans and portal data go into the base images.
+4. Sample one row at a time until the timer reaches 523,000 cycles. The remaining time covers the last row, interrupts and publication. The two preparation counters each reach 113 after one geometry step, 80 image rows and 32 pairs of replicated edge rows. These are work counts, not equal time increments.
+5. Enter the turn only when both views match. The gallery refreshes actors on arrival. The arcade consumes the previous page's actors just before departure. During yaw, alternate source cameras with the two build pages to keep their wall geometry cached. Each side updates at roughly 15 Hz. An actor entering the newly revealed edge can briefly be absent or use its previous position.
+
+## Joining the two views
+
+`Depth.hpp` reads the compiled map's visibility chains at build time. For each endpoint it finds the nearest vertical boundary at eye height (wall or portal) and a rising step below the eye in front of that boundary. The foreground uses the step depth and its drop from eye height. With no step it uses the room plane. The compiled arcade distances are 14.422 and 3.672 units. The gallery distances are 16 and 4.25 units. Both rails sit one unit below the eye. The native test also checks a different profile with a descending edge and no remaining step after crossing the rail.
+
+`Runtime.iwram.cpp` rotates a pinhole ray per column and selects the source with the larger forward component. Horizontal sampling uses the moving eye, with a limit on gallery magnification to keep the diagonal inside its aperture. The two views have different depths at the diagonal. Using each depth independently would still give a visible jump. For vertical sampling each pair of faces shares a depth interpolated by the squared sine of yaw, correcting for different counter heights. At either endpoint the weight selects that view exactly. The first eight-sample tile that can touch the counter switches to the foreground projection. Twelve affine objects expand the 120 × 80 samples to the display.
+
+This is a two-plane approximation for full-width features in an unfolded YZ profile. Route anchors and the sector pair still belong to the trial. Sloped or partial-width features and multiple overlapping counters need richer coverage data. Actors share the room projection. No new map fields or turn images are required.
+
+## Single-plane experiment
+
+The default remains `dual`. `KL2_MODE=single` keeps the original map and compares one assumed distance (16 map units) across both images. `KL2_MODE=aligned` uses that same projection with a private change to the gallery counter. The original JSON and product engine stay untouched.
+
+All builds retain the two prepared images, camera track, 16-tic rotation, controls and actor refreshes. A single plane uses one magnification for both views and one lateral offset per view. The squared sine of yaw blends the eye's forward displacement in the two local coordinate systems. A column uses the same transform from ceiling to floor. The single-plane ROM skips the compiled depth query and foreground switch. Nearby objects lose their extra parallax. Each endpoint still needs to be prepared.
+
+| mGBA measurement | Two planes | One plane | One plane, aligned |
+|---|---:|---:|---:|
+| Peak build during rotation, cycles | 496,448 | 471,168 | 472,192 |
+| Peak across all tests, cycles | 533,184 | 533,184 | 533,952 |
+| Padded ROM, bytes | 109,632 | 109,120 | 109,120 |
+| Free audited IWRAM, bytes | 100 | 224 | 224 |
+| Exact right-turn joins out of 140 | 128 | 12 | 98 |
+| Largest counter mismatch, screen pixels | 2 | 6 | 2 |
+
+The right-turn sweep in each mode completed 5,880 two-refresh intervals across 70 poses. The main savings occur during rotation. The late lens change still took five extra tics at entry.
+
+### Authoring for one plane
+
+For a ledge crossing the join, match its vertical distance below the eye divided by its distance ahead at the two anchors. The projected height relative to the horizon is this ratio times focal length for a level camera. Check the result at both pitch limits. In this example the distances ahead are 3.672 and 4.25. Lowering the gallery lip from 1 to 1.15625 units below eye height matches their apparent height to Q8 precision. `variant.py` applies that edit only to the private map draft used by the aligned build and its Blender guides.
+
+A post, a dark recess or a change in material can hide a texture break. Avoid carrying strong repeated lines across the corner unless both projections register. Keep close actors away from the join while turning, since they share the scenery's transform. The counter test measures one edge at 45°. It cannot establish fidelity for other surfaces or maps.
+
+Run the three replays from the checkout root, then create the comparison without Blender.
+
+```sh
+make -C trials/kl2 stress
+make -C trials/kl2 KL2_MODE=single stress
+make -C trials/kl2 KL2_MODE=aligned stress
+python3 trials/kl2/compare.py --planes
+```
+
+The optional builds live in `build/kl2/single/` and `build/kl2/aligned/`. `build/kl2/Planes.mp4` shows both lenses at full and one-third playback speed. The same mode selection works for the inspector.
+
+## Left and right layout study
+
+Run these commands from the checkout root. Open `build/kl2/<mode>/LastCopy.gba` in mGBA. Hold **Up** for right or **Up+B** for left through entry. You can release B as soon as yaw begins. **Down** retraces the chosen bend. Walk back through entry to choose again.
+
+```sh
+for m in aligned open canopy offset; do
+    make -C trials/kl2 KL2_MODE="$m" stress || break
+done
+python3 trials/kl2/compare.py --layouts
+```
+
+`Layouts.mp4` and `LayoutsWide.mp4` in `build/kl2/` compare the presets at full speed and one-third speed. Left turns appear above right turns. Frame 20 in each PNG sequence shows 45°. Use `make -C trials/kl2 KL2_MODE=canopy inspect` or substitute another mode to inspect its unfolded guides in Blender. The reference camera still takes the right bend.
+
+All four profiles use the same two anchors, 16-unit plane, FOV choices, actor simulation and track. B selects the sign of the lateral ray and eye offsets when the turn actually starts. It does not change the endpoint cache key. The two directions lead to the same gallery in each ROM. The original chevrons still point right on both paths. Use neutral or route-specific signage for a playable level.
+
+| Mode | Geometry and observation | Peak yaw cycles | Peak build cycles | Late Select wait |
+|---|---|---:|---:|---:|
+| aligned | Paired counter lips meet cleanly. Near posts still slide. | 472,192 | 533,952 | 5 tics |
+| open | Flat floor without counters. The dark tile grid changes direction at the join. | 457,024 | 533,696 | 5 tics |
+| canopy | Flat floor plus paired beams seven units ahead, 2.25 above the eye. They meet but obscure the signs. | 473,088 | 540,160 | 5 tics |
+| offset | Portal moved from Z 18 to 16. Only the exit has a raised counter at Z 26–28. The moving split cuts it off abruptly. | 466,432 | 535,360 | 6 tics |
+
+The peak columns include the pose sweeps and replay cases. Every layout passed 70 poses per hand (two lenses, five lateral positions, seven pitches), including reverse travel. All 560 approaches entered without waiting after pose setup. All 47,040 sweep intervals took two refreshes in mGBA. The separate last-tic lens switch test held the camera at entry while the simulation kept running. All 15 frames after release matched a run with the lens set early. The 561,792-cycle budget leaves 21,632 cycles before the flip in the worst timed build.
+
+At 45°, the counter lip matched in 98/140 right and 102/140 left passes. The worst step was two screen pixels. The unadjusted single-plane control had just 12/140 exact matches per hand and a worst step of six pixels. To isolate the overhead silhouette, compare the canopy and open images at the same tic. Measure the lowest changed row above Y 92 in a six-pixel strip on either side of center. This matched in 124/140 right and 86/140 left passes, with a maximum two-pixel difference. This test measures a visible outline. It cannot detect all texture mismatches or establish a bound on geometric error.
+
+The replay compares 60 intermediate captures per single-plane layout against the software sampler. The native reference uses measured ARM rounding for the two presets. Host libm differed by one fixed-point unit in focal distance at 68° and in the forward Y coefficient at +6° pitch. These differences could select the adjacent texture row before reprojection. The trial host checks those values and matches the ROM before rendering its reference views. The ROM and production math are unchanged by this calibration.
+
+Use this as an authored transition. Keep close silhouettes paired or terminate them behind a solid corner feature. Prefer low-contrast flooring at the join. Avoid critical actor action at the join. The experiment covers unfolded two-sector profiles at fixed anchors. It does not exercise independent branch destinations, arbitrary world-space geometry or overlapping occluders.
+
+## Two-plane measurements and constraints
+
+The following results use mGBA and the shared core at `3462b42`. The replay reads the published page's counters and checks every display-page interval after the first publication. Two refreshes correspond to 561,792 cycles or 29.86 FPS. Timed builds include simulation, preparation and composition, excluding the flip.
+
+| Test | Result |
+|---|---|
+| Forward held from boot | Both views ready at step 8, turn entry at step 12 |
+| Two lenses × five X positions × seven pitches | All 70 approached without a wait. Forward and reverse passed 5,880 two-refresh intervals |
+| Select on the first turn input | Five extra tics at turn entry, about 167 ms. Actors kept moving. All 15 turn pictures matched the run with the same lens selected earlier and the same departure tic |
+| Hold and reverse at every angle | 156 two-refresh intervals, both caches stayed ready |
+| Counter lip at 45° | 128 of 140 forward/reverse captures aligned exactly, 12 differed by two screen pixels. Both presets matched exactly, previously 36 and 34 pixels apart |
+| Peak timed build during yaw | 496,448 cycles, 11.6% remaining before the flip |
+| Peak timed build across tests | 533,184 cycles, 5.1% remaining before the flip |
+| Padded ROM | 109,632 bytes |
+| Free EWRAM / audited IWRAM | 15,880 / 100 bytes |
+
+The pose sweep sets the camera over six input tics before walking. It covers the trial's selectable poses. A later change can require a wait. Level complexity, actor count and the timing of the last change determine its duration. Retest the admission thresholds in `main.cpp` for another map or hardware. The current static cache assumes immutable scenery. Moving walls need explicit invalidation.
+
+Both views need a common horizon and at least 90° horizontal coverage. The trial accepts a horizon from 66 through 94 to keep the stretched columns within the replicated rows. Pitch uses a shifted horizon approximation. The counter test measures the nearest turquoise lip samples on either side of center. Wall textures and lighting can still disagree. A tile can switch depths early, and actors can slide against the scenery. Two images cannot reveal hidden surfaces. The turn trades away some resolution, lighting and shadows, and repeats edge pixels where a ray leaves the image. Timings are emulator measurements.
+
+## Build and verify
+
+Use the engine's Python 3, Pillow, Make and C++17 prerequisites. Blender 5.2 was used locally. The comparison movie also needs FFmpeg with libx264 and Noto Sans fonts. GBA targets use the repository's devkitARM, libgba, gbafix and Lua-capable mGBA configuration. Run commands from the checkout root.
+
+| Command | Result |
+|---|---|
+| `make -C trials/kl2 check` | Build a private profile, check the track, test 229 native views (417 for one plane) including pose changes, holds and reset, write both frame sets and review.png. |
+| `make -C trials/kl2 gba` | Build and link-audit LastCopy.gba. |
+| `make -C trials/kl2 mgba` | Run the native check and ROM replay, read the trial ELF symbols, check publication pacing, compare 30 intermediate frames per hand and save 45 emulator captures per camera. |
+| `make -C trials/kl2 stress` | Run mgba and sweep 70 poses per supported hand, testing forward and reverse and measuring paired counter joins where present. |
+| `make -C trials/kl2 blend` | Save SubMarket.blend after testing the six portal camera operators and the turn angles. |
+| `make -C trials/kl2 compare` | Reopen the saved scene, verify all 45 image paths, render plan.png and Comparison.mp4. With mGBA captures, also generate Runtime.mp4 and Preparation.mp4 at normal and one-third speed. |
+| `make -C trials/kl2 inspect` | Launch with the live Market sidebar. |
+| `make stage-designer STAGE_MAP=trials/kl2/shop.json` | Edit just the original GBA layout with the production Stage Designer. |
+
+To compare the motion against the prior fixed pivot, keep the old replay’s `gba00.png` through `gba44.png` in `build/kl2/fixed/` before running the rolling replay. With these files present, `compare` also creates `Rolling.mp4` with synchronized captures, path and speed at normal and one-third playback speed.
+
+For `FullSpeed.mp4`, put the previous slow rolling build’s 45 standard captures and `track.txt` in `build/kl2/slow/` before running the new replay and comparison.
+
+All generated output lives under ignored `build/kl2/`. Run mgba before blend or compare for emulator captures. A matching capture set is identified by a digest of the native frame sequence. Otherwise the inspector uses native frames. Keep the numbered PNG files beside the saved blend. The blend opens without automatic script execution. Numpad 0 switches to the comparison camera. The custom sidebar is registered by the inspect command.
+
+The original environment and neon sign come from the Last Copy study. The two guards, base profile and counter approach derive from Sump07. No installed game textures, models or scene files go into the ROM. The initial art masters for this prototype are the indexed sheets and JSON in art/.

@@ -1,0 +1,72 @@
+{
+  "type": "map",
+  "tilesets": [
+    {
+      "firstgid": 1,
+      "source": "demo.tsj"
+    }
+  ],
+  "properties": [
+    {
+      "name": "obj_image",
+      "value": "crew.png"
+    }
+  ],
+  "layers": [
+    {
+      "type": "objectgroup",
+      "name": "sprite-patches",
+      "objects": [
+        {"name": "watch0", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 0, "y": 0, "width": 32, "height": 32},
+        {"name": "watch1", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 32, "y": 0, "width": 32, "height": 32},
+        {"name": "watch2", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 64, "y": 0, "width": 32, "height": 32},
+        {"name": "watch3", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 96, "y": 0, "width": 32, "height": 32},
+        {"name": "watch4", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 128, "y": 0, "width": 32, "height": 32},
+        {"name": "watch5", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 160, "y": 0, "width": 32, "height": 32},
+        {"name": "watch6", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 192, "y": 0, "width": 32, "height": 32},
+        {"name": "watch7", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 224, "y": 0, "width": 32, "height": 32},
+        {"name": "reload0", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 0, "y": 32, "width": 32, "height": 32},
+        {"name": "reload1", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 32, "y": 32, "width": 32, "height": 32},
+        {"name": "reload2", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 64, "y": 32, "width": 32, "height": 32},
+        {"name": "reload3", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 96, "y": 32, "width": 32, "height": 32},
+        {"name": "reload4", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 128, "y": 32, "width": 32, "height": 32},
+        {"name": "reload5", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 160, "y": 32, "width": 32, "height": 32},
+        {"name": "reload6", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 192, "y": 32, "width": 32, "height": 32},
+        {"name": "reload7", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 224, "y": 32, "width": 32, "height": 32},
+        {"name": "light0", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 16}], "x": 0, "y": 64, "width": 32, "height": 32},
+        {"name": "light1", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 16}], "x": 32, "y": 64, "width": 32, "height": 32},
+        {"name": "light2", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 16}], "x": 64, "y": 64, "width": 32, "height": 32}
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-frames",
+      "objects": [
+        {"name": "watch", "properties": [{"name": "rotation0", "value": "watch0"}, {"name": "rotation1", "value": "watch1"}, {"name": "rotation2", "value": "watch2"}, {"name": "rotation3", "value": "watch3"}, {"name": "rotation4", "value": "watch4"}, {"name": "rotation5", "value": "watch5"}, {"name": "rotation6", "value": "watch6"}, {"name": "rotation7", "value": "watch7"}]},
+        {"name": "reload", "properties": [{"name": "rotation0", "value": "reload0"}, {"name": "rotation1", "value": "reload1"}, {"name": "rotation2", "value": "reload2"}, {"name": "rotation3", "value": "reload3"}, {"name": "rotation4", "value": "reload4"}, {"name": "rotation5", "value": "reload5"}, {"name": "rotation6", "value": "reload6"}, {"name": "rotation7", "value": "reload7"}]},
+        {"name": "light0", "properties": [{"name": "rotation0", "value": "light0"}]},
+        {"name": "light1", "properties": [{"name": "rotation0", "value": "light1"}]},
+        {"name": "light2", "properties": [{"name": "rotation0", "value": "light2"}]}
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "sprite-states",
+      "objects": [
+        {"name": "watch", "properties": [{"name": "frame", "value": "watch"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "watch"}]},
+        {"name": "reload", "properties": [{"name": "frame", "value": "reload"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "reload"}]},
+        {"name": "light0", "properties": [{"name": "frame", "value": "light0"}, {"name": "tics", "value": 5}, {"name": "next_state", "value": "light1"}]},
+        {"name": "light1", "properties": [{"name": "frame", "value": "light1"}, {"name": "tics", "value": 7}, {"name": "next_state", "value": "light2"}]},
+        {"name": "light2", "properties": [{"name": "frame", "value": "light2"}, {"name": "tics", "value": 12}, {"name": "next_state", "value": "light0"}]}
+      ]
+    },
+    {
+      "type": "objectgroup",
+      "name": "thing-types",
+      "objects": [
+        {"name": "warden", "properties": [{"name": "kind", "value": "enemy"}, {"name": "size_x", "value": 4.5}, {"name": "size_y", "value": 4.5}, {"name": "spawn_state", "value": "watch"}]},
+        {"name": "sign", "properties": [{"name": "kind", "value": "prop"}, {"name": "size_x", "value": 9}, {"name": "size_y", "value": 5.5}, {"name": "spawn_state", "value": "light0"}]}
+      ]
+    }
+  ]
+}
