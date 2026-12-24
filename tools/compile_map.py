@@ -14,9 +14,11 @@ from PIL import Image
 if __package__:
     from .render_plan import compile_profile
     from .portal_views import specialize
+    from .visibility import analyze, resources
 else:
     from render_plan import compile_profile
     from portal_views import specialize
+    from visibility import analyze, resources
 
 Q = 256
 INVALID = 0xFFFF
@@ -777,10 +779,9 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             asset_data["sprite_patches"], asset_data["sprite_frames"],
             asset_data["sprite_states"], asset_data["thing_types"], map_things)):
         raise MapError("16-bit generated range capacity exceeded")
-    report = {"strict": strict, "max_depth": max_depth, "splits": 0, "hits": len(segs),
-              "third_layer_hits": 0, "out_of_stack_hits": 0, "missing_primary_hits": 0,
+    report = {"strict": strict, "max_depth": max_depth, "splits": len(segs) - len(linedefs),
+              "bsp_segments": len(segs),
               "sector_transitions": sum(1 for line in linedefs if line["back_sector"] not in (INVALID, line["front_sector"])),
-              "containment_violations": 0,
               "sector_boundary_edges": len(boundary_linedefs),
               "openings": len(openings), "compiled_edges": len(visibility), "portal_views": len(vistas),
               "bound_surfaces": sum(e["surface"] != INVALID for e in visibility),
@@ -800,8 +801,11 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             "probes": probes, "root": root, "analysis": report}
     if profile is not None:
         try:
+            visibility_plan = analyze(world)
             world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects])
+            world["render_plan"]["visibility"] = visibility_plan
             specialize(world)
+            report.update(resources(world))
             report["portal_views"] = len(vistas)
             canonical = json.dumps(world, sort_keys=True, separators=(",", ":")).encode()
             world["profile_hash"] = int(hashlib.sha256(canonical).hexdigest()[:8], 16)

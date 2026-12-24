@@ -1,20 +1,22 @@
 {
   "analysis": {
+    "blocked_paths": 0,
     "bound_surfaces": 39,
+    "bsp_segments": 36,
     "compiled_edges": 39,
-    "containment_violations": 0,
-    "hits": 36,
     "max_depth": 6,
     "max_sector_boundary_edges": 16,
-    "missing_primary_hits": 0,
+    "max_visible_depth": 4,
     "openings": 3,
-    "out_of_stack_hits": 0,
+    "palette_banks": 15,
     "portal_views": 2,
+    "possible_paths": 6,
     "sector_boundary_edges": 39,
     "sector_transitions": 3,
+    "software_texture_bytes": 77824,
     "splits": 0,
     "strict": true,
-    "third_layer_hits": 0
+    "writable_tiles": 48
   },
   "asset_hash": "9b04b17661639e00882aa4f084cddce6f2ab041b3aa26475acfc289bfe04071b",
   "authored_linedefs": [
@@ -1332,7 +1334,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 117687684,
+  "profile_hash": 1735074055,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1666,7 +1668,71 @@
         "material": 3,
         "tint": 240
       }
-    ]
+    ],
+    "visibility": {
+      "blocked": [],
+      "exits": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "maxDepth": 4,
+      "routes": [
+        {
+          "destination": 1,
+          "path": [
+            0
+          ],
+          "root": 0
+        },
+        {
+          "destination": 2,
+          "path": [
+            0,
+            1
+          ],
+          "root": 0
+        },
+        {
+          "destination": 3,
+          "path": [
+            0,
+            1,
+            2
+          ],
+          "root": 0
+        },
+        {
+          "destination": 2,
+          "path": [
+            1
+          ],
+          "root": 1
+        },
+        {
+          "destination": 3,
+          "path": [
+            1,
+            2
+          ],
+          "root": 1
+        },
+        {
+          "destination": 3,
+          "path": [
+            2
+          ],
+          "root": 2
+        }
+      ]
+    }
   },
   "render_surfaces": [
     {

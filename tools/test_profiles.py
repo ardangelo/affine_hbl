@@ -263,8 +263,15 @@ class Profiles(unittest.TestCase):
         with self.assertRaisesRegex(MapError, "outside lateral"):
             build(self.root, doc, spec)
 
+    def test_visibility_envelope(self):
+        from tools.visibility import sightline
+        self.assertTrue(sightline([(1, 1, 2), (2, 2, 2), (3, 3, 4)]))
+        self.assertFalse(sightline([(1, 1, 2), (2, 6, 7), (3, 3, 4)]))
+        with self.assertRaisesRegex(ValueError, "advance"):
+            sightline([(1, 1, 2), (1, 2, 3)])
+
     def test_depth_limit(self):
-        with self.assertRaisesRegex(MapError, "one to four"):
+        with self.assertRaisesRegex(MapError, "fifth room"):
             build(self.root, *fixture(self.root, 5))
 
     def test_unaligned_reduction(self):

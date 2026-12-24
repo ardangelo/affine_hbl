@@ -94,7 +94,7 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(first["analysis"]["sector_boundary_edges"], 4)
         self.assertEqual(first["analysis"]["max_sector_boundary_edges"], 4)
         self.assertEqual(first["sidedefs"][0]["texture_v1"], 16 * 256)
-        self.assertEqual(first["analysis"]["third_layer_hits"], 0)
+        self.assertEqual(first["analysis"]["bsp_segments"], 4)
         self.assertEqual(len(first["render_surfaces"]), len(first["sidedefs"]))
         self.assertEqual(first["sectors"][0]["light_level"], 17)
         self.assertEqual(first["materials"][0]["lighting_group"], 1)
