@@ -437,6 +437,18 @@ inline constexpr bsp::LayerId stacks[] = {
     1,
     0,
 };
+inline constexpr bsp::Cover coverData[1]{};
+inline constexpr bsp::Span<bsp::Cover> covers{coverData, 0};
+inline constexpr uint32_t stateNames[] = {
+    712314319u,
+    695536700u,
+    3269800351u,
+    3253022732u,
+    1285345075u,
+    1268567456u,
+    2468654317u,
+    79320708u,
+};
 inline constexpr bsp::Spawn spawns[] = {
     {0, 0, 1024, 0, 10923, 0},
 };

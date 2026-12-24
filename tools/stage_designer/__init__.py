@@ -355,6 +355,12 @@ class StagePanel(bpy.types.Panel):
             if key in obj:
                 ui.prop(obj, f'["{key}"]', text=key.replace("_", " ").title())
         if obj["role"] == "sector":
+            for i, line in enumerate(stage.layer(doc, "linedefs")):
+                if f"cover_{i}" in obj:
+                    box = ui.box()
+                    box.label(text=stage.identity(line) + " · near, far, both or none")
+                    for key in stage.COVER:
+                        box.prop(obj, f'["{key}_{i}"]', text=key.title())
             for i, side in enumerate(stage.layer(doc, "sidedefs")):
                 if f"face_{i}" in obj:
                     p = stage.props(side)

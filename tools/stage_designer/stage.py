@@ -118,6 +118,9 @@ def add_thing(scene, record, order):
     return obj
 
 
+COVER = {"cover": "none", "vault": "none", "approach": 1.0, "landing": 0.75}
+
+
 def profile(scene, doc):
     for index, (z, y) in enumerate(corners(doc)):
         obj = create(scene, "corner", str(index), (0, z, y))
@@ -129,6 +132,12 @@ def profile(scene, doc):
         for key in ("light_level", "left_wall", "right_wall"):
             obj[key] = props(rec)[key]
         obj.id_properties_ui("light_level").update(min=0, max=31)
+        for i, line in enumerate(layer(doc, "linedefs")):
+            p = props(line)
+            a, b = (point(line, v) for v in line["polyline"])
+            if p["front_sector"] == identity(rec) and a[0] < b[0] and a[1] == b[1]:
+                for key, default in COVER.items():
+                    obj[f"{key}_{i}"] = type(default)(p.get(key, default))
         for i, side in enumerate(layer(doc, "sidedefs")):
             p = props(side)
             if owners[p["linedef"]].get(p["side"] + "_sector") == identity(rec):
@@ -185,6 +194,17 @@ def export_profile(doc, handles):
         ob = handles["sector", identity(row)]
         for key in ("light_level", "left_wall", "right_wall"):
             put(row, key, ob[key])
+        for i, line in enumerate(layer(doc, "linedefs")):
+            if f"cover_{i}" not in ob:
+                continue
+            enabled = any(ob[f"{k}_{i}"] != "none" for k in ("cover", "vault"))
+            if not enabled:
+                line["properties"] = [p for p in line["properties"] if p["name"] not in COVER]
+                continue
+            for key, default in COVER.items():
+                value = ob[f"{key}_{i}"]
+                if value != default or key in props(line):
+                    put(line, key, value)
         for key in ob.keys():
             if key.startswith("face_"):
                 put(layer(doc, "sidedefs")[int(key[5:])], "material", ob[key])
@@ -222,6 +242,8 @@ def split_edge(scene, template, name):
     line = next((r for r in lines if identity(r) == name), None)
     if not line or "back_sector" in props(line):
         raise ValueError("Choose a floor or ceiling linedef")
+    if any(props(line).get(k, "none") != "none" for k in ("cover", "vault")):
+        raise ValueError("Clear cover and vault before splitting a tread")
     owner = props(line)["front_sector"]
     sector = next(r for r in layer(doc, "sectors") if identity(r) == owner)
     a, b = line["polyline"]

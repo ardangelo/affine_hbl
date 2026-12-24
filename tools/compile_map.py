@@ -494,6 +494,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                         "light_level": require_integer(props, "light_level", 0, 31)})
 
     linedefs: list[dict[str, Any]] = []; linedef_ids: dict[str, int] = {}
+    covers = []
     authored: list[dict[str, Any]] = []
     for obj in layer_by_name(doc, "linedefs").get("objects", []):
         props = properties(obj); name = object_name(obj, props)
@@ -513,6 +514,31 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                          "sidedef_offset": 0, "sidedef_count": 0,
                          "special": props.get("special"), "tag": props.get("tag")})
         authored.append({"id": name, "stable_id": stable_id(name), "canonical": line_id})
+        if {"cover", "vault", "approach", "landing"} & props.keys():
+            sides = {"none": 0, "near": 1, "far": 2, "both": 3}
+            cover, vault = props.get("cover", "none"), props.get("vault", "none")
+            if any(not isinstance(v, str) or v not in sides for v in (cover, vault)):
+                raise MapError(f"linedef {name} cover and vault require none, near, far or both")
+            if not (sides[cover] or sides[vault]):
+                if "approach" in props or "landing" in props:
+                    raise MapError(f"linedef {name} needs cover or vault")
+                continue
+            if back_name or p0[0] != p1[0] or p0[1] >= p1[1]:
+                raise MapError(f"linedef {name} cover requires a horizontal floor")
+            polygon = sector_polygons[sector_ids[front_name]]
+            if p0[1] <= min(z for _, z in polygon) or p1[1] >= max(z for _, z in polygon):
+                raise MapError(f"linedef {name} cover needs an interior raised tread")
+            for endpoint in (p0, p1):
+                i = polygon.index(endpoint) if endpoint in polygon else -1
+                if i < 0 or not any(y < endpoint[0] and z == endpoint[1] for y, z in
+                                    (polygon[i-1], polygon[(i+1) % len(polygon)])):
+                    raise MapError(f"linedef {name} cover needs a raised tread with two risers")
+            approach = q24(props.get("approach", 1), positive=True)
+            landing = q24(props.get("landing", 0.75), positive=True)
+            if not (0 < approach <= 65535 and 0 < landing <= 65535):
+                raise MapError(f"linedef {name} cover distance outside unsigned Q8")
+            covers.append(dict(tread=line_id, cover=sides[cover], vault=sides[vault],
+                               approach=approach, landing=landing))
 
     boundary_linedefs: list[int] = []
     for sector_id, polygon in enumerate(sector_polygons):
@@ -802,6 +828,8 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             "sprite_states": asset_data["sprite_states"],
             "thing_types": asset_data["thing_types"], "map_things": map_things,
             "probes": probes, "root": root, "analysis": report}
+    if covers:
+        world["covers"] = covers
     if profile is not None:
         try:
             visibility_plan = analyze(world)
@@ -853,6 +881,13 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         f"{{{x['linedef']}, {x['next']}, {x['start']}, {x['z']}, {x['left']}, {x['right']}, {x['bottom']}, {x['top']}}}"
         for x in data["openings"]]))
     p.append(cpp_array("stacks", "bsp::LayerId", [str(x) for x in data["layer_stacks"]]))
+    covers = data.get("covers", [])
+    p.append(cpp_array("coverData", "bsp::Cover", [
+        f"{{{c['tread']}, {c['cover']}, {c['vault']}, {c['approach']}, {c['landing']}}}"
+        for c in covers]))
+    p.append(f"inline constexpr bsp::Span<bsp::Cover> covers{{coverData, {len(covers)}}};\n")
+    p.append(cpp_array("stateNames", "uint32_t", [
+        f"{stable_id(state['id'])}u" for state in data["sprite_states"]]))
     p.append(cpp_array("spawns", "bsp::Spawn", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['pitch']}, {x['fov']}, {x['sector']}}}" for x in data["spawns"]]))
     p.append(cpp_array("spritePatches", "bsp::SpritePatch", [
         f"{{{x['tile_index']}, {x['width']}, {x['pivot_x']}, {x['pivot_y']}, " +

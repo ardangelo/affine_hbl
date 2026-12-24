@@ -96,6 +96,12 @@ struct BspNode {
     uint8_t reserved;
     NodeId front, back;
 };
+// Approach masks use bit 0 for lower Z and bit 1 for higher Z.
+struct Cover {
+    LinedefId tread;
+    uint8_t coverSides, vaultSides;
+    uint16_t approach, landing;
+};
 struct Opening {
     LinedefId linedef;
     SectorId next;

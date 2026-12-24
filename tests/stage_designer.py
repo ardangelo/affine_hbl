@@ -297,5 +297,17 @@ if __name__ == "__main__":
         try:
             exercise(root)
             exercise_levels(root)
+            trial = root / "trials/sump07"
+            shutil.copytree(ROOT / "trials/sump07/art", trial / "art")
+            shutil.copyfile(ROOT / "trials/sump07/shift.json", trial / "shift.json")
+            current = addon.open_stage(trial / "shift.json", root=root)
+            current.validate()
+            sector = addon.find("sector", "Intake")
+            assert sector["cover_2"] == "near" and sector["vault_2"] == "both"
+            sector["cover_2"], sector["landing_2"] = "far", 1.25
+            current.validate()
+            tread = stage.layer(json.loads(current.draft), "linedefs")[2]
+            assert stage.props(tread)["cover"] == "far" and stage.props(tread)["landing"] == 1.25
+            print("Passed: Sump cover and vault editing", flush=True)
         finally:
             addon.unregister()

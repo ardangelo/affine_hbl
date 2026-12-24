@@ -71,6 +71,16 @@ class CompilerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_cover_requires_raised_tread_and_explicit_sides(self):
+        edge = self.map["layers"][2]["objects"][0]
+        for key, value, error in (("vault", True, "require none"), ("cover", "left", "require none"),
+                                  ("landing", 1, "needs cover"), ("cover", "near", "raised tread")):
+            edge["properties"].append(prop(key, value))
+            self.path.write_text(json.dumps(self.map))
+            with self.assertRaisesRegex(MapError, error):
+                compile_map(self.path)
+            edge["properties"].pop()
+
     def test_exact_quantization_and_ties(self):
         self.assertEqual(q24("0.5"), 128)
         self.assertEqual(q24("-0.5"), -128)
