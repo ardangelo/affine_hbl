@@ -3,55 +3,16 @@
 
 namespace {
 using namespace station;
-constexpr int radius=movement.body.radius, minGap=768;
+constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 bool passage(int x,int z) {
-    return z>=rooms[0].start+minGap+64 && (z<gate.z-radius || z>gate.z+minGap ||
+    return z>=profile::firstZ+minGap+64 && (z<gate.z-radius || z>gate.z+minGap ||
            (x-radius>=gate.left && x+radius<=gate.right));
-}
-
-void damp(int target,int& current,int& velocity,int zoom,int limit,bool snap) {
-    int delta=target-current;
-    if (snap || (__builtin_abs(delta)<=2 && __builtin_abs(velocity)<=2)) {
-        current=target;
-        velocity=0;
-        return;
-    }
-    velocity=(velocity*3+delta*(6+zoom))/16;
-    if (!velocity) velocity=delta>0 ? 1 : -1;
-    current=clamp(current+velocity,target-limit,target+limit);
 }
 
 enum Pose { Idle=2, StepL, PassL, StepR, PassR, RunL, RunR, StrafeL, StrafeR,
             Cover, Rise, Plant, Tuck, Raise, Sight, Kick, Swap };
 static_assert(level::mapThings[playerSlot].type==1 && level::thingTypes[1].spawnState==Cover &&
               level::thingTypes[2].spawnState==Sight && level::runtime.spriteStates.count==Swap+1);
-}
-
-void Follow::update(World& w,int zoom,int ground,bool snap) {
-    const auto& p=w.actor(playerSlot);
-    const int px=p.x.raw(), pz=p.z.raw();
-    damp(px,x,vx,zoom,112-zoom*10,snap);
-    damp(pz,z,vz,zoom,144-zoom*14,snap);
-    damp(ground+(p.y.raw()-ground)/4,y,vy,0,128,snap);
-    const int gap=1536-88*zoom;
-    int eyeZ=clamp(z-gap,rooms[0].start+64,pz-minGap);
-    int eyeX=x+608-26*zoom;
-    // Constrain the boom at the jamb. Keep the eye in the new room
-    // once there is room for the minimum trailing distance.
-    if (pz>gate.z && eyeZ<=gate.z && pz-gate.z>minGap &&
-        (px<gate.left || px>gate.right)) eyeZ=gate.z+1;
-    const auto& r=rooms[sector(eyeZ)];
-    eyeX=clamp(eyeX,r.left+64,r.right-64);
-    if (eyeZ<=gate.z && pz>=gate.z)
-        eyeX=clamp(eyeX,gate.left+32,gate.right-32);
-    const int shortfall=clamp(gap-(pz-eyeZ),0,768);
-    int eyeY=clamp(y+1152+5*zoom+shortfall/6,support(eyeZ)+64,r.ceiling-64);
-    if (__builtin_abs(eyeZ-gate.z)<64) eyeY=clamp(eyeY,gate.bottom+32,gate.top-32);
-    const SignedAngle pitch{int16_t(-2731+159*zoom-shortfall*2)};
-    const Angle fov{uint16_t(angle60.raw()-182*zoom+shortfall*6)};
-    if (snap || w.camera.x.raw()!=eyeX || w.camera.y.raw()!=eyeY || w.camera.z.raw()!=eyeZ ||
-        w.camera.projection.pitch!=pitch || w.camera.projection.verticalFov!=fov)
-        w.SetView(WorldX::fromRaw(eyeX),MapCoord::fromRaw(eyeY),MapCoord::fromRaw(eyeZ),pitch,fov);
 }
 
 void Status::move(World& w,unsigned keys) {

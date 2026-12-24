@@ -1,6 +1,7 @@
 game/World.cpp
 game/play/Player.cpp
 game/play/Movement.cpp
+game/play/Follow.cpp
 game/play/Mobj.cpp
 game/assets/Textures.cpp
 game/level/Sector.cpp

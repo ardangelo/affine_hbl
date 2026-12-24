@@ -26,6 +26,7 @@ public:
     void Tick(play::Player&, const play::Movement&, play::PlayerCommand);
     Mobj& actor(unsigned slot) { return mobjs_[slot]; }
     void SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov);
+    void FollowView(WorldX, MapCoord, MapCoord, SignedAngle, Angle, bsp::SectorId);
     void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
                 ObjFrame* objects = nullptr, GeometryReuse* reuse = nullptr, bool shadows = true);
 #ifdef RENDER_BENCHMARK

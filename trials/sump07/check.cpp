@@ -29,8 +29,9 @@ void checkFrame() {
     assert(world->spriteDiagnostics.peakCycles<=ObjScanlineCycles);
     assert(objects.entryCount+hudEntries<=MaxObjEntries);
     assert(player().active && player().z.raw()-world->camera.z.raw()>=768);
-    assert(player().sector==station::sector(player().z.raw()));
-    assert(player().y.raw()>=station::support(player().z.raw()));
+    assert(player().sector==(player().z.raw()>=station::gate.z));
+    assert(spatial::fits({player().x.raw(),player().y.raw(),player().z.raw(),player().sector},
+                         movement.body));
 }
 void playFor(unsigned keys,int n) {
     for (int i=0;i<n;++i) { advance(keys); checkFrame(); }
@@ -61,21 +62,23 @@ void sweep() {
     auto& p=player();
     unsigned views=0;
     for (int z=832;z<=6784;z+=64) {
-        if (station::support(z-128)!=status.runner.ground || station::support(z+128)!=status.runner.ground)
+        const bsp::SectorId room=z>=station::gate.z;
+        if (spatial::sample(z-128>=station::gate.z,z-128,z-128).floor!=status.runner.ground ||
+            spatial::sample(z+128>=station::gate.z,z+128,z+128).floor!=status.runner.ground)
             continue;
         for (int x=-2944;x<=2944;x+=128) {
             if (z>=station::gate.z-128 && z<=station::gate.z+768 && __builtin_abs(x)>1408)
                 continue;
             p.z=MapCoord::fromRaw(z);
             p.x=WorldX::fromRaw(x);
-            p.sector=station::sector(z);
+            p.sector=room;
             status.phase=z<=2752 ? Intake : Crossing;
             for (int zoom=0;zoom<=zoomTicks;++zoom) {
                 world->actor(0).active=status.phase==Intake;
                 status.runner.zoom=zoom;
                 status.runner.aiming=zoom>0;
                 status.runner.crouch=0;
-                status.camera.update(*world,zoom,status.runner.ground,true);
+                assert(status.camera.update(*world,status.runner,movement,viewConfig,true));
                 status.animate(*world);
                 world->Render(frame,lights,depth,&objects);
                 assert(!world->spriteDiagnostics.droppedObjects && !world->diagnostics.rejectedHits &&
@@ -87,7 +90,31 @@ void sweep() {
             }
         }
     }
+    assert(views==29754);
     std::printf("%u camera views with the player admitted\n",views);
+}
+void movingCamera() {
+    for (int x : {-1408,1408}) {
+        restart();
+        auto& p=player();
+        status.phase=Crossing;
+        world->actor(0).active=false;
+        p.x=WorldX::fromRaw(x);
+        for (int i=0;i<80;++i) {
+            int z=station::gate.z-320+(i<40 ? i : 79-i)*40;
+            p.z=MapCoord::fromRaw(z);
+            p.sector=z>=station::gate.z;
+            auto& runner=status.runner;
+            runner.zoom=i%16<=8 ? i%16 : 16-i%16;
+            runner.aiming=runner.zoom!=0;
+            runner.crouch=0;
+            assert(status.camera.update(*world,runner,movement,viewConfig,i==0));
+            status.animate(*world);
+            checkFrame();
+            assert(visible(playerSlot)>50);
+        }
+        assert(world->diagnostics.stackTransitions>=2);
+    }
 }
 void designerFrames() {
     World editor;
@@ -108,6 +135,17 @@ void designerFrames() {
 int main() {
     designerFrames();
     sweep();
+    movingCamera();
+    restart();
+    // A very low desired eye behind the rail needs a shorter unobstructed boom.
+    player().z=MapCoord::fromInteger(9);
+    auto low=viewConfig;
+    low.normal.eye=128;
+    low.targetHeight=128;
+    assert(status.camera.update(*world,status.runner,movement,low,true));
+    assert(world->camera.z.raw()>8*256 && world->camera.z<player().z);
+    assert(status.camera.update(*world,status.runner,movement,viewConfig,true));
+    assert(world->camera.z.raw()==3*256);
     restart();
     checkFrame();
     sample("spawn");
@@ -177,7 +215,7 @@ int main() {
     playFor(Push|Right,1);
     assert(player().x.raw()==45 && player().z.raw()==1664+45);
     playFor(Push|Right|Sprint,40);
-    assert(player().z.raw()+128<=station::rooms[0].nearRail && player().x.raw()<=3072-128);
+    assert(player().z.raw()+128<=station::firstRail && player().x.raw()<=3072-128);
     playFor(0,20);
     const int rest=world->camera.z.raw();
     playFor(0,10);
@@ -213,7 +251,7 @@ int main() {
     playFor(Push|Sprint,12);
     assert(status.runner.cover && status.runner.canVault);
     playFor(Action,20);
-    assert(player().z.raw()>station::rooms[1].farRail);
+    assert(player().z.raw()>station::secondExit);
     playFor(0,1);
     playFor(Action,20);
     playFor(0,rise);

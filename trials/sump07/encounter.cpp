@@ -54,7 +54,7 @@ void Status::reset(World& world) {
     }
     lock=-1;
     if (!runner.bind(world,playerSlot,movement)) { phase=Lost; return; }
-    camera.update(world,runner.zoom,runner.ground,true);
+    camera.update(world,runner,movement,viewConfig,true);
     animate(world);
 }
 
@@ -70,7 +70,7 @@ void Status::advance(World& world,unsigned keys) {
     const auto& p=world.actor(playerSlot);
     if (!enemies[0].health) {
         phase=p.z.raw()>=station::gate.z ? Turbines :
-              runner.travel || p.z.raw()>station::rooms[0].nearRail ? Crossing : Clear;
+              runner.travel || p.z.raw()>station::firstRail ? Crossing : Clear;
     }
     const int last=lock;
     lock=-1;
@@ -99,7 +99,7 @@ void Status::advance(World& world,unsigned keys) {
             hit=6;
             if (!--enemies[lock].health) {
                 play::RemoveMobj(world.actor(lock));
-                if (!lock) phase=p.z.raw()>station::rooms[0].nearRail ? Crossing : Clear;
+                if (!lock) phase=p.z.raw()>station::firstRail ? Crossing : Clear;
                 else if (!enemies[1].health && !enemies[2].health) phase=Won;
                 lock=-1;
             }
@@ -119,6 +119,6 @@ void Status::advance(World& world,unsigned keys) {
             play::SetMobjState(level::runtime,actor,1);
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,0);
     }
-    camera.update(world,runner.zoom,runner.ground,false);
+    camera.update(world,runner,movement,viewConfig,false);
     animate(world);
 }

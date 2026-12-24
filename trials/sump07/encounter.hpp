@@ -1,6 +1,6 @@
 #pragma once
 #include "game/World.hpp"
-#include "game/play/Player.hpp"
+#include "game/play/Follow.hpp"
 #include "game/level/Level.hpp"
 
 enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128 };
@@ -14,10 +14,7 @@ constexpr int playerSlot = play::findNamed(level::runtime.mapThings,"Runner"), h
 struct Guard {
     int x, y, health, untilShot;
 };
-struct Follow {
-    int x, y, z, vx, vy, vz;
-    void update(World&, int zoom, int ground, bool snap);
-};
+inline constexpr play::FollowConfig viewConfig{};
 
 // The first 36 signed words are also read by the browser and emulator replay.
 struct Status {
@@ -27,7 +24,7 @@ struct Status {
     int cooldown;
     play::Player runner;
     int close;
-    Follow camera;
+    play::Follow camera;
 
     bool engaged(int i) const;
     void project(World& world);
