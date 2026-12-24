@@ -503,7 +503,8 @@ enum class Result { Ok, Line, Tiles, Entries, Matrices };
 struct Writer {
     ObjFrame& out;
     int palette;
-    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") Result
+    // The actor overlay owns all calls to add. Keep charge resident.
+    __attribute__((noinline)) GBA_OPTIMIZE("Os") Result
         add(int x, int y, int size, bool twice, unsigned tile, ObjAffine matrix) {
         if (out.entryCount >= MaxObjEntries) return Result::Entries;
         // Edge tiles already contain screen pixels. Standard OBJ charges

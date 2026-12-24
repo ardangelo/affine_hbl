@@ -92,7 +92,11 @@ def audit(args: argparse.Namespace) -> list[str]:
         if not any(section == target and name.startswith(function + "(")
                    for _, section, name in sym):
             errors.append(f"{function} missing from {target}")
+    if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
+        errors.append("trig table missing from EWRAM read-only data")
     for _, section, name in sym:
+        if "::Writer::add(" in name and section != ".iwram1":
+            errors.append("actor admission must be in the actor overlay")
         if name == "frames::storage" and section != ".ewram":
             errors.append("startup art must be in initialized multiboot storage")
         if name.startswith(("generated::assets::packed", "generated::assets::boot")):

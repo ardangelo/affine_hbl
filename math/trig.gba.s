@@ -23,7 +23,7 @@ tan_approx:
 	@ }
 
 	@ Get coefficient array address
-	adr     r3, trig_lut
+	ldr     r3, =trig_lut
 
 	@ data = &tan_lut[x / 0x100]
 	@ coefficients in form {0x0aaa'bbbb, 0x0bbc'cccc}
@@ -66,6 +66,10 @@ tan_approx:
 
 	bx      lr
 
+.ltorg
+@ Read twice per tangent or secant call, outside the row loops.
+.section .rodata.trig, "a", %progbits
+.align 2
 .global trig_lut
 trig_lut:
 
