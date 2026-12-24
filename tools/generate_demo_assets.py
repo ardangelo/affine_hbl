@@ -188,8 +188,8 @@ def compose(surfaces, materials):
     return list(ids), data
 
 
-def update_asset_map(materials, data, profile):
-    doc = json.loads((ROOT / "maps/actors.json").read_text())
+def update_asset_map(materials, data, profile, output=ASSET_MAP):
+    doc = json.loads((output.parent / "actors.json").read_text())
     doc["render_profile"] = profile
     if any(layer["name"] in ("affine-map", "materials") for layer in doc["layers"]):
         raise ValueError("actors.json must only contain authored layers")
@@ -203,7 +203,7 @@ def update_asset_map(materials, data, profile):
         },
         {"type": "objectgroup", "name": "materials", "objects": materials},
     ]
-    ASSET_MAP.write_text(json.dumps(doc, indent=2) + "\n")
+    output.write_text(json.dumps(doc, indent=2) + "\n")
 
 
 def material_cells(material: dict[str, object]):
@@ -722,13 +722,14 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     output.write_text("\n".join(lines) + "\n")
 
 
-def main():
-    manifest = json.loads((ROOT / "maps/surfaces.json").read_text())
-    surfaces, materials, palette = artwork(manifest)
+def generate(map_path, asset_map, art):
+    """Bake one authored profile into this build's fixed C++ binding."""
+    manifest = json.loads((asset_map.parent / "surfaces.json").read_text())
+    surfaces, materials, palette = artwork(manifest, art)
     tiles, data = compose(surfaces, materials)
-    update_asset_map(materials, data, profile_data(manifest, surfaces))
+    update_asset_map(materials, data, profile_data(manifest, surfaces), asset_map)
     write_png(tiles, palette)
-    world, assets = compile_level(ROOT / "maps/doorway.json", ASSET_MAP)
+    world, assets = compile_level(map_path, asset_map)
     data = assets["tilemap"]
     write_viewer_atlas(data, tiles, palette, surfaces, world)
     banks, table = allocate_banks(tiles, data, world)
@@ -746,4 +747,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    generate(ROOT / "maps/doorway.json", ASSET_MAP, ART)

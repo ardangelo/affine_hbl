@@ -1,0 +1,84 @@
+# Stage Designer
+
+Launch Blender from the checkout with `make stage-designer`. It opens the product map by default. To open another authored map, use **Stage → Open Map** or pass its path at launch.
+
+```sh
+make stage-designer STAGE_MAP=levels/market.json
+```
+
+The path above is an example. To start from an existing layout, wait for **Ready**, click **Save As**, and choose a new JSON file. Blender opens the copy and keeps its reference to the same art pack, even across directories. Save As never overwrites an existing file. Only the current map has an active editing session. Save changes before switching maps. Saving a .blend does not persist the session.
+
+The repository-local add-on needs Blender with NumPy, GNU Make, g++ and an external Python 3 with Pillow. Tested on Linux with Blender 5.2 and Pillow 12. Set `BLENDER=/path/to/blender` to select another executable. Blender must be able to invoke the build tools and execute a temporary binary.
+
+## Maps and art packs
+
+Use the [map compiler's Tiled JSON format](maps.md). The map's existing `asset_map` property identifies the generated asset file. Its parent directory holds the authored `actors.json` and `surfaces.json`. For example, two maps can share this layout.
+
+```text
+levels/
+  market.json            asset_map = industrial/assets.json
+  loading-dock.json      asset_map = industrial/assets.json
+  industrial/
+    actors.json          obj_image = cast.png
+    surfaces.json        sheet = walls.png or flats.png on each face
+    cast.png
+    walls.png
+    flats.png
+```
+
+The generated `assets.json` need not exist. The preview builds it in temporary storage. Use relative paths from the map to its asset file and from the pack to each sheet. The repository's existing pack under `maps/` keeps its surface sheets in `gfx/lava-castle/`. For separate art, copy the pack and indexed sheets into a new directory, adjust the sheet references and point the map's `asset_map` there.
+
+Maps sharing a pack must satisfy the compiler's material placement rules. Each affine material must be used and belongs to one sector. A map with a different room count will usually need its own surface manifest. Multiple packs can still reference the same indexed PNGs.
+
+For the [Blender and PhotoCraft art workflow](stage-art.md), keep the reference models and painting files separate from the indexed sheets. Apply layout changes **before** replacing any source art. Open the map again to load the new sheets.
+
+## Edit and preview
+
+In the 3D View press N and choose **Stage**. The viewport shows textured editing guides. The Image Editor displays a 240×160 still from the native build of the browser viewer's C++ entry point. Widen or zoom the Image Editor for a larger view. Judge lighting, sprite direction, clipping and admission in the engine frame. Each preview starts in the actors' spawn states without advancing gameplay.
+
+Stay in Object Mode. Blender XYZ correspond to game XZY (lateral, forward, height). Object names start with their role. Select an object and scroll below the camera controls for its properties.
+
+- Move the **preview eye** with G or the Eye fields. Click a spawn or probe to jump to it. Adjust pitch, vertical FOV and shadows. Moving the eye alone leaves the map unchanged. Moving a marker cube edits its authored position.
+- Move **corner** spheres in Blender Y/Z. A sector polygon and its incident linedefs share each handle. Select both ends to translate a gate. A side view (Numpad 3) and wireframe help reach obscured corners.
+- Select a **sector** to edit its light level, side elevations and sidedef material IDs. Click **+** beside a floor or ceiling to split it at the midpoint. This divides the texture interval and selects the new corner. Move it to shape the profile. Some rooms require straight floors and ceilings for software rendering. The compiler reports unsupported changes.
+- Select a **things** billboard to edit type, facing, velocity in game XYZ per tic or an existing patrol bound. Use **Add Actor at Cursor** or **Duplicate Actor** with a unique name. Use X to remove an actor. Shift-D duplicates the source ID and will be rejected.
+
+Use the source JSON for connecting new rooms, changing layer stacks, creating forks, editing actor definitions or laying out sheets. Reopen after external edits. Avoid parenting handles, editing the derived meshes or deleting structural controls.
+
+## Saving a preview
+
+After 350 ms of quiet the editor runs the same generator as `make generate` in private storage and builds a worker against those headers. Camera changes reuse it. A superseded build is discarded. An invalid draft keeps the last good image marked stale. Correct the indicated field or undo with Ctrl-Z. Redo with Ctrl-Shift-Z.
+
+**Apply to Map** saves only the selected JSON. **Apply + Generate** appears for the repository's product map, `maps/doorway.json`, and also publishes its matching generated files. Other maps never replace those outputs. The C++ build still links one profile at a time.
+
+Apply checks the preview revision, source bytes, referenced artwork and build files. If another editor changed them, reopen before applying. Undo changes the draft only. To reverse a saved edit, undo, wait for Ready and apply again. Review the diff and use the [repository checks](testing.md) before committing.
+
+If the map has unsaved edits when a sheet changes, reopening will lose those edits. Restore the original sheet bytes, apply the layout, then put the revised sheet back and reopen. For an art-only change to the product, run `make generate` directly. The Apply button requires a map edit.
+
+## The same operations from an agent
+
+In the Blender Python console or an agent session, use the same operators as the sidebar. For example, this copies the active map and edits a light in the copy. Choose a new destination filename.
+
+```python
+import bpy
+from tools import stage_designer as designer
+
+original = designer.current
+original.validate()
+target = original.sources.map.with_name("lighting-study.json")
+bpy.ops.stage.save_as(filepath=str(target))
+session = designer.current
+base = session.validate()
+room = session.good.sectors[0]
+sector = designer.find("sector", room)
+sector["light_level"] = (sector["light_level"] + 1) % 32
+bpy.ops.stage.view()  # First spawn, including an unnamed spawn
+rgba = session.validate()
+print(session.stats, session.good.hash, rgba != base)
+```
+
+Inspect `session.draft` for proposed JSON and `bpy.data.images[session.image]` for the Blender image. `validate()` waits for the latest draft and returns top-down RGBA bytes or raises ValueError. Use `bpy.ops.stage.apply()` to intentionally save that preview.
+
+Use `designer.stage.markers(session.doc, "camera-probes")` to enumerate marker IDs and records. Call `bpy.ops.stage.view(role="camera-probes", source=name)` for a probe. Actor types come from `session.guides.types`. Use `bpy.ops.stage.add_actor(source=name, kind=kind, location=xyz)`, `bpy.ops.stage.move(role="things", source=name, location=xyz)` and `bpy.ops.stage.split(source=linedef_id)`. A split rebuilds profile handles. Look them up again after a split or undo.
+
+For background automation, add the checkout root to `sys.path`, call `designer.register()`, then `session = designer.open_stage(path)`. Call `designer.unregister()` in a finally block. For subsequent opens use `bpy.ops.stage.open_stage(filepath=str(path))` and read `designer.current` again. Run `make stage-test` for the [Blender integration test](../tests/stage_designer.py) on temporary maps and a disposable checkout.

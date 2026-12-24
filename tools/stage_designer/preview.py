@@ -1,0 +1,130 @@
+"""One private build at a time. Only publish bytes from a successfully previewed draft."""
+import json
+import os
+from pathlib import Path
+import shutil
+import select
+import signal
+import struct
+import subprocess
+import tempfile
+
+FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov")
+
+
+def project_state(sources):
+    root = sources.root
+    # Don't overwrite a concurrent regeneration or publish a preview from a changed compiler.
+    files = [root / "Makefile", root / "game/core.sources", root / "tools/stage_designer/worker.cpp",
+             root / "tools/bsp-viewer/viewer_core.cpp", *root.glob("tools/*.py")]
+    if sources.product:
+        files += [root / "tools/bsp-viewer/src/diagnostics.gen.ts",
+                  *root.glob("maps/demo*"), *root.glob("game/generated/*")]
+    for folder in ("game", "math", "system"):
+        files.extend(p for p in (root / folder).rglob("*") if p.suffix in {".cpp", ".hpp"} and p.parent != root / "game/generated")
+    return {p: p.stat().st_mtime_ns for p in files if p.is_file()}
+
+
+def replace(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(data)
+    try:
+        os.chmod(tmp.name, path.stat().st_mode if path.exists() else 0o644)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+class Build:
+    def __init__(self, sources, draft):
+        self.temp = tempfile.TemporaryDirectory(prefix="stage-")
+        self.path = Path(self.temp.name)
+        self.draft = draft
+        self.worker = None
+        paths = sources.stage(self.path, draft)
+        self.asset_map = paths[1]
+        for folder in ("tools/bsp-viewer/src", "game/generated", "maps"):
+            (self.path / folder).mkdir(parents=True)
+        for src in (sources.root / "tools").glob("*.py"):
+            shutil.copyfile(src, self.path / "tools" / src.name)
+        self.log = self.path / "build.log"
+        # The generator writes its fixed engine outputs relative to its own copy.
+        bake = ("from generate_demo_assets import generate; from pathlib import Path; "
+                "import sys; generate(*map(Path, sys.argv[1:]))")
+        with self.log.open("w") as log:
+            self.job = subprocess.Popen(
+                ["sh", "-ec", '(cd "$1/tools" && python3 -c "$2" "$3" "$4" "$5") && '
+                 'make stage-worker STAGE="$1"', "stage", self.path, bake, *paths],
+                cwd=sources.root, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+
+    def finish(self):
+        if self.job.wait():
+            lines = self.log.read_text().splitlines()
+            raise ValueError(next((s for s in reversed(lines) if "Error:" in s or "error:" in s),
+                                  "\n".join(lines[-6:])))
+        world = json.loads((self.path / "game/generated/doorway.json").read_text())
+        self.sectors = [s["id"] for s in world["sectors"]]
+        self.worker = subprocess.Popen([self.path / "preview"], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, bufsize=0)
+        self.hash, = struct.unpack("<I", self.read(4))
+        if self.hash != world["profile_hash"]:
+            raise ValueError("Preview and draft profile hashes differ")
+
+    def read(self, size):
+        data = bytearray()
+        pipe = self.worker.stdout
+        while len(data) < size:
+            if not select.select([pipe], [], [], 3)[0]:
+                raise TimeoutError("Preview timed out")
+            part = pipe.read(size - len(data))
+            if not part:
+                raise ValueError("Preview worker stopped")
+            data.extend(part)
+        return bytes(data)
+
+    def render(self, pose):
+        self.worker.stdin.write((" ".join(map(str, pose)) + "\n").encode())
+        stats = dict(zip(FIELDS, struct.unpack("<7i", self.read(28)), strict=True))
+        return stats, self.read(240 * 160 * 4)
+
+    def publish(self, sources, state):
+        sources.check()
+        if project_state(sources) != state:
+            raise ValueError("Build files changed on disk. Reload before applying.")
+        updates = {}
+        if sources.product:
+            outputs = [*(self.path / "game/generated").iterdir(),
+                       self.path / "tools/bsp-viewer/src/diagnostics.gen.ts",
+                       *(self.path / "maps").iterdir()]
+            updates = {sources.root / p.relative_to(self.path): p.read_bytes() for p in outputs}
+            updates[sources.assets] = self.asset_map.read_bytes()
+        updates[sources.map] = self.draft
+        backups = {}
+        try:
+            for dest, new in updates.items():
+                old = dest.read_bytes() if dest.exists() else None
+                if old != new:
+                    backups[dest] = old
+                    replace(dest, new)
+        except Exception:
+            for dest, old in backups.items():
+                if old is None:
+                    dest.unlink(missing_ok=True)
+                else:
+                    replace(dest, old)
+            raise
+        sources.inputs[sources.map] = self.draft
+
+    def close(self):
+        if self.job.poll() is None:
+            try:
+                os.killpg(self.job.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            self.job.wait()
+        if self.worker:
+            self.worker.stdin.close()
+            self.worker.stdout.close()
+            self.worker.terminate()
+            self.worker.wait()
+        self.temp.cleanup()

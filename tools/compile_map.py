@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
-from PIL import Image
 
 if __package__:
     from .render_plan import balance_flats, compile_profile
@@ -171,6 +170,9 @@ def load_json(path: Path) -> dict[str, Any]:
         raise MapError(f"cannot read {path}: {exc}") from exc
 
 def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
+    # The Blender editor uses the Tiled readers without needing Pillow.
+    from PIL import Image
+
     doc = load_json(path)
     tile = layer_by_name(doc, "affine-map")
     if tile.get("type") != "tilelayer" or tile.get("width") != 128 or tile.get("height") != 128:

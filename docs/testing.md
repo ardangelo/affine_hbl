@@ -18,6 +18,12 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 `make check` runs Python map and asset tests plus AddressSanitizer math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
 
+## Blender Stage Designer
+
+Run `make stage-test` with the [editor prerequisites](stage-designer.md). The test runs Blender in the background on a disposable checkout. It checks engine pixels and guide meshes, camera changes, actor and geometry edits, undo and redo, stale drafts, save conflicts and deterministic regeneration. It also opens a fork and a single room with their own art packs and checks that saving them leaves the product outputs unchanged.
+
+The [art handoff test](../tests/stage_designer.py) replaces indexed actor and surface sheets separately and reopens the map. It covers the file boundary. Use the [manual art review](stage-art.md) for character consistency, palette quality and readability in motion.
+
 ## Temporary profiles
 
 `make check` includes [compiler fixtures](../tools/test_profiles.py) and rejection cases. The separate `--render` run uses g++ with AddressSanitizer and UndefinedBehaviorSanitizer. It compiles the shared core and software sampler against each fixture’s own temporary headers. The fixtures vary room count, slopes, depths, widths, gate masks, materials, palette partitions and texel density. Both compact four-room cases exercise the full, reduced and terminal views. One uses equal-sized apertures and one supports a joined strip. The [probe](../tests/profile_probe.cpp) also checks cache contents, sector ownership and writable texels. The extended cases check the direct-mapped cache in forward and reverse sweeps, concurrent fork apertures, a merged actor visible through either arm and a nested fork. The 32-actor fixture checks that a tiny screen tile matches the native sprite pixel for pixel under pitch and verifies rollback when even that tile cannot fit. Temporary headers stay outside the product tree.

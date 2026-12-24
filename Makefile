@@ -122,3 +122,17 @@ sprite-probe pixel-probe:
 	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK $(PROBE_FLAGS) \
 		$(PROBE) $(CORE) -o tests/$@.exe
 	@./tests/$@.exe
+
+# Preview a generated profile without replacing the project's generated headers.
+BLENDER ?= blender
+.PHONY: stage-worker stage-designer stage-test
+stage-worker:
+	@test -f "$(STAGE)/game/generated/profile.gen.hpp"
+	g++ -I"$(STAGE)" $(CXXFLAGS) -O1 -g0 tools/stage_designer/worker.cpp tools/bsp-viewer/viewer_core.cpp \
+		$(CORE) game/render/SoftwareRenderer.cpp -o "$(STAGE)/preview"
+
+stage-designer:
+	$(BLENDER) --factory-startup --python tools/stage_designer/start.py $(if $(STAGE_MAP),-- "$(STAGE_MAP)")
+
+stage-test:
+	ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy $(BLENDER) -b --factory-startup --python-exit-code 1 --python tests/stage_designer.py

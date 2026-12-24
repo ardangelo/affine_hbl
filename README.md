@@ -33,6 +33,10 @@ Open `main.gba` in mGBA. Plain `make` also builds SDL when `sdl2-config` is avai
 | Cycle vertical FOV | Select | Backspace |
 | Reset spawn and actors | Start | Enter |
 
+## Edit maps in Blender
+
+Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
+
 ## Inspect the map
 
 With Bun and Emscripten on PATH, run the following from the root. Set `EMCC` to override the compiler path.

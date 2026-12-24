@@ -1,0 +1,301 @@
+"""Run with make stage-test. Everything including Apply operates on a disposable checkout."""
+import json
+from pathlib import Path
+import shutil
+import sys
+import subprocess
+import tempfile
+
+import bpy
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import stage_designer as addon
+from tools.stage_designer import stage
+from tools.stage_designer.sources import PRODUCT as MAP
+
+ops = bpy.ops.stage
+
+
+def checkout(root):
+    for folder in ("game", "maps", "gfx/lava-castle", "tools", "math", "system"):
+        shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns(
+            "node_modules", "dist", "public", "__pycache__", "*.o", "*.su", "*.exe"))
+    for name in ("Makefile", "event.hpp", "register.hpp"):
+        shutil.copyfile(ROOT / name, root / name)
+
+
+def expect_error(fn, message):
+    try:
+        fn()
+    except ValueError as exc:
+        assert message in str(exc), str(exc)
+    else:
+        raise AssertionError("Missing error: " + message)
+
+
+def exercise(root):
+    source = (root / MAP).read_bytes()
+    current = addon.open_stage(root=root)
+    frame = current.validate()
+    assert current.draft == source and current.good.hash == json.loads(
+        (root / "game/generated/doorway.json").read_text())["profile_hash"]
+    assert len(frame) == 240 * 160 * 4 and current.stats["admitted"] > 0
+    for obj in current.scene.objects:
+        if obj.type == 'MESH':
+            assert obj.data.uv_layers.active and len(obj.data.materials)
+    image = bpy.data.images[current.image]
+    values = np.empty(len(frame), np.float32)
+    image.pixels.foreach_get(values)
+    assert np.allclose(values.reshape(160, 240, 4)[::-1],
+                       addon.session._LINEAR[np.frombuffer(frame, np.uint8).reshape(160, 240, 4)])
+    worker = current.good
+    for probe in stage.layer(current.doc, "camera-probes"):
+        assert ops.view(role="camera-probes", source=probe["name"]) == {'FINISHED'}
+        assert current.validate() != frame and current.good is worker
+    ops.view(role="spawns", source="start")
+    eye = addon.find("eye", "Preview")
+    eye["shadows"] = False
+    assert current.validate() != frame
+    eye["shadows"] = True
+    assert current.validate() == frame
+    print("Passed: textured stage, native pixels, six probes, shadows, spawn", flush=True)
+
+    # Explicit pushes are necessary when invoking Blender from a batch script.
+    bpy.ops.ed.undo_push(message="Spawn")
+    ops.move(role="things", source="crossing", location=(2.25, 28, -1))
+    bpy.ops.ed.undo_push(message="Move")
+    moved = current.validate()
+    assert moved != frame
+    bpy.ops.ed.undo()
+    assert current.validate() == frame
+    bpy.ops.ed.redo()
+    assert current.validate() == moved
+    bpy.ops.ed.undo()
+    assert current.validate() == frame
+    worker = current.good
+    print("Passed: native Blender undo and redo restore exact pixels", flush=True)
+
+    # Abandon a pending revision before it can reach the screen.
+    ops.move(role="things", source="crossing", location=(1, 28, -1))
+    current.poll()
+    current.deadline = 0
+    current.poll()
+    assert current.running and not current.ready
+    ops.move(role="things", source="crossing", location=(50, 28, -1))
+    expect_error(current.validate, "outside lateral bounds")
+    assert current.good is worker and current.pixels == frame
+    expect_error(current.apply, "outside lateral bounds")
+    ops.move(role="things", source="crossing", location=(-2.75, 28, -1))
+    assert current.validate() == frame and current.ready
+    assert (root / MAP).read_bytes() == source
+    print("Passed: superseded draft, invalid edit, stale preview, recovery", flush=True)
+
+    ops.move(role="things", source="crossing", location=(2.25, 28, -1))
+    corner = next(o for o in current.scene.objects if o["role"] == "corner"
+                  and tuple(o.location) == (0, 8, 11))
+    ops.move(role="corner", source=corner["source"], location=(0, 8, 11.5))
+    sector = addon.find("sector", "A")
+    sector["light_level"] = 17
+    sector["left_wall"] = "c-left"
+    assert ops.add_actor(source="extra", kind="urn", location=(2, 19, -6)) == {'FINISHED'}
+    assert ops.add_actor(source="copy", duplicate=True, location=(3, 19, -6)) == {'FINISHED'}
+    addon.find("things", "extra")["angle_deg"] = 90.0
+    addon.find("things", "extra")["velocity_z"] = 0.125
+    new = current.validate()
+    assert new != frame and (root / MAP).read_bytes() == source
+    draft = json.loads(current.draft)
+    assert stage.layer(draft, "sectors")[0]["polygon"][3]["y"] == -11.5
+    assert {o["name"] for o in stage.layer(draft, "linedefs")
+            if {"x": 8, "y": -11.5} in o["polyline"]} == {"a-vault", "a-vault-up"}
+    assert stage.props(stage.layer(draft, "things")[-2])["velocity_z"] == 0.125
+    assert stage.props(stage.layer(draft, "things")[-1])["type"] == "urn"
+    assert stage.props(stage.layer(draft, "things")[0]) == stage.props(stage.layer(current.doc, "things")[0])
+    (root / MAP).write_bytes(source + b" ")
+    expect_error(current.apply, "changed on disk")
+    assert (root / MAP).read_bytes() == source + b" "
+    (root / MAP).write_bytes(source)
+    assert ops.apply() == {'FINISHED'}
+    assert (root / MAP).read_bytes() == current.draft
+    assert json.loads((root / "game/generated/doorway.json").read_text())["profile_hash"] == current.good.hash
+    print("Passed: shared vertex, light, surface, actors, external edit guard, Apply", flush=True)
+    reopened = addon.open_stage(root=root)
+    assert reopened.validate() == new
+    assert reopened.draft == (root / MAP).read_bytes()
+    outputs = [*root.glob("maps/demo*"), *root.glob("game/generated/*"),
+               root / "tools/bsp-viewer/src/diagnostics.gen.ts"]
+    expected = {file: file.read_bytes() for file in outputs}
+    subprocess.run(["make", "generate"], cwd=root, check=True)
+    assert all(path.read_bytes() == data for path, data in expected.items())
+    print("Passed: reimport and pixel-identical rebuild", flush=True)
+
+
+def alternate_map(root, *, fork=True):
+    # Real compiler fixtures use their own indexed sheets, layers and material IDs.
+    pack = root / ("junction art" if fork else "small art")
+    pack.mkdir()
+    script = """
+import json, sys
+from pathlib import Path
+from tools.test_profiles import fixture, fork
+pack = Path(sys.argv[1])
+doc, spec = fork(pack) if sys.argv[2] == "fork" else fixture(pack, 1)
+(pack / 'surfaces.json').write_text(json.dumps(spec))
+print(json.dumps(doc))
+"""
+    doc = json.loads(subprocess.check_output(
+        ["python3", "-c", script, pack, "fork" if fork else "single"], cwd=root))
+    actors = json.loads((root / "maps/actors.json").read_bytes())
+    stage.put(actors, "obj_image", "cast.png")
+    shutil.copyfile(root / "gfx/lava-castle/actors.png", pack / "cast.png")
+    (pack / "actors.json").write_text(json.dumps(actors))
+    stage.put(doc, "asset_map", pack.name + "/assets.json")
+    spawn = stage.layer(doc, "spawns")[0]
+    del spawn["properties"]
+    if fork:
+        stage.layer(doc, "spawns").append(dict(name="balcony", x=22, y=-4))
+    else:
+        # No objects array, and a Tiled line offset that compiles to the same endpoints.
+        next(group for group in doc["layers"] if group["name"] == "things").pop("objects")
+        line = next(r for r in stage.layer(doc, "linedefs") if r["name"] == "vault0base")
+        line["x"] = 0.101
+        for point in line["polyline"]:
+            point["x"] -= 0.1
+    sector = stage.layer(doc, "sectors")[-1]
+    stage.put(sector, "id", sector.pop("name"))
+    path = root / ("junction.json" if fork else "solo.json")
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def exercise_art_handoff(path):
+    """Simulate an external sheet export without depending on a particular art editor."""
+    def sample(sheet):
+        current = addon.current
+        ops.view(role="spawns", source="balcony")
+        frame = current.validate()
+        assert current.stats["admitted"] > 0
+        material, _ = current.guides.sheets[sheet]
+        image = bpy.data.materials[material].node_tree.nodes.active.image
+        return current.good.hash, frame, np.array(image.pixels[:])
+
+    original = path.read_bytes()
+    for sheet in (None, "source.png"):
+        current = addon.current
+        png = current.sources.sprite if sheet is None else current.sources.sheets[sheet]
+        old_hash, old_frame, old_guide = sample(sheet)
+        # Use the host Pillow installation. Keep the indexed fixture's coverage mask.
+        subprocess.run(["python3", "-c", """
+import sys
+from PIL import Image
+with Image.open(sys.argv[1]) as src:
+    fixture = src.copy()
+fixture.putpalette([0, 0, 0] + [255, 0, 255] * 15)
+fixture.save(sys.argv[1], transparency=0)
+""", png], check=True)
+        expect_error(current.apply, "changed on disk")
+        assert ops.open_stage(filepath=str(path)) == {'FINISHED'}
+        new_hash, new_frame, new_guide = sample(sheet)
+        assert new_hash != old_hash and new_frame != old_frame
+        assert not np.array_equal(old_guide, new_guide)
+        assert addon.current.draft == path.read_bytes() == original
+    print("Passed: external actor and surface PNGs update guides and native pixels", flush=True)
+
+
+def exercise_levels(root):
+    product = [root / MAP, *root.glob("maps/demo*"), *root.glob("game/generated/*"),
+               root / "tools/bsp-viewer/src/diagnostics.gen.ts"]
+    before = {p: p.read_bytes() for p in product}
+    path = alternate_map(root)
+    original = path.read_bytes()
+    assert ops.open_stage(filepath=str(path)) == {'FINISHED'}
+    current = addon.current
+    frame = current.validate()
+    assert current.draft == original
+    assert current.good.sectors[0] == "vault0"
+    assert current.good.sectors[-1] == "vault3"
+    world = json.loads((current.good.path / "game/generated/doorway.json").read_bytes())
+    assert world["name"] == path.stem and len(world["openings"]) == 4
+    ops.view(role="spawns", source="balcony")
+    assert current.validate() != frame and current.good.sectors[current.stats["sector"]] == "vault2"
+    ops.view()
+    assert current.validate() == frame
+    for name, record in stage.markers(current.doc, "camera-probes"):
+        ops.view(role="camera-probes", source=name)
+        current.validate()
+        assert current.good.sectors[current.stats["sector"]] == stage.props(record)["expect_sector"]
+    ops.view()
+    addon.find("sector", "vault0")["light_level"] = 17
+    changed = current.validate()
+    assert changed != frame
+    # The product binding is an exact path, independent of the file's basename.
+    dest = root / "other levels" / "doorway.json"
+    dest.parent.mkdir()
+    assert ops.save_as(filepath=str(dest)) == {'FINISHED'}
+    current = addon.current
+    assert current.validate() == changed and current.sources.map == dest
+    assert current.sources.assets == root / "junction art/assets.json"
+    assert not current.sources.product
+    try:
+        ops.save_as(filepath=str(path))
+    except RuntimeError as e:
+        assert "File exists" in str(e)
+    else:
+        raise AssertionError("Save As overwrote an existing map")
+    assert addon.current is current and path.read_bytes() == original
+    ops.move(role="things", source="vault0prop", location=(1, 12, -2))
+    revised = current.validate()
+    assert revised != changed
+    manifest = current.sources.art / "surfaces.json"
+    data = manifest.read_bytes()
+    manifest.write_bytes(data + b" ")
+    expect_error(current.apply, "changed on disk")
+    manifest.write_bytes(data)
+    assert ops.apply() == {'FINISHED'}
+    assert ops.open_stage(filepath=str(dest)) == {'FINISHED'}
+    assert addon.current.validate() == revised
+    assert path.read_bytes() == original and not (root / "junction art/assets.json").exists()
+    print("Passed: separate art pack, fork and merge, all cameras, Save As, isolated Apply", flush=True)
+    exercise_art_handoff(dest)
+
+    single = alternate_map(root, fork=False)
+    current = addon.open_stage(single, root=root)
+    frame = current.validate()
+    assert current.draft == single.read_bytes()
+    assert len(current.good.sectors) == 1 and current.stats["admitted"] == 0
+    ops.move(role="eye", source="Preview", location=(0, 6, -3))
+    frame = current.validate()
+    bpy.ops.ed.undo_push(message="Unsplit")
+    assert ops.split(source="vault0base") == {'FINISHED'}
+    corner = bpy.context.object
+    assert tuple(corner.location) == (0, 9, -5.5)
+    ops.move(role="corner", source=corner["source"], location=(0, 9, -4))
+    bpy.ops.ed.undo_push(message="Split and lift")
+    raised = current.validate()
+    assert raised != frame
+    sides = [stage.props(r) for r in stage.layer(json.loads(current.draft), "sidedefs")]
+    assert [(s["texture_v0"], s["texture_v1"]) for s in sides
+            if s["material"] == "vault0floor"] == [(0, 32), (32, 64)]
+    bpy.ops.ed.undo()
+    assert current.validate() == frame and current.draft == single.read_bytes()
+    bpy.ops.ed.redo()
+    assert current.validate() == raised
+    ops.apply()
+    reopened = addon.open_stage(single, root=root)
+    ops.move(role="eye", source="Preview", location=(0, 6, -3))
+    assert reopened.validate() == raised
+    assert all(p.read_bytes() == data for p, data in before.items())
+    print("Passed: single sector, no actors or probes, split, undo/redo, unchanged product files", flush=True)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        checkout(root)
+        addon.register()
+        try:
+            exercise(root)
+            exercise_levels(root)
+        finally:
+            addon.unregister()
