@@ -1,0 +1,7 @@
+game/World.cpp
+game/World.iwram.cpp
+game/BSP.iwram.cpp
+game/Sprites.cpp
+game/SideWalls.cpp
+game/Portal.cpp
+math/division.iwram.cpp

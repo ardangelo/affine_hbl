@@ -37,9 +37,8 @@ struct alignas(4) RendererBenchmarkControl {
 static_assert(sizeof(RendererBenchmarkControl) == 20);
 
 extern "C" {
-extern RendererBenchmarkSample rendererBenchmarkSamples[512];
+extern RendererBenchmarkSample rendererBenchmarkSamples[3];
 extern uint16_t rendererBenchmarkSampleCount;
-extern uint16_t rendererBenchmarkOverflow;
 extern RendererBenchmarkControl rendererBenchmarkControl;
 }
 

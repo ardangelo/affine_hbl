@@ -261,7 +261,12 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
 #endif
 }
 
-IWRAM_CODE void Game::FlipAffineBuffer() {
+#ifndef RENDER_BENCHMARK
+IWRAM_CODE
+#else
+GBA_COLD_CODE
+#endif
+void Game::FlipAffineBuffer() {
     // Both phases can spend the same two-refresh budget. If rendering
     // crossed a VBlank, it already used the first interval.
     const unsigned period = world.paceAt30 ? 2 : 1;

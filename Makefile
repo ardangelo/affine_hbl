@@ -8,7 +8,6 @@ GBA_SPECS := -specs=gba_mb.specs
 GBA_RARCH := -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb-interwork -mthumb
 GBA_IARCH := -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb-interwork -marm -mlong-calls
 GBA_CXXFLAGS := -I$(DEVKITPRO)/libgba/include -DSYS_GBA -fno-exceptions -fno-non-call-exceptions -fno-rtti -fno-threadsafe-statics
-GBA_LDFLAGS := $(GBA_SPECS) -Wl,-Map,$(ROMNAME).map -L$(DEVKITPRO)/libgba/lib -lgba
 TARGETS := $(ROMNAME).gba
 SDL_CONFIG := $(shell command -v sdl2-config 2>/dev/null)
 ifneq (,$(SDL_CONFIG))
@@ -32,46 +31,59 @@ ifneq (,$(STACK_USAGE))
 GBA_CXXFLAGS += -fstack-usage
 endif
 
-HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
-	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp system/ActorTiles.hpp system/RenderCode.hpp \
-	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/SurfaceTextures.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
-	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
-COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
-	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp \
-	math/division.iwram.cpp math/division_benchmark.iwram.cpp \
-	math/division_self_test.cpp math/trig_self_test.cpp
-GBA_OBJS := $(COMMON_SOURCES:%.cpp=%.gba.o) math/trig.asm.gba.o math/division.asm.gba.o
-SDL_OBJS := $(COMMON_SOURCES:%.cpp=%.sdl.o) game/SoftwareRenderer.sdl.o system/SDL.sdl.o
+CORE := $(shell cat game/core.sources)
+COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp $(CORE) \
+	math/division_benchmark.iwram.cpp math/division_self_test.cpp math/trig_self_test.cpp
+CONFIG := gba$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
+GB := build/$(CONFIG)
+GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
+SDL_OBJS := $(COMMON_SOURCES:%.cpp=build/sdl/%.o) build/sdl/game/SoftwareRenderer.o build/sdl/system/SDL.o
+GBA_LDFLAGS := $(GBA_SPECS) -Wl,-Map,$(GB)/main.map -L$(DEVKITPRO)/libgba/lib -lgba
 
 .PHONY: all check clean check-gba-link generate viewer viewer-test
-%.sdl.o: %.cpp $(HEADERS) system/SDL.hpp
-	g++ $(CXXFLAGS) $(SDL_CXXFLAGS) -c $< -o $@
+build/sdl/%.o: %.cpp Makefile game/core.sources
+	@mkdir -p $(@D)
+	g++ $(CXXFLAGS) $(SDL_CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(ROMNAME)-sdl.exe: $(SDL_OBJS)
-	g++ $(SDL_OBJS) $(SDL_LDFLAGS) -o $@
-# Move only local .text into the two devkitARM overlays. Shared COMDAT
-# helpers, explicit .iwram and cold code stay available in both phases.
-game/BSP.iwram.gba.o: OVERLAY = 0
-game/Sprites.gba.o: OVERLAY = 1
-game/BSP.iwram.gba.o game/Sprites.gba.o: %.gba.o: %.cpp $(HEADERS)
-	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
-	arm-none-eabi-objcopy --rename-section .text=.iwram$(OVERLAY) $@
-%.iwram.gba.o: %.iwram.cpp $(HEADERS)
-	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
-game/SideWalls.gba.o game/Portal.gba.o: %.gba.o: %.cpp $(HEADERS)
-	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
-%.gba.o: %.cpp $(HEADERS)
-	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c $< -o $@
-%.asm.gba.o: %.gba.s
-	arm-none-eabi-g++ $(GBA_CXXFLAGS) $(GBA_IARCH) -x assembler-with-cpp -c $< -o $@
+	g++ $^ $(SDL_LDFLAGS) -o $@
 
-$(ROMNAME).elf: $(GBA_OBJS)
-	arm-none-eabi-g++ $(GBA_OBJS) $(GBA_RARCH) $(GBA_LDFLAGS) -o $@
-$(ROMNAME).gba: $(ROMNAME).elf
+# Only local text belongs in the two overlays. Keep COMDAT helpers resident.
+$(GB)/game/BSP.iwram.gba.o: OVERLAY = 0
+$(GB)/game/Sprites.gba.o: OVERLAY = 1
+$(GB)/math/%_self_test.gba.o: CXXFLAGS += -Os
+ifneq (,$(DIVISION_BENCHMARK))
+$(GB)/math/division_benchmark.iwram.gba.o: CXXFLAGS += -Os
+$(GB)/math/division_benchmark.iwram.gba.o: COLD = 1
+endif
+$(GB)/%.gba.o: ARCH = $(GBA_RARCH)
+$(GB)/%.iwram.gba.o: ARCH = $(GBA_IARCH)
+$(GB)/game/Sprites.gba.o $(GB)/game/SideWalls.gba.o $(GB)/game/Portal.gba.o: ARCH = $(GBA_IARCH)
+$(GB)/%.gba.o: %.cpp Makefile game/core.sources
+	@mkdir -p $(@D)
+	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(ARCH) -MMD -MP -c $< -o $@
+	$(if $(OVERLAY),arm-none-eabi-objcopy --rename-section .text=.iwram$(OVERLAY) $@)
+	$(if $(COLD),arm-none-eabi-objcopy --rename-section .text=.ewram.slow $@)
+$(GB)/%.asm.gba.o: %.gba.s Makefile
+	@mkdir -p $(@D)
+	arm-none-eabi-g++ $(GBA_CXXFLAGS) $(GBA_IARCH) -x assembler-with-cpp -MMD -MP -c $< -o $@
+
+$(GB)/main.elf: $(GBA_OBJS)
+	arm-none-eabi-g++ $^ $(GBA_RARCH) $(GBA_LDFLAGS) -o $@
+$(GB)/main.gba: $(GB)/main.elf
 	arm-none-eabi-objcopy -O binary $< $@
 	gbafix $@ -t$(ROMNAME)
 	# The BIOS multiboot payload is transmitted in 16-byte units.
 	python3 -c "from pathlib import Path; p = Path('$@'); p.open('ab').write(bytes(-p.stat().st_size % 16))"
+
+# Refresh the public artifacts even when switching back to a cached configuration.
+.PHONY: main.elf main.gba
+main.elf: $(GB)/main.elf
+	cp $< $(GB)/main.map .
+main.gba: main.elf $(GB)/main.gba
+	cp $(GB)/main.gba $@
+
+-include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
 check-gba-link: $(ROMNAME).elf
 	python3 tools/check_gba_link.py --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
@@ -93,19 +105,13 @@ viewer-test:
 
 clean:
 	$(MAKE) -C tests clean
-	rm -f $(GBA_OBJS) $(SDL_OBJS) $(ROMNAME).elf $(ROMNAME).gba $(ROMNAME).map $(ROMNAME)-sdl.exe
+	rm -rf build/gba* build/sdl
+	rm -f $(ROMNAME).elf $(ROMNAME).gba $(ROMNAME).map $(ROMNAME)-sdl.exe
 
-.PHONY: sprite-probe
-sprite-probe:
-	g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK $(PROBE_FLAGS) \
-		tools/probe_portal_coverage.cpp game/BSP.iwram.cpp game/World.cpp game/World.iwram.cpp \
-		game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp math/division.iwram.cpp -o tests/sprite_probe.exe
-	./tests/sprite_probe.exe
-
-.PHONY: pixel-probe
-pixel-probe:
-	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK tools/probe_pixels.cpp \
-		game/BSP.iwram.cpp game/World.cpp game/World.iwram.cpp game/Sprites.cpp \
-		game/SideWalls.cpp game/Portal.cpp game/SoftwareRenderer.cpp math/division.iwram.cpp \
-		-o tests/pixel_probe.exe
-	@./tests/pixel_probe.exe
+.PHONY: sprite-probe pixel-probe
+sprite-probe: PROBE = tools/probe_portal_coverage.cpp
+pixel-probe: PROBE = tools/probe_pixels.cpp game/SoftwareRenderer.cpp
+sprite-probe pixel-probe:
+	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK $(PROBE_FLAGS) \
+		$(PROBE) $(CORE) -o tests/$@.exe
+	@./tests/$@.exe

@@ -6,9 +6,8 @@
 extern Sys sys;
 
 extern "C" {
-EWRAM_DATA RendererBenchmarkSample rendererBenchmarkSamples[512]{};
+EWRAM_DATA RendererBenchmarkSample rendererBenchmarkSamples[3]{};
 EWRAM_DATA uint16_t rendererBenchmarkSampleCount = 0;
-EWRAM_DATA uint16_t rendererBenchmarkOverflow = 0;
 EWRAM_DATA RendererBenchmarkControl rendererBenchmarkControl{};
 }
 
@@ -44,15 +43,10 @@ void beginRendererBenchmark(World& world) {
             Angle{rendererBenchmarkControl.fovRaw});
         rendererBenchmarkControl.apply = 0;
     }
-    if (rendererBenchmarkSampleCount >= 512) {
-        rendererBenchmarkOverflow = 1;
-        activeSample = nullptr;
-        return;
-    }
-    activeSample = &rendererBenchmarkSamples[rendererBenchmarkSampleCount++];
+    activeSample = &rendererBenchmarkSamples[rendererBenchmarkSampleCount % 3];
     const auto& camera = world.camera;
     *activeSample = {};
-    activeSample->sequence = rendererBenchmarkSampleCount;
+    activeSample->sequence = rendererBenchmarkSampleCount + 1;
     activeSample->xQ8 = camera.x.raw();
     activeSample->yQ8 = camera.y.raw();
     activeSample->zQ8 = camera.z.raw();
@@ -82,5 +76,6 @@ void endRendererBenchmark(const World& world) {
     activeSample->compositionConflicts = diagnostics.compositionConflicts;
     activeSample->stackTransitions = diagnostics.stackTransitions;
     activeSample = nullptr;
+    ++rendererBenchmarkSampleCount;
 }
 #endif

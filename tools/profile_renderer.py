@@ -60,17 +60,18 @@ local function hashBytes(address,size)
  for offset=0,size-1 do hash=((hash ~ emu:read8(address+offset))*16777619)&0xffffffff end
  return hash
 end
-local function resetSamples()
- emu:write16(count,0)
- for sample=0,2 do emu:write32(samples+sample*44+4,0) end
+local function latest()
+ return samples+((emu:read16(count)-1)%3)*44
 end
-local function waitSamples(wanted)
+local function waitPose()
+ -- Let the requested pose reach both frame buffers, including publication.
+ local start=emu:read16(count)
  local framesRun=0
- local completed=samples+(wanted-1)*44+4
- while (emu:read16(count)<wanted or emu:read32(completed)==0) and framesRun<240 do
-  emu:runFrame(); framesRun=framesRun+1
- end
- assert(emu:read16(count)>=wanted and emu:read32(completed)~=0,"renderer sample timeout")
+ repeat
+  emu:runFrame()
+  framesRun=framesRun+1
+  assert(framesRun<240,"renderer sample timeout")
+ until ((emu:read16(count)-start)&0xffff)>=3
  return framesRun
 end
 local function setPose(x,y,z,pitch,fov)
@@ -97,39 +98,50 @@ def renderer_lua(table, screenshot):
         "{%d,%d,%d,%d,%d}" % pose for pose in poses)
     return prelude + f'''while emu:read16(diagnostics)==0 do emu:runFrame() end
 timerStart()
-resetSamples()
 local poses={{
 {pose_lua}
 }}
 local videoFrames=0
 for poseId,pose in ipairs(poses) do
- resetSamples(); setPose(pose[1],pose[2],pose[3],pose[4],pose[5])
- videoFrames=videoFrames+waitSamples(3)
- local s=samples+88
+ setPose(pose[1],pose[2],pose[3],pose[4],pose[5])
+ videoFrames=videoFrames+waitPose()
+ -- Penultimate sample is a fresh render of this pose, before stationary reuse.
+ local s=samples+((emu:read16(count)-2)%3)*44
  local idx=emu:read8(displayIndex)
  local frameHash=hashBytes(frames+idx*6924,6923)
  local lightHash=hashBytes(lighting+idx*644,644)
  print(string.format("PROFILE|POSE|%u|%u|%u|%u|%d|%d|%d|%d|%u|%u|%u|%u|%u|%u|%u|%u|%u|%u",poseId,emu:read32(s),emu:read32(s+4),emu:read32(s+8),signed32(emu:read32(s+12)),signed32(emu:read32(s+16)),signed32(emu:read32(s+20)),signed16(emu:read16(s+24)),emu:read16(s+26),emu:read16(s+28),emu:read16(s+30),emu:read16(s+32),emu:read16(s+34),emu:read16(s+36),emu:read16(s+38),emu:read16(s+40),frameHash,lightHash))
 end
 local paths={{{{64,384}},{{80,64}},{{96,128}},{{80,64}},{{64,128}},{{1,32}},{{2,64}},{{1,32}}}}
-emu:setKeys(8); emu:runFrame(); emu:clearKey(8); emu:runFrame()
+emu:setKeys(8); for i=1,6 do emu:runFrame() end; emu:setKeys(0); emu:runFrame()
 for pathId,path in ipairs(paths) do
- emu:write16(count,0); local before=emu:read16(diagnostics)
+ local before=emu:read16(count)
+ local maxCycles,overBudget,rendered=0,0,0
+ local worst
  emu:setKeys(path[1])
- for i=1,path[2] do emu:runFrame() end
- emu:clearKey(path[1]); emu:runFrame()
- local after=emu:read16(diagnostics); local rendered=(after-before)&0xffff
- local sampleCount=emu:read16(count); local maxCycles=0; local maxSample=samples; local overBudget=0
- for sample=0,sampleCount-1 do
-  local address=samples+sample*44
-  local cycles=emu:read32(address+4)
-  if cycles>260000 then
-   overBudget=overBudget+1
-   print(string.format("PROFILE|SLOW|%u|%u|%u|%d|%d|%d|%d|%u|%u",pathId,cycles,emu:read32(address+8),signed32(emu:read32(address+12)),signed32(emu:read32(address+16)),signed32(emu:read32(address+20)),signed16(emu:read16(address+24)),emu:read16(address+26),emu:read16(address+28)))
+ for i=1,path[2] do
+  emu:runFrame()
+  local current=emu:read16(count)
+  if current~=before then
+   before=current
+   rendered=rendered+1
+   local address=latest()
+   local cycles=emu:read32(address+4)
+   local x,y,z=signed32(emu:read32(address+12)),signed32(emu:read32(address+16)),signed32(emu:read32(address+20))
+   local pitch,fov= signed16(emu:read16(address+24)),emu:read16(address+26)
+   if cycles>561792 then
+    overBudget=overBudget+1
+    print(string.format("PROFILE|SLOW|%u|%u|%u|%d|%d|%d|%d|%u|%u",pathId,cycles,emu:read32(address+8),x,y,z,pitch,fov,emu:read16(address+28)))
+   end
+   if cycles>maxCycles then
+    maxCycles=cycles
+    worst=string.format("%d|%d|%d|%d|%u",x,y,z,pitch,fov)
+   end
   end
-  if cycles>maxCycles then maxCycles=cycles; maxSample=address end
  end
- print(string.format("PROFILE|PATH|%u|%u|%u|%u|%u|%u|%d|%d|%d|%d|%u",pathId,path[1],path[2],rendered,maxCycles,overBudget,signed32(emu:read32(maxSample+12)),signed32(emu:read32(maxSample+16)),signed32(emu:read32(maxSample+20)),signed16(emu:read16(maxSample+24)),emu:read16(maxSample+26)))
+ emu:setKeys(0)
+ emu:runFrame()
+ print(string.format("PROFILE|PATH|%u|%u|%u|%u|%u|%u|%s",pathId,path[1],path[2],rendered,maxCycles,overBudget,worst))
 end
 emu:screenshot(screenshot)
 print(string.format("PROFILE|VIDEO|%u",videoFrames))
@@ -157,12 +169,12 @@ local poses={{
 {pose_lua}
 }}
 for _,pose in ipairs(poses) do
- resetSamples(); setPose(pose[1],pose[2],pose[3],pose[4],pose[5]); waitSamples(3)
+ setPose(pose[1],pose[2],pose[3],pose[4],pose[5]); waitPose()
 end
 local paths={{{{64,384}},{{80,64}},{{96,128}},{{80,64}},{{64,128}},{{1,32}},{{2,64}},{{1,32}}}}
-emu:setKeys(8); emu:runFrame(); emu:clearKey(8); emu:runFrame()
+emu:setKeys(8); for i=1,6 do emu:runFrame() end; emu:setKeys(0); emu:runFrame()
 for _,path in ipairs(paths) do
- emu:write16(count,0); emu:setKeys(path[1])
+ emu:setKeys(path[1])
  for i=1,path[2] do emu:runFrame() end
  emu:clearKey(path[1]); emu:runFrame()
 end
@@ -402,10 +414,10 @@ def main():
         raster = [pose["rasterCycles"] for pose in poses]
         result = {
             "videoFrames": video, "renderCount": len(poses),
-            "effectiveFps": len(poses) * 60.0 / video if video else 0,
+            "effectiveFps": sum(p["renderedFrames"] for p in paths) * (16777216 / 280896) / sum(p["videoFrames"] for p in paths) if paths else 0,
             "renderCycles": {"p50": percentile(render, 1, 2), "p95": percentile(render, 95, 100),
                              "max": max(render, default=0),
-                             "overBudget": sum(value > 260000 for value in render)},
+                             "overBudget": sum(value > 561792 for value in render)},
             "rasterCycles": {"p50": percentile(raster, 1, 2), "p95": percentile(raster, 95, 100),
                              "max": max(raster, default=0)},
             "worstPose": max(poses, key=lambda pose: pose["renderCycles"], default=None),

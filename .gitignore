@@ -20,3 +20,4 @@ dist/
 .omp/bun-tmp/
 tools/bsp-viewer/public/core.wasm
 .omp/skills/mgba-development/work/
+/build/

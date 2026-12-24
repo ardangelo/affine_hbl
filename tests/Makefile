@@ -1,31 +1,27 @@
 .PHONY: check clean
-
-SRC := ..
-CXX := g++
-CXXFLAGS := -g -O2 -std=c++17 -Wall -Wextra -fsanitize=address -I$(SRC) -DSYS_SDL \
+BUILD := ../build/tests
+CXXFLAGS := -g -O2 -std=c++17 -Wall -Wextra -fsanitize=address -I.. -DSYS_SDL \
 	$(shell sdl2-config --cflags)
+CORE := $(shell cat ../game/core.sources) game/SoftwareRenderer.cpp
+PROGRAMS := math_tests.exe register_tests.exe renderer_tests.exe
 
-check: math_tests.exe register_tests.exe renderer_tests.exe
+check: $(PROGRAMS)
 	./math_tests.exe
 	./register_tests.exe
 	./renderer_tests.exe
 
-math_tests.exe: math_tests.cpp $(SRC)/math/division.iwram.cpp \
-	$(SRC)/math/Fp.hpp $(SRC)/math/Angle.hpp $(SRC)/math/division.hpp $(SRC)/math/trig.hpp
-	$(CXX) $(CXXFLAGS) math_tests.cpp $(SRC)/math/division.iwram.cpp -o $@
+math_tests.exe: $(BUILD)/tests/math_tests.o $(BUILD)/math/division.iwram.o
+register_tests.exe: $(BUILD)/tests/register_tests.o
+renderer_tests.exe: $(BUILD)/tests/renderer_tests.o $(CORE:%.cpp=$(BUILD)/%.o)
+$(PROGRAMS):
+	$(CXX) $(CXXFLAGS) $^ -o $@
 
-register_tests.exe: register_tests.cpp $(SRC)/register.hpp $(SRC)/math/Fp.hpp
-	$(CXX) $(CXXFLAGS) register_tests.cpp -o $@
+$(BUILD)/%.o: ../%.cpp Makefile ../game/core.sources
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-renderer_tests.exe: renderer_tests.cpp $(SRC)/game/World.cpp $(SRC)/game/World.iwram.cpp \
-	$(SRC)/game/BSP.iwram.cpp $(SRC)/game/Sprites.cpp $(SRC)/game/SideWalls.cpp $(SRC)/game/Portal.cpp \
-	$(SRC)/game/SoftwareRenderer.cpp $(SRC)/math/division.iwram.cpp \
-	$(SRC)/system/Optimize.hpp $(SRC)/system/ActorTiles.hpp $(SRC)/game/Sprites.hpp $(SRC)/game/SoftwareRenderer.hpp $(SRC)/game/Lighting.hpp $(SRC)/game/VistaPalette.hpp $(SRC)/game/TileStream.hpp $(SRC)/game/SurfaceTextures.hpp \
-	$(SRC)/game/generated/doorway_map.gen.hpp $(SRC)/game/generated/demo_assets.gen.hpp
-	$(CXX) $(CXXFLAGS) renderer_tests.cpp $(SRC)/game/World.cpp \
-		$(SRC)/game/World.iwram.cpp $(SRC)/game/BSP.iwram.cpp \
-		$(SRC)/game/Sprites.cpp $(SRC)/game/SideWalls.cpp $(SRC)/game/Portal.cpp $(SRC)/game/SoftwareRenderer.cpp \
-		$(SRC)/math/division.iwram.cpp -o $@
+-include $(CORE:%.cpp=$(BUILD)/%.d) $(PROGRAMS:%.exe=$(BUILD)/tests/%.d)
 
 clean:
-	rm -f math_tests.exe register_tests.exe renderer_tests.exe sprite_probe.exe
+	rm -rf $(BUILD)
+	rm -f $(PROGRAMS) sprite-probe.exe pixel-probe.exe
