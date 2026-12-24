@@ -77,6 +77,14 @@ def verify_player():
     assert band("clean")[0] < x and band("fire")[0] < x
     assert band("block")[1] > y+15 and band("right")[1] > y
     assert band("coverreload")[1] > band("reload")[1]+15
+    # The head rises above the rail during the vault and settles on landing.
+    def travel_band(name):
+        with Image.open(out / (name+".png")) as capture:
+            image = capture.convert("RGB")
+        return min(y for y in range(60,145) for x in range(24,75)
+                   if image.getpixel((x,y)) == (255,74,99))
+    assert travel_band("vault")+15 < travel_band("land")
+    assert band("arrive")[1] > travel_band("approach")+12
 
 
 def distribution(values):
@@ -92,7 +100,8 @@ report = dict(romSha256=hashlib.sha256(release.read_bytes()).hexdigest(), routes
 for stage, rows in flips.items():
     gaps = Counter(b[0]-a[0] for a,b in zip(rows, rows[1:]))
     samples = costs[stage]
-    if len(rows)<50 or min(gaps)<2 or any(b[0]!=a[0]+1 for a,b in zip(samples,samples[1:])):
+    minimum = {"sprint":44, "walk":68, "crossing":54, "steer":76}.get(stage,50)
+    if len(rows)<minimum or min(gaps)<2 or any(b[0]!=a[0]+1 for a,b in zip(samples,samples[1:])):
         raise SystemExit(f"Incomplete measurement for {stage}")
     metrics = dict(
         publications=len(rows), refreshIntervals=dict(gaps),

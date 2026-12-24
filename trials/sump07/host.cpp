@@ -34,7 +34,7 @@ extern "C" uintptr_t readStatus() { return reinterpret_cast<uintptr_t>(&status);
 
 // Keep paint() free of foreground art for the Stage Designer comparisons.
 static void composePlayer() {
-    struct Layer { runner::Part part; int x, y; } layers[8];
+    struct Layer { runner::Part part; int x, y; } layers[16];
     unsigned n = 0;
     runner::pose(status, [&](runner::Part p, int x, int y) { layers[n++] = {p,x,y}; });
     while (n) {
@@ -48,7 +48,7 @@ static void composePlayer() {
                 if (!index || x+layer.x<0) continue;
                 const unsigned color = runner::palette[index];
                 auto channel = [&](int bit) { return ((color>>bit)&31)*255/31; };
-                pixels[(y+layer.y)*240+x+layer.x] =
+                pixels[(y+layer.y)*240+layer.x+(p.mirror ? p.w-1-x : x)] =
                     0xff000000u | channel(0) | channel(5)<<8 | channel(10)<<16;
             }
     }

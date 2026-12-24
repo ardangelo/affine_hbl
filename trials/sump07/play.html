@@ -34,7 +34,8 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <p id="hint">Loading the pump station…</p>
 <nav aria-label="Hold controls">
 <button data-bit="1"><kbd>←</kbd>Left</button><button data-bit="2"><kbd>→</kbd>Right</button>
-<button data-bit="4"><kbd>↓</kbd>Cover</button><button data-bit="32"><kbd>↑</kbd>Push</button>
+<button data-bit="4"><kbd>↓</kbd>Cover</button><button data-bit="32"><kbd>↑</kbd>Walk</button>
+<button data-bit="64"><kbd>⇧</kbd>Run</button>
 <button data-bit="8" id="fire"><kbd>Z</kbd>Fire</button><button data-bit="16"><kbd>X</kbd>Reload</button>
 </nav>
 <footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 2 ROOMS</span><div class="row"><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
@@ -62,7 +63,7 @@ function tag(str,y,c=ice,k=1){
 }
 let api,running=false,started=false,overlay=true,tapped=0,last=0,elapsed=0,phase=0;
 const held=new Map(), buttons=[...document.querySelectorAll('[data-bit]')];
-const bits={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ArrowDown:4,KeyS:4,ArrowUp:32,KeyW:32,KeyZ:8,Space:8,KeyX:16,KeyR:16};
+const bits={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ArrowDown:4,KeyS:4,ArrowUp:32,KeyW:32,ShiftLeft:64,ShiftRight:64,KeyZ:8,Space:8,KeyX:16,KeyR:16};
 function heldMask(){let mask=0;for(const b of held.values())mask|=b;return mask}
 function highlight(){const m=heldMask();buttons.forEach(b=>b.classList.toggle('active',!!(m&+b.dataset.bit)))}
 function clearInput(){held.clear();tapped=0;highlight()}
@@ -82,7 +83,7 @@ function release(key){held.delete(key);highlight()}
 function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
 function draw(){
   if(!api)return;
-  const a=api.paintPlayer(), s=new Int32Array(api.memory.buffer,api.readStatus(),27);
+  const a=api.paintPlayer(), s=new Int32Array(api.memory.buffer,api.readStatus(),34);
   const [mode,hp,ammo,duck,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
   phase=mode;
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
@@ -123,8 +124,8 @@ function draw(){
     }
     if(mode<4){
       if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
-      else if(mode===1)tag('PUSH UP',140);
-      else if(mode===2)tag('CROSSING',140);
+      else if(mode===1)tag('UP VAULT',140);
+      else if(mode===2)tag(['UP WALK  SHIFT RUN','VAULT','WALK','RUN'][s[30]],140);
       else if(block)tag('BLOCKED',140);
       else if(duck>=5)tag('IN COVER',140);
       else if(danger)tag('DUCK !',140,red);
@@ -142,8 +143,8 @@ function draw(){
   set('hint',mode>=4?'Press Enter or tap the screen to retry.':
     !started?'Move left to line up the first guard. Fire on cyan. Hold ↓ to dodge red warnings.':
     !running?'Paused. Press Enter to resume.':
-    mode===1?'First room clear. Reload, then press ↑ to vault the rail and advance.':
-    mode===2?'Crossing the sluice. Two guards ahead.':
+    mode===1?'Reload, then press ↑ to vault. Hold ↑ to walk or Shift to run.':
+    mode===2?'Hold ↑ to walk or Shift to run. Steer with ← and → to pick your next firing lane.':
     duck>=5?'Covered. Reload with X. Release ↓ to return fire.':
     danger?'Incoming fire! Hold ↓ until the shot hits the rail.':
     loading?'Changing magazines. You can still move and duck.':

@@ -1,5 +1,6 @@
 #pragma once
 #include "encounter.hpp"
+#include "Travel.hpp"
 #include <runner.hpp>
 
 // Compose front to back. The same pixel coordinates drive GBA OAM and Wasm.
@@ -7,13 +8,15 @@
 namespace runner {
 template<class Emit>
 void pose(const Status& s, Emit emit) {
+    if (s.phase == Crossing) {
+        travelPose(s,emit);
+        return;
+    }
     const int duck = s.crouch;
     const int aim = s.phase>=Won ? 0 : s.aim;
     const int kick = s.phase>=Won ? 0 : s.recoil;
-    const int stride = s.phase == Crossing ? ((s.ticks >> 1) & 7) : 0;
-    const int bob = stride < 4 ? stride : 8-stride;
     const int x = 13 + aim - duck - kick + (s.hurt > 5 ? -3 : 0);
-    const int y = 99 + 3*duck + s.framing*(rise-duck)/rise + bob + (s.phase==Lost ? 30 : 0);
+    const int y = 99 + 3*duck + s.framing*(rise-duck)/rise + (s.phase==Lost ? 30 : 0);
     const int reload = s.phase>=Won ? 0 : s.reload;
     const int elbow = y+28-aim-duck/2-(reload ? 3 : 0);
     int handX=0, handY=0;

@@ -33,12 +33,13 @@ local function objects()
     return peak, entries
 end
 local frame, last, capture = 0, nil, 0
-local route, sequence = nil, 0
+local gaitFrames = {walk=0, sprint=0, steer=0}
+local route, sequence, visibleRoute = nil, 0, nil
 local function step(keys)
     emu:setKeys(keys)
     emu:runFrame()
     frame = frame + 1
-    assert(frame < 3200, "encounter timeout")
+    assert(frame < 3600, "encounter timeout")
     local index = emu:read8(display)
     if cost and sequence ~= emu:read16(cost+4) then
         sequence = emu:read16(cost+4)
@@ -47,12 +48,20 @@ local function step(keys)
                   (emu:read16(cost+2)*64))
         end
     end
-    if route and not cost and index ~= last then
-        local peak, count = objects()
-        if record and (route=="intake" or route=="crossing" or route=="turbines") then
+    -- At a flip the screenshot contains the last fully scanned page. Delay
+    -- recording by one publication so each clip includes its landing frame.
+    if record and not cost and index ~= last then
+        if visibleRoute=="intake" or visibleRoute=="crossing" or visibleRoute=="turbines" then
             emu:screenshot(string.format("%s/movie/%04d.png",out,capture))
             capture = capture+1
+        elseif gaitFrames[visibleRoute] then
+            emu:screenshot(string.format("%s/movie/%s%04d.png",out,visibleRoute,gaitFrames[visibleRoute]))
+            gaitFrames[visibleRoute] = gaitFrames[visibleRoute]+1
         end
+        visibleRoute = route
+    end
+    if route and not cost and index ~= last then
+        local peak, count = objects()
         print("PROFILE|FLIP|"..route.."|"..frame.."|"..ticks().."|"..phase().."|"..
               emu:read16(sprites+14).."|"..emu:read16(sprites+26).."|"..peak.."|"..count)
     end
@@ -127,9 +136,21 @@ shot("seat")
 untilTick(0,127)
 assert(word(2)==3, "magazine")
 route="crossing"
-untilTick(64,182)
+untilTick(64,133)
+shot("plant")
+untilTick(64,138)
+shot("vault")
+untilTick(64,146)
+shot("land")
+untilTick(64,155)
+shot("walk")
+untilTick(64,167)
+untilTick(256,171)
+shot("run")
+untilTick(256,176)
 shot("gate")
-while phase()==2 do step(64) end
+while phase()==2 do step(256) end
+assert(ticks()==181 and word(31)==68, "mixed crossing")
 assert(phase()==3, "turbines")
 route="turbines"
 local start=ticks()
@@ -157,7 +178,9 @@ hold(8,4)
 untilTick(32,12)
 untilTick(1,24)
 assert(phase()==1, "retry after clear")
-while phase()~=3 do step(64) end
+route="sprint"
+while phase()~=3 do step(256) end
+assert(ticks()==68 and word(31)==68, "sprint crossing")
 route="sweep"
 start=ticks()
 untilTick(16,start+18)
@@ -168,4 +191,35 @@ for i=1,4 do
     untilTick(16,base+72)
 end
 assert(word(21)==2 and word(25)==3 and phase()==3, "two live guards")
+route=nil
+while phase()~=5 do step(0) end
+hold(8,4)
+untilTick(32,12)
+untilTick(1,24)
+route="walk"
+while phase()~=3 do step(64) end
+assert(ticks()==92 and word(31)==68, "walk crossing")
+route=nil
+while phase()~=5 do step(0) end
+hold(8,4)
+untilTick(32,12)
+untilTick(1,24)
+route="steer"
+-- A tap commits the vault. Stop, walk right, then sprint into the right lane.
+untilTick(64,26)
+untilTick(0,58)
+assert(word(30)==0 and word(31)==20, "stop after vault")
+shot("stop")
+untilTick(80,71)
+assert(word(30)==2 and word(31)==33, "walking approach")
+untilTick(256,85)
+assert(word(30)==3, "running approach")
+shot("approach")
+while phase()==2 do step(256) end
+assert(ticks()==89 and word(8)==1 and word(31)==68, "right lane lock")
+untilTick(128,100)
+shot("arrive")
+assert(word(3)==6 and phase()==3, "cover on arrival")
+route=nil
+hold(128,4)
 print(result)

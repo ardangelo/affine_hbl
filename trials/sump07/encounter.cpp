@@ -47,23 +47,46 @@ void Status::advance(World& world, unsigned keys) {
     for (int* timer : {&cooldown, &s.recoil, &s.hurt, &s.hit, &s.block})
         if (*timer) --*timer;
     if (s.reload && !--s.reload) s.ammo = magazine;
-    if ((keys & Reload) && s.ammo < magazine && !s.reload && !s.recoil) s.reload = reloadTime;
+    if (s.phase != Crossing && (keys & Reload) && s.ammo < magazine && !s.reload && !s.recoil)
+        s.reload = reloadTime;
 
     TicCommand cmd{};
-    if (s.phase == Clear && (keys & Push)) s.phase = Crossing;
+    // Vault over the first rail (z=7.25..8) without interrupting a magazine change.
+    if (s.phase == Clear && (keys & (Push|Sprint)) && !reload) {
+        s.phase = Crossing;
+        motion = Vault;
+    }
     const bool crossing = s.phase == Crossing;
     const int x = world.camera.x.raw();
+    cmd.strafe = int((keys & Right) && x < 1152) - int((keys & Left) && x > -1152);
     if (crossing) {
-        cmd.forward = 1;
-        cmd.strafe = int(x<0) - int(x>0);
-    } else {
-        cmd.strafe = int((keys & Right) && x < 1152) - int((keys & Left) && x > -1152);
+        if (travel < vaultTicks) {
+            // The committed vault brings the camera back to the lane center.
+            cmd.forward = 1;
+            cmd.strafe = int(x<0) - int(x>0);
+        } else {
+            // The level camera advances 64 Q8 units per step. Sprint uses two
+            // steps in the same tic, clamping the last step after a pace change.
+            const int remaining = (secondPost-world.camera.z.raw())/64;
+            const bool run = keys & Sprint;
+            cmd.forward = run && remaining>1 ? 2 : int(run || (keys & Push));
+            motion = cmd.forward || cmd.strafe ? (run ? Run : Walk) : Stand;
+            // Keep the planted foot continuous across gait changes.
+            stride = motion==Stand ? 0 : (stride + (run ? 3 : 2)) % 36;
+        }
+        travel += cmd.forward;
     }
     const int goal = !crossing && (keys & Duck) ? rise : 0;
     cmd.vertical = int(s.crouch>goal) - int(s.crouch<goal);
     s.crouch -= cmd.vertical;
     world.Tick(cmd);
-    if (crossing && world.camera.z.raw() >= secondPost) s.phase = Turbines;
+    if (crossing) {
+        lane = world.camera.x.raw()/128;
+        if (world.camera.z.raw() >= secondPost) {
+            s.phase = Turbines;
+            motion = Stand;
+        }
+    }
     s.lock = -1;
     if (!s.crouch) {
         for (int i=0; i<3; ++i) {

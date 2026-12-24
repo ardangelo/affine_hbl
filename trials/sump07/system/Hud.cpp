@@ -91,7 +91,7 @@ struct Overlay {
         if (y>=160 || size>=64) return;
         const unsigned shape = p.w==p.h ? 0 : 0x8000;
         const unsigned scale = p.h==64 ? 3 : p.h==32 ? 2 : 1;
-        list[size++] = {uint16_t((y&255)|shape),uint16_t((x&511)|(scale<<14)),
+        list[size++] = {uint16_t((y&255)|shape),uint16_t((x&511)|(scale<<14)|(p.mirror ? 0x1000 : 0)),
                         uint16_t(playerBase+p.tile)};
     }
     void publish(ObjFrame& page) const {
@@ -174,8 +174,12 @@ static void labels(Overlay& h, const Status& s, Mode mode) {
         if (s.reload) {
             h.tag(137,"RELOADING");
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
-        } else if (s.phase==Clear) h.tag(140,"PUSH UP");
-        else if (s.phase==Crossing) h.tag(140,"CROSSING");
+        } else if (s.phase==Clear) h.tag(140,"UP VAULT  R RUN");
+        else if (s.phase==Crossing) {
+            const char* label = s.motion==Vault ? "VAULT" : s.motion==Run ? "RUN" :
+                                s.motion==Walk ? "WALK" : "UP WALK R RUN";
+            h.tag(140,label);
+        }
         else if (s.block) h.tag(140,"BLOCKED");
         else if (s.crouch>=5) h.tag(140,"IN COVER");
         else if (danger) h.tag(140,"DUCK",true);

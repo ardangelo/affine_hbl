@@ -1,7 +1,7 @@
 # Sump 07 · Night Shift
 
 Open **Sump07.gba** in mGBA. The standalone browser version is **Sump07.html**.
-The player is a third-person foreground sprite at two fixed firing posts. Both builds run
+Vault the first rail and steer to a second firing post. Both builds run
 the same encounter logic and share the engine and indexed artwork.
 
 ## Play
@@ -13,11 +13,19 @@ the same encounter logic and share the engine and indexed artwork.
 | A | Z or Space | Fire. Hold to repeat every 10 tics. |
 | Down | Down or S | Duck. Allow 5 tics before impact. Release to stand. |
 | B | X or R | Reload three rounds over 36 tics, including in cover. |
-| Up | Up or W | Advance after clearing the first post. |
+| Up | Up or W | Vault after clearing the first post. Hold to walk. |
+| R shoulder | Shift | Vault and sprint. Hold this button alone to run. |
 | Select | H | Hide or restore the HUD during play. |
 
 Strafe left until the brackets turn cyan. Two hits clear the first guard.
-Reload before pushing through the sluice. The two guards ahead fire at different
+Reload before pushing through the sluice. Holding either movement button
+starts the vault once reloading finishes. The vault recenters you and takes
+20 tics (0.67 seconds) even if you release the button. After landing, switch
+pace or release both buttons to stop. Steer with Left and Right to line up a
+shot before reaching the next rail. Hold Down on arrival to duck.
+
+This trial has one crossing. The guards wait until you arrive, and you cannot
+fire or reload in transit. The two guards ahead fire at different
 times. Duck as the red bar counts down. Cyan pips mark the opening after a shot.
 Try to finish with seven shots and all three health points.
 
@@ -49,21 +57,26 @@ screenshots and sample logs. `build/sump07/performance.json` records the
 release ROM hash, display intervals, scene OBJ counters and cycle distributions.
 
 Set `RECORD=1 make -C trials/sump07 mgba` to save one frame per publication
-of the successful run under `captures/movie/`. Play at 16,777,216 / 561,792 fps.
+of the successful run under `captures/movie/`, plus separate `walk` and
+`sprint` sequences. Play at 16,777,216 / 561,792 fps. A separate replay tests
+stopping, steering, changing pace and taking cover at the destination.
 The replay also verifies the headband position when aiming, recoiling, moving
 right, blocking and reloading in cover. Select hides the HUD and keeps the player.
 
 ### Player art and visibility
 
-[Runner.hpp](Runner.hpp) composes up to eight ordinary hardware sprites in
-front of the world. The player is anchored to the camera. This preserves the
-existing shooting lanes, hit tests and two-post camera path. The same pose
-code drives the browser. Stage Designer keeps its unobstructed world preview.
+[Runner.hpp](Runner.hpp) composes the shoulder view from hardware sprites.
+[Travel.hpp](Travel.hpp) switches to a full body during the crossing. The
+hand plant, tucked knees and landing follow the vault timer. The walk keeps
+one foot grounded. The run leans forward and lifts both boots. Changing pace
+keeps the stride phase. [encounter.cpp](encounter.cpp) advances the camera
+one step per walking tic or two when running, clamping to the rail. Both
+builds use the same poses. Stage Designer shows the unobstructed world.
 
 [runner.txt](art/runner.txt) is the editable pixel art. Each block starts with
 a part name and its OBJ dimensions. A dot is transparent. Short rows pad to
 the right. [bake_player.py](bake_player.py) defines the palette symbols and
-packs the parts into 184 tiles (5,888 bytes of OBJ VRAM) at build time.
+packs the parts into 272 tiles (8,704 bytes of OBJ VRAM) at build time.
 Bank zero shares the first seven colors with the HUD. The player needs no
 per-frame tile upload. The other art masters remain independent.
 
@@ -77,35 +90,36 @@ right. The foreground now drops by up to 12 pixels as the camera moves right.
 The host check sweeps 37 standing positions per post with live guards. It
 compares the opaque player pixels against a render difference with and without
 the guards. No player pixels covered any of the 37,494 Intake or 65,898
-Turbines guard and shadow pixels sampled. This check covers standing lateral
-movement. It does not measure how quickly people recognize a pose.
+Turbines guard and shadow pixels sampled. An early right approach hid up to 18 pixels. The
+runner now settles lower near the second rail. Both outer walking approaches
+passed the same check at all 48 samples per side. These checks measure
+occlusion. Recognition speed still needs playtesting.
 
 ### Measurements on mGBA 0.10.5
 
-The same input replay cleared the encounter with seven shots and full health
-on both the original commit `cca6d59` and the third-person build. The separate
-two-guard sweep kept both enemies alive. All 886 measured release intervals
-spanned two refreshes (29.864 FPS) in each build. Peak OBJ costs below use
-published OAM including HUD and player, with conservative full sprite widths.
+The mixed route cleared the encounter in seven shots at full health. The
+release ROM kept two refreshes per frame (29.864 FPS) over 1,057 intervals
+across the clear, defeat, two-guard sweep and three traversal tests. Each
+crossing below includes the vault. Times use simulation tics.
 
-| Complete clear | Original | Third person |
+| Crossing | Tics | Seconds | Median prep cycles | p95 | Peak |
+|---|---:|---:|---:|---:|---:|
+| Automatic at `7f07807` | 68 | 2.28 | 277,056 | 312,640 | 315,392 |
+| Walk | 68 | 2.28 | 281,728 | 316,928 | 320,320 |
+| Walk then sprint | 54 | 1.81 | 284,032 | 317,568 | 320,320 |
+| Sprint | 44 | 1.47 | 280,192 | 314,496 | 320,064 |
+| Stop, steer and arrive in cover | 76 | 2.54 | 270,144 | 300,800 | 320,768 |
+
+| Full clear | Shoulder view at `7f07807` | With movement |
 |---|---:|---:|
-| Median frame preparation cycles | 108,032 | 109,760 |
-| p95 preparation cycles | 306,496 | 308,160 |
-| Peak preparation cycles | 334,848 | 336,576 |
-| Peak OBJ cycles on one row | 576 | 616 |
-| Peak active OAM entries | 46 | 51 |
-| ROM bytes | 111,792 | 119,408 |
-| EWRAM bytes | 139,504 | 147,128 |
+| Median preparation cycles | 109,760 | 110,080 |
+| p95 preparation cycles | 308,160 | 311,872 |
+| Peak preparation cycles | 336,576 | 336,704 |
+| Peak OBJ cycles on one row | 616 | 632 |
+| Peak active OAM entries | 51 | 53 |
+| ROM bytes | 119,408 | 126,448 |
+| EWRAM bytes | 147,128 | 154,184 |
 | IWRAM peak bytes | 24,920 | 24,920 |
-
-| Third-person route | Intervals | Median prep | p95 prep | Peak prep |
-|---|---:|---:|---:|---:|
-| Intake | 125 | 79,040 | 327,808 | 336,576 |
-| Crossing | 67 | 277,056 | 312,640 | 315,392 |
-| Turbines | 131 | 57,856 | 240,768 | 242,176 |
-| Two-guard movement sweep | 305 | 253,824 | 266,112 | 285,440 |
-| Exposed until defeat | 256 | 110,656 | 113,920 | 116,480 |
 
 Release pacing measures changes of the displayed page index with the HUD
 enabled. A separate timing build uses timer 2 at CPU/64 to measure preparation
@@ -123,8 +137,13 @@ to the build page, preserving the interleaved affine matrices and reusable
 wall suffix. The engine uploads that page at publication. Project targets
 immediately after rendering while the actor overlay is resident. The replay
 found no dropped guards, rejected hits or composition conflicts. Across all
-measured routes the maximum was 616 of 1,210 OBJ cycles per row and 63 of
+measured routes the maximum was 632 of 1,210 OBJ cycles per row and 63 of
 128 OAM entries. The browser uses its own canvas HUD.
+
+The trial reserves 298 baked OBJ tiles, 384 streaming tiles, 68 HUD tiles
+and 272 player tiles. This leaves **two 32-byte tiles** free. Before adding
+more poses, repack the parts or stream the shoulder and travel sets into
+the same space. A compile-time assertion checks the 1,024-tile limit.
 
 ## Edit and rebuild
 
@@ -192,11 +211,12 @@ indexed sheets byte for byte.
 The first barricade used large sprites and dropped five of nine objects at
 spawn. Building the rails as raised floor geometry freed the sprite budget.
 The final native replay covered misses, defeat, restart, blocked shots, a
-seven-round win and lateral sweeps. All 972 checked frames had zero dropped
+seven-round win and lateral sweeps. All 1,274 checked frames had zero dropped
 objects, rejected hits and composition conflicts. Blender reproduced the
 spawn, aligned, gate and second-post frames exactly and restored the original
-preview after moving Lookout back. The embedded Wasm matched six native
-captures both with and without the player, including cover and guard reload. Comparisons exclude the browser HUD.
+preview after moving Lookout back. The embedded Wasm matched eight native
+captures both with and without the player, including cover, guard reload,
+vault and run. Comparisons exclude the browser HUD.
 
 The test renders the same view with and without one actor, including its
 shadow. The last column counts pixels with an absolute luma change of at

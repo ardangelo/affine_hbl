@@ -26,7 +26,7 @@ def bake(build):
                                          for j,ch in enumerate(row.ljust(w,'.')[i:i+4])))
     with (build/'runner.hpp').open('w') as f:
         print('#pragma once\n#include <cstdint>\nnamespace runner {', file=f)
-        print('struct Part { unsigned short tile, w, h; };', *parts, sep='\n', file=f)
+        print('struct Part { unsigned short tile, w, h; bool mirror = false; };', *parts, sep='\n', file=f)
         for name, data in [('palette',COLORS),('tiles',tiles)]:
             print('inline constexpr uint16_t '+name+'[] = {', file=f)
             for i in range(0,len(data),16):

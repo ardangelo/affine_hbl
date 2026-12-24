@@ -41,6 +41,7 @@ void simulate(Game& game) {
         if (held & mask(Key::Right)) keys |= Right;
         if (held & mask(Key::Down)) keys |= Duck;
         if (held & mask(Key::Up)) keys |= Push;
+        if (held & mask(Key::R)) keys |= Sprint;
         if (held & mask(Key::A)) keys |= Fire;
         if (held & mask(Key::B)) keys |= Reload;
         s.advance(game.world, keys);
