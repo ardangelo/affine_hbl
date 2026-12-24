@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33647384,
+      "address": 33647608,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33647386,
+      "address": 33647610,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33647388,
+      "address": 33647612,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33647390,
+      "address": 33647614,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33647392,
+      "address": 33647616,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33647394,
+      "address": 33647618,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33647396,
+      "address": 33647620,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33647398,
+      "address": 33647622,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33647372,
+      "address": 33647596,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33647374,
+      "address": 33647598,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33647376,
+      "address": 33647600,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33647378,
+      "address": 33647602,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33647380,
+      "address": 33647604,
       "width": 16
     },
     {
@@ -126,8 +126,8 @@
   "expect": [
     {
       "observation": "frame",
-      "min": 362,
-      "max": 366
+      "min": 365,
+      "max": 369
     },
     {
       "observation": "sector",
@@ -182,7 +182,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "64663859f62c0ff7e5a575333eea7a953461304a3f9e2361ad33f10d57b76164"
+      "sha256": "f2eaf00b21ded32be0ce636c4ae65ffbff593a22bfadd830285c1910f49ee040"
     }
   ]
 }

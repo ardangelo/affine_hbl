@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from PIL import Image
 
@@ -286,7 +286,7 @@ def compact_affine_map(tilemap: list[int]) -> tuple[int, list[int]]:
     return 64, [tilemap[y * MAP_WIDTH + x] for y in range(64) for x in range(64)]
 
 
-def software_textures(surfaces, world):
+def software_textures(surfaces, world, remap):
     # The OBJ rasterizer traverses an elevation vertically. Store columns
     # consecutively, with the right-hand U axis reversed at build time.
     if [r["id"] for r in world["sectors"]] != list("ABCD"):
@@ -308,17 +308,73 @@ def software_textures(surfaces, world):
             face = surfaces[room+"-"+side]
             if side == "right":
                 face = face.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-            pixels.extend(face.transpose(Image.Transpose.TRANSPOSE).tobytes())
+            column_data = face.transpose(Image.Transpose.TRANSPOSE).tobytes()
+            if room in ("b", "c"):
+                # The high nibble selects the joined palette. Preserve
+                # the source index for ordinary strips and the portal.
+                base = 16 if room == "c" else 0
+                pixels.extend(c | (remap[base + c] << 4) for c in column_data)
+            else:
+                pixels.extend(column_data)
     return pixels, bounds
 
 
-def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, software, bounds):
+def joined_palette(palette, surfaces, world):
+    """Quantize both sides of the B/C opening into one 4bpp OBJ bank.
+
+    Weight actual texel frequencies. The B surround should match the
+    hardware-darkened BG at handoff, C the distant live wall. Keep zero
+    exclusively for transparency even when two dark colors merge.
+    """
+    weights = Counter()
+    for i, room in enumerate(("b", "c")):
+        for kind in (("gate", "left", "right") if not i else ("left", "right")):
+            weights.update((i, c) for c in surfaces[f"{room}-{kind}"].tobytes() if c)
+
+    # SideWalls checks these levels against the runtime light curve.
+    b, c = (s["light_level"] for s in world["sectors"][1:3])
+    peak, far, spill = min(31, b + 5), (b * 14 + 8) // 16, (c * 14 + 8) // 16
+    loss = ((peak - far) * 16 + peak // 2) // peak
+
+    def target(room, index):
+        color = shade_color(palette[index], spill if room else peak)
+        rgb = tuple((color >> shift) & 31 for shift in (0, 5, 10))
+        return rgb if room else tuple(c - c * loss // 16 for c in rgb)
+
+    colors = {key: target(*key) for key in weights}
+
+    def fit(group):
+        total = sum(weights[k] for k in group)
+        center = tuple((sum(colors[k][j] * weights[k] for k in group) + total // 2) // total
+                       for j in range(3))
+        error = sum(weights[k] * sum((a - b)**2 for a, b in zip(colors[k], center))
+                    for k in group)
+        return error, center
+
+    groups = [[k] for k in sorted(weights)]
+    while len(groups) > 15:
+        errors = [fit(group)[0] for group in groups]
+        _, i, j = min((fit(a + b)[0] - errors[i] - errors[j], i, j)
+                      for i, a in enumerate(groups) for j, b in enumerate(groups) if i < j)
+        groups[i].extend(groups.pop(j))
+    bank, remap = [0] * 16, [0] * 32
+    for slot, group in enumerate(groups, 1):
+        _, (r, g, b) = fit(group)
+        bank[slot] = r | (g << 5) | (b << 10)
+        for room, index in group:
+            remap[16 * room + index] = slot
+    return bank, remap, (peak, far, spill)
+
+
+def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfaces, world):
     map_size, tilemap = compact_affine_map(tilemap)
     if map_size != 64 or len(banks[-1]) + 48 > 192:
         raise ValueError("castle tiles overlap screen blocks 30 and 31")
     tiles = [t for bank in banks[:3] for t in bank + [bytes(64)]*(256-len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
     palette = [gba_color(rgb) for rgb in colors]
+    joined, remap, levels = joined_palette(palette, surfaces, world)
+    software, bounds = software_textures(surfaces, world, remap)
     lines = [
         "#pragma once", "#include <cstdint>", "namespace generated::assets {",
         f"inline constexpr unsigned affineMapSize = {map_size};",
@@ -335,10 +391,16 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, softw
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     # Walls use the lower eight banks, actors the upper eight.
     actors = obj_palette.copy()
-    for i, level in enumerate((8, 11, 14, 17, 20, 23, 26, 30)):
+    for i in range(8):
+        obj_palette[(8+i)*16:(9+i)*16] = actors[(2*i+1)*16:(2*i+2)*16]
+    for i, level in enumerate((11, 14, 17, 20, 23, levels[2], 30), 1):
         obj_palette[i*16:i*16+16] = [shade_color(c, level) if j else 0
                                       for j, c in enumerate(palette)]
-        obj_palette[(8+i)*16:(9+i)*16] = actors[(2*i+1)*16:(2*i+2)*16]
+    # Reserve bank zero for strips spanning both B and C. Regular
+    # distant C uses the same far shade as the software portal.
+    obj_palette[:16] = joined
+    lines += emit_array("joinedLevels", "uint8_t", levels)
+    lines += emit_array("jambIndices", "uint8_t", remap[:16])
     # Store complete character blocks independently. The first and third
     # double as the source for the software aperture and jamb at boot.
     for i in range(4):
@@ -367,8 +429,7 @@ def main():
     geometry = portal_geometry(world)
     if not geometry:
         raise ValueError("unsupported Doorway portal chain")
-    write_header(banks, table, palette, *load_obj_assets(assets), geometry,
-                 *software_textures(surfaces, world))
+    write_header(banks, table, palette, *load_obj_assets(assets), geometry, surfaces, world)
 
 
 if __name__ == "__main__":

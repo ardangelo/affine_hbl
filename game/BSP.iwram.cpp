@@ -240,39 +240,45 @@ bool projectLinedef(const bsp::MapData& map, const Camera& camera,
     const auto& a = map.vertices[line.v0];
     const int32_t sy = edge.dy, sz = edge.dz;
     const int32_t cy = a.y - camera.y.raw(), cz = a.z - camera.z.raw();
-    output.lambdaNumerator = cross(cy, cz, sy, sz);
-    output.denominator = cross(view.rayY, view.rayZ, sy, sz);
-    output.denominatorStep = cross(view.rayStepY, view.rayStepZ, sy, sz);
-    output.muNumerator = cross(cy, cz, view.rayY, view.rayZ);
-    output.muStep = cross(cy, cz, view.rayStepY, view.rayStepZ);
-    output.linedef = edge.linedef;
-    output.surface = edge.surface;
-    output.destination = edge.destination;
+    const auto numerator = cross(cy, cz, sy, sz);
+    const auto denominator = cross(view.rayY, view.rayZ, sy, sz);
+    const auto denominatorStep = cross(view.rayStepY, view.rayStepZ, sy, sz);
+    const auto muNumerator = cross(cy, cz, view.rayY, view.rayZ);
+    const auto muStep = cross(cy, cz, view.rayStepY, view.rayStepZ);
     uint8_t first = 0, last = 159;
-    const int64_t numerator = output.lambdaNumerator;
     // Normalize the Q16 segment cross to the ray denominator's Q32 scale.
     const int64_t nearNumerator = numerator * 65536;
+    // The two endpoint tests imply the denominator sign. Equality
+    // would require both crosses to vanish, impossible for a nonzero
+    // camera ray when the segment and eye have nonzero cross product.
     if (numerator > 0) {
-        if (!clipAffineRows(first, last, output.denominator, output.denominatorStep, true) ||
-            !clipAffineRows(first, last, output.muNumerator, output.muStep, false) ||
-            !clipAffineRows(first, last, output.denominator - output.muNumerator,
-                            output.denominatorStep - output.muStep, false) ||
+        if (!clipAffineRows(first, last, muNumerator, muStep, false) ||
+            !clipAffineRows(first, last, denominator - muNumerator,
+                            denominatorStep - muStep, false) ||
             (clipsNear &&
-             !clipAffineRows(first, last, 4 * nearNumerator - output.denominator,
-                             -output.denominatorStep, false)))
+             !clipAffineRows(first, last, 4 * nearNumerator - denominator,
+                             -denominatorStep, false)))
             return false;
     } else if (numerator < 0) {
-        if (!clipAffineRows(first, last, -output.denominator, -output.denominatorStep, true) ||
-            !clipAffineRows(first, last, -output.muNumerator, -output.muStep, false) ||
-            !clipAffineRows(first, last, output.muNumerator - output.denominator,
-                            output.muStep - output.denominatorStep, false) ||
+        if (!clipAffineRows(first, last, -muNumerator, -muStep, false) ||
+            !clipAffineRows(first, last, muNumerator - denominator,
+                            muStep - denominatorStep, false) ||
             (clipsNear &&
-             !clipAffineRows(first, last, output.denominator - 4 * nearNumerator,
-                             output.denominatorStep, false)))
+             !clipAffineRows(first, last, denominator - 4 * nearNumerator,
+                             denominatorStep, false)))
             return false;
     } else {
         return false;
     }
+    // Only visible candidates need a record in external RAM.
+    output.lambdaNumerator = numerator;
+    output.denominator = denominator;
+    output.denominatorStep = denominatorStep;
+    output.muNumerator = muNumerator;
+    output.muStep = muStep;
+    output.linedef = edge.linedef;
+    output.surface = edge.surface;
+    output.destination = edge.destination;
     output.firstRow = first;
     output.lastRow = last;
     return true;
@@ -1066,8 +1072,55 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
     return true;
 }
 
+// Projection into the shared YZ profile is invariant under a strafe.
+// Retain one clipped list per sector. Window positions, portal choices,
+// texture U, depth comparisons and OBJ admission still run every frame.
+struct ProjectedSector {
+    ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
+    unsigned count;
+    ViewProjection projection;
+    int y, z;
+    unsigned clip;
+};
+
+__attribute__((noinline)) GBA_OPTIMIZE("Os")
+const ProjectedSector& projectedSector(const View& view, Portal range) {
+    EWRAM_BSS static ProjectedSector cache[std::size(generated::doorway::sectors)];
+    const auto& map = view.map;
+    const auto& camera = view.camera;
+    const auto& sector = map.sectors[range.id];
+    const bool reusable = &map == &generated::doorway::map;
+    auto& saved = cache[reusable ? range.id : 0];
+    const auto& p = view.projection;
+    // Pack the incoming edge and half-open row range. An exclusive
+    // end is always positive, leaving zero for invalid entries.
+    const unsigned clip = (unsigned(range.line) << 16) | (range.first << 8) | (range.last + 1);
+    if (reusable && saved.clip == clip && saved.y == camera.y.raw() && saved.z == camera.z.raw() &&
+        saved.projection.rayY == p.rayY && saved.projection.rayZ == p.rayZ &&
+        saved.projection.rayStepY == p.rayStepY && saved.projection.rayStepZ == p.rayStepZ)
+        return saved;
+    saved.clip = reusable ? clip : 0;
+    saved.y = camera.y.raw();
+    saved.z = camera.z.raw();
+    saved.projection = p;
+    auto* edges = saved.edges;
+    unsigned count = 0;
+    for (unsigned i = 0; i < sector.polygonCount; ++i) {
+        const auto& edge = map.visibilityChains[sector.polygonOffset + i];
+        if (edge.farZ <= camera.z.raw()) break;
+        if (edge.linedef == range.line) continue;
+        auto& e = edges[count];
+        if (!projectLinedef(map, camera, view.projection, edge, e) || e.lastRow < range.first ||
+            e.firstRow > range.last)
+            continue;
+        ++count;
+    }
+    saved.count = count;
+    return saved;
+}
+
 // A redirect replaces the normal child traversal for Doorway's single
-// outgoing portal. Defer it until the edge scratch array is free.
+// outgoing portal. Finish emitting the parent spans before descending.
 static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsigned k) {
     const auto& map = view.map;
     const auto& camera = view.camera;
@@ -1082,22 +1135,10 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         inside &= camera.x.raw() >= parent.xOffset &&
                   camera.x.raw() <= parent.xOffset + parent.xWidth;
     }
-    // Children start after the parent has emitted all its spans.
-    // Reuse the same edges and avoid large recursive stack frames.
-    EWRAM_BSS static ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
-    unsigned count = 0;
-    for (unsigned i = 0; i < sector.polygonCount; ++i) {
-        const auto& edge = map.visibilityChains[sector.polygonOffset + i];
-        if (edge.farZ <= camera.z.raw()) break;
-        if (edge.linedef == range.line) continue;
-        auto& e = edges[count];
-        if (!projectLinedef(map, camera, view.projection, edge, e) || e.lastRow < range.first ||
-            e.firstRow > range.last)
-            continue;
-        ++count;
-    }
-    // Portal recursion is deferred until this sector is finished. Each
-    // child can then reuse the edge array. At most one range per row.
+    const auto& projected = projectedSector(view, range);
+    const auto* edges = projected.edges;
+    const unsigned count = projected.count;
+    // At most one child range per row. Finish the sector before descending.
     EWRAM_BSS static Portal children[160];
     unsigned n = 0;
     Portal cut{bsp::InvalidId, 0, 0, 0};

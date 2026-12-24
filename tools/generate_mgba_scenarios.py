@@ -63,8 +63,8 @@ def main():
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [
-            # Nine repeated refreshes on the approach with full artwork.
-            {"observation": "frame", "min": 362, "max": 366},
+            # Six repeated refreshes on the approach with full artwork.
+            {"observation": "frame", "min": 365, "max": 369},
             {"observation": "sector", "equals": 0},
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
@@ -77,7 +77,7 @@ def main():
             {"observation": "visible_primitives", "equals": 4},
             {"observation": "dropped_objects", "equals": 0},
             {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "64663859f62c0ff7e5a575333eea7a953461304a3f9e2361ad33f10d57b76164"},
+            {"artifact": "screenshots/doorway.png", "sha256": "f2eaf00b21ded32be0ce636c4ae65ffbff593a22bfadd830285c1910f49ee040"},
         ],
     })
     # At 30 degrees check the joined jamb, pitch to put C and D on
@@ -103,9 +103,9 @@ def main():
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [
-            {"artifact": "screenshots/c.png", "sha256": "09f07c5828505cd5fdb658e10d7dd07991fa87a26466804d9418856c4497268f"},
+            {"artifact": "screenshots/c.png", "sha256": "44d6be9719fcdf2d70400b3ebb62a556b016bd1c286c486c4bef0daa581cfc52"},
             {"artifact": "screenshots/chain.png", "sha256": "23005c2483ab29013fd29c9ca29c305bc0b440abfd2f51b34ee01fe98e1afd6f"},
-            {"artifact": "screenshots/d.png", "sha256": "8789cd1e64d03db8f5d914b1671eb8f048feebd992a7c32b21587b3bdd15f914"},
+            {"artifact": "screenshots/d.png", "sha256": "b46299c98722f22e5cb78a9c345d62c29443853b7ab43f4fc5244e867d2b943b"},
         ],
     })
     if "trigSelfTestFailures" in table:

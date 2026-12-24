@@ -11,7 +11,7 @@ from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles, portal_geometry
 from tools.generate_demo_assets import (
     allocate_banks, artwork, compact_affine_map, compose, load_obj_assets,
-    material_cells, software_textures,
+    gba_color, joined_palette, material_cells, software_textures,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -307,7 +307,7 @@ class AssetTests(unittest.TestCase):
 
     def test_castle_banks_reconstruct_every_material(self):
         world = compile_map(ROOT / "maps/doorway.json")
-        faces, specs, _ = artwork()
+        faces, specs, colors = artwork()
         tiles, data = compose(faces, specs)
         banks, table = allocate_banks(tiles, data, world["materials"])
         self.assertEqual(len(banks), 3)
@@ -324,14 +324,23 @@ class AssetTests(unittest.TestCase):
                 actual = bank[table[cell]]
                 self.assertEqual(bytes(c & 15 for c in actual), original)
                 self.assertEqual(bytes(bool(c) for c in actual), bytes(bool(c) for c in original))
-        pixels, _ = software_textures(faces, world)
+        bank, remap, _ = joined_palette([gba_color(c) for c in colors], faces, world)
+        self.assertEqual((bank[0], remap[0], remap[16]), (0, 0, 0))
+        for c in faces["b-gate"].tobytes():
+            self.assertEqual(bool(remap[c]), bool(c))
+        pixels, _ = software_textures(faces, world, remap)
         for i, room in enumerate("abcd"):
             for side, name in enumerate(("left", "right")):
                 offset = (2*i + side) * 4096
                 for x in range(64):
                     col = 63-x if side else x
                     expected = faces[room+"-"+name].crop((col, 0, col+1, 64)).tobytes()
-                    self.assertEqual(bytes(pixels[offset+x*64:offset+(x+1)*64]), expected)
+                    actual = pixels[offset+x*64:offset+(x+1)*64]
+                    self.assertEqual(bytes(c & 15 for c in actual), expected)
+                    if room in ("b", "c"):
+                        base = 16 if room == "c" else 0
+                        self.assertEqual([c >> 4 for c in actual], [remap[base+c] for c in expected])
+                        self.assertTrue(all(c >> 4 for c in actual))
 
     def test_whole_flat_has_continuous_v_across_edges(self):
         world = compile_map(ROOT / "maps/doorway.json")

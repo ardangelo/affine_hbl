@@ -14,12 +14,13 @@ def packed(words):
 def report():
     data, _ = assets.compile_assets(assets.ASSET_MAP)
     world = assets.compile_map(assets.ROOT / "maps/doorway.json", assets.ASSET_MAP)
-    faces, specs, _ = assets.artwork()
+    faces, specs, colors = assets.artwork()
     tiles, _ = assets.compose(faces, specs)
     banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], data["materials"])
     obj, _ = assets.load_obj_assets(data)
     capacity = assets.allocate_portal_tiles(world, banks, tilemap)
-    software, _ = assets.software_textures(faces, world)
+    _, remap, _ = assets.joined_palette([assets.gba_color(c) for c in colors], faces, world)
+    software, _ = assets.software_textures(faces, world, remap)
     elevations = packed(assets.halfwords(software))
     tex = 0
     for i, bank in enumerate(banks):

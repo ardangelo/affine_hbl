@@ -52,7 +52,11 @@ At VBlank the publisher programs row zero. HBlank DMA0 carries the affine regist
 
 ## Objects
 
-OBJ banks 0–7 store the castle colors at levels 8, 11, 14, 17, 20, 23, 26 and 30. The wall renderer estimates depth at the horizontal midpoint of each strip using the same reciprocal table as the projection. An entire strip uses one bank. The joined B/C strip inherits B's lighting, so C's side can appear darker than its gate. Banks 8–15 hold eight actor shades. Actors use center depth with a face offset for the box.
+Ordinary wall strips use OBJ banks 1–7 at levels 11, 14, 17, 20, 23, 25 and 30. The wall renderer estimates depth at the horizontal midpoint of each strip using the same reciprocal table as the projection. Each strip uses one bank. Banks 8–15 hold eight actor shades. Actors use center depth with a face offset for the box.
+
+When A still occupies BG2, one OBJ strip can span B's masonry, its jamb and C's spillway. Bank 0 fits both rooms into 15 opaque colors plus transparent zero. The asset compiler weights colors by texel frequency and merges the pair with the smallest increase in squared RGB555 error. It targets B's near palette at level 15 after six sixteenths of hardware darkening and C's distant shade at level 25. The shared strip has fixed lighting and can lose some color detail.
+
+The low nibble of each B/C sidewall texel retains its ordinary index. The high nibble selects the shared palette. The loader applies the jamb remap once at boot. This avoids splitting a strip into more objects, changing its projection or uploading a new palette every frame. In the 60° centered handoff test from Z = 11.25 to 11.5, mean red in the spillway sample went from 22 → 64 before the fix to 67 → 61 afterward (0–255, rounded). The jamb went from 28 → 29 in the new build.
 
 ## Checks
 

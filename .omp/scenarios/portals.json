@@ -124,7 +124,7 @@
   "expect": [
     {
       "artifact": "screenshots/c.png",
-      "sha256": "09f07c5828505cd5fdb658e10d7dd07991fa87a26466804d9418856c4497268f"
+      "sha256": "44d6be9719fcdf2d70400b3ebb62a556b016bd1c286c486c4bef0daa581cfc52"
     },
     {
       "artifact": "screenshots/chain.png",
@@ -132,7 +132,7 @@
     },
     {
       "artifact": "screenshots/d.png",
-      "sha256": "8789cd1e64d03db8f5d914b1671eb8f048feebd992a7c32b21587b3bdd15f914"
+      "sha256": "b46299c98722f22e5cb78a9c345d62c29443853b7ab43f4fc5244e867d2b943b"
     }
   ]
 }

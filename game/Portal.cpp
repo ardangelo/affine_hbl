@@ -144,7 +144,7 @@ void paint(uint32_t* dst, Aperture entry, Aperture c, Aperture d, int rows, Side
                 const int v = (s.v + y * s.dv) >> 12;
                 // Exact floor(v / 62) for every value in this interval.
                 const int j = v < 0 ? 0 : v >= 62 * 64 ? 63 : (v * 67651) >> 22;
-                color = 0x30 | s.texels[j];
+                color = 0x30 | (s.texels[j] & 15);
             }
             if (!color) {
                 const int j = w < 0 ? 0 : w >= 128 * unit ? 127 : w >> 12;

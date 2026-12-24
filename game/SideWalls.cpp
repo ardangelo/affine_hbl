@@ -50,6 +50,14 @@ constexpr bool supportsWallProjection() {
     return true;
 }
 static_assert(supportsWallProjection());
+// The shared bank matches B after hardware attenuation and C at
+// long range. Refit it if the runtime falloff changes.
+static_assert(generated::assets::joinedLevels[0] ==
+              lighting::level(generated::doorway::sectors[1].lightLevel, 0));
+static_assert(generated::assets::joinedLevels[1] ==
+              lighting::level(generated::doorway::sectors[1].lightLevel, lighting::farDepthQ8));
+static_assert(generated::assets::joinedLevels[2] ==
+              lighting::level(generated::doorway::sectors[2].lightLevel, lighting::farDepthQ8));
 
 struct Reciprocals {
     unsigned factors[121]{};
@@ -64,6 +72,7 @@ constexpr Reciprocals reciprocals;
 struct View {
     int y, z, by, bz, cos, sin, focal, room, side;
     int first = 0, end = 10;
+    unsigned shift = 0;
 };
 struct alignas(4) Offsets {
     uint16_t word[10];
@@ -99,15 +108,20 @@ void column(uint32_t* dst, const View& v, int scale, const Offsets& offsets) {
             u += du * 8;
             continue;
         }
-        unsigned word = 0;
+        unsigned even = 0, odd = 0;
 #pragma GCC unroll 8
         for (unsigned j = 0; j < 8; ++j) {
-            const unsigned pos = (tilted ? ((u >> 20) & 4032) : 0) | (t >> 26);
-            word |= unsigned(src[pos]) << (4 * j);
+            // Place the two six-bit coordinates at the top so ARM
+            // can fold the final shift into the load.
+            const unsigned pos = tilted ? ((u & 0xfc000000) | (t >> 6)) >> 20 : t >> 26;
+            (j & 1 ? odd : even) |= unsigned(src[pos]) << (8 * (j / 2));
             t += dt;
             u += du;
         }
-        dst[offsets.word[k]] = word;
+        // Shift and mask the two groups once per word instead of
+        // selecting a palette nibble at each texture fetch.
+        constexpr unsigned mask = 0x0f0f0f0f;
+        dst[offsets.word[k]] = ((even >> v.shift) & mask) | (((odd >> v.shift) & mask) << 4);
     }
 }
 IWRAM_CODE GBA_OPTIMIZE("Os")
@@ -125,7 +139,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     // Cache one layout on the stack for the whole strip.
     const Offsets offsets = layouts[stride < 0 ? 0 : 1 + (stride >> 5)];
     for (int u = offset; u < end; u += 2) {
-        const int i = (u - offset) / 2 + first;
+        const unsigned i = (u - offset) / 2 + first;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = stride < 0 ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
         if (v.sin)
@@ -151,7 +165,7 @@ __attribute__((noinline)) void trim(uint32_t* dst, const Strip& strip, const Vie
     const int end = strip.clipEnd < strip.end ? strip.clipEnd : strip.end;
     const int step = strip.divider * v.sin;
     for (int u = strip.left; u < end; u += 2) {
-        const int i = (u - strip.left) / 2 + (strip.slim() ? 4 : 0);
+        const unsigned i = (u - strip.left) / 2 + (strip.slim() ? 4 : 0);
         auto* out = strip.small ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
         int64_t test =
             int64_t(strip.divider) * (v.bz * 8) - int64_t((2 * u + 1) * 1024) * strip.gateDepth;
@@ -210,11 +224,8 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         const int y = 7 * 4096 + v.y - ((scale * (v.by - k * v.cos) + 128) >> 8);
         const unsigned t = unsigned(y - ((dy * 7) >> 1)) * ((1u << 20) * 2 / 27);
         unsigned phase = unsigned((start - jamb) * scale + scale / 2);
-        unsigned rows[8];
-        for (unsigned j = 0; j < 8; ++j)
-            rows[j] = 63 - ((t + j * step) >> 26);
-        int i = (start - strip.left) / 2 + skip;
-        const int n = i + (stop - start) / 2;
+        unsigned i = (start - strip.left) / 2 + skip;
+        const unsigned n = i + (stop - start) / 2;
         for (; i < n; ++i) {
             const int idx = strip.small ? (i / 8) * 16 + i % 8 : (i / 8) * 32 + i % 8;
             const unsigned u = phase >> 10 < 32 ? phase >> 10 : 31;
@@ -222,7 +233,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
             unsigned word = 0;
 #pragma GCC unroll 8
             for (unsigned j = 0; j < 8; ++j)
-                word |= unsigned(src[rows[j]]) << (4 * j);
+                word |= unsigned(src[(t + j * step) >> 26]) << (4 * j);
             dst[off + idx] = word;
             phase += unsigned(scale) * 2;
         }
@@ -337,7 +348,8 @@ struct Plan {
             const unsigned depth = unsigned((uint64_t(scale) * v.focal + 2048) >> 12);
             const auto light = generated::doorway::sectors[strip.room].lightLevel;
             const int level = int(lighting::level(light, depth));
-            const unsigned bank = level <= 8 ? 0 : unsigned(level - 7) / 3;
+            const bool shared = seam.last && j >= frontCount;
+            const unsigned bank = shared ? 0 : level < 13 ? 1 : unsigned(level - 7) / 3;
             for (int i = 0; i < length; ++i) {
                 const int index = frame.matrixCount++;
                 auto& obj = frame.oam[index];
@@ -360,7 +372,8 @@ struct Plan {
             frame.wallWordCount += length * stride;
             v.room = strip.room;
             v.side = strip.side;
-            if (seam.last && j >= frontCount)
+            v.shift = shared ? 4 : 0;
+            if (shared)
                 joined(dst, v, strip, seam);
             else
                 draw(dst, v, strip.distance, strip.left, strip.small ? -16 : stride - 32,

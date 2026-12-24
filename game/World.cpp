@@ -29,12 +29,13 @@ void loadSurfaces() {
                 const unsigned t = reverse ? 63 - y : y;
                 const unsigned id = map[((v + t) / 8) * affineMapSize + (u + x) / 8];
                 const unsigned at = transpose ? x * 64 + y : y * width + x;
-                data[dst + at] = data[id * 64 + (t & 7) * 8 + (x & 7)] & 15;
+                const unsigned index = data[id * 64 + (t & 7) * 8 + (x & 7)] & 15;
+                data[dst + at] = transpose ? jambIndices[index] : index;
             }
         }
     };
     unpackTiles(storage, packedBG0);
-    extract(jamb, 256, 0, 128, true, false);
+    extract(jamb, 256, 0, 128, true, true);
     extract(spillway, 128, 0, 64, false, false);
     extract(throne, 384, 0, 128, false, false);
     unpackTiles(storage, packedBG2);

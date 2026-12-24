@@ -2,6 +2,7 @@
 #include <climits>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
@@ -1070,11 +1071,12 @@ void assertTileStreams() {
         for (unsigned y = 0; y < 64; ++y) {
             for (unsigned x = 0; x < width; ++x) {
                 const unsigned u = material.u0 + x;
-                const unsigned v = material.v0 + (face == 2 ? 63 - y : y);
+                const unsigned v = material.v0 + (face == 2 || transpose ? 63 - y : y);
                 const unsigned tile = tilemap[v / 8 * affineMapSize + u / 8] + (v / 64) * 256;
                 const unsigned pixel = tiles[tile * 64 + (v % 8) * 8 + u % 8];
                 const unsigned offset = transpose ? 64 * x + y : width * y + x;
-                assert(textures::pixels()[base + offset] == (pixel & 15));
+                const unsigned expected = transpose ? jambIndices[pixel & 15] : pixel & 15;
+                assert(textures::pixels()[base + offset] == expected);
             }
         }
     };
@@ -1178,6 +1180,45 @@ void assertSideWalls() {
     assert(seen);
 }
 
+void assertStrafeProjection() {
+    World world;
+    const auto reference = generated::doorway::map;
+    struct Output {
+        RenderFrame frame{};
+        LightingFrame lights{};
+        MapDepthFrame depth{};
+        ObjFrame obj{};
+    };
+    auto draw = [&](const bsp::MapData& map, Output& out) {
+        world.BuildSprites(out.obj);
+        assert(!rasterizeView(map, world.camera, 0, out.frame, out.lights, out.depth, &out.obj));
+    };
+    // Compare a sequence of strafes and changes of lens/eye against
+    // independent projections of the same static geometry.
+    for (auto fov : {angle30, angle60, angle90}) {
+        world.camera.projection.setVerticalFov(fov);
+        for (int pitch : {-900, 0, 900}) {
+            world.camera.projection.setPitch(SignedAngle{int16_t(pitch)});
+            for (int z : {90, 92}) {
+                world.camera.z = MapCoord::fromRaw(z * 32);
+                for (int y : {0, 128}) {
+                    world.camera.y = MapCoord::fromRaw(y);
+                    Output prime, strafe, fresh;
+                    world.camera.x = WorldX::fromInteger(-2);
+                    draw(generated::doorway::map, prime);
+                    world.camera.x = WorldX::fromInteger(2);
+                    draw(generated::doorway::map, strafe);
+                    draw(reference, fresh);
+                    assert(!std::memcmp(&strafe.frame, &fresh.frame, sizeof(RenderFrame)));
+                    assert(!std::memcmp(&strafe.lights, &fresh.lights, sizeof(LightingFrame)));
+                    assert(!std::memcmp(&strafe.depth, &fresh.depth, sizeof(MapDepthFrame)));
+                    assert(!std::memcmp(&strafe.obj, &fresh.obj, sizeof(ObjFrame)));
+                }
+            }
+        }
+    }
+}
+
 void assertDoorwaySeams() {
     World world;
     ObjFrame objects{};
@@ -1230,6 +1271,31 @@ void assertDoorwaySeams() {
         for (int col : {x, 239 - x})
             assert(pixels[80 * 240 + col] != uncovered[80 * 240 + col]);
     world.camera.projection.setVerticalFov(angle60);
+
+    // As B takes over BG2, C's red spillway must stay brighter than
+    // the dark jamb. Sample the left side away from the moving crate.
+    int previous = 0;
+    for (int z : {90, 92}) {
+        world.camera.z = MapCoord::fromRaw(z * 32);
+        world.BuildSprites(objects);
+        world.Render(frame, lights, depth, &objects);
+        assert(lights.rows[80].front.room == (z == 90 ? 0 : 1));
+        assert(lights.rows[80].back.room == 2);
+        finalizeObjPriorities(frame, depth, objects);
+        buildLightingOutput(lights, palette, effects);
+        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        const auto meanRed = [&](int left, int right) {
+            int sum = 0;
+            for (int y = 65; y < 95; ++y)
+                for (int x = left; x < right; ++x)
+                    sum += pixels[y * 240 + x] & 255;
+            return sum / (30 * (right - left));
+        };
+        const int spillway = meanRed(75, 87);
+        assert(spillway > meanRed(32, 64) + 20);
+        if (previous) assert(std::abs(spillway - previous) < 16);
+        previous = spillway;
+    }
 
     // A small strafe across the former X = -4 cutoff must preserve
     // the distant room's plane and the same bank across both paths.
@@ -1574,6 +1640,7 @@ int main() {
     assertWorldMobjTiming();
     assertObjPriorityBands();
     assertSoftwareObjSemantics();
+    assertStrafeProjection();
     assertDoorwaySeams();
     assertForwardHandoff();
     assertPitchedFloorContinuity();

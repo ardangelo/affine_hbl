@@ -21,14 +21,26 @@ A layer uses one material per scanline. Its lighting record also selects the cha
 
 The software cache occupies 77,824 bytes in external RAM. At startup the empty sidewall area holds one unpacked character block and the map, so the loader can gather B's jamb and the C and D faces without a second copy of those textures in the ROM. The final sidewall stream then overwrites the scratch area. The cache holds texture indices only. Camera projections are computed at runtime.
 
-The multiboot build measured 91,648 bytes with 35,444 bytes of EWRAM left after zero-fill allocations. Packed graphic streams total 30,984 bytes including the map and actors. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
+The multiboot build measures 91,872 bytes with 32,788 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,468 of 28,672 audited bytes. Packed graphic streams total 31,112 bytes including the map and actors. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
 
-In mGBA the 60° walk repeated 9 of 600 refreshes after boot. The 30° portal approach repeated 0 of 591. Across the 96 paths in `tools/wall_stress_inputs.txt` the renderer repeated 8,588 of 41,960 refreshes, compared with 2,152 on the earlier art. The stress test starts each path after 60 idle refreshes and excludes the next 16 refreshes. A repeat means the display buffer index stayed the same. These are emulator results with both demo actors. The wider, pitched views frequently miss the 60 Hz budget.
+### Doorway handoff timing
+
+These mGBA replays include simulation and both actors. A repeat means the display buffer index stayed the same over a refresh. Physical hardware timing remains unverified.
+
+| Replay | Refreshes | Repeats at 61dd7fe | Repeats with shared palette and projection cache |
+| --- | ---: | ---: | ---: |
+| 60° strafes | 3,328 | 337 | 0 |
+| 60° walk | 600 | 9 | 6 |
+| 30° approach | 591 | 0 | 0 |
+| 96 stress paths | 41,960 | 8,588 | 7,396 |
+
+Each strafe starts after 80 idle refreshes, a fixed number of forward movement steps and 10 idle refreshes. Forward step counts are 38, 46, 51 through 66 inclusive, 70, 76, 85, 96, 113, 126, 142 and 170. Hold left 32 refreshes, right 64 and left 32. Across these runs the slowest frame reached the VBlank wait at 267,488 of 280,896 cycles. The 60° walk includes forward travel through the handoff, which changes the projection every step. The stress test starts each path in `tools/wall_stress_inputs.txt` after 60 idle refreshes and excludes the next 16 refreshes. Wide, pitched views still frequently miss the 60 Hz budget.
 
 ## Compiled portal spans
 
 - The compiler resolves each primary edge's sidedef, neighbor, direction and farthest Z. The current camera's pitch and FOV keep all rays moving toward increasing Z. Descending far Z lets the runtime stop at the first edge behind the camera. It still compares overlapping depth ranges at runtime. Changing the allowed camera range requires revisiting this condition.
-- The renderer projects candidate edges, finds runs with a common nearest hit and emits BG2 with its X window. It retains the parent bounds for clipping BG3. A compile-time scan of each doorway material finds the first and last transparent texture rows. The renderer uses the actual sampled BG2 V coordinates to skip opaque rows at either end of a portal before drawing the neighbor. Children reuse the root's projected edge storage. There is no per-layer BSP.
+- The renderer projects candidate edges, finds runs with a common nearest hit and emits BG2 with its X window. It retains the parent bounds for clipping BG3. A compile-time scan of each doorway material finds the first and last transparent texture rows. The renderer uses the actual sampled BG2 V coordinates to skip opaque rows at either end of a portal before drawing the neighbor. There is no per-layer BSP.
+- For the immutable Doorway map each sector retains its last list of clipped edges in EWRAM. Camera Y and Z, the four ray coefficients, the incoming linedef and the portal row range must match. A pure X strafe can reuse those edges while recomputing windows, horizontal texture coordinates, portal decisions, depth, lighting and OBJ placement. Other map instances always rebuild their edges.
 - Anchor pairs share a normalized reciprocal. The compiler also detects a common texture scale and whether all texture V deltas fit unsigned 16 bits. The emitter keeps the general arithmetic for maps that fail these checks.
 - The compiler recognizes a rectangular opening made from the demo tileset's blank GID 1 in a unique far wall. It preserves the full aperture for sidewall coverage. Only the test for skipping an entire room in its last convex section uses a half-unit inset for sampling error. If the whole viewport fits, it advances the render root once, skips the entry face and spends both backgrounds in the next rooms. Gameplay sector membership stays unchanged.
 
