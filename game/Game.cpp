@@ -9,7 +9,6 @@ EWRAM_BSS MapDepthFrame frames::depthBuffers[2]{};
 EWRAM_BSS LightingFrame frames::paletteLightingBuffers[2]{};
 EWRAM_BSS uint8_t frames::paletteLightingReadyMask = 0;
 EWRAM_BSS PaletteFrame frames::paletteBuffers[2]{};
-EWRAM_BSS EffectFrame frames::effectBuffers[2]{};
 EWRAM_BSS uint8_t frames::buildIndex = 0;
 EWRAM_DATA uint8_t frames::displayIndex = 1;
 EWRAM_DATA uint8_t frames::paletteDisplayIndex = 1;

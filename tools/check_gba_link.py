@@ -17,7 +17,8 @@ FORBIDDEN = (
 )
 REQUIRED_IWRAM = (r"^tan_approx$", r"^sec_approx$", r"^_cordic_atan2$",
                   r"^fixedRatioQ16$", r"^normalizedRatioQ16$",
-                  r"^divideSpan16$", r"World::Render")
+                  r"^divideSpan16$", r"World::Render", r"::onVBlank\(",
+                  r"::programDisplayedFrame\(")
 
 
 def run(*argv: str) -> str:
@@ -76,6 +77,8 @@ def audit(args: argparse.Namespace) -> list[str]:
                     errors.append(f"invalid overlay destination: {fields[1]}")
         if set(addresses) != {".iwram0", ".iwram1"} or len(set(addresses.values())) != 1:
             errors.append("geometry and actor overlays must share one IWRAM address")
+        peak = max(addresses[name] + sections[name] for name in overlays) - 0x03000000
+        print(f"iwramPeakBytes={peak} iwramFree={IWRAM_LIMIT - peak}")
         iwram += max(sections[name] for name in overlays)
     if iwram > IWRAM_LIMIT:
         errors.append(f"IWRAM {iwram} exceeds {IWRAM_LIMIT} bytes")
@@ -91,6 +94,12 @@ def audit(args: argparse.Namespace) -> list[str]:
         if not any(section == target and name.startswith(function + "(")
                    for _, section, name in sym):
             errors.append(f"{function} missing from {target}")
+    for _, section, name in sym:
+        if name in ("generated::doorway::" + field for field in
+                    ("nodes", "segs", "authored", "probes")):
+            errors.append(f"validation-only table linked: {name}")
+        if section in overlays and re.search(r"World::Render|::onVBlank\(|::programDisplayedFrame\(", name):
+            errors.append(f"resident code in overlay: {name}")
     haystack = map_text + "\n" + "\n".join(name for _, _, name in sym)
     for pattern in FORBIDDEN:
         if re.search(pattern, haystack, re.I):
@@ -104,7 +113,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             errors.append(f"required symbol outside IWRAM: {pattern}")
 
     for pattern in (r"frames::buffers", r"frames::lightingBuffers",
-                    r"frames::paletteBuffers", r"frames::effectBuffers",
+                    r"frames::paletteBuffers", r"workspace::storage", r"frames::objBuffers",
                     r"frames::buildIndex", r"frames::displayIndex", r"gameStorage",
                     r"rendererDiagnostics"):
         matches = [(address, section) for address, section, name in sym if re.search(pattern, name)]

@@ -513,4 +513,5 @@ inline constexpr bsp::Probe probes[] = {
 };
 inline constexpr bsp::MapData map = {{vertices, 33}, {materials, 12}, {layers, 2}, {authored, 36}, {linedefs, 36}, {sidedefs, 39}, {renderSurfaces, 39}, {segs, 36}, {nodes, 34}, {sectors, 4}, {polygonVertices, 39}, {boundaryLinedefs, 39}, {visibilityChains, 39}, {openings, 3}, {stacks, 8}, {spawns, 1}, {spritePatches, 24}, {spriteFrames, 8}, {spriteStates, 8}, {thingTypes, 5}, {mapThings, 8}, {probes, 6}, 0, 0x9241137du};
 static_assert(bsp::validateMap(map), "invalid generated map");
+inline constexpr auto runtime = bsp::runtimeMap(map);
 }

@@ -22,7 +22,7 @@ void World::moveCamera(TicCommand cmd) {
     const int32_t yStep = (camera.y.raw() > previousY.raw()) - (camera.y.raw() < previousY.raw());
     const int32_t zStep = (camera.z.raw() > previousZ.raw()) - (camera.z.raw() < previousZ.raw());
     // On a shared edge the sector ahead owns the player.
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     auto located =
         locateSector(map, camera.y + MapCoord::fromRaw(yStep), camera.z + MapCoord::fromRaw(zStep));
     if (located == bsp::InvalidId && (yStep || zStep))

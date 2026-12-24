@@ -20,9 +20,5 @@ public:
     Game();
     void Simulate();
     IWRAM_CODE void Render();
-#ifdef RENDER_BENCHMARK
     void FlipAffineBuffer();
-#else
-    IWRAM_CODE void FlipAffineBuffer();
-#endif
 };

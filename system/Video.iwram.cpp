@@ -16,8 +16,7 @@ bool displayReady;
 uint8_t programmedObjIndex = 0xff;
 uint8_t previousCount;
 
-IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& palette,
-                                  const EffectFrame& effects) {
+IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& palette) {
     const auto& affine = frame.affine[0];
     sys.bg2Pa.writeRaw(uint16_t(affine.bg2Pa));
     sys.bg2Pb.writeRaw(uint16_t(affine.bg2Pb));
@@ -39,7 +38,7 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& 
     sys.winIn.writeRaw(window.winIn);
     sys.bg2Control.writeRaw(palette.controls[0].front);
     sys.bg3Control.writeRaw(palette.controls[0].back);
-    const auto& effect = effects.rows[0];
+    const auto& effect = palette.effects.rows[0];
     sys.blendControl.writeRaw(effect.blendControl);
     sys.blendAlpha.writeRaw(effect.blendAlpha);
     sys.blendY.writeRaw(effect.blendY);
@@ -86,8 +85,8 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     const auto& display = frames::buffers[displayIndex];
     const uint8_t paletteIndex = frames::paletteDisplayIndex;
     const auto& palette = frames::paletteBuffers[paletteIndex];
-    const auto& effects = frames::effectBuffers[paletteIndex];
-    programFrameStart(display, palette, effects);
+    const auto& effects = palette.effects;
+    programFrameStart(display, palette);
     sys.dma0Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&display.affine[1])));
     sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
     sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
@@ -120,7 +119,7 @@ GBA_COLD_CODE void install() {
 }
 } // namespace isr
 
-IWRAM_CODE uint32_t video::waitForPublication(unsigned period) {
+GBA_COLD_CODE uint32_t video::waitForPublication(unsigned period) {
 #ifdef SYS_GBA
     static uint32_t previous;
     do {
@@ -145,6 +144,6 @@ IWRAM_CODE void video::publish() {
     const uint8_t displayIndex = frames::displayIndex;
     sys.PublishFrame(
         frames::buffers[displayIndex], frames::paletteBuffers[frames::paletteDisplayIndex],
-        frames::effectBuffers[frames::paletteDisplayIndex], frames::objBuffers[displayIndex]);
+        frames::objBuffers[displayIndex]);
 #endif
 }

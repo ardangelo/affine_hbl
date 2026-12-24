@@ -20,7 +20,7 @@ namespace {
 // Doorway is symmetric about X=0. Verify the compiled edge used for
 // the pitched depth bound and opening symmetry on map changes.
 constexpr bool supportsWallProjection() {
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     for (unsigned i = 0; i < map.sectors.count; ++i) {
         const auto& sector = map.sectors[i];
         const auto& layer = map.layers[map.layerStacks[sector.stackOffset]];
@@ -379,7 +379,7 @@ struct Plan {
 int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >> 24); }
 } // namespace
 bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const PortalSpan& span) {
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     const auto& p = camera.projection;
     const int x = camera.x.raw(), y = camera.y.raw(), z = camera.z.raw();
     const int sine = (p.forwardY + 32) >> 6, cosine = (p.forwardZ + 32) >> 6;

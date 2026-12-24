@@ -58,12 +58,11 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
         pendingPaletteIndex_ = uint8_t(frames::paletteDisplayIndex ^ 1u);
         const uint8_t paletteBit = uint8_t(1u << pendingPaletteIndex_);
         auto& palette = frames::paletteBuffers[pendingPaletteIndex_];
-        auto& effects = frames::effectBuffers[pendingPaletteIndex_];
         if ((frames::paletteLightingReadyMask & paletteBit) != 0) {
             updateLightingOutput(lighting, frames::paletteLightingBuffers[pendingPaletteIndex_],
-                                 palette, effects);
+                                 palette);
         } else {
-            buildLightingOutput(lighting, palette, effects);
+            buildLightingOutput(lighting, palette);
         }
         copyLightingFrame(frames::paletteLightingBuffers[pendingPaletteIndex_], lighting);
         frames::paletteLightingReadyMask |= paletteBit;
@@ -74,11 +73,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
 #endif
 }
 
-#ifndef RENDER_BENCHMARK
-IWRAM_CODE
-#else
 GBA_COLD_CODE
-#endif
 void Game::FlipAffineBuffer() {
     // Both phases can spend the same two-refresh budget. If rendering
     // crossed a VBlank, it already used the first interval.

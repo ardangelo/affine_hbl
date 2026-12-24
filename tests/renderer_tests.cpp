@@ -614,14 +614,13 @@ uint16_t shadedPaletteColor(unsigned level, unsigned index) {
 void assertLightingBuilderContracts() {
     LightingFrame lighting = invalidLightingFrame();
     PaletteFrame palette{};
-    EffectFrame effects{};
     lighting.rows[0] = {{1, 0, 0, 21}, {lighting::vistaGroup, 3, 2, 25}};
     lighting.rows[1] = {{0, 1, 0, 31}, {0, 2, 3, 15}};
     lighting.rows[2] = {{1, 0, 2, 25}, {1, 0, 3, 12}};
     // Changing the room behind C must never stripe the foreground gate.
     lighting.rows[3] = {{1, 0, 2, 25}, {0, 2, 3, 15}};
-    buildLightingOutput(lighting, palette, effects);
-    assert(effects.rows[3].blendControl == 0xcc8 && effects.rows[3].blendY == 7);
+    buildLightingOutput(lighting, palette);
+    assert(palette.effects.rows[3].blendControl == 0xcc8 && palette.effects.rows[3].blendY == 7);
     assert(gateShades.colors[palette.gateLevels[2]][10] == shadedPaletteColor(25, 10));
     assert(palette.controls[0].front == 0x9e81);
     assert(palette.controls[0].back == 0x9e8e);
@@ -629,14 +628,14 @@ void assertLightingBuilderContracts() {
     assert(palette.controls[1].back == 0x9e8a);
     assert(palette.gateLevels[0] == 21 && palette.gateLevels[1] == 19);
     assert(palette.gateLevels[2] == 25);
-    assert(effects.rows[0].blendControl == 0xc00 && effects.rows[0].blendY == 0);
-    assert(effects.rows[1].blendControl == 0xcc8 && effects.rows[1].blendY == 7);
-    assert(effects.rows[2].blendControl == 0xcc8 && effects.rows[2].blendY == 8);
+    assert(palette.effects.rows[0].blendControl == 0xc00 && palette.effects.rows[0].blendY == 0);
+    assert(palette.effects.rows[1].blendControl == 0xcc8 && palette.effects.rows[1].blendY == 7);
+    assert(palette.effects.rows[2].blendControl == 0xcc8 && palette.effects.rows[2].blendY == 8);
     for (unsigned i = 1; i < 16; ++i) {
         assert(backgroundColor(0x50 + i) == shadedPaletteColor(31, i));
         assert(backgroundColor(0x90 + i) == shadedPaletteColor(31, i));
         assert(backgroundColor(0xe0 + i) == shadedPaletteColor(12, i));
-        assert(applyLightingEffect(backgroundColor(0x30 + i), 1, effects.rows[0]) ==
+        assert(applyLightingEffect(backgroundColor(0x30 + i), 1, palette.effects.rows[0]) ==
                shadedPaletteColor(18, i));
     }
     LightingFrame changedLighting = lighting;
@@ -644,21 +643,16 @@ void assertLightingBuilderContracts() {
     changedLighting.rows[1].front.bank = 2;
     changedLighting.rows[4] = lighting.rows[0];
     PaletteFrame incrementalPalette = palette;
-    EffectFrame incrementalEffects = effects;
     updateLightingOutput(
         changedLighting, lighting,
-        incrementalPalette, incrementalEffects);
+        incrementalPalette);
     PaletteFrame rebuiltPalette{};
-    EffectFrame rebuiltEffects{};
     buildLightingOutput(
         changedLighting,
-        rebuiltPalette, rebuiltEffects);
+        rebuiltPalette);
     assert(std::memcmp(
         &incrementalPalette, &rebuiltPalette,
         sizeof(rebuiltPalette)) == 0);
-    assert(std::memcmp(
-        &incrementalEffects, &rebuiltEffects,
-        sizeof(rebuiltEffects)) == 0);
 }
 
 void assertPortalLighting(int cameraZ, bsp::SectorId sector,
@@ -684,9 +678,8 @@ void assertPortalLighting(int cameraZ, bsp::SectorId sector,
         assert(lighting.rows[row].front.lightLevel == frontLevel);
         assert(lighting.rows[row].back.lightLevel == backLevel);
         PaletteFrame palette{};
-        EffectFrame effects{};
-        buildLightingOutput(lighting, palette, effects);
-        assert(effects.rows[row].blendControl == (0xc00 | expectedBlendControl));
+        buildLightingOutput(lighting, palette);
+        assert(palette.effects.rows[row].blendControl == (0xc00 | expectedBlendControl));
         found = true;
         break;
     }
@@ -882,11 +875,10 @@ void assertWorldMobjTiming() {
     for (int i = b.actorCount; i < a.actorCount; ++i)
         assert((a.oam[i].attr0 & 0xc00) == 0x400);
     PaletteFrame palette{};
-    EffectFrame effects{};
-    buildLightingOutput(light, palette, effects);
+    buildLightingOutput(light, palette);
     uint32_t first[240 * 160], second[240 * 160];
-    renderSoftwareFrame(frame, palette, effects, a, first);
-    renderSoftwareFrame(frame, palette, effects, b, second);
+    renderSoftwareFrame(frame, palette, a, first);
+    renderSoftwareFrame(frame, palette, b, second);
     unsigned changed = 0;
     for (int i = 0; i < 240 * 160; ++i)
         if (first[i] != second[i]) {
@@ -926,14 +918,13 @@ void identityObject(ObjFrame& frame, uint8_t entryIndex, uint8_t matrix,
 void assertSoftwareObjSemantics() {
     RenderFrame mapFrame{};
     PaletteFrame palette{};
-    EffectFrame effects{};
     ObjFrame objects{};
     uint32_t baseline[240 * 160]{};
     uint32_t pixels[240 * 160]{};
     hideOam(objects);
-    renderSoftwareFrame(mapFrame, palette, effects, objects, baseline);
+    renderSoftwareFrame(mapFrame, palette, objects, baseline);
     identityObject(objects, 0, 0, 0, 0, 0, 1, 15);
-    renderSoftwareFrame(mapFrame, palette, effects, objects, pixels);
+    renderSoftwareFrame(mapFrame, palette, objects, pixels);
     // Identity projection must reproduce each of the eight rows of a
     // 4bpp tile, including rows that approach the following tile.
     for (unsigned y = 0; y < 32; ++y) {
@@ -962,7 +953,7 @@ void assertSoftwareObjSemantics() {
         palette.controls[row].front = 0x9e81;
     }
     uint32_t equalPriority[240 * 160]{};
-    renderSoftwareFrame(mapFrame, palette, effects, objects, equalPriority);
+    renderSoftwareFrame(mapFrame, palette, objects, equalPriority);
     assert(equalPriority[16 * 240 + 16] == pixels[16 * 240 + 16]);
 
     ObjFrame overlap{};
@@ -970,13 +961,13 @@ void assertSoftwareObjSemantics() {
     identityObject(overlap, 0, 0, 0, 0, 0, 3, 15);
     identityObject(overlap, 1, 1, 0, 0, 16 * 16, 0, 15);
     uint32_t overlapPixels[240 * 160]{};
-    renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
+    renderSoftwareFrame(RenderFrame{}, PaletteFrame{},
                         overlap, overlapPixels);
     assert(overlapPixels[16 * 240 + 16] == pixels[16 * 240 + 16]);
     // A shorter publication retires the old attributes without clearing
     // the interleaved affine matrix storage.
     overlap.entryCount = 0;
-    renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
+    renderSoftwareFrame(RenderFrame{}, PaletteFrame{},
                         overlap, overlapPixels);
     assert(std::memcmp(overlapPixels, baseline, sizeof(baseline)) == 0);
 
@@ -984,7 +975,7 @@ void assertSoftwareObjSemantics() {
     hideOam(wrapped);
     identityObject(wrapped, 0, 0, -16, -16, 0, 1, 15);
     uint32_t wrappedPixels[240 * 160]{};
-    renderSoftwareFrame(RenderFrame{}, PaletteFrame{}, EffectFrame{},
+    renderSoftwareFrame(RenderFrame{}, PaletteFrame{},
                         wrapped, wrappedPixels);
     bool any = false;
     for (uint16_t y = 0; y < 16; ++y)
@@ -1083,7 +1074,6 @@ void assertSideWalls() {
     MapDepthFrame depth{};
     ObjFrame objects{};
     PaletteFrame palette{};
-    EffectFrame effects{};
     uint32_t pixels[240 * 160];
     world.camera.projection.setVerticalFov(angle90);
     for (int pitch : {-5461, -2000, 0, 2000, 5461}) {
@@ -1093,8 +1083,8 @@ void assertSideWalls() {
             world.Render(frame, lighting, depth, &objects);
             checkObjBudget(objects);
             if (x || pitch) continue;
-            buildLightingOutput(lighting, palette, effects);
-            renderSoftwareFrame(frame, palette, effects, objects, pixels);
+            buildLightingOutput(lighting, palette);
+            renderSoftwareFrame(frame, palette, objects, pixels);
             // Distinct compositions must be present at both sides, even
             // with a centered camera. Neither can use an actor palette.
             for (unsigned i = objects.actorCount; i < objects.entryCount; ++i)
@@ -1102,7 +1092,7 @@ void assertSideWalls() {
             ObjFrame empty{};
             hideOam(empty);
             uint32_t shadow[240 * 160];
-            renderSoftwareFrame(RenderFrame{}, palette, effects, empty, shadow);
+            renderSoftwareFrame(RenderFrame{}, palette, empty, shadow);
             for (unsigned side : {0u, 239u}) {
                 bool varied = false;
                 for (unsigned y = 0; y < 160; ++y) {
@@ -1124,8 +1114,8 @@ void assertSideWalls() {
         world.camera.z = MapCoord::fromRaw(4 * 256 + step * 32);
         world.Render(frame, lighting, depth, &objects);
         checkObjBudget(objects);
-        buildLightingOutput(lighting, palette, effects);
-        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        buildLightingOutput(lighting, palette);
+        renderSoftwareFrame(frame, palette, objects, pixels);
         for (unsigned y = 24; y < 136; ++y) {
             for (unsigned col = 0; col < 12; ++col) {
                 unsigned x = 4 + col;
@@ -1146,13 +1136,13 @@ void assertSideWalls() {
     world.camera.z = MapCoord::fromInteger(14);
     world.Render(frame, lighting, depth, &objects);
     checkObjBudget(objects);
-    buildLightingOutput(lighting, palette, effects);
-    renderSoftwareFrame(frame, palette, effects, objects, pixels);
+    buildLightingOutput(lighting, palette);
+    renderSoftwareFrame(frame, palette, objects, pixels);
     for (unsigned i = objects.actorCount; i < objects.entryCount; ++i)
         if ((objects.oam[i].attr2 & 1023) >= wallTileBase)
             objects.oam[i].attr0 = 0x0200;
     uint32_t withoutWalls[240 * 160];
-    renderSoftwareFrame(frame, palette, effects, objects, withoutWalls);
+    renderSoftwareFrame(frame, palette, objects, withoutWalls);
     bool seen = false;
     const auto back = renderLayer(frame, 80, 1);
     for (unsigned x = 70; x < back.left; ++x)
@@ -1205,7 +1195,6 @@ void assertDoorwaySeams() {
     LightingFrame lights{};
     MapDepthFrame depth{};
     PaletteFrame palette{};
-    EffectFrame effects{};
     uint32_t pixels[240 * 160];
     // Room B looking through the wide gate to C. At the horizon both
     // edges of the opening must be covered all the way to the jamb.
@@ -1216,7 +1205,7 @@ void assertDoorwaySeams() {
         assert(rasterizeView(generated::doorway::map, world.camera, 1,
                              frame, lights, depth, &objects) == 0);
         checkObjBudget(objects);
-        buildLightingOutput(lights, palette, effects);
+        buildLightingOutput(lights, palette);
         for (unsigned i = 0; i < objects.entryCount; ++i)
             objects.oam[i].attr2 &= 0x0fff;
         // Recolor only present wall texels so dark stone cannot be
@@ -1225,7 +1214,7 @@ void assertDoorwaySeams() {
             for (unsigned shift = 0; shift < 32; shift += 4)
                 if (objects.words[i] & (15u << shift))
                     objects.words[i] |= 15u << shift;
-        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        renderSoftwareFrame(frame, palette, objects, pixels);
         for (unsigned x : {16u, 17u, 18u, 222u, 223u, 224u})
             assert((pixels[80 * 240 + x] & 255) == (generated::assets::objPalette[15] & 31) * 255 / 31);
     }
@@ -1240,12 +1229,12 @@ void assertDoorwaySeams() {
                           frame, lights, depth, &objects));
     assert(objects.portal.tileCount() == 24);
     checkObjBudget(objects);
-    buildLightingOutput(lights, palette, effects);
-    renderSoftwareFrame(frame, palette, effects, objects, pixels);
+    buildLightingOutput(lights, palette);
+    renderSoftwareFrame(frame, palette, objects, pixels);
     auto jambs = objects;
     hideOam(jambs);
     uint32_t uncovered[240 * 160];
-    renderSoftwareFrame(frame, palette, effects, jambs, uncovered);
+    renderSoftwareFrame(frame, palette, jambs, uncovered);
     for (int x = 24; x < 38; ++x)
         for (int col : {x, 239 - x})
             assert(pixels[80 * 240 + col] != uncovered[80 * 240 + col]);
@@ -1259,9 +1248,9 @@ void assertDoorwaySeams() {
         world.Render(frame, lights, depth, &objects);
         assert(lights.rows[80].front.room == (z == 90 ? 0 : 1));
         assert(lights.rows[80].back.room == 2);
-        buildLightingOutput(lights, palette, effects);
+        buildLightingOutput(lights, palette);
         for (unsigned i = 0; i < objects.actorCount; ++i) objects.oam[i].attr0 = 0x200;
-        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        renderSoftwareFrame(frame, palette, objects, pixels);
         const auto meanRed = [&](int left, int right) {
             int sum = 0;
             for (int y = 65; y < 95; ++y)
@@ -1303,7 +1292,6 @@ void assertPitchedFloorContinuity() {
     LightingFrame lights{};
     MapDepthFrame depth{};
     PaletteFrame palette{};
-    EffectFrame effects{};
     uint32_t pixels[240 * 160];
     int lastEdge = -1;
     for (int step = -12; step <= 12; ++step) {
@@ -1312,9 +1300,9 @@ void assertPitchedFloorContinuity() {
         world.Render(frame, lights, depth, &objects);
         checkObjBudget(objects);
         assert(objects.portal.tileCount() == 24);
-        buildLightingOutput(lights, palette, effects);
+        buildLightingOutput(lights, palette);
         for (unsigned i = 0; i < objects.actorCount; ++i) objects.oam[i].attr0 = 0x200;
-        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        renderSoftwareFrame(frame, palette, objects, pixels);
         // Track the red floor near the center. The baked wall
         // used to push its far edge down by about ten pixels, then back.
         int edge = 40;
@@ -1336,9 +1324,9 @@ void assertPitchedFloorContinuity() {
         world.camera.z = MapCoord::fromRaw(3151 + 31 * step);
         world.Render(frame, lights, depth, &objects);
         checkObjBudget(objects);
-        buildLightingOutput(lights, palette, effects);
+        buildLightingOutput(lights, palette);
         for (unsigned i = 0; i < objects.actorCount; ++i) objects.oam[i].attr0 = 0x200;
-        renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        renderSoftwareFrame(frame, palette, objects, pixels);
         // The distant red trim has a 49-point red/green difference
         // with the deeper falloff. A threshold of 60 skips that edge.
         int edge = 24;
@@ -1525,10 +1513,9 @@ void assertActorMasks() {
     MapDepthFrame depth{};
     LightingFrame light{};
     PaletteFrame pal{};
-    EffectFrame fx{};
     uint32_t pixels[240 * 160]{}, blank[240 * 160]{};
     ObjFrame obj{};
-    renderSoftwareFrame({}, pal, fx, obj, blank);
+    renderSoftwareFrame({}, pal, obj, blank);
     unsigned lost = 0, leaked = 0, visible = 0;
     for (int zoom : {1, 2, 4, 8})
         for (int offset : {-5, -4, -3, 0, 3, 4, 5}) {
@@ -1546,7 +1533,7 @@ void assertActorMasks() {
             checkObjBudget(obj);
             assert(!diag.droppedObjects);
             obj.entryCount = obj.actorCount;
-            renderSoftwareFrame({}, pal, fx, obj, pixels);
+            renderSoftwareFrame({}, pal, obj, pixels);
             const int cx = 120 + (offset * 32 * zoom + 5002) / 5 - 1000;
             for (int y = 0; y < 160; ++y)
                 for (int x = 0; x < 240; ++x) {
@@ -1588,9 +1575,8 @@ void assertGeometryReuse() {
         void render(World& w, GeometryReuse* cache, bool shadows) {
             w.Render(bg, light, depth, &obj, cache, shadows);
             PaletteFrame palette{};
-            EffectFrame effects{};
-            buildLightingOutput(light, palette, effects);
-            renderSoftwareFrame(bg, palette, effects, obj, pixels);
+            buildLightingOutput(light, palette);
+            renderSoftwareFrame(bg, palette, obj, pixels);
         }
     } cached, fresh;
     for (int i = 0; i < 60; ++i) {
@@ -1621,10 +1607,9 @@ void assertVistaActors() {
     MapDepthFrame depth{};
     LightingFrame light{};
     PaletteFrame pal{};
-    EffectFrame fx{};
     uint32_t pixels[240 * 160]{}, blank[240 * 160]{};
     ObjFrame obj{};
-    renderSoftwareFrame({}, pal, fx, obj, blank);
+    renderSoftwareFrame({}, pal, obj, blank);
     Mobj pool[MaxMobjs]{};
     auto& m = pool[0];
     m.active = 1;
@@ -1640,12 +1625,12 @@ void assertVistaActors() {
             for (int x = -8; x <= 8; ++x) {
                 m.x = WorldX::fromInteger(x);
                 rasterizeView(map, cam, 0, bg, light, depth, &obj);
-                buildLightingOutput(light, pal, fx);
+                buildLightingOutput(light, pal);
                 SpriteDiagnostics diag{};
                 emitActors(map, cam, pool, bg, light, depth, obj, diag, false);
                 assert(!diag.droppedObjects);
                 obj.entryCount = obj.actorCount;
-                renderSoftwareFrame({}, pal, fx, obj, pixels);
+                renderSoftwareFrame({}, pal, obj, pixels);
                 for (int j = 0; j < 160; ++j)
                     for (int i = 0; i < 240; ++i) {
                         if (pixels[j * 240 + i] == blank[j * 240 + i]) continue;
@@ -1685,15 +1670,14 @@ void assertShadowWidth() {
     assert(world.spriteDiagnostics.admittedObjects == 1);
     assert(world.spriteDiagnostics.shadows == 1);
     PaletteFrame palette{};
-    EffectFrame fx{};
-    buildLightingOutput(light, palette, fx);
+    buildLightingOutput(light, palette);
     uint32_t full[240 * 160], actor[240 * 160], empty[240 * 160];
     obj.entryCount = obj.actorCount;
-    renderSoftwareFrame(bg, palette, fx, obj, full);
+    renderSoftwareFrame(bg, palette, obj, full);
     --obj.entryCount;
-    renderSoftwareFrame(bg, palette, fx, obj, actor);
+    renderSoftwareFrame(bg, palette, obj, actor);
     obj.entryCount = 0;
-    renderSoftwareFrame(bg, palette, fx, obj, empty);
+    renderSoftwareFrame(bg, palette, obj, empty);
     auto width = [](const uint32_t* a, const uint32_t* b) {
         int left = 240, right = -1;
         for (int i = 0; i < 240 * 160; ++i) {

@@ -44,13 +44,6 @@ struct PaletteLine {
 struct BackgroundControls {
     uint16_t front, back;
 };
-struct PaletteFrame {
-    // Preserve the published frame size. DMA1 now streams BG2CNT/BG3CNT
-    // from a contiguous prefix. VBlank updates the three gate banks.
-    BackgroundControls controls[161];
-    uint8_t gateLevels[4];
-    uint16_t reserved[161 * (LightingPaletteColors - 2) - 2];
-};
 struct EffectLine {
     uint16_t blendControl;
     uint16_t blendAlpha;
@@ -58,6 +51,15 @@ struct EffectLine {
 };
 struct EffectFrame {
     EffectLine rows[161];
+};
+struct PaletteFrame {
+    // Preserve the published frame size. DMA1 now streams BG2CNT/BG3CNT
+    // from a contiguous prefix. VBlank updates the three gate banks.
+    BackgroundControls controls[161];
+    uint8_t gateLevels[4];
+    // The DMA2 stream travels with the same palette index as DMA1.
+    EffectFrame effects;
+    uint16_t reserved[161 * (LightingPaletteColors - 5) - 2];
 };
 static_assert(sizeof(AffineLayerLine) == 12);
 static_assert(sizeof(AffineRegisters) == 32);
@@ -73,6 +75,9 @@ static_assert(sizeof(LayerLighting) == 2);
 static_assert(sizeof(LightingLine) == 4);
 static_assert(sizeof(LightingFrame) == sizeof(LightingLine) * 161);
 static_assert(sizeof(PaletteLine) == LightingPaletteColors * sizeof(uint16_t));
+static_assert(offsetof(PaletteFrame, controls) == 0);
+static_assert(offsetof(PaletteFrame, gateLevels) == 644);
+static_assert(offsetof(PaletteFrame, effects) == 648);
 static_assert(sizeof(PaletteFrame) == sizeof(PaletteLine) * 161);
 static_assert(sizeof(EffectLine) == 3 * sizeof(uint16_t));
 static_assert(offsetof(EffectLine, blendAlpha) == 2);
@@ -137,10 +142,10 @@ constexpr uint16_t applyLightingEffect(uint16_t color, uint8_t layer,
         : color;
 }
 
-void buildLightingOutput(const LightingFrame&, PaletteFrame&, EffectFrame&);
+void buildLightingOutput(const LightingFrame&, PaletteFrame&);
 void updateLightingOutput(
     const LightingFrame&, const LightingFrame&,
-    PaletteFrame&, EffectFrame&);
+    PaletteFrame&);
 void initializeFrameConstants(RenderFrame&);
 
 struct MapDepthLine {

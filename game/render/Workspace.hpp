@@ -1,0 +1,49 @@
+#pragma once
+#include <new>
+#include "Objects.hpp"
+#include "game/play/Mobj.hpp"
+
+// Exactly one foreground pass owns this storage. Placement construction
+// starts its lifetime without clearing it. No pointers escape to DMA, IRQ,
+// persistent sector caches or a completed frame.
+namespace workspace {
+struct Portal {
+    bsp::SectorId id;
+    bsp::LinedefId line;
+    uint8_t first, last;
+};
+struct Geometry {
+    struct Windows {
+        uint8_t left[160], right[160];
+    } windows[2];
+    Portal children[160];
+};
+
+struct Actors {
+    // Sorted starts of constant-cost spans, followed by the row-160 sentinel.
+    struct Run {
+        uint16_t first, cost;
+    } runs[161];
+    int count;
+    struct Row {
+        uint8_t left, right;
+    } rows[160];
+    bool repair;
+    uint32_t hidden[32], visible[32];
+    struct Attr {
+        uint16_t a, b, c;
+    } walls[MaxWallEntries];
+    MobjId ids[MaxMobjs];
+    struct Contact {
+        MobjId id;
+        uint8_t radius;
+    } admitted[MaxMobjs];
+};
+
+union Storage {
+    Geometry geometry;
+    Actors actors;
+};
+static_assert(std::is_trivial_v<Storage>);
+extern Storage storage;
+} // namespace workspace

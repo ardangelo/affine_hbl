@@ -11,7 +11,7 @@ World::World()
 }
 
 void World::reset() {
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     const auto& spawn = map.spawns[0];
     SetView(WorldX::fromRaw(spawn.x), MapCoord::fromRaw(spawn.y), MapCoord::fromRaw(spawn.z),
             SignedAngle{spawn.pitch}, Angle{spawn.fov});
@@ -25,12 +25,12 @@ void World::SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle f
     camera.projection.setPitch(pitch);
     camera.projection.setVerticalFov(fov);
     renderSectorCacheValid_ = false;
-    currentSector_ = locateSector(generated::doorway::map, y, z);
+    currentSector_ = locateSector(generated::doorway::runtime, y, z);
     diagnostics = {};
     diagnostics.currentSector = currentSector_;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
-    baselineStackHash_ = stackHash(generated::doorway::map, currentSector_);
+    baselineStackHash_ = stackHash(generated::doorway::runtime, currentSector_);
 }
 
 void World::Tick(TicCommand cmd) {
@@ -46,5 +46,5 @@ void World::Tick(TicCommand cmd) {
     }
     moveCamera(cmd);
     for (auto& mobj : mobjs_)
-        if (mobj.active) play::TickMobj(generated::doorway::map, mobj);
+        if (mobj.active) play::TickMobj(generated::doorway::runtime, mobj);
 }

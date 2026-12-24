@@ -1,3 +1,5 @@
+#include "Workspace.hpp"
+#include "system/Optimize.hpp"
 #include "Frame.hpp"
 
 void initializeFrameConstants(RenderFrame& frame) {
@@ -12,3 +14,5 @@ void initializeFrameConstants(RenderFrame& frame) {
     frame.window[160] = {};
     frame.flags[160] = 0;
 }
+
+EWRAM_BSS workspace::Storage workspace::storage;

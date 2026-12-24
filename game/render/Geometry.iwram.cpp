@@ -1,3 +1,4 @@
+#include "Workspace.hpp"
 #include "game/level/Map.hpp"
 #include "Lighting.hpp"
 #include "Renderer.hpp"
@@ -568,12 +569,8 @@ GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
 // Work a contiguous interval in short passes. Only the window calculation
 // needs the two wide rational accumulators. Keep them out of texture setup.
 // Horizontal visibility windows for the two affine backgrounds.
-struct Windows {
-    uint8_t left[160], right[160];
-};
-// Each level retains its own bounds. The outer window is already the
-// exact clipping interval needed by the deferred children.
-EWRAM_BSS Windows windows[2];
+constexpr auto& windows = workspace::storage.geometry.windows;
+
 
 __attribute__((noinline)) GBA_OPTIMIZE("no-tree-loop-distribute-patterns")
 void projectBound(uint8_t* out, unsigned n, int64_t first,
@@ -984,11 +981,7 @@ struct View {
     uint16_t& rejected;
     PortalRun& portalRun;
 };
-struct Portal {
-    bsp::SectorId id;
-    bsp::LinedefId line;
-    uint8_t first, last;
-};
+using workspace::Portal;
 // Match draw()'s 16-row interpolation exactly. Clipping against the
 // geometric lintel instead can leave a transparent row above the cut.
 // Both eligible materials have a rectangular opening from V=0 to
@@ -1086,7 +1079,7 @@ const ProjectedSector& projectedSector(const View& view, Portal range) {
     const auto& map = view.map;
     const auto& camera = view.camera;
     const auto& sector = map.sectors[range.id];
-    const bool reusable = &map == &generated::doorway::map;
+    const bool reusable = &map == &generated::doorway::runtime;
     auto& saved = cache[reusable ? range.id : 0];
     const auto& p = view.projection;
     // Pack the incoming edge and half-open row range. An exclusive
@@ -1144,7 +1137,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     const auto* edges = projected.edges;
     const unsigned count = projected.count;
     // At most one child range per row. Finish the sector before descending.
-    EWRAM_BSS static Portal children[160];
+    auto& children = workspace::storage.geometry.children;
     unsigned n = 0;
     Portal cut{bsp::InvalidId, 0, 0, 0};
     for (unsigned row = range.first; row <= range.last;) {
@@ -1287,6 +1280,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
 #ifdef RENDER_BENCHMARK
     beginRasterBenchmark();
 #endif
+    ::new (&workspace::storage.geometry) workspace::Geometry;
     if (objects) {
         objects->root = sectorId;
         objects->jambRatio = objects->jambStep = 0;

@@ -20,7 +20,6 @@ LightingFrame lighting;
 MapDepthFrame depth;
 ObjFrame objects;
 PaletteFrame palette;
-EffectFrame effects;
 uint32_t pixels[240 * 160];
 RendererDiagnostics latestDiagnostics;
 SpriteDiagnostics latestSpriteDiagnostics;
@@ -33,10 +32,10 @@ extern "C" EXPORT Address renderPreview(
     world->SetView(WorldX::fromRaw(xQ8), MapCoord::fromRaw(yQ8), MapCoord::fromRaw(zQ8),
                    SignedAngle{pitch}, Angle{fov});
     world->Render(frame, lighting, depth, &objects, nullptr, shadows);
-    buildLightingOutput(lighting, palette, effects);
+    buildLightingOutput(lighting, palette);
     latestDiagnostics = world->diagnostics;
     latestSpriteDiagnostics = world->spriteDiagnostics;
-    renderSoftwareFrame(frame, palette, effects, objects, pixels);
+    renderSoftwareFrame(frame, palette, objects, pixels);
     return reinterpret_cast<Address>(pixels);
 }
 extern "C" EXPORT Address previewFrameAddress() { return reinterpret_cast<Address>(&frame); }

@@ -31,8 +31,7 @@ constexpr Falloff falloff;
 } // namespace
 __attribute__((noinline))
 GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputImpl(
-    const LightingFrame& lighting, const LightingFrame* previousLighting, PaletteFrame& palette,
-    EffectFrame& effects) {
+    const LightingFrame& lighting, const LightingFrame* previousLighting, PaletteFrame& palette) {
     // A rear lintel still uses the near palette with row attenuation.
     // A foreground gate replaces its own bank for this frame only.
     for (unsigned i = 0; i < 3; ++i)
@@ -67,17 +66,16 @@ GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputI
                                 uint16_t(shadow << 8), uint16_t(amount)};
         for (unsigned i = start; i <= row; ++i) {
             palette.controls[i] = control;
-            effects.rows[i] = effect;
+            palette.effects.rows[i] = effect;
         }
     }
 }
 
-void buildLightingOutput(const LightingFrame& lighting, PaletteFrame& palette,
-                         EffectFrame& effects) {
-    buildLightingOutputImpl(lighting, nullptr, palette, effects);
+void buildLightingOutput(const LightingFrame& lighting, PaletteFrame& palette) {
+    buildLightingOutputImpl(lighting, nullptr, palette);
 }
 
 void updateLightingOutput(const LightingFrame& lighting, const LightingFrame& previousLighting,
-                          PaletteFrame& palette, EffectFrame& effects) {
-    buildLightingOutputImpl(lighting, &previousLighting, palette, effects);
+                          PaletteFrame& palette) {
+    buildLightingOutputImpl(lighting, &previousLighting, palette);
 }

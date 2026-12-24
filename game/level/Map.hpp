@@ -183,4 +183,15 @@ struct MapData {
     uint32_t assetHash;
 };
 
+// Keep the full authoring graph for constexpr validation and tooling.
+// Only the compiled boundaries, chains and gameplay tables need to link.
+constexpr MapData runtimeMap(MapData data) {
+    data.authoredLinedefs = {};
+    data.segs = {};
+    data.nodes = {};
+    data.probes = {};
+    data.root = InvalidId;
+    return data;
+}
+
 } // namespace bsp

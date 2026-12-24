@@ -9,7 +9,6 @@ extern MapDepthFrame depthBuffers[2];
 extern LightingFrame paletteLightingBuffers[2];
 extern uint8_t paletteLightingReadyMask;
 extern PaletteFrame paletteBuffers[2];
-extern EffectFrame effectBuffers[2];
 extern uint8_t buildIndex;
 extern uint8_t displayIndex;
 extern uint8_t paletteDisplayIndex;

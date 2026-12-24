@@ -863,7 +863,8 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         span("spriteStates", "sprite_states"), span("thingTypes", "thing_types"),
         span("mapThings", "map_things"), span("probes", "probes"),
         str(data["root"]), f"0x{h:08x}u"]) + "};\n")
-    p.append("static_assert(bsp::validateMap(map), \"invalid generated map\");\n}\n")
+    p.append("static_assert(bsp::validateMap(map), \"invalid generated map\");\n")
+    p.append("inline constexpr auto runtime = bsp::runtimeMap(map);\n}\n")
     return "".join(p)
 
 def main() -> int:

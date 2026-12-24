@@ -56,8 +56,8 @@ void SDL::PumpEvents(event::Queue& queue) {
     }
 }
 void SDL::PublishFrame(const RenderFrame& frame, const PaletteFrame& palette,
-                       const EffectFrame& effects, const ObjFrame& objects) {
-    renderSoftwareFrame(frame, palette, effects, objects, pixels_);
+                       const ObjFrame& objects) {
+    renderSoftwareFrame(frame, palette, objects, pixels_);
     if (!renderer_ || !texture_) return;
     SDL_UpdateTexture(texture_, nullptr, pixels_, screenWidth * sizeof(uint32_t));
     SDL_RenderClear(renderer_); SDL_RenderCopy(renderer_, texture_, nullptr, nullptr); SDL_RenderPresent(renderer_);

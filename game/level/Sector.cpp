@@ -45,7 +45,7 @@ constexpr bool hasCentralBand() {
 // polygon test for points near the floor, ceiling, or in another map.
 GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     constexpr bool fast = hasCentralBand();
-    if (fast && &map == &generated::doorway::map && y.raw() > -4 * 256 && y.raw() < 7 * 256) {
+    if (fast && &map == &generated::doorway::runtime && y.raw() > -4 * 256 && y.raw() < 7 * 256) {
         using namespace generated::doorway;
         if (z.raw() < vertices[0].z || z.raw() > doorwayEndZ()) return bsp::InvalidId;
         return (z.raw() > openings[0].z) + (z.raw() > openings[1].z) + (z.raw() > openings[2].z);
@@ -54,7 +54,7 @@ GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, Ma
     // the point. Keep equality so shared edges retain authored ownership.
     for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {
         const auto& sector = map.sectors[sectorId];
-        if (fast && &map == &generated::doorway::map &&
+        if (fast && &map == &generated::doorway::runtime &&
             z.raw() > map.visibilityChains[sector.polygonOffset].farZ)
             continue;
         bool inside = false;

@@ -1,3 +1,4 @@
+#include "Workspace.hpp"
 #include "Sprites.hpp"
 
 #include <climits>
@@ -307,27 +308,8 @@ struct Geometry {
     }
 };
 
-struct Scratch {
-    // Sorted starts of constant-cost spans, followed by the row-160 sentinel.
-    struct Run {
-        uint16_t first, cost;
-    } runs[161];
-    int count;
-    struct Row {
-        uint8_t left, right;
-    } rows[160];
-    bool repair;
-    uint32_t hidden[32], visible[32];
-    struct Attr {
-        uint16_t a, b, c;
-    } walls[MaxWallEntries];
-    MobjId ids[MaxMobjs];
-    struct Contact {
-        MobjId id;
-        uint8_t radius;
-    } admitted[MaxMobjs];
-};
-EWRAM_BSS Scratch scratch;
+constexpr auto& scratch = workspace::storage.actors;
+
 
 uint32_t mask(int lo, int hi) {
     return hi <= 0 || lo >= 32 || hi <= lo
@@ -812,6 +794,7 @@ GBA_OPTIMIZE("Os")
 void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobjs)[MaxMobjs],
                 const RenderFrame& bg, const LightingFrame& light, const MapDepthFrame& depth,
                 ObjFrame& out, SpriteDiagnostics& diag, bool shadows) {
+    ::new (&scratch) workspace::Actors;
     diag = {};
     const int walls = out.entryCount - out.actorCount;
     for (int i = 0; i < walls; ++i) {

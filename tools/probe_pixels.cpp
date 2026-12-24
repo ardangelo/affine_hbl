@@ -11,7 +11,6 @@ int main() {
     MapDepthFrame d{};
     ObjFrame o{};
     PaletteFrame pal{};
-    EffectFrame fx{};
     static uint32_t px[160 * 240];
     std::mt19937 random(74623);
     for (int i = -480; i < 5000; ++i) {
@@ -27,8 +26,8 @@ int main() {
         w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
                            SignedAngle{int16_t(pitch)}, i < 0 ? angle60 : angles[i / 2 % 3]);
         w.Render(f, l, d, &o);
-        buildLightingOutput(l, pal, fx);
-        renderSoftwareFrame(f, pal, fx, o, px);
+        buildLightingOutput(l, pal);
+        renderSoftwareFrame(f, pal, o, px);
         unsigned h = 1;
         for (auto p : px)
             h = (h ^ p) * 16777619;

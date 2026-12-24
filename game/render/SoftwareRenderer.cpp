@@ -111,7 +111,7 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
 }
 
 void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
-                         const EffectFrame& effects, const ObjFrame& objects,
+                         const ObjFrame& objects,
                          uint32_t (&pixels)[240 * 160]) {
     for (int32_t y = 0; y < 160; ++y) {
         const auto back = renderLayer(frame, uint16_t(y), 1);
@@ -142,12 +142,12 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
             const unsigned gate = (index >> 4) - 5u;
             if (gate < 3) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
             if (object.shadow && sampledLayer < 2) {
-                const unsigned evb = effects.rows[y].blendAlpha >> 8;
+                const unsigned evb = palette.effects.rows[y].blendAlpha >> 8;
                 const unsigned rb = ((color & 0x7c1f) * evb >> 4) & 0x7c1f;
                 color = rb | (((color & 0x3e0) * evb >> 4) & 0x3e0);
             } else if (sampledLayer < 2)
                 color = applyLightingEffect(
-                    color, sampledLayer, effects.rows[y]);
+                    color, sampledLayer, palette.effects.rows[y]);
             pixels[y * 240 + x] = rgba(color);
         }
     }

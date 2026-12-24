@@ -9,7 +9,6 @@
 
 struct RenderFrame;
 struct PaletteFrame;
-struct EffectFrame;
 struct ObjFrame;
 
 class SDL {
@@ -27,5 +26,5 @@ public:
     void VBlankIntrWait();
     void PumpEvents(event::Queue& queue);
     void PublishFrame(const RenderFrame& frame, const PaletteFrame& palette,
-                      const EffectFrame& effects, const ObjFrame& objects);
+                      const ObjFrame& objects);
 };
