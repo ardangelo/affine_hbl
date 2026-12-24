@@ -61,7 +61,7 @@
       "name": "hold_mask",
       "args": {
         "mask": 32,
-        "count": 24
+        "count": 8
       }
     },
     {
@@ -69,7 +69,47 @@
       "name": "hold_mask",
       "args": {
         "mask": 64,
-        "count": 80
+        "count": 4
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 2,
+        "count": 6
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 5
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/chain.png"
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 1,
+        "count": 6
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 32,
+        "count": 16
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 64,
+        "count": 76
       }
     },
     {
@@ -84,7 +124,11 @@
   "expect": [
     {
       "artifact": "screenshots/c.png",
-      "sha256": "a57d7063482274aa45068aa761cb4b2ff8e4033df366ce5ea2b1f44aacb73132"
+      "sha256": "1bcb8fe1c2b77667ca9247538ad9ad9e84741b5aeeef118ba62c89fc86956973"
+    },
+    {
+      "artifact": "screenshots/chain.png",
+      "sha256": "fdd57330a8c4d851e2742d83526e8e483daaa94835cdd4a49bc61601126ee73e"
     },
     {
       "artifact": "screenshots/d.png",

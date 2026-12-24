@@ -175,8 +175,12 @@ void expand() {
     }
 }
 }
+struct alignas(4) Offsets {
+    uint16_t word[10];
+};
 IWRAM_CODE GBA_OPTIMIZE("Os")
-    __attribute__((noinline)) void panelColumn(uint32_t* dst, const View& v, int scale, int stride) {
+    __attribute__((noinline)) void panelColumn(uint32_t* dst, const View& v, int scale,
+                                              const Offsets& offsets) {
     const unsigned bias = lightBias(v, scale);
     const int dy = (scale * v.cos + 1024) >> 11;
     int dz = (scale * v.sin + 1024) >> 11;
@@ -190,45 +194,43 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     // word at full precision to bound the effect of quantization.
     const int sy = (dy * 73 + 4096) >> 13;
     const auto* table = panelRuns::runs[sy > 10 ? 10 : sy];
-    // Word destinations for the five small squares or three larger
-    // squares with zero through three spare tile rows between them.
-    static constexpr uint16_t offsets[5][10] = {
-        {0, 8, 32, 40, 64, 72, 96, 104, 128, 136},
-        {0, 8, 16, 24, 32, 40, 48, 56, 64, 72},
-        {0, 8, 16, 56, 64, 72, 80, 120, 128, 136},
-        {0, 8, 16, 88, 96, 104, 112, 184, 192, 200},
-        {0, 8, 16, 120, 128, 136, 144, 248, 256, 264},
-    };
-    const auto* off = offsets[stride < 0 ? 0 : 1 + (stride >> 5)];
+    const auto* off = offsets.word;
     unsigned a = unsigned(y + 128) << 16;
     const auto* tex = panelRuns::art.triples;
-    // A shallow pitch often leaves the entire ray column within a
-    // single material column. Round the two endpoints outward.
-    const int startZ = z - dz * 4, endZ = z + dz * 76;
-    if ((startZ >> 12) == (endZ >> 12)) {
-        tex += ((z >> 12) & 15) * 16;
+    const int sz = (dz * 73 + 4096) >> 13;
+    if (!sz) {
+        // Each eight-sample run uses a single Z column. Retain the
+        // exact column for a ray that never leaves it. Otherwise
+        // round each run's center to the mask grid as below.
+        const int startZ = z - dz * 4, endZ = z + dz * 76;
+        const bool single = (startZ >> 12) == (endZ >> 12);
+        unsigned b = unsigned(single ? z : z + 32) << 16;
         for (int k = 0; k < 10; ++k) {
-            dst[off[k]] = bias + table[((a >> 18) & 960) | tex[a >> 28]];
+            const auto pos = ((b >> 24) & 240) | (a >> 28);
+            dst[off[k]] = bias + table[((a >> 18) & 960) | tex[pos]];
             a += unsigned(dy) << 19;
+            b += unsigned(dz) << 19;
         }
         return;
     }
-    const int sz = (dz * 73 + 4096) >> 13;
     const auto* masks = panelRuns::masks[sz > 6 ? 12 : sz < -6 ? 0 : sz + 6];
-    // Straddle the nearest column boundary. The mask selects the
-    // second triple for samples beyond it. Quantize Z to 1/64 texel.
-    unsigned b = unsigned(z - 2048 + 32) << 16;
+    // Test the endpoints in 1/64 texel units. Only read the mask
+    // and adjacent column when the word can cross a Z boundary.
+    // The outermost samples lie 7 half-steps of 56 Q12 units away.
+    const unsigned reach = (__builtin_abs(sz) * (7 * 56) + 63) >> 6;
+    unsigned b = unsigned(z + 32) << 16;
     for (int k = 0; k < 10; ++k) {
-        const unsigned pos = ((b >> 24) & 240) | (a >> 28);
-        const unsigned mask = masks[(b >> 22) & 63];
+        const unsigned phase = (b >> 22) & 63;
         const auto* samples = table + ((a >> 18) & 960);
         unsigned word;
-        if (!mask)
+        if (((phase + reach) & 63) >= 2 * reach) {
+            const unsigned pos = ((b >> 24) & 240) | (a >> 28);
             word = samples[tex[pos]];
-        else if (mask == ~0u)
-            word = samples[tex[pos + 16]];
-        else
+        } else {
+            const unsigned pos = (((b - (1u << 27)) >> 24) & 240) | (a >> 28);
+            const unsigned mask = masks[phase ^ 32];
             word = (samples[tex[pos]] & ~mask) | (samples[tex[pos + 16]] & mask);
+        }
         dst[off[k]] = bias + word;
         a += unsigned(dy) << 19;
         b += unsigned(dz) << 19;
@@ -309,12 +311,25 @@ IWRAM_CODE __attribute__((noinline)) void level(uint32_t* dst, const View& v, in
 IWRAM_CODE GBA_OPTIMIZE("Os")
     __attribute__((noinline)) void draw(uint32_t* dst, const View& v, int d, int offset, int stride,
                                         int end, int first) {
+    // Word destinations for the five small squares or three larger
+    // squares with zero through three spare tile rows between them.
+    static constexpr Offsets layouts[5] = {
+        {0, 8, 32, 40, 64, 72, 96, 104, 128, 136},
+        {0, 8, 16, 24, 32, 40, 48, 56, 64, 72},
+        {0, 8, 16, 56, 64, 72, 80, 120, 128, 136},
+        {0, 8, 16, 88, 96, 104, 112, 184, 192, 200},
+        {0, 8, 16, 120, 128, 136, 144, 248, 256, 264},
+    };
+    // Cache one layout on the stack for the whole strip.
+    Offsets offsets;
+    if (v.panel)
+        offsets = layouts[stride < 0 ? 0 : 1 + (stride >> 5)];
     for (int u = offset; u < end; u += 2) {
         const int i = (u - offset) / 2 + first;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = stride < 0 ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
         if (v.panel) {
-            panelColumn(out, v, scale > 4096 ? 4096 : scale, stride);
+            panelColumn(out, v, scale > 4096 ? 4096 : scale, offsets);
         } else
             column(out, v, scale > 4096 ? 4096 : scale, stride);
     }
@@ -324,7 +339,7 @@ struct Strip {
     int distance, light, left, end;
     int side, tile, stride;
     bool small;
-    int clipEnd, gateDepth, divider, firstRow;
+    int clipEnd, gateDepth, divider;
 
     bool slim() const { return small && stride == 32; }
 };
@@ -408,8 +423,9 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         }
     }
 }
-__attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip& strip,
-                                      const Seam& s) {
+IWRAM_CODE GBA_OPTIMIZE("Os")
+    __attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip& strip,
+                                          const Seam& s) {
     const int d = strip.distance, inner = d - s.width;
     const auto clamp = [&](int n) {
         return n < strip.left ? strip.left : n > strip.end ? strip.end : n;
@@ -438,52 +454,12 @@ __attribute__((noinline)) void joined(uint32_t* dst, const View& v, const Strip&
 
 struct Plan {
     Seam seam{};
-    // Three visible rooms, two sides, up to two strips on each side.
-    Strip strips[12];
+    // Two strip groups, two sides, up to two strips on each side.
+    Strip strips[8];
     int count = 0;
-    bool centered, wideView, panelRoom;
-    int frontCount = 0, frontDepth = 0;
-    const View* view;
+    bool centered, panelRoom;
+    int frontCount = 0;
 
-    // The lower slope and upper actors often occupy disjoint rows.
-    // Split once at the top of the slope. A descending view can also
-    // hide the first two 32-row squares of the front strips.
-    __attribute__((noinline)) bool fitBands(const ObjFrame& frame, int excess) {
-        int upper = excess, lower = excess;
-        int split = 64;
-        if (frontCount && view->sin < 0) {
-            // bz is sampled at row 7.5. Test the closest approach to the
-            // screen edge in the first two 32-row squares, at row 64.
-            const int rz = view->bz + ((113 * view->sin) >> 5);
-            for (int i = 0; i < frontCount; ++i) {
-                auto& strip = strips[i];
-                if (strip.small && strip.distance * rz > frontDepth * 121 * 256) {
-                    strip.firstRow = 2;
-                    upper -= strip.stride == 32 ? 42 : 74;
-                }
-            }
-        }
-        if (upper == excess) {
-            if (seam.last || frame.matrixCount - frame.primitiveCount < 3) return false;
-            const auto& floor = frame.oam[frame.primitiveCount + 1];
-            split = floor.attr0 & 255;
-            // Only a 64x32 slope earns this credit. A pair of door
-            // jambs plus D also uses three slots.
-            if ((floor.attr0 >> 14) != 1 || !(floor.attr0 & 0x100) || !split || split >= 160)
-                return false;
-            upper -= 10 + (floor.attr0 & 0x200 ? 256 : 128);
-        }
-        for (int i = 0; i < frame.primitiveCount; ++i) {
-            const auto& obj = frame.oam[i];
-            if (obj.attr0 >> 14) continue; // Only take credit for square actors.
-            const int size = 8 << ((obj.attr1 >> 14) + ((obj.attr0 >> 9) & 1));
-            int top = obj.attr0 & 255;
-            if (top >= 160) top -= 256;
-            if (top >= split) upper -= 10 + 2 * size;
-            if (top + size <= split) lower -= 10 + 2 * size;
-        }
-        return upper <= 0 && lower <= 0;
-    }
     __attribute__((noinline)) GBA_OPTIMIZE("Os") void add(int side, int distance, int light, int lo,
                                                           int end) {
         // Overlap by one sample to account for the half-open edge of a
@@ -494,7 +470,7 @@ struct Plan {
             const int limit = end < u + 64 ? end : u + 64;
             int stride = ((limit - u + 15) >> 4) * 32;
             auto& strip = strips[count++];
-            strip = {distance, light, u, limit, side, 0, stride, false, 0, 0, 0, 0};
+            strip = {distance, light, u, limit, side, 0, stride, false, 0, 0, 0};
             if (limit == end)
                 break;
             u += 62;
@@ -505,10 +481,8 @@ struct Plan {
     IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     bool fit(const ObjFrame& frame) {
         const int available = int(WallCycles) + ObjScanlineCycles - int(frame.spriteCycleBound);
-        const bool live = frame.matrixCount > frame.primitiveCount;
-        // Actors that needed interval admission still guaranteed two
-        // strips. Live planes must fit the actual remaining allowance.
-        const int budget = !live && available < int(WallCycles) ? int(WallCycles) : available;
+        // Actor admission guarantees a full 64-pixel strip per side.
+        const int budget = available < int(WallCycles) ? int(WallCycles) : available;
         int cost = count * 138;
         int slots = frame.matrixCount + count * 3;
         if (slots > MaxObjAffineMatrices)
@@ -528,7 +502,7 @@ struct Plan {
             if (centered)
                 strips[--i].small = true;
         }
-        if (cost > budget && (!live || !fitBands(frame, cost - budget)))
+        if (cost > budget)
             return false;
 
         unsigned words = 0;
@@ -541,15 +515,6 @@ struct Plan {
             strip.tile = startTile + words / 8;
             if (strip.slim()) words += 16;
             words += strip.small ? 160 : 3 * strip.stride;
-        }
-        // The full chain can draw two independent sets of side columns.
-        // Bound that work in wide views using the lateral replay.
-        if (!centered && wideView && live) {
-            int width = 0;
-            for (int i = 0; i < count; ++i)
-                width += strips[i].end - strips[i].left;
-            if (width > 198 || (frame.primitiveCount >= 3 && (width > 172 || slots > 22)))
-                return false;
         }
         return words <= WallWordCapacity;
     }
@@ -566,7 +531,7 @@ struct Plan {
             const int x = strip.side ? 120 + strip.left : 120 - width - strip.left;
             const int length = strip.small ? 5 : 3;
             const int stride = strip.small ? 32 : strip.stride;
-            for (int i = strip.firstRow; i < length; ++i) {
+            for (int i = 0; i < length; ++i) {
                 const int index = frame.matrixCount++;
                 auto& obj = frame.oam[index];
                 obj.attr0 = (slim ? 0x8100 : 0x300) | ((i * height - (strip.small ? 0 : 16)) & 255);
@@ -626,28 +591,14 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
     frame.wallWordCount = 0;
     if (frame.matrixCount > MaxObjAffineMatrices || id >= map.sectors.count)
         return false;
-    // A BG3 reassignment may already have committed one or two jambs.
-    const auto savedCost = frame.spriteCycleBound;
-    const auto savedCount = frame.matrixCount;
-    PortalBackdrop back;
-    // Off-center pitched views need independent strips. At 90 degrees
-    // avoid projecting three extra OBJ planes only to roll them back.
-    const bool software = span.surface == generated::assets::roomPlanes::surface &&
-                          p.forwardY && x && p.verticalFov.raw() > angle60.raw();
-    bool live = !software && span.surface != bsp::InvalidId &&
-                appendPortalPlanes(frame, camera, span, back);
-    const bool chain = live && span.surface == generated::assets::roomPlanes::surface;
-    const int layers = (span.thirdRoomOnBg || chain) && !span.seamEnd ? 3 : 2;
+    constexpr int layers = 2;
     Plan plan;
-    plan.view = &v;
     plan.centered = x == 0;
     plan.panelRoom = id == 0;
-    plan.wideView = chain && p.verticalFov.raw() > angle60.raw();
     // The leftmost pixel is 120 pixels from center. Its two-pixel
     // sample extends to the exclusive offset 122.
     int end[2] = {122, 122};
     int entryZ = 0, entryWidth[2]{};
-    int visibleCount = 0;
     for (int k = 0; k < layers; ++k) {
         const auto& room = map.sectors[id];
         const auto& l = map.layers[map.layerStacks[room.stackOffset]];
@@ -688,10 +639,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             int d = side ? l.xOffset + l.xWidth - x : x - l.xOffset;
             if (d < 0 || end[side] <= 0)
                 continue;
-            // Allow another 2-pixel sample of overlap where
-            // the third strip meets the independently rounded OBJ wall.
-            const int lo =
-                project(plan.seam.last ? d - plan.seam.width : d, ratio) - (k == 2 ? 2 : 0);
+            const int lo = project(plan.seam.last ? d - plan.seam.width : d, ratio);
             if (lo >= end[side] || lo > 120)
                 continue;
             // With pitch the widest doorway and the innermost wall column
@@ -707,12 +655,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             plan.strips[begin + 1] = plan.strips[begin + 2];
             plan.strips[begin + 2] = temp;
         }
-        if (k == 0) {
-            plan.frontCount = plan.count;
-            plan.frontDepth = depth;
-        }
-        if (k < 2 || span.thirdRoomOnBg)
-            visibleCount = plan.count;
+        if (k == 0) plan.frontCount = plan.count;
         if (room.opening == bsp::InvalidId || k + 1 >= layers)
             break;
         const auto& gate = map.openings[room.opening];
@@ -734,10 +677,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         for (int side = 0; side < 2; ++side) {
             int w = side ? gate.right - x : x - gate.left;
             entryWidth[side] = w;
-            int limit = w > 0 ? project(w, gateScale) + (span.seamEnd  ? 5
-                                                         : x || !chain ? 3
-                                                                       : 2)
-                              : 0;
+            int limit = w > 0 ? project(w, gateScale) + (span.seamEnd ? 5 : 3) : 0;
             if (limit < end[side])
                 end[side] = limit;
             if (sine && end[side] > 0) {
@@ -754,37 +694,10 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         if (end[0] <= 0 && end[1] <= 0)
             break;
     }
-    if (span.seamEnd) {
-        // Reserve one 64-pixel OBJ for D before releasing BG3.
-        const int reserve = JoinedBackdropCycles;
-        if (savedCost > ObjScanlineCycles - reserve || savedCount >= MaxObjAffineMatrices)
-            return false;
-        frame.spriteCycleBound += reserve;
-        ++frame.matrixCount;
-        const bool ok = plan.fit(frame);
-        frame.spriteCycleBound = savedCost;
-        frame.matrixCount = savedCount;
-        if (!ok) return false;
-        plan.emit(frame, v);
-        return true;
-    }
-    // Only the optional planes may be rolled back after rasterization.
-    if (live && !plan.fit(frame)) {
-        plan.count = visibleCount;
-        for (int i = 0; i < plan.count; ++i)
-            plan.strips[i].firstRow = 0;
-        frame.spriteCycleBound = savedCost;
-        frame.matrixCount = savedCount;
-        live = false;
-    }
-    if (!live) {
-        while (!plan.fit(frame))
-            plan.count -= plan.centered ? 2 : 1;
-    } else {
-        --frame.matrixCount; // Release the reserved slot for ordered emission.
+    while (!plan.fit(frame)) {
+        if (span.seamEnd || !plan.count) return false;
+        plan.count -= plan.centered ? 2 : 1;
     }
     plan.emit(frame, v);
-    if (live)
-        back.emit(frame);
-    return live;
+    return true;
 }

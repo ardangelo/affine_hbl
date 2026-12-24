@@ -71,7 +71,7 @@ struct ObjFrame {
     OamEntry oam[MaxObjEntries];
     ObjPrimitiveMeta primitives[MaxVisiblePrimitives];
     uint8_t primitiveCount;  // Actor primitives requiring a depth test.
-    uint8_t matrixCount;     // One matrix per entry, including room planes and side walls.
+    uint8_t matrixCount;     // One matrix per entry, including side walls.
     uint16_t spriteCycleBound;
     uint32_t wallWordCount;
     uint32_t wallWords[WallWordCapacity];
@@ -108,28 +108,13 @@ void buildObjFrame(const bsp::MapData&, const Camera&,
                    const Mobj (&)[MaxMobjs], ObjFrame&, SpriteDiagnostics&);
 void finalizeObjPriorities(const RenderFrame&, const MapDepthFrame&, ObjFrame&);
 
-// Reserve the last layer during planning. It must be published after
-// the sidewall strips so those strips occlude its overscan.
-struct PortalBackdrop {
-    OamEntry obj;
-    int16_t pa, pd;
-    void emit(ObjFrame&) const;
-};
-
-// BG3 can carry C directly while A remains on BG2. In this case C's
-// sidewalls are required even if D's backdrop does not fit.
-inline constexpr int JoinedBackdropCycles = 10 + 2 * 64;
 struct PortalSpan {
     bsp::SidedefId surface = bsp::InvalidId;
     uint16_t first = 0, end = 0;
-    bool thirdRoomOnBg = false;
     // Nonempty after B and C have committed their shared strip.
     uint8_t seamStart = 0, seamEnd = 0, wallStart = 0;
 };
 
-void drawPortal(PortalFrame&, const Camera&, const PortalSpan&, RenderFrame&, int32_t offset);
-bool appendDoorJambs(ObjFrame&, const Camera&, const bsp::Opening& front,
-                     const bsp::Opening& back, int first, int last);
-bool appendPortalPlanes(ObjFrame&, const Camera&, const PortalSpan&, PortalBackdrop&);
-// Returns true only when the live room and its walls fit together.
+void drawPortal(PortalFrame&, const Camera&, const PortalSpan&, RenderFrame&);
+// A joined strip must fit completely before BG3 can be reassigned.
 bool appendWalls(ObjFrame&, const Camera&, bsp::SectorId, const PortalSpan& = {});

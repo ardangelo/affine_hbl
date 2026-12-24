@@ -27,7 +27,4 @@ constexpr unsigned objBank(unsigned light) {
 // A prelit BG3 view uses the static part of the BG palette. Exclude it
 // from per-row palette selection and the hardware brightness residual.
 constexpr uint8_t vistaGroup = 2;
-constexpr unsigned farWallBank = 1;
-constexpr unsigned slopeBank = 2;
-constexpr unsigned jambBank = 3;
 }

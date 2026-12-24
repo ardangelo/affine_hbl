@@ -11,7 +11,7 @@
 
 namespace {
 using namespace generated::doorway;
-namespace planes = generated::assets::roomPlanes;
+namespace planes = generated::assets::portalGeometry;
 constexpr auto near = vertices[planes::nearBottom], top = vertices[planes::nearTop];
 constexpr auto gate = vertices[planes::farBottom], lintel = vertices[planes::farTop];
 constexpr auto far = vertices[planes::terminalBottom], high = vertices[planes::terminalTop];
@@ -75,6 +75,35 @@ inline unsigned shade(int v) {
     return tones[(v >> 12) & 7];
 }
 
+// D has no further opening and no visible side strip inside C's gate.
+// Project the staggered joints once across the full 32-texel aperture.
+// Each scanline then selects one of the two courses or a solid lava row.
+IWRAM_CODE GBA_OPTIMIZE("O2")
+    __attribute__((noinline)) void terminal(uint32_t* dst, Projection wall) {
+    uint32_t pattern[3][8];
+    int u = wall.u;
+    for (int i = 0; i < 8; ++i) {
+        uint32_t mask = 0;
+        for (int j = 0; j < 4; ++j, u += wall.du)
+            mask = (mask >> 8) | (joint(u) << 24);
+        pattern[0][i] = mask & (2 * repeat);
+        pattern[1][i] = (mask >> 1) & (2 * repeat);
+        pattern[2][i] = 0;
+    }
+    int v = wall.v;
+    for (unsigned y = 0; y < 48; ++y, v += wall.dv) {
+        auto* row = dst + (y >> 3) * 64 + (y & 7) * 2;
+        const bool stone = unsigned(v) < 64 * 4096;
+        const auto* joint = pattern[stone ? (v >> 15) & 1 : 2];
+        const auto tone = (stone ? 0x40 + shade(v) : 0x42) * repeat;
+#pragma GCC unroll 4
+        for (int i = 0; i < 4; ++i) {
+            row[i * 16] = tone - joint[i * 2];
+            row[i * 16 + 1] = tone - joint[i * 2 + 1];
+        }
+    }
+}
+
 // Project C's two floor edges as lines in the B aperture. The width of
 // each side strip grows from zero at B to its wall width at C. In Q12,
 // dv/du = 27/26 from the heights of the two adjoining walls.
@@ -95,16 +124,15 @@ Edges floorEdges(const Projection& a) {
 // The visible middle of C is a cut into D. Compose four indices at
 // a time from the two wall courses, their joints, and the aperture.
 // At distance the lava uses its dominant color, palette entry 2.
-IWRAM_CODE GBA_OPTIMIZE("Os") void paint(uint32_t* dst, Projection a, Projection b, bool chain,
-                                         Edges edges) {
+IWRAM_CODE GBA_OPTIMIZE("Os") void paint(uint32_t* dst, Projection a, Projection b, Edges edges) {
     Pattern p;
     columns(p, a, b);
-    const int rows = chain && a.columns == 32 ? 24 : 48;
+    const int rows = a.columns == 32 ? 24 : 48;
     for (int row = 0; row < rows; ++row, a.v += a.dv, b.v += b.dv) {
         auto* out = dst + (row >> 3) * (a.columns * 2) + (row & 7) * 2;
         const auto* src = p.brick[(a.v >> 15) & 1];
         const auto* rear = p.rear[(b.v >> 15) & 1];
-        const uint32_t c = (chain ? 0x30 + shade(a.v) : 0x40 + shade(a.v)) * repeat;
+        const uint32_t c = (0x30 + shade(a.v)) * repeat;
         const uint32_t d =
             unsigned(b.v) >= 64 * 4096 ? 0x42 * repeat : (0x40 + shade(b.v)) * repeat;
         const uint32_t side = (0x35 + shade(a.v) / 3) * repeat;
@@ -112,7 +140,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void paint(uint32_t* dst, Projection a, Projection
             const int y = row * 2 + 1;
             const int left = (edges.left * y + 256) >> 9;
             const int right = a.columns - ((edges.right * y + 256) >> 9);
-            const uint32_t color = (chain ? 0x32 : 0x42) * repeat;
+            const uint32_t color = 0x32 * repeat;
             for (int i = 0; i < a.columns; i += 4) {
                 const int l = left - i, r = i + 4 - right;
                 const unsigned mask =
@@ -120,7 +148,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void paint(uint32_t* dst, Projection a, Projection
                                      : (~0u << (l > 0 ? l * 8 : 0)) & (~0u >> (r > 0 ? r * 8 : 0));
                 out[(i >> 3) * 16 + ((i >> 2) & 1)] = side ^ ((color ^ side) & mask);
             }
-        } else if (chain) {
+        } else {
             const uint32_t gateMask = a.v < 48 * 4096 ? ~0u : 0;
             const uint32_t jointMask = d == 0x42 * repeat ? 0 : ~0u;
             for (int i = 0; i < a.columns / 4; i += 2, out += 16) {
@@ -129,11 +157,6 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void paint(uint32_t* dst, Projection a, Projection
                     const uint32_t behind = d - (rear[j] & jointMask);
                     out[j - i] = color ^ ((color ^ behind) & (p.opening[j] & gateMask));
                 }
-            }
-        } else {
-            for (int i = 0; i < 8; i += 2, out += 16) {
-                out[0] = c - src[i];
-                out[1] = c - src[i + 1];
             }
         }
     }
@@ -199,31 +222,25 @@ void shrink(Projection& p) {
     p.dv *= 2;
 }
 } // namespace
-void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span, RenderFrame& frame,
-                int32_t offset) {
-    // A rejected hit disqualifies OBJ admission and clears span.surface.
-    // The atlas displacement still identifies the requested aperture.
-    constexpr auto front = renderSurfaces[planes::surface];
-    constexpr auto back = renderSurfaces[planes::exitSurface];
-    constexpr int shift = front.vistaV - front.materialV0;
-    static_assert(shift != back.vistaV - back.materialV0);
-    const bool chain = offset == shift * 256;
-    const auto lower = chain ? near : gate;
-    const auto upper = chain ? top : lintel;
-    const int width = chain ? 64 : 32;
-    auto d = project(camera, width, lower, upper, far, (64 << 16) / (high.y - far.y));
-    auto c =
-        chain ? project(camera, width, lower, upper, gate, (64 << 16) / (lintel.y - gate.y)) : d;
+void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span,
+                RenderFrame& frame) {
     page.firstTile = sizeof(generated::assets::tiles) / 64;
-    page.tileCount = chain ? 48 : 24;
-    if (chain && camera.projection.verticalFov.raw() >= angle60.raw()) {
+    if (span.surface == planes::exitSurface) {
+        page.tileCount = 24;
+        terminal(page.words, project(camera, 32, gate, lintel, far, (64 << 16) / (high.y - far.y)));
+        return;
+    }
+    auto d = project(camera, 64, near, top, far, (64 << 16) / (high.y - far.y));
+    auto c = project(camera, 64, near, top, gate, (64 << 16) / (lintel.y - gate.y));
+    page.tileCount = 48;
+    if (camera.projection.verticalFov.raw() >= angle60.raw()) {
         shrink(c);
         shrink(d);
         page.tileCount = 12;
         shrinkRows(frame, span);
     }
-    const auto edges = chain && c.v < 0 ? floorEdges(c) : Edges{};
-    paint(page.words, c, d, chain, edges);
-    if (chain && c.columns == 64 && c.v < 0)
+    const auto edges = c.v < 0 ? floorEdges(c) : Edges{};
+    paint(page.words, c, d, edges);
+    if (c.columns == 64 && c.v < 0)
         floorRows(page.words, c, camera.x.raw(), edges);
 }

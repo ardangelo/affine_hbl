@@ -2,6 +2,44 @@
 
 ## Software portals
 
+Doorway now stores no camera views or room-shaped OBJ patches. BG2 and BG3 still draw the main surfaces. B's jambs share the continuously updated sidewall strips. If that fits, C retains its full background detail and D fills a 32×48 opening. Otherwise one software texture draws C and D together. Actors and sidewalls still use OBJ.
+
+| Doorway resource | 4c84668 | Without room objects |
+|---|---:|---:|
+| Multiboot file | 70,624 B | 63,280 B |
+| Packed BG, map and OBJ | 3,414 B | 1,972 B |
+| BG slots including the writable page | 56 | 56 |
+| Static OBJ tiles | 608 | 352 |
+| Free OBJ tiles after reserving 192 for sidewalls | 224 | 480 |
+| Free EWRAM after link | 70,044 B | 77,372 B |
+| Audited IWRAM use of 28,672 B | 28,620 B | 28,588 B |
+
+Removing 256 tiles frees 8,192 bytes of OBJ VRAM. Only 1,442 bytes of the file savings come from packed art. The remainder includes the deleted plane projection, palette and admission code, other code changes and link alignment. The benchmark build uses 28,644 audited IWRAM bytes.
+
+### Timing with two actors
+
+The same five libmgba replays cover 324,138 refreshes. A repeat means the display index stayed unchanged. The p95 values measure cycles to the VBlank wait for completed frames. Each refresh allows 280,896 cycles.
+
+| Vertical FOV | Refreshes | 4c84668 repeats | Current repeats | 4c84668 p95 | Current p95 | Current peak |
+|---|---:|---:|---:|---:|---:|---:|
+| 30° | 75,990 | 0 | 0 | 204,043 | 204,567 | 275,418 |
+| 60° | 126,630 | 4 | 0 | 212,703 | 212,222 | 279,110 |
+| 90° | 121,518 | 131 | 65 | 239,497 | 238,743 | 294,087 |
+
+A direct swap to the generic portal renderer repeated 310 refreshes and lost detail through the first doorway. A dedicated D pass and joined jambs at every FOV reduced that count to 156. The D pass projects two staggered joint masks once, then writes four pairs of packed words per row. For A's panels, cache the destination layout on the stack and test whether the projected eight-sample word reaches another texture column before loading the mask. A zero quantized slope can advance directly between words. These changes brought the count to 65. In a separate host comparison 500,000 panel columns matched the old sampler byte for byte.
+
+The 89,472 lateral refreshes had no repeats. The separate 41,960-refresh stress suite fell from 125 to 66 repeats. Misses cluster at 90° while pitching, strafing and moving forward. One run alternated new and repeated frames 11 times, with three visible actor primitives and D in the aperture. Reproduce with these key masks and refresh counts, including the initial six idle refreshes.
+
+```text
+0,6 0,30 4,6 0,4 98,20 97,20 82,20 81,20 82,20 81,20 98,20 97,20 64,40
+```
+
+The 30° walkthrough presented every refresh. C previously fell back to the composite on 63 of 591 refreshes. It now stays on a background throughout the approach. The D page was active on 415 refreshes, peaking at 188,922 cycles. The 600-refresh 60° walkthrough also had zero repeats. The simpler brick and solid distant lava can still change appearance at the handoff. A pitched, off-center approach can still select the lower-detail C and D composite. The mGBA portals scenario covers the joined jamb, the pitched composite and the approach to D.
+
+In the 30,000-pose coverage probe, 23,068 poses built a page and 21,951 exposed at least one aperture pixel before actor occlusion. The median visible footprint used 20 tiles. Active matrices measured 10 / 18 / 28 at median, p95 and maximum. The combined portal and wall upload on frames with a page measured 4,992 / 6,912 / 7,680 bytes. Independent capacities still total 9,216 bytes. Physical hardware timing and actor occlusion inside the software aperture remain open. Next, measure tile rows hidden by BG2 and compare the savings with the cost of finding and transferring visible runs.
+
+## First software portals at 4c84668
+
 The six fixed BG views are gone. Keep the projected sidewall columns from 36c6617 and the compact affine map from b9f0364. The software page removes the X = ±3 camera switches. It uses the current eye for every new frame. The live OBJ room art remains, including the reference-shaped C slopes and padded D backdrop.
 
 | Doorway resource | b9f0364 | Software portals |

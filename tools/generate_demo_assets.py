@@ -10,10 +10,10 @@ from PIL import Image
 
 try:
     from .compile_map import LIGHTING_GROUPS, compile_assets, compile_map
-    from .portal_views import allocate_portal_tiles, build_room_planes
+    from .portal_views import allocate_portal_tiles, portal_geometry
 except ImportError:
     from compile_map import LIGHTING_GROUPS, compile_assets, compile_map
-    from portal_views import allocate_portal_tiles, build_room_planes
+    from portal_views import allocate_portal_tiles, portal_geometry
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
@@ -365,7 +365,7 @@ def write_header(
     tiles: list[list[int]], tilemap: list[int], colors: list[tuple[int, int, int]],
     group_offsets: list[int], group_counts: list[int],
     materials: list[dict[str, object]], obj_tiles: list[int],
-    obj_palette: list[int], room_planes,
+    obj_palette: list[int], geometry,
 ) -> None:
     map_size, tilemap = compact_affine_map(tilemap)
     tile_bytes = [pixel for tile in tiles for pixel in tile]
@@ -398,18 +398,8 @@ def write_header(
     lines += emit_array("palette", "uint16_t", palette)
     lines += emit_array("shadePalette", "uint16_t", shade_palette)
     lines += emit_array("residualEffect", "uint8_t", residual)
-    if room_planes:
-        # Resolve these BG references with the shared lighting function.
-        colors, params = room_planes
-    else:
-        colors = [0] * 19
-        params = dict(surface=0xffff, tile=0, light=0, nearTop=0, nearBottom=0,
-                      farTop=0, farBottom=0, exitSurface=0xffff, exitOpening=0,
-                      terminalTop=0, terminalBottom=0, terminalRows=0,
-                      jambTile=0, jambPalette=0)
-    lines.append("namespace roomPlanes {")
-    lines += emit_array("paletteSources", "uint8_t", colors)
-    for key, value in params.items():
+    lines.append("namespace portalGeometry {")
+    for key, value in geometry.items():
         lines.append(f"inline constexpr uint16_t {key} = {value};")
     lines.append("}")
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
@@ -443,9 +433,11 @@ def main() -> None:
     write_png(tiles, palette)
     world = compile_map(ROOT / "maps/doorway.json", ASSET_MAP)
     allocate_portal_tiles(world, tiles, remapped_tilemap)
-    planes = build_room_planes(world, tiles, remapped_tilemap, palette, obj_tiles)
+    geometry = portal_geometry(world)
+    if not geometry:
+        raise ValueError("unsupported Doorway portal chain")
     write_header(tiles, remapped_tilemap, palette, offsets, counts, materials,
-                 obj_tiles, obj_palette, planes)
+                 obj_tiles, obj_palette, geometry)
 
 
 if __name__ == "__main__":

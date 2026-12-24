@@ -9,7 +9,7 @@ from PIL import Image
 
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.side_walls import joint
-from tools.portal_views import allocate_portal_tiles, build_room_planes
+from tools.portal_views import allocate_portal_tiles, portal_geometry
 from tools.generate_demo_assets import (
     allocate_grouped_assets, build_residual_effect, channel_errors, compact_affine_map,
     darken_color, load_obj_assets, load_source_tiles, material_cells,
@@ -212,40 +212,22 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(small, list(range(len(tiles), len(tiles) + 12)))
         self.assertLess(max(table), 256)
 
-    def test_room_planes_share_obj_storage(self):
+    def test_portal_geometry(self):
         world = compile_map(ROOT / "maps/doorway.json")
-        assets, _ = compile_assets(ROOT / "maps/demo-assets.json")
-        src, colors = load_source_tiles()
-        tiles, palette, table, _, _ = allocate_grouped_assets(
-            src, colors, assets["tilemap"], assets["materials"])
-        allocate_portal_tiles(world, tiles, table)
-        words, _ = load_obj_assets(assets)
-        original = words.copy()
-        colors, params = build_room_planes(world, tiles, table, palette, words)
-        self.assertEqual(19, len(colors))
-        self.assertEqual(original, words[:len(original)])
-        self.assertEqual(params["tile"] * 16, len(original))
-        self.assertEqual(params["surface"], world["portal_views"][0]["surface"])
-        self.assertEqual(params["exitSurface"], world["portal_views"][1]["surface"])
-        self.assertEqual(len(words) - len(original), (64 + 2 * 32 + 64 + 32 + 32) * 16)
-        self.assertLessEqual(len(words), 16384)
-        def indices(data):
-            return {(word >> shift) & 15 for word in data for shift in (0, 4, 8, 12)}
-        slope = len(original) + 64 * 16
-        terminal = slope + 2 * 32 * 16
-        crop = terminal + 64 * 16
-        self.assertEqual(indices(words[len(original):slope]), set(range(8)))
-        self.assertEqual(indices(words[slope:terminal]), {0, 9, 10, 11, 12})
-        self.assertTrue(set(range(8, 12)) <= indices(words[terminal:crop]) <= set(range(8, 16)))
-        for row in range(8):
-            src = terminal + (8 * row + 2) * 16
-            dst = crop + 4 * row * 16
-            self.assertEqual(words[src:src + 64], words[dst:dst + 64])
-        self.assertEqual(params["jambTile"] * 16, crop + 32 * 16)
-        self.assertEqual(indices(words[crop + 32 * 16:]), {0, *range(9, 16)})
-        original[0] = 0x9000
-        with self.assertRaisesRegex(ValueError, "palette entries"):
-            build_room_planes(world, tiles, table, palette, original)
+        params = portal_geometry(world)
+        entrance, exit_view = world["portal_views"]
+        room = world["sectors"][entrance["destination"]]
+        self.assertEqual(params["surface"], entrance["surface"])
+        self.assertEqual(params["exitSurface"], exit_view["surface"])
+        self.assertEqual(params["exitOpening"], room["opening"])
+        for prefix, z in (("near", 34), ("far", 50), ("terminal", 68)):
+            bottom = world["vertices"][params[prefix + "Bottom"]]
+            top = world["vertices"][params[prefix + "Top"]]
+            self.assertEqual(top["z"], z * 256)
+            self.assertEqual(bottom["z"], top["z"])
+            self.assertLess(bottom["y"], top["y"])
+        world["openings"][room["opening"]]["left"] += 1
+        self.assertIsNone(portal_geometry(world))
 
     def test_obj_sheet_tiles_and_lit_palette(self):
         width, height, pixels, palette, alpha = decode_indexed_png(

@@ -1066,16 +1066,7 @@ void assertSoftwareObjSemantics() {
 }
 
 constexpr unsigned wallTileBase = sizeof(generated::assets::objTiles) / 32;
-bool hasRoomPlanes(const ObjFrame& objects) {
-    for (unsigned i = objects.primitiveCount; i < objects.matrixCount; ++i) {
-        const auto& obj = objects.oam[i];
-        if (!(obj.attr0 & 0x100)) continue;
-        const unsigned tile = obj.attr2 & 1023;
-        if (tile >= generated::assets::roomPlanes::tile &&
-            tile < wallTileBase) return true;
-    }
-    return false;
-}
+static_assert(wallTileBase == 22 * 16);
 
 // Reconstruct scanline charges from the published hardware attributes,
 // independently of the renderer's admission bookkeeping.
@@ -1093,6 +1084,7 @@ void checkObjBudget(const ObjFrame& objects) {
         const int width = widths[shape][size], height = heights[shape][size];
         const int scale = obj.attr0 & 0x200 ? 2 : 1;
         const unsigned tile = obj.attr2 & 1023;
+        assert((tile < wallTileBase) == (i < objects.primitiveCount));
         if (tile < wallTileBase)
             assert(tile + width * height / 64 <= wallTileBase);
         else {
@@ -1254,6 +1246,26 @@ void assertDoorwaySeams() {
             assert((pixels[80 * 240 + x] & 255) == (generated::assets::objPalette[15] & 31) * 255 / 31);
     }
 
+    // At 30 degrees B's jambs occupy the outer edges of A's opening.
+    // With C on BG3, both sides must be supplied by the streamed strips.
+    world.camera.z = MapCoord::fromInteger(4);
+    world.camera.projection.setVerticalFov(angle30);
+    world.camera.projection.setPitch(SignedAngle{0});
+    objects = {};
+    assert(!rasterizeView(generated::doorway::map, world.camera, 0,
+                          frame, lights, depth, &objects));
+    assert(objects.portal.tileCount == 24);
+    checkObjBudget(objects);
+    buildLightingOutput(lights, palette, effects);
+    renderSoftwareFrame(frame, palette, effects, objects, pixels);
+    for (int x = 24; x < 38; ++x) {
+        const unsigned red = pixels[80 * 240 + x] & 255;
+        assert(red >= (generated::assets::objPalette[5] & 31) * 255 / 31);
+        assert(red <= (generated::assets::objPalette[8] & 31) * 255 / 31);
+        assert(pixels[80 * 240 + x] == pixels[80 * 240 + 239 - x]);
+    }
+    world.camera.projection.setVerticalFov(angle60);
+
     // A small strafe across the former X = -4 cutoff must preserve
     // the distant room's plane and the same bank across both paths.
     world.camera.z = MapCoord::fromRaw(10 * 256 + 32);
@@ -1262,13 +1274,13 @@ void assertDoorwaySeams() {
         world.camera.x = WorldX::fromRaw(x * 32);
         world.BuildSprites(objects);
         world.Render(frame, lights, depth, &objects);
-        assert(hasRoomPlanes(objects));
+        assert(objects.portal.tileCount == 24);
         checkObjBudget(objects);
-        assert((objects.oam[objects.matrixCount - 1].attr2 >> 12) == lighting::farWallBank);
+        assert(lights.rows[80].back.group == lighting::vistaGroup);
         assert(lights.rows[80].front.lightLevel == 26);
         assert(lights.rows[80].back.lightLevel == 25);
     }
-    // The same brick under baked B and C has two sector-specific
+    // The same brick in B and C has two sector-specific
     // intensities, independent of either dynamic palette group.
     assert(backgroundColor(0x27) == shadedPaletteColor(9, 7));
     assert(backgroundColor(0x37) == shadedPaletteColor(25, 7));
@@ -1294,7 +1306,7 @@ void assertPitchedFloorContinuity() {
         world.BuildSprites(objects);
         world.Render(frame, lights, depth, &objects);
         checkObjBudget(objects);
-        assert(hasRoomPlanes(objects));
+        assert(objects.portal.tileCount == 24);
         finalizeObjPriorities(frame, depth, objects);
         buildLightingOutput(lights, palette, effects);
         renderSoftwareFrame(frame, palette, effects, objects, pixels);
@@ -1335,13 +1347,9 @@ void assertPitchedFloorContinuity() {
 }
 
 void assertForwardHandoff() {
-    // The distant brick must still have multiple tones in the OBJ wall.
-    for (unsigned i = 0; i < 4; ++i) {
-        const auto color = objectColor(16 * lighting::farWallBank + 8 + i);
-        assert(color == backgroundColor(0x45 + 2 * i));
-        if (i) assert(color != objectColor(16 * lighting::farWallBank + 7 + i));
-        assert(objectColor(16 * lighting::slopeBank + 9 + i) == backgroundColor(0x31 + i));
-    }
+    // Preserve the four tones used by the distant brick.
+    for (unsigned i = 1; i < 4; ++i)
+        assert(backgroundColor(0x45 + 2 * i) != backgroundColor(0x43 + 2 * i));
 
     // One strafe step from center. Changing billboard bounds used to
     // replace C with the baked view and back during forward travel.
@@ -1360,15 +1368,15 @@ void assertForwardHandoff() {
             world.BuildSprites(objects);
             world.Render(frame, lights, depth, &objects);
             checkObjBudget(objects);
-            assert(hasRoomPlanes(objects));
-            assert(lights.rows[80].back.group != lighting::vistaGroup);
-            assert(frame.affine[80].bg3Y < 64 * 256);
+            assert(objects.portal.tileCount == 24);
+            assert(lights.rows[80].back.group == lighting::vistaGroup);
+            assert(frame.affine[80].bg3Y >= 192 * 256 && frame.affine[80].bg3Y < 256 * 256);
             assert(lights.rows[80].back.lightLevel == 25);
         }
     }
 }
 
-void assertPortalPlanes() {
+void assertPortalHandoff() {
     World world;
     ObjFrame objects{};
     RenderFrame frame{}, reference{};
@@ -1378,7 +1386,7 @@ void assertPortalPlanes() {
     const auto actors = objects;
     world.Render(reference, lighting, depth);
     world.Render(frame, lighting, depth, &objects);
-    assert(hasRoomPlanes(objects));
+    assert(objects.portal.tileCount == 24);
     assert(objects.primitiveCount == actors.primitiveCount);
     for (unsigned i = 0; i < actors.primitiveCount; ++i) {
         assert(objects.oam[i].attr0 == actors.oam[i].attr0);
@@ -1388,30 +1396,20 @@ void assertPortalPlanes() {
             assert(objects.oam[4 * i + k].affine == actors.oam[4 * i + k].affine);
     }
     finalizeObjPriorities(frame, depth, objects);
-    for (unsigned i = actors.matrixCount; i < objects.matrixCount; ++i) {
-        const auto& obj = objects.oam[i];
-        if ((obj.attr0 & 0x300) == 0x200) continue;
-        assert(obj.attr0 & 0x100);
-        assert(((obj.attr2 >> 10) & 3) == 3);
-        assert((obj.attr2 & 1023) >= generated::assets::roomPlanes::tile);
-    }
-    assert(reference.affine[80].bg3Y >= 128 * 256);
-    assert(frame.affine[80].bg3Y < 128 * 256);
-    assert(frame.affine[80].bg3Y < 64 * 256);
+    checkObjBudget(objects);
+    assert(reference.affine[80].bg3Y >= 128 * 256 && reference.affine[80].bg3Y < 192 * 256);
+    assert(frame.affine[80].bg3Y >= 192 * 256 && frame.affine[80].bg3Y < 256 * 256);
     assert(lighting.rows[80].back.lightLevel == 25);
     assert(frame.window[80].win1H == reference.window[80].win1H);
     assert(frame.window[80].win0H != reference.window[80].win0H);
 
-    // An incomplete set of room planes must never punch a hole in BG3.
-    objects = actors;
-    objects.spriteCycleBound = ObjScanlineCycles - 300;
+    // A pitched view near B retains its surround and draws C + D in the aperture.
+    world.camera.z = MapCoord::fromInteger(13);
+    world.camera.x = WorldX::fromInteger(4);
+    world.camera.projection.setPitch(SignedAngle{512});
+    world.BuildSprites(objects);
+    world.Render(reference, lighting, depth);
     world.Render(frame, lighting, depth, &objects);
-    assert(hasRoomPlanes(objects));
-    checkObjBudget(objects);
-    objects = actors;
-    objects.spriteCycleBound = ObjScanlineCycles;
-    world.Render(frame, lighting, depth, &objects);
-    assert(!hasRoomPlanes(objects));
     checkObjBudget(objects);
     assert(objects.portal.tileCount == 12);
     for (int y = 0; y < 160; ++y) {
@@ -1425,6 +1423,8 @@ void assertPortalPlanes() {
         }
     }
 
+    world.camera.projection.setPitch(SignedAngle{0});
+    world.camera.x = WorldX::fromInteger(0);
     // A centered walk with the initial actors must stay live all the
     // way from A through B, including wide views with both panels visible.
     for (auto fov : {angle30, angle60, angle90}) {
@@ -1438,9 +1438,6 @@ void assertPortalPlanes() {
             assert(rasterizeView(generated::doorway::map, world.camera, sector,
                                  frame, lighting, depth, &objects) == 0);
             checkObjBudget(objects);
-            for (int row = 0; row < 160; ++row)
-                if (frame.flags[row] & 2)
-                    assert(lighting.rows[row].back.group != lighting::vistaGroup);
             const auto wallZ = [&](int lambda) {
                 return (z + ((int64_t(lambda) * world.camera.projection.focalDistance) >> 16)
                         + 128) >> 8;
@@ -1448,55 +1445,30 @@ void assertPortalPlanes() {
             const int front = wallZ(depth.rows[80].frontQ16);
             const int back = wallZ(depth.rows[80].backQ16);
             if (back == 68) {
-                assert(front == 50 && !hasRoomPlanes(objects));
+                assert(front == 50 && objects.portal.tileCount == 0);
                 onBackground = true;
                 continue;
             }
-            assert(!onBackground && hasRoomPlanes(objects));
-            assert((front == 16 && (back == 34 || back == 50)) ||
-                   (front == 34 && back == 50));
-            // D is behind the side strips. Its scale must respond to
-            // the camera even when C changes hardware layers.
-            const int last = objects.matrixCount - 1;
-            const auto& obj = objects.oam[last];
-            assert((obj.attr2 & 1023) < wallTileBase);
-            assert(((obj.attr2 >> 10) & 3) == 3);
-            assert(((obj.attr1 >> 9) & 31) == last);
+            assert(!onBackground && objects.portal.tileCount == 24);
+            assert((front == 16 || front == 34) && back == 50);
+            assert(lighting.rows[80].back.group == lighting::vistaGroup);
+            assert(frame.affine[80].bg3Y >= 192 * 256 && frame.affine[80].bg3Y < 256 * 256);
             if (z % (4 * 256) == 0) {
-                const int pa = objects.oam[4 * last].affine;
+                const int pa = frame.affine[80].bg3Pa;
                 assert(pa > 0 && (!previous || pa < previous));
                 previous = pa;
             }
             if (fov.raw() == angle30.raw() && z == 4 * 256) {
-                assert(front == 16 && back == 50);
-                // B's lintel still occupies BG3 above the cut. The two
-                // visible jambs have matching shades and opposite PA.
+                // B's lintel still occupies BG3 above the cut.
                 bool lintel = false;
                 for (int y = 0; y < 80; ++y)
                     lintel |= frame.flags[y] == 3 && wallZ(depth.rows[y].backQ16) == 34;
                 assert(lintel);
-                const int i = objects.primitiveCount;
-                assert((objects.oam[i].attr2 & 1023) == generated::assets::roomPlanes::jambTile);
-                assert(objects.oam[i].attr2 == objects.oam[i + 1].attr2);
-                assert(objects.oam[i * 4].affine == -objects.oam[i * 4 + 4].affine);
-                for (unsigned shade = 5; shade <= 11; ++shade)
-                    assert(objectColor(16 * lighting::jambBank + 4 + shade) ==
-                           backgroundColor(0x20 + shade));
+                assert(objects.wallWordCount > 0);
             }
         }
         assert(onBackground);
     }
-    // No spare scanline capacity for the jambs. Keep B opaque instead
-    // of exposing the side strips through an incomplete wall.
-    world.camera.z = MapCoord::fromInteger(4);
-    world.camera.projection.setVerticalFov(angle30);
-    world.BuildSprites(objects);
-    objects.spriteCycleBound = ObjScanlineCycles;
-    world.Render(frame, lighting, depth, &objects);
-    assert(!hasRoomPlanes(objects));
-    assert(lighting.rows[80].back.group == lighting::vistaGroup);
-    checkObjBudget(objects);
-    assert(objects.portal.tileCount == 48);
 }
 
 void assertSoftwarePortals() {
@@ -1507,7 +1479,8 @@ void assertSoftwarePortals() {
     ObjFrame obj{};
     world.camera.projection.setVerticalFov(angle30);
     for (int sector : {0, 1}) {
-        world.camera.z = MapCoord::fromInteger(sector ? 23 : 4);
+        world.camera.projection.setPitch(SignedAngle{512});
+        world.camera.z = MapCoord::fromInteger(sector ? 23 : 13);
         auto capture = [&](int x) {
             world.camera.x = WorldX::fromRaw(x);
             obj = {};
@@ -1528,8 +1501,8 @@ void assertSoftwarePortals() {
             assert(banks == (sector ? 16u : 24u));
             return p;
         };
-        const auto a = capture(sector ? -1536 : 0);
-        const auto b = capture(sector ? -1408 : 128);
+        const auto a = capture(sector ? -1536 : 1024);
+        const auto b = capture(sector ? -1408 : 1152);
         assert(std::memcmp(a.words, b.words, 64 * a.tileCount) != 0);
     }
     // Reusing a frame for a view with no portal must cancel the upload.
@@ -1636,7 +1609,7 @@ int main() {
     assertDoorwaySeams();
     assertForwardHandoff();
     assertPitchedFloorContinuity();
-    assertPortalPlanes();
+    assertPortalHandoff();
     assertSoftwarePortals();
     assertTileStreams();
     assertSideWalls();

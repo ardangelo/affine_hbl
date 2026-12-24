@@ -20,7 +20,7 @@ def bg_cost(tiles, tilemap):
 def report():
     data, _ = assets.compile_assets(assets.ASSET_MAP)
     world = assets.compile_map(assets.ROOT / "maps/doorway.json", assets.ASSET_MAP)
-    tiles, palette, tilemap, *_ = assets.allocate_grouped_assets(
+    tiles, _, tilemap, *_ = assets.allocate_grouped_assets(
         *assets.load_source_tiles(), data["tilemap"], data["materials"])
     obj, _ = assets.load_obj_assets(data)
     base = len(tiles)
@@ -34,23 +34,11 @@ def report():
     print("Packed full-size map for comparison", packed(assets.halfwords(tilemap)), "bytes")
 
     actors = len(obj) // 16
-    _, params = assets.build_room_planes(world, tiles, tilemap, palette, obj)
-    # Patch order and dimensions from build_room_planes.
-    parts = [("actors", actors), ("C wall", 64), ("C floor", 32), ("C ceiling", 32),
-             ("D wide", 64), ("D narrow", 32), ("B jamb", 32)]
-    assert actors == params["tile"] and params["jambTile"] == actors + 224
-    assert len(obj) == 16 * sum(n for _, n in parts)
-    print("OBJ                            tiles   VRAM(B)  packed delta(B)  unique")
-    end = cost = 0
-    for name, count in parts:
-        start = end
-        end += 16 * count
-        next_cost = packed(obj[:end])
-        hist = Counter(tuple(obj[i:i + 16]) for i in range(start, end, 16))
-        print(f"{name:28} {count:7} {count*32:9} {next_cost - cost:16} {len(hist):7}")
-        cost = next_cost
+    cost = packed(obj)
+    unique = len(Counter(tuple(obj[i:i + 16]) for i in range(0, len(obj), 16)))
+    print("OBJ actors", actors, "tiles", actors * 32, "VRAM bytes", cost, "packed bytes", unique, "unique")
     print("Total packed graphics incl. map", tex + indices + cost)
-    print("Unassigned BG indices", 256 - len(tiles) - capacity, "OBJ slots before streaming", 1024 - end // 16)
+    print("Unassigned BG indices", 256 - len(tiles) - capacity, "OBJ slots before streaming", 1024 - actors)
 
 
 if __name__ == "__main__":

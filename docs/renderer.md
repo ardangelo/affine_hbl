@@ -15,7 +15,7 @@ Each refresh, `Game::Simulate()` processes input, moves the camera, runs any pen
 
 ### Looking through two doorways
 
-When the two door frames need both affine backgrounds, the second doorway can still show the rooms beyond. A `software_portal` sidedef reserves a copy of the opaque surround with writable tile IDs in its cutout. The ordinary material remains transparent. Live BG reassignment and OBJ planes still have priority when they fit the rendering budget. In pitched, off-center 90° views, the planner can go directly to the software C view to avoid a costly failed OBJ attempt.
+When the two door frames need both affine backgrounds, the second doorway can still show the rooms beyond. A `software_portal` sidedef reserves a copy of the opaque surround with writable tile IDs in its cutout. The ordinary material remains transparent. BG reassignment takes priority. When B and C can share a sidewall strip, C occupies BG3 below the lintel and the aperture shows D. Otherwise B keeps BG3 and its aperture shows C and D together. A direct C/D background pair needs no software page.
 
 `game/Portal.cpp` traces through the centers of the aperture texels from the current eye. At each far wall the depth ratio is shared across the whole projection. The renderer builds horizontal masks for the jambs and staggered brick joints, then selects a course and combines four indexed pixels at a time. C's opening can reveal D in the same texture. For the large C view it intersects the sloped floor once per row and steps U across the projected span. BG3 applies camera pitch and FOV. Each texel retains its sector's distant light. The procedural brick and simplified side strips can look different at the handoff to live art. The composite shares BG3 depth and has no independent actor occlusion.
 
@@ -45,13 +45,15 @@ In 402 of 494 poses with three contributors, the distant pixels on those rows fi
 
 ## Reusing a background below a lintel
 
-Doorway can change which sector occupies a background partway down the screen. Before emitting a portal span, `advanceRows` checks whether both jambs are offscreen over the interval. Ray Z varies monotonically with screen Y, so the tightest endpoint and a one-pixel margin suffice. `openingRow` searches the same 16-row anchors used for drawing and steps through the final block with the same V rounding. This keeps the last opaque texel of the lintel even under pitch.
+Doorway can change which sector occupies a background partway down the screen. For BG2, `advanceRows` checks whether both jambs are offscreen over the interval. Ray Z varies monotonically with screen Y, so the tightest endpoint and a one-pixel margin suffice. `openingRow` searches the same 16-row anchors used for drawing and steps through the final block with the same V rounding. This keeps the last opaque texel of the lintel even under pitch.
 
 The renderer emits the lintel, then traverses the next sector on the same background for the opening below. The deferred traversal reuses the projected edge scratch array. BG2 can advance from A to B and then C, freeing BG3 for C and then D. The earlier whole-viewport optimization still applies. This changes neither the gameplay sector nor the frame or HBlank contracts. Map-only calls without an OBJ buffer retain the original traversal.
 
-At 30° BG2 can also keep A while BG3 shows B's lintel above C. A cross-product test in XZ rejects jambs of B hidden by A. Up to two sheared, mirrored 32×64 affine objects cover visible jambs with one shared 1 KiB brick patch. These use B's distant shade in entries 9–15 of OBJ bank three. A failed placement keeps B on BG3. If only D fails to fit, C keeps its side strips and shows D's composite.
+BG2 can also keep A while BG3 shows B's lintel above C. The strip planner must cover B's side, the B/C jamb and C's side together before releasing B's span. Each side has its own depth and light, with the jamb projected once per 16 screen rows. If a complete plan cannot fit, or the pitch and actor limits reject it, B keeps BG3. The static OBJ sheet contains only actors.
 
-## Astra affine OBJ planes
+## Historical Astra affine OBJ planes
+
+The following experiments predate the removal of room objects. See [software portals](wall-experiments.md#software-portals) for the current path.
 
 With A and B on BG2 and BG3, C uses a transparent rear wall and two tapered slope textures. D has its own projection through that opening. When the first doorway covers the screen, B and C move onto the backgrounds and only D needs a room OBJ. When the second doorway takes over, C and D use the two backgrounds directly.
 
@@ -87,7 +89,7 @@ The 6,027 matched samples using the live path cost an additional 11,809 cycles a
 
 ## Sidewalls behind portal spans
 
-A fixed affine shear can follow the horizon, but it cannot move the vertical mortar joints at different rates across the wall. Instead, `game/SideWalls.cpp` intersects the current camera rays with the side planes every render. The background windows, actor depth tests, and 160-row IRQ layout are unchanged. Priority-3 affine objects carry the resulting wall texture behind the actors, room planes and both backgrounds.
+A fixed affine shear can follow the horizon, but it cannot move the vertical mortar joints at different rates across the wall. Instead, `game/SideWalls.cpp` intersects the current camera rays with the side planes every render. The background windows, actor depth tests, and 160-row IRQ layout are unchanged. Priority-3 affine objects carry the resulting wall texture behind the actors and both backgrounds.
 
 ### Projection and material
 
@@ -111,8 +113,8 @@ The two 128-byte profiles from `tools/side_walls.py` describe horizontal courses
 
 - BG2 and BG3 use the row's interpolated ray multiplier times focal length. Level front-facing walls reuse a constant depth. Floors, stairs, ceilings and tilted walls use the same formula. The grouped palette and residual darkening still resolve two live layers sharing a material on one row.
 - The side plane has constant camera depth down a column, even with pitch. The reciprocal used for texture projection also gives depth `f * D / abs(u)`. At compile time the renderer picks four grayscale shades spaced two indices apart per light level with a mean near that of the brick material. Adding the broadcast bias to eight packed 0, 2, 4 or 6 samples yields 4bpp indices in 1..15 without carry. Bank zero reserves index zero for transparency.
-- Distant OBJ surfaces use the corresponding BG palette colors from `game/VistaPalette.hpp`. Bank one holds seven C brick tones, four D brick tones and four D lava tones. C slopes use four spare colors in bank two. Actors use banks 2..15 with lighting evaluated at each primitive's center, plus the existing box face offset.
-- A composite BG3 view is prelit at the distant end of the curve. Its high nibble selects a source sector plus one, and the low nibble selects a material color. This encoding supports the first 15 sector IDs and 15 material colors. It keeps those texels outside the 11 dynamic palette entries. The composite opts out of the blend residual. A successful live replacement restores both the original texture and its dynamic lighting group. Increasing the fade range beyond the distant geometry's depth can make transitions visible.
+- Actors use banks 2..15 with lighting evaluated at each primitive's center, plus the existing box face offset. Both jambs and sidewalls use the neutral ramp in bank zero.
+- A composite BG3 view is prelit at the distant end of the curve. Its high nibble selects a source sector plus one, and the low nibble selects a material color. This encoding supports the first 15 sector IDs and 15 material colors. It keeps those texels outside the 11 dynamic palette entries. The composite opts out of the blend residual. When D moves onto BG3 it uses its original texture and dynamic lighting group. Increasing the fade range beyond the distant geometry's depth can make transitions visible.
 
 ### Forward motion through the first doorway
 
@@ -242,7 +244,7 @@ A software coverage sweep counted pixels with neither an opaque BG nor an OBJ. I
 
 The run excludes the first 16 refreshes per sequence. The image is 64,608 bytes with 130,596 bytes of EWRAM free. Hardware timing remains unverified.
 
-### Publication and limits
+### Historical publication and limits
 
 Each OBJ frame holds up to 6 KiB of new wall data. Transposing the tiles puts eight consecutive vertical samples into one word. Three doubled 32×32 squares cover a full strip. A narrow strip can use five doubled 16×16 squares or five single-size 16×32 rectangles. These cost 74 and 42 cycles per active row respectively. When the sum of all widths exceeds the line limit, the planner checks two bands separately, splitting at the top of the floor or after two fully hidden front squares. Only the tile rows facing the screen need separate storage. VBlank copies the completed tiles with 16-bit DMA3 before rearming the window stream. The four HBlank streams remain unchanged. SDL and Wasm read the same tile words from the OBJ frame.
 

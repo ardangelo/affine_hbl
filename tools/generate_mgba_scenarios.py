@@ -79,8 +79,8 @@ def main():
             {"artifact": "screenshots/doorway.png", "sha256": "d0f01327e8858848309eaa5052af000bcf8fdc74429001e5111f66760610230b"},
         ],
     })
-    # A centered walk stays on live planes. Strafe at 30 degrees to
-    # exercise both sizes of the software page and its VBlank transfer.
+    # At 30 degrees check the joined jamb, pitch to put C and D on
+    # the same page, then return to level and approach D directly.
     def hold(mask, count):
         return {"op": "adapter_action", "name": "hold_mask",
                 "args": {"mask": mask, "count": count}}
@@ -96,11 +96,14 @@ def main():
             idle(60), hold(4, 6), idle(4), hold(4, 6), idle(4),
             hold(32, 24), hold(64, 68), idle(5),
             {"op": "screenshot", "file": "screenshots/c.png"},
-            hold(32, 24), hold(64, 80), idle(5),
+            hold(32, 8), hold(64, 4), hold(2, 6), idle(5),
+            {"op": "screenshot", "file": "screenshots/chain.png"},
+            hold(1, 6), hold(32, 16), hold(64, 76), idle(5),
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [
-            {"artifact": "screenshots/c.png", "sha256": "a57d7063482274aa45068aa761cb4b2ff8e4033df366ce5ea2b1f44aacb73132"},
+            {"artifact": "screenshots/c.png", "sha256": "1bcb8fe1c2b77667ca9247538ad9ad9e84741b5aeeef118ba62c89fc86956973"},
+            {"artifact": "screenshots/chain.png", "sha256": "fdd57330a8c4d851e2742d83526e8e483daaa94835cdd4a49bc61601126ee73e"},
             {"artifact": "screenshots/d.png", "sha256": "f605a2e67c89349938aa95e82e3c41ba03ce434c13128ccc1f2c43cd4bd79d87"},
         ],
     })

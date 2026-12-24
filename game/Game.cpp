@@ -63,7 +63,7 @@ Game::Game()
     unpackTiles(GBA::screenBase8(), generated::assets::packedMap);
     unpackTiles(GBA::objVram(), generated::assets::packedObj);
     for (uint16_t i = 0; i < 256; ++i)
-        GBA::objPalette()[i] = objectColor(i);
+        GBA::objPalette()[i] = generated::assets::objPalette[i];
     for (uint16_t entry = 0; entry < MaxObjEntries; ++entry) {
         GBA::oam()[entry * 4] = 0x0200;
         GBA::oam()[entry * 4 + 1] = 0;

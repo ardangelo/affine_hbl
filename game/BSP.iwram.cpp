@@ -945,7 +945,6 @@ constexpr DoorRows doorRows;
 
 struct PortalRun {
     PortalSpan span;
-    int32_t offset = 0;
     bsp::SectorId wallRoot;
     ObjFrame* objects;
 };
@@ -1030,10 +1029,10 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
     const unsigned start = openingRow(edge, first, last);
     if (start > last)
         return false;
-    if (layer && camera.projection.verticalFov.raw() != angle30.raw()) {
+    if (layer) {
         auto& span = view.portalRun.span;
         // Measured admission bounds for the Doorway experiment. Reject
-        // before cutting the lintel so the usual plane plan is still valid.
+        // before cutting the lintel so B can keep the software aperture.
         if ((camera.projection.forwardY && z > 12 * 256) ||
             (x && camera.projection.verticalFov.raw() > angle60.raw() &&
              view.portalRun.objects->primitiveCount >= (camera.y.raw() < 0 ? 3 : 4)))
@@ -1045,14 +1044,6 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
             span.seamEnd = 0;
             return false;
         }
-    } else if (!fullWidth) {
-        // A can hide the closer jamb of B. Compare the slopes of
-        // the two jambs in XZ with a half-texel margin at either end.
-        const auto& front = map.openings[view.root.opening];
-        const bool hidden = radius <= int64_t(gate.right + dx) * rz &&
-                            (front.right - dx + 32) * dz <= (gate.right - dx - 32) * (front.z - z);
-        if (!hidden && !appendDoorJambs(*view.portalRun.objects, camera, front, gate, start, last))
-            return false;
     }
     next = {edge.destination, edge.linedef, uint8_t(start), uint8_t(last)};
     return true;
@@ -1128,7 +1119,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         int64_t step = e.lambdaNumerator > 0 ? e.denominatorStep : -e.denominatorStep;
         const unsigned after = last + 1;
         const bool reuse = destination != bsp::InvalidId && view.portalRun.objects &&
-                           !view.portalRun.span.thirdRoomOnBg &&
+                           !view.portalRun.span.seamEnd &&
                            advanceRows(view, e, row, last, k, cut);
         if (reuse) {
             if (cut.first == row) {
@@ -1171,19 +1162,14 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                       &view.depth};
             if (prepareSurface(surface, camera, span.context)) {
                 if (k && !reuse && surface.vistaV != bsp::InvalidId) {
-                    // Reserve BG3's writable aperture until the OBJ plan is known.
+                    // Keep the surround on BG3. The aperture is shared
+                    // by all rows of this portal in the current frame.
                     span.group = lighting::vistaGroup;
-                    const int32_t offset = (int(surface.vistaV) << 8) - span.context.vBase;
-                    span.context.vBase += offset;
-                    // A single uninterrupted run can be switched atomically
-                    // to the original transparent material after rasterization.
+                    span.context.vBase = int(surface.vistaV) << 8;
                     auto& run = view.portalRun.span;
                     if (!run.end) {
                         run.surface = id;
                         run.first = row;
-                        view.portalRun.offset = offset;
-                    } else if (run.end != row || run.surface != id) {
-                        run.surface = bsp::InvalidId;
                     }
                     run.end = last + 1;
                 }
@@ -1194,7 +1180,6 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     }
     if (cut.id != bsp::InvalidId) {
         auto& run = view.portalRun;
-        run.span.thirdRoomOnBg = k != 0;
         if (!k) run.wallRoot = cut.id;
         // Retain the original BG2 window when substituting C for B
         // on BG3. The physical X layer comes from B's child stack.
@@ -1363,30 +1348,15 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
             entered = gate.linedef;
         }
     }
-    PortalRun run{{}, 0, sectorId, objects};
+    PortalRun run{{}, sectorId, objects};
     const View ctx{map, camera, view, map.sectors[sectorId], frame, lighting, depth,
                    rejectedHits, run};
     drawSector(ctx, {sectorId, entered, 0, 159}, 0);
-    auto& span = run.span;
-    if (rejectedHits) span.surface = bsp::InvalidId;
-    bool live = false;
-    if (span.seamEnd) {
-        PortalBackdrop back;
-        if (span.surface != bsp::InvalidId && appendPortalPlanes(*objects, camera, span, back)) {
-            --objects->matrixCount;
-            back.emit(*objects);
-            live = true;
-        }
-    } else if (objects)
-        live = appendWalls(*objects, camera, run.wallRoot, span);
-    if (live) {
-        for (unsigned row = span.first; row < span.end; ++row)
-            if (frame.flags[row] & 2) {
-                frame.affine[row].bg3Y -= run.offset;
-                lighting.rows[row].back.group = map.renderSurfaces[span.surface].lightingGroup;
-            }
-    } else if (objects && span.end) {
-        drawPortal(objects->portal, camera, span, frame, run.offset);
+    if (objects) {
+        if (!run.span.seamEnd)
+            appendWalls(*objects, camera, run.wallRoot, run.span);
+        if (run.span.end)
+            drawPortal(objects->portal, camera, run.span, frame);
     }
 #ifdef RENDER_BENCHMARK
     endRasterBenchmark();
