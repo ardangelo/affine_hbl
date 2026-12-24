@@ -1115,7 +1115,8 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     // A child entered by a real BG window, a full-width cut, or the
     // joined jambs. Keep the route even if its parent layer is reused.
     if (auto* obj = view.portalRun.objects; obj && range.id > obj->root) {
-        auto& gate = obj->entrances[range.id - 1];
+        const auto entrance = profile::linear ? range.id - 1 : profile::gateByLine[range.line];
+        auto& gate = obj->entrances[entrance];
         using E = ObjFrame::Entrance;
         gate = {range.first, uint8_t(range.last + 1),
                 !k ? E::Full : view.portalRun.span.seamEnd ? E::Joined : E::Front};

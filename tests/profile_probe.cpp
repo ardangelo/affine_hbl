@@ -58,6 +58,7 @@ int main() {
     puts("full-height riser and local patrol passed");
 #else
     static_assert(profile::rooms == EXPECTED);
+    static_assert(profile::routeCount == EXPECTED * (EXPECTED - 1) / 2);
     static_assert(profile::firstZ == 3 * 256);
     World w;
     // Each fixture uses a unique color per room and a reversed face list.

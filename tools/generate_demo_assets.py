@@ -555,8 +555,29 @@ def profile_header(world):
         lines.append(f"inline constexpr Layout {name}{rect(bounds)};")
     for key, value in plan["portal"].items():
         emit(key, value)
+    lines += route_header(world)
     lines.append("} // namespace generated::profile")
     return "\n".join(lines) + "\n"
+
+
+def route_header(world):
+    graph = world["render_plan"]["visibility"]
+    routes = graph["routes"]
+    gate_by_line = [65535] * len(world["linedefs"])
+    for i, gate in enumerate(world["openings"]):
+        gate_by_line[gate["linedef"]] = i
+    lines = emit_array("gateByLine", "uint16_t", gate_by_line)
+    lines += emit_array("exitCounts", "uint8_t", [len(row) for row in graph["exits"]])
+    lines += [
+        "struct Route { uint8_t root, destination, depth, path[3]; };",
+        f"inline constexpr int routeCount = {len(routes)};",
+        "inline constexpr Route routes[routeCount ? routeCount : 1] = {",
+    ]
+    for route in routes:
+        path = route["path"]
+        edges = ", ".join(map(str, path))
+        lines.append(f"    {{{route['root']}, {route['destination']}, {len(path)}, {{{edges}}}}},")
+    return lines + ["};"]
 
 
 def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER):

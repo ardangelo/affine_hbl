@@ -640,15 +640,14 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             })
         visibility.extend(sorted(chain, key=lambda edge: -edge["far_z"]))
 
-    # A unique vertical exit at the largest Z leaves a convex trapezoid
-    # between the previous vertex station and the exit. Inside it, testing
-    # the four extreme rays suffices to skip the entire foreground room.
+    # Collect contiguous exit ranges. Only a single far gate can qualify
+    # for the compact renderer's full-screen skip.
     openings = []
     for sector_id, sector in enumerate(sectors):
         sector["opening"] = INVALID
         polygon = sector_polygons[sector_id]
         depths = sorted({z for _, z in polygon})
-        if len(depths) < 2 or sum(z == depths[-1] for _, z in polygon) != 2:
+        if len(depths) < 2:
             continue
         first = sector["polygon_offset"]
         for edge in visibility[first:first + sector["polygon_count"]]:
@@ -682,13 +681,13 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             low, high = sorted([world_y(min(vs)), world_y(max(vs) + 8)])
             # Store actual material edges. Only the full-screen skip test
             # needs an inset. Sidewall coverage must reach the visible jamb.
-            sector["opening"] = len(openings)
+            if sector["opening"] == INVALID:
+                sector["opening"] = len(openings)
             openings.append({"linedef": edge["linedef"], "next": edge["destination"],
                              "start": depths[-2], "z": depths[-1],
                              "left": round_away(world_x(min(us))),
                              "right": round_away(world_x(max(us) + 8)),
                              "bottom": round_away(low), "top": round_away(high)})
-            break
 
     source_segs = [{"v0": line["v0"], "v1": line["v1"], "linedef": i,
                     "authored_order": i, "texture_v0": 0, "texture_v1": 0}

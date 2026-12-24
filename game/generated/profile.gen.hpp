@@ -94,4 +94,21 @@ inline constexpr int lastExtent = 3840;
 inline constexpr int sideHeight = 62;
 inline constexpr int sideTop = 2304;
 inline constexpr int sideOffset = 16384;
+inline constexpr uint16_t gateByLine[] = {
+    65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 0, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 1, 65535, 65535,
+    2, 65535, 65535, 65535,
+};
+inline constexpr uint8_t exitCounts[] = {
+    1, 1, 1, 0,
+};
+struct Route { uint8_t root, destination, depth, path[3]; };
+inline constexpr int routeCount = 6;
+inline constexpr Route routes[routeCount ? routeCount : 1] = {
+    {0, 1, 1, {0}},
+    {0, 2, 2, {0, 1}},
+    {0, 3, 3, {0, 1, 2}},
+    {1, 2, 1, {1}},
+    {1, 3, 2, {1, 2}},
+    {2, 3, 1, {2}},
+};
 } // namespace generated::profile
