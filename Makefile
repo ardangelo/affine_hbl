@@ -101,3 +101,11 @@ sprite-probe:
 		tools/probe_portal_coverage.cpp game/BSP.iwram.cpp game/World.cpp game/World.iwram.cpp \
 		game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp math/division.iwram.cpp -o tests/sprite_probe.exe
 	./tests/sprite_probe.exe
+
+.PHONY: pixel-probe
+pixel-probe:
+	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK tools/probe_pixels.cpp \
+		game/BSP.iwram.cpp game/World.cpp game/World.iwram.cpp game/Sprites.cpp \
+		game/SideWalls.cpp game/Portal.cpp game/SoftwareRenderer.cpp math/division.iwram.cpp \
+		-o tests/pixel_probe.exe
+	@./tests/pixel_probe.exe

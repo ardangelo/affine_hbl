@@ -233,7 +233,12 @@ def profile_pacing(args, table):
     for mode, warmup in (("steady", [(0, 100)]), ("uncapped", [(0, 85), (3, 8), (0, 7)])):
         result[mode] = {}
         for name, route in routes.items():
-            script = f'''local display = {table["frames::displayIndex"]}
+            result[mode][name] = measure_route(args, table, warmup + route, 100)
+    return result
+
+
+def measure_route(args, table, route, skip):
+    script = f'''local display = {table["frames::displayIndex"]}
 local previous, frame = nil, 0
 local function hold(mask, count)
     emu:setKeys(mask)
@@ -241,24 +246,23 @@ local function hold(mask, count)
         emu:runFrame()
         frame = frame + 1
         local index = emu:read8(display)
-        if frame > 100 and index ~= previous then
+        if frame > {skip} and index ~= previous then
             print("PROFILE|FLIP|" .. frame)
         end
         previous = index
     end
 end
 '''
-            script += "".join(f"hold({mask}, {count})\n" for mask, count in warmup + route)
-            flips = [int(line.split("|")[2]) for line in run(args, script)
-                     if line.startswith("PROFILE|FLIP|")]
-            if len(flips) < 2:
-                raise SystemExit(f"Insufficient frame publications on {mode} {name}")
-            gaps = Counter(b - a for a, b in zip(flips, flips[1:]))
-            result[mode][name] = {
-                "refreshIntervals": dict(gaps),
-                "fps": round((len(flips) - 1) * (16777216 / 280896) / (flips[-1] - flips[0]), 2),
-            }
-    return result
+    script += "".join(f"hold({mask}, {count})\n" for mask, count in route)
+    flips = [int(line.split("|")[2]) for line in run(args, script)
+             if line.startswith("PROFILE|FLIP|")]
+    if len(flips) < 2:
+        raise SystemExit(f"Insufficient frame publications on {route}")
+    gaps = Counter(b - a for a, b in zip(flips, flips[1:]))
+    return {
+        "refreshIntervals": dict(gaps),
+        "fps": round((len(flips) - 1) * (16777216 / 280896) / (flips[-1] - flips[0]), 2),
+    }
 
 
 def compare_reports(baseline_path: Path, final_path: Path):

@@ -1,0 +1,8 @@
+{
+  "commit": "0dc1eb1",
+  "romSha256": "8cc8e1b99b5727b798c6d65307bd3af45d33bcc2453182377c7c9a93668ce198",
+  "pixel-probe": "a046904865ddd1f142d7dd90f8c511f3d18c8208d78643e279bc466aa0e4c2b8",
+  "sprite-probe": "f77c3380c7f6902d12d9dbe7661c11384ac443bf883e15686cf012066b55e8d0",
+  "fps": {"level": 29.86, "pitch": 29.03, "strafe": 29.86, "narrow": 29.86, "wide": 29.86},
+  "stress": {"2": 19772, "3": 704, "4": 13, "5": 5}
+}
