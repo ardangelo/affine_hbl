@@ -18,6 +18,27 @@ int serial;
 shop::Route route{};
 
 #if KL2_CHAIN
+// Holding the same pose across the handoff must not reuse the covered
+// actor page as a live background, or keep walls on the actor pass.
+void checkPassHandoff() {
+    auto& page = pages[0];
+    auto draw = [&](bool covered) {
+        world.turnActorsOnly = covered;
+        world.Render(frames[0], lighting[0], depths[0], &page, &history[0]);
+        assert(history[0].valid && history[0].turnActorsOnly == covered);
+        assert(!world.diagnostics.rejectedHits);
+    };
+    draw(false);
+    const auto words = page.wallWordCount;
+    assert(words);
+    draw(true);
+    assert(!page.wallWordCount && page.entryCount == page.actorCount);
+    draw(true);
+    assert(!page.wallWordCount && page.entryCount == page.actorCount);
+    draw(false);
+    assert(page.wallWordCount == words);
+}
+
 // Finish the round trips first so this check starts on a fully prepared
 // first bend. Choose a new reference pose to force a prediction miss.
 void checkPrediction() {
@@ -244,6 +265,7 @@ int main() {
         }
     }
     checkPrediction();
+    checkPassHandoff();
     std::printf("%d native frames, round trips and partial prediction recovery OK\n",serial);
 #else
     checkDepths();

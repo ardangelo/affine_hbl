@@ -18,6 +18,11 @@ struct GeometryReuse {
     bsp::SectorId sector;
     int x, y, z;
     RendererDiagnostics stats;
+#if __has_include("turn_profile.hpp")
+    bool turnActorsOnly = false;
+#else
+    static constexpr bool turnActorsOnly = false;
+#endif
 };
 
 struct PortalSpan {

@@ -19,8 +19,11 @@ DEVKITPRO ?= /opt/devkitpro
 export PATH := $(DEVKITPRO)/devkitARM/bin:$(DEVKITPRO)/tools/bin:$(PATH)
 BLENDER ?= blender
 .PHONY: profile check gba mgba stress inspect blend compare
+.PHONY: scale
 profile:
 	python3 $(T)/prepare.py
+scale:
+	KL2_MODE=chain python3 $(T)/scale.py
 check: profile
 	g++ $(FLAGS) $(T)/host.cpp $(COMPARISON) $(CORE) -o $(OUT)/check
 	cd $(OUT) && ./check
@@ -39,7 +42,9 @@ endif
 	python3 $(T)/chain_replay.py
 stress: mgba
 	python3 $(T)/chain_replay.py --stress
-.PHONY: moving heights
+.PHONY: moving heights handicam
+handicam: profile
+	python3 $(T)/handicam.py --stress
 heights: mgba
 	python3 $(T)/chain_replay.py --heights
 moving: stress

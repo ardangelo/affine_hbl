@@ -35,6 +35,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     }
     const bsp::SectorId renderSector = renderSectorCache_;
     if (reuse && objects && reuse->valid && reuse->sector == renderSector &&
+        reuse->turnActorsOnly == turnActorsOnly &&
         reuse->x == camera.x.raw() && reuse->y == camera.y.raw() && reuse->z == camera.z.raw() &&
         reuse->stats.verticalFov == diagnostics.verticalFov &&
         reuse->stats.pitch == diagnostics.pitch) {
@@ -46,8 +47,19 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         objects->matrixCount = reuse->wallMatrices;
     } else {
         renderCode::geometry();
+        auto* background = objects;
+        // The actor pass still uses the full depth and light rows. Closing
+        // every entrance restricts it to the sector of the reference eye.
+        if (turnActorsOnly && objects) {
+            background = nullptr;
+            objects->root = renderSector;
+            objects->entryCount = objects->actorCount = objects->matrixCount = 0;
+            objects->wallWordCount = objects->fragmentWords = objects->wallCycles = 0;
+            objects->portal.view = PortalFrame::Empty;
+            for (auto& entry : objects->entrances) entry = {};
+        }
         diagnostics.rejectedHits = rasterizeView(level::runtime, camera, renderSector,
-                                                 frame, lighting, depth, objects);
+                                                 frame, lighting, depth, background);
 
         uint16_t primaryHits = 0;
         uint16_t secondaryHits = 0;
@@ -102,10 +114,13 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         diagnostics.emptyRows = emptyRows;
         diagnostics.compositionConflicts = compositionConflicts;
         if (reuse) {
-            if (objects)
+            if (objects) {
                 *reuse = {true,           objects->matrixCount, renderSector, camera.x.raw(),
                           camera.y.raw(), camera.z.raw(),       diagnostics};
-            else
+#if __has_include("turn_profile.hpp")
+                reuse->turnActorsOnly = turnActorsOnly;
+#endif
+            } else
                 reuse->valid = false;
         }
     }

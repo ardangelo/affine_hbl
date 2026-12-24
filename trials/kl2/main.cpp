@@ -1,6 +1,9 @@
 #include "game/Game.hpp"
 #include "system/Optimize.hpp"
 #include "Route.hpp"
+#ifdef KL2_HANDICAM
+#include "Handicam.hpp"
+#endif
 #include <new>
 
 Sys sys{};
@@ -15,7 +18,15 @@ namespace {
 // Timer 2 runs at CPU/64. Leave room for the last row, publication and
 // interrupts within the 561,792-cycle pair. Geometry is indivisible, so
 // admit it only with the measured headroom for that sector.
-constexpr unsigned rowDeadline = (KL2_CHAIN ? 457000 : 523000)/64;
+#ifdef KL2_LONG_ROUTE
+// The graph profiles have longer straights and more expensive endpoint work.
+constexpr unsigned rowDeadline = 457000/64;
+constexpr unsigned predictionDeadline = 292000/64;
+#else
+constexpr unsigned rowDeadline = (KL2_CHAIN ? 485000 : 523000)/64;
+// Measured admission point for one neighbour raster on the turn routes.
+constexpr unsigned predictionDeadline = 313000/64;
+#endif
 constexpr unsigned geometryDeadline[] = {280000/64, 320000/64};
 
 unsigned elapsed(uint16_t start) {
@@ -71,9 +82,7 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
             const auto src = i == current
                 ? Layers{frames::buffers[slot], frames::lightingBuffers[slot], live.objects[slot]}
                 : layers(i);
-            // Padding copies are fixed cost and need no VRAM reads.
-            while (progress[i] < complete &&
-                   elapsed(start) < (KL2_CHAIN && progress[i]>imageRows ? 504000/64 : rowDeadline))
+            while (progress[i] < complete && elapsed(start) < rowDeadline)
                 sample(i, src);
         }
     }
@@ -81,7 +90,7 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     if (shopRoute.redirect) cancelPrediction();
     if (shopRoute.turning() && !shopRoute.entering) {
         const int next = shopRoute.index + (shopRoute.backwards ? -1 : 1);
-        if (unsigned(next)<count && !predicting() && elapsed(start)<298000/64 &&
+        if (unsigned(next)<count && !predicting() && elapsed(start)<predictionDeadline &&
             !predict(shopRoute.reference,elbows[next])) ++shopFailures;
     }
     // Keep sampling an in-flight neighbour on the exit and first
@@ -129,9 +138,15 @@ int main() {
         while (shop::progress[side] < shop::complete) shop::sample(side, layers);
     }
 #endif
+#ifdef KL2_HANDICAM
+    shop::Handicam handheld{};
+#endif
     unsigned previous = 0;
     for (;;) {
         const auto start = sys.timer2Data.read();
+#ifdef KL2_HANDICAM
+        const int before = shopRoute.position;
+#endif
         bool moved = false;
         while (game.consumeTic()) {
             using event::Key;
@@ -163,7 +178,17 @@ int main() {
             previous = held;
             moved = true;
         }
+#ifdef KL2_HANDICAM
+        const Camera base = game.world.camera;
+        if (previous & event::mask(event::Key::Start)) handheld = {};
+        else if (moved)
+            game.world.camera = handheld.resolve(shopRoute, base, shopRoute.position-before,
+                                                 previous & event::mask(event::Key::B));
+#endif
         paint(game, shopRoute, start);
+#ifdef KL2_HANDICAM
+        game.world.camera = base;
+#endif
         game.FlipAffineBuffer();
     }
 }

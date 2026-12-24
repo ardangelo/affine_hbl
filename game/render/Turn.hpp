@@ -12,13 +12,15 @@ namespace turns {
 constexpr unsigned bank = generated::profile::actorBase - 1;
 #ifdef TURN_CACHE_PADDING
 constexpr int padding = TURN_CACHE_PADDING;
+constexpr int storedPadding = 0;
 #else
 // Direct sampling from live layers for uncached comparisons.
 constexpr int padding = 32;
+constexpr int storedPadding = padding;
 #endif
 static_assert(padding > 0 && padding % 4 == 0);
 constexpr unsigned imageRows = 80;
-constexpr unsigned complete = 1 + imageRows + padding;
+constexpr unsigned complete = 1 + imageRows + storedPadding;
 extern unsigned progress[2];
 #ifdef TURN_CACHE_PADDING
 extern unsigned activeBuilds;

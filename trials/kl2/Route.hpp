@@ -130,7 +130,9 @@ struct Route : Cursor<elbows,end> {
                 const Camera live = world.camera;
                 world.camera = reference;
                 world.camera.z = live.z;
+                world.turnActorsOnly = true;
                 draw();
+                world.turnActorsOnly = false;
                 world.camera = live;
             } else {
                 draw();

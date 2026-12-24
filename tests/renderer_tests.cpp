@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 #include "game/Game.hpp"
+#include "game/play/CameraMotion.hpp"
 #include "game/level/SpatialQuery.hpp"
 #include "game/render/VistaPalette.hpp"
 #include "game/assets/TileStream.hpp"
@@ -25,6 +26,51 @@ constexpr turns::Elbow overlapping[] = {{2,320,2560,true}, {20,2688,7040,false}}
 static_assert(turns::continuous(route));
 static_assert(!turns::continuous(discontinuous));
 static_assert(!turns::continuous(overlapping));
+
+void checkCameraMotion() {
+    using namespace play;
+    CameraMotion right{}, left{}, center{}, neutral{};
+    constexpr MotionProjection noRotation{};
+    // A whole relative cycle covers both the stride and angular clocks.
+    for (unsigned t=1; t<=16384; ++t) {
+        const auto r = right.advance(Run,t,t*112);
+        const auto l = left.advance(Run,t,t*112,leftShoulder);
+        const auto c = center.advance(Run,t,t*112,centeredView);
+        const auto n = neutral.advance(Run,t,t*112,noRotation);
+        assert(r.x==l.x && r.y+l.y==2*n.y && r.z+l.z==2*n.z);
+        assert(r.pitch+l.pitch==2*n.pitch && r.fov==-l.fov);
+        assert(c.y==n.y && c.z==n.z && c.pitch==n.pitch && !c.fov);
+        assert(r.x>=-82 && r.x<=82 && r.pitch>=-330 && r.pitch<=330);
+        if (t==8) assert(right.gain==32);
+    }
+    // Reset and decay are per view. The clock wraps without a discontinuity.
+    left = {};
+    assert(right.gain==32 && !left.gain);
+    auto a = right.drift(0), b = right.drift(16384);
+    assert(a.yaw==b.yaw && a.roll==b.roll);
+    for (unsigned t=1; t<=8; ++t) {
+        auto r = right.advance(Stand,t,0);
+        auto l = left.advance(Walk,t,t*64,leftShoulder);
+        assert(!l.z && !l.fov);
+        if (t==8) assert(!right.gain && !r.x && !r.y && !r.z && !r.pitch && !r.fov);
+    }
+    CameraOffset delta{32,-24,20,-128,48};
+    delta.attenuate(128,128);
+    assert(delta.x==16 && delta.y==-12 && delta.z==5 && delta.pitch==-64 && delta.fov==12);
+    FollowConfig view{}, base{};
+    delta.apply(view);
+    for (auto member : {&FollowConfig::normal,&FollowConfig::aim}) {
+        const auto& v = view.*member;
+        const auto& original = base.*member;
+        assert(v.shoulder==original.shoulder+16 && v.eye==original.eye-12);
+        assert(v.distance==original.distance-5 && v.pitch==original.pitch-64);
+        assert(v.fov==original.fov+12 && v.gain==original.gain);
+    }
+    delta.attenuate(256,-1);
+    assert(delta.x==16 && !delta.z && !delta.fov);
+    delta.attenuate(0);
+    assert(!delta.x && !delta.y && !delta.pitch);
+}
 
 void checkTurnTrack() {
     turns::Cursor<route,42> c{};
@@ -1792,6 +1838,7 @@ void assertResourceDrops() {
 }
 
 int main() {
+    checkCameraMotion();
     checkTurnTrack();
     {
         using namespace spatial;

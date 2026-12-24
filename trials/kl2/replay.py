@@ -1,6 +1,8 @@
 """Replay the trial from cold boot using the current ELF and the repository's mGBA."""
 import json
+from functools import lru_cache
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 from PIL import Image, ImageChops
@@ -10,10 +12,22 @@ sys.path.insert(0, str(root))
 from tools import profile_renderer as meter
 
 from variant import chain_mode, mode, out, ready_pair, join_limit
-symbols = meter.symbols(out/'gba/main.elf')
 
 
-def replay(keys, name, captures=False, sequence=False, midpoints=None, hold=20, starts=(12,)):
+@lru_cache(None)
+def addresses(directory):
+    return meter.symbols(directory/'gba/main.elf')
+
+
+def build_trial(output):
+    # These test profiles already have their own prepared include roots.
+    subprocess.run(['make', '-s', '-j2', '-f', 'trials/kl2/Makefile', '-o', 'profile',
+                    f'OUT={output.relative_to(root)}', 'gba'], check=True, cwd=root)
+    addresses.cache_clear()
+
+
+def replay(keys, name, captures=False, sequence=False, midpoints=None, hold=20, starts=(12,), out=out):
+    symbols = addresses(out)
     fields = 14 if chain_mode else 10
     # The next build may already have started. Read telemetry from the
     # displayed page only. Check every interval from the first publication.

@@ -7,7 +7,8 @@ if mode not in ('dual', 'single', 'aligned', 'open', 'canopy', 'offset', 'chain'
     raise ValueError(f'Unknown KL2_MODE {mode!r}')
 chain_mode = mode in ('chain','terrain')
 padding = 28 if mode == 'terrain' else 32
-ready_pair = (1+80+padding,)*2
+# Cached views clamp overscan at lookup. Only the direct sampler copies edges.
+ready_pair = (81 if chain_mode else 81+padding,)*2
 out = Path(__file__).resolve().parents[2]/'build/kl2'
 if mode != 'dual':
     out = out/mode

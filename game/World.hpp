@@ -20,6 +20,12 @@ public:
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;
     SpritePlan spritePlan{};
+#if __has_include("turn_profile.hpp")
+    // The opaque turn overlay only needs actors from the reference sector.
+    bool turnActorsOnly = false;
+#else
+    static constexpr bool turnActorsOnly = false;
+#endif
 
     World();
     void Tick(TicCommand cmd = {});

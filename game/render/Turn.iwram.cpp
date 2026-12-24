@@ -3,13 +3,11 @@
 
 namespace turns {
 namespace {
-constexpr int stride = 120;
+constexpr int stride = 60;
 struct alignas(4) Image { uint8_t pixels[height * stride]; };
-EWRAM_BSS Image base[2];
-// Two adjacent elbows share one byte per static pixel. Each gets a
-// separate nibble. The padded projection surfaces remain byte-wide.
+EWRAM_BSS Image base[2][2];
 EWRAM_BSS Pose saved[2][2];
-EWRAM_BSS unsigned shift;
+EWRAM_BSS unsigned activeSlot;
 EWRAM_BSS unsigned cachedRows[2];
 struct Pending {
     Pose pose;
@@ -23,8 +21,8 @@ EWRAM_BSS unsigned progress[2];
 EWRAM_BSS unsigned activeBuilds;
 GBA_COLD_CODE void request(const Camera& camera, MapCoord front, MapCoord back, unsigned slot) {
     slot &= 1;
-    const bool switched = shift != 4*slot;
-    shift = 4*slot;
+    const bool switched = activeSlot != slot;
+    activeSlot = slot;
     bool changed = false;
     for (unsigned i = 0; i < 2; ++i) {
         Pose pose{camera.x.raw(), camera.y.raw(), (i ? back : front).raw(),
@@ -73,20 +71,19 @@ GBA_COLD_CODE Layers layers(unsigned) {
     return {s.frame, s.light, s.page};
 }
 
-TURN_CODE __attribute__((noinline)) void pack(uint8_t* row, const uint8_t* target, unsigned n) {
+TURN_CODE __attribute__((noinline)) void pack(uint8_t* row, const uint8_t* target) {
     auto* packed = reinterpret_cast<uint32_t*>(row);
     const auto* pixels = reinterpret_cast<const uint32_t*>(target);
-    const unsigned keep = ~(0x0f0f0f0fu << n);
     for (unsigned i=0; i<stride/4; ++i)
-        packed[i] = (packed[i] & keep) | (pixels[i] << n);
+        packed[i] = pixels[2*i] | (pixels[2*i+1] << 4);
 }
 
 // While both active views are complete the raster workspace is idle.
-// Write only the other slot's static nibbles. Never touch the live
+// Write only the other slot's static rows. Never touch the live
 // projection surfaces, and publish a saved key only after the last row.
 GBA_COLD_CODE bool predict(const Camera& c, const Elbow& next) {
     if (!ready() || pending.valid) return false;
-    const unsigned slot = !shift;
+    const unsigned slot = !activeSlot;
     for (unsigned i=0; i<2; ++i) {
         Pose pose{c.x.raw(),c.y.raw(),i ? next.outZ : next.inZ,
                   c.projection.pitch.raw(),c.projection.verticalFov.raw()};
@@ -104,7 +101,7 @@ TURN_CODE void predictRow() {
     const auto& s = source[0];
     unsigned y = pending.rows++;
     staticRow(row,2*y+1,{s.frame,s.light,s.page});
-    pack(base[pending.side].pixels+y*stride,row,4*pending.slot);
+    pack(base[pending.slot][pending.side].pixels+y*stride,row);
     if (pending.rows==height) {
         saved[pending.slot][pending.side] = pending.pose;
         pending.valid = false;
@@ -114,12 +111,11 @@ TURN_CODE void predictRow() {
 GBA_COLD_CODE void cancelPrediction() { pending.valid = false; }
 GBA_COLD_CODE bool predicting() { return pending.valid; }
 
-TURN_CODE __attribute__((noinline)) void unpack(uint8_t* dst, const uint8_t* packed) {
+TURN_CODE __attribute__((noinline)) void restore(uint8_t* dst, const uint8_t* packed) {
     auto* out = reinterpret_cast<uint32_t*>(dst);
     const auto* in = reinterpret_cast<const uint32_t*>(packed);
-    const unsigned n = shift;
     #pragma GCC unroll 8
-    for (unsigned i=0; i<stride/4; ++i) out[i] = (in[i] >> n) & 0x0f0f0f0f;
+    for (unsigned i=0; i<stride/4; ++i) out[i] = in[i];
 }
 
 GBA_COLD_CODE void beginSampling() { loadTurn(); }
@@ -128,51 +124,37 @@ GBA_OPTIMIZE("Os") TURN_CODE void sample(unsigned side, const Layers& src) {
     auto& cursor = progress[side];
     if (!cursor) cursor = 1;
     int y = cursor - 1;
-    auto* dst = view[side].pixels + padding*width;
-    if (y < height) {
-        auto* row = base[side].pixels + y*stride;
-        auto* target = dst + y*width;
-        if (unsigned(y)<cachedRows[side]) {
-            // Restoring is much cheaper than sampling. Amortize the timer
-            // and interworking calls across eight rows of predictable work.
-            const unsigned rows = cachedRows[side]-y;
-            const unsigned n = rows < 8 ? rows : 8;
-            for (unsigned j=0; j<n; ++j)
-                unpack(target+j*width,row+j*stride);
-            cursor += n-1;
-        } else {
-            staticRow(target, 2*y+1, src);
-            pack(row,target,shift);
-        }
+    auto* dst = view[side].pixels;
+    auto* row = base[activeSlot][side].pixels + y*stride;
+    auto* target = dst + y*pitch;
+    if (unsigned(y)<cachedRows[side]) {
+        // Restoring is much cheaper than sampling. Amortize the timer
+        // and interworking calls across eight rows of predictable work.
+        const unsigned rows = cachedRows[side]-y;
+        const unsigned n = rows < 8 ? rows : 8;
+        for (unsigned j=0; j<n; ++j)
+            restore(target+j*pitch,row+j*stride);
+        cursor += n-1;
     } else {
-        int pad = y - height;
-        constexpr int batch = 4;
-        for (int i=0; i<batch; ++i, ++pad) {
-            copyRow(dst - (pad+1)*width, dst);
-            copyRow(dst + (height+pad)*width, dst + (height-1)*width);
-        }
-        cursor += batch-1;
+        alignas(4) uint8_t pixels[width];
+        staticRow(pixels, 2*y+1, src);
+        pack(row,pixels);
+        restore(target,row);
     }
     if (++cursor == complete) {
         dirty[side] = {height,0};
-        saved[shift/4][side] = poses[side];
+        saved[activeSlot][side] = poses[side];
     }
 }
 
 GBA_COLD_CODE void refresh(bool side, const ObjFrame& page, const uint32_t* fragments) {
-    auto* dst = view[side].pixels + padding*width;
+    auto* dst = view[side].pixels;
     auto& band = dirty[side];
-    const auto prev = band;
     loadTurn();
     for (int y=band.first; y<band.end; ++y)
-        unpack(dst + y*width, base[side].pixels + y*stride);
+        restore(dst + y*pitch, base[activeSlot][side].pixels + y*stride);
     band = {height, 0};
     objects(dst, page, fragments, 0, page.actorCount, &band);
-    if (!band.first || !prev.first)
-        for (int y = 1; y <= padding; ++y) copyRow(dst - y*width, dst);
-    if (band.end == height || prev.end == height)
-        for (int y = height; y < height+padding; ++y)
-            copyRow(dst + y*width, dst + (height-1)*width);
 }
 
 GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCamera, ObjFrame& page, uint32_t* fragments) {

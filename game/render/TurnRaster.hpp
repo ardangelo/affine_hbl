@@ -44,10 +44,16 @@ GBA_COLD_CODE bool publish(ObjFrame& page) {
 }
 
 // 120 visible samples. A power-of-two stride keeps the vertical fetch cheap.
-// base contains static layers. view adds a live actor pass and edge padding.
-constexpr int width = 128, height = 80;
-static_assert(complete == 1 + height + padding);
-struct alignas(4) Surface { uint8_t pixels[(height + 2*padding)*width]; };
+// base contains static layers. view adds the live actor pass.
+constexpr int width = 128, height = imageRows;
+static_assert(complete == 1 + height + storedPadding);
+// Cached turns clamp out-of-range source rows in the projection kernel.
+// Keep the overscan in the ray calculation to preserve the same zoom.
+constexpr int pitch = cached ? 64 : width;
+// A group of eight samples occupies one word. Columns 0..3 occupy the
+// low nibbles, columns 4..7 the high ones. A column uses a constant shift.
+constexpr unsigned columnByte(unsigned x) { return (x>>3)*4 + (x&3); }
+struct alignas(4) Surface { uint8_t pixels[(height + 2*storedPadding)*pitch]; };
 EWRAM_BSS Surface view[2];
 struct Pose {
     int x, y, z, pitch, fov;
@@ -90,7 +96,7 @@ struct Source {
     ObjFrame page;
 };
 // With caching enabled only one job owns the raster workspace at a time.
-EWRAM_BSS Source source[cached ? 1 : 2];
+EWRAM_BSS Source source[cached ? 1 : 2]{};
 EWRAM_BSS MapDepthFrame scratchDepth;
 EWRAM_BSS bool built[2];
 
@@ -99,7 +105,7 @@ TURN_CODE __attribute__((noinline)) void span(uint8_t* row, const AffineLayerLin
     constexpr int size = generated::assets::affineMapSize;
     const int v = line.Y >> 8;
     if (unsigned(v) >= mapRows()*8) return;
-    const auto* tiles = cells + (v>>3)*size;
+    const auto* tiles = cellData() + (v>>3)*size;
     const auto* pixels = blockPixels(block);
     const unsigned bytes = layout.start[block+1]-layout.start[block];
     const unsigned origin = (v&7)<<3;
@@ -221,7 +227,15 @@ TURN_CODE void objects(uint8_t* dst, const ObjFrame& page, const uint32_t* fragm
                     bits = word < page.wallWordCount ? page.words[word] : fragments[word-page.wallWordCount];
                     bits >>= (u>>6)&28;
                 }
-                if (bits&15) dst[y*width+x] = palette[bits&15];
+                if (!(bits&15)) continue;
+                const unsigned pixel = palette[bits&15];
+                if constexpr (cached) {
+                    auto& cell = dst[y*pitch + columnByte(x)];
+                    const unsigned shift = x&4;
+                    cell = (cell & ~(15u << shift)) | (pixel << shift);
+                } else {
+                    dst[y*width+x] = pixel;
+                }
             }
         }
     }
@@ -233,15 +247,16 @@ static_assert(sizeof(sine)/sizeof(sine[0]) == steps+1);
 inline int clamp(int value, int limit) {
     return value < 0 ? 0 : value >= limit ? limit-1 : value;
 }
+#ifndef TURN_CACHE_PADDING
 // Each cache row is word aligned, including its 8 spare columns.
 __attribute__((noinline)) TURN_CODE void copyRow(uint8_t* dst, const uint8_t* src) {
     auto* out = reinterpret_cast<uint32_t*>(dst);
     const auto* in = reinterpret_cast<const uint32_t*>(src);
-    #ifndef TURN_CACHE_PADDING
     #pragma GCC unroll 8
-    #endif
     for (unsigned i = 0; i < width/4; ++i) out[i] = in[i];
 }
+
+#endif
 
 // A common depth for both images. Interpolate the eye's signed advance
 // between the two local axes. This keeps vertical magnification continuous
@@ -250,7 +265,7 @@ struct Warp { int zoom, shift; };
 inline void makeWarps(Warp* warps, int step, int f) {
     constexpr int depth = 16*256; // Q8 world units
     // Q12 inverse zoom <= 1 + reach/depth. With the diagonal ray
-    // factor of sqrt(2), the vertical step fits the padded rows.
+    // factor of sqrt(2), the vertical step fits the overscan interval.
     static_assert(reach*6 <= depth);
     const auto eye = turnEye(step);
     const int advance = eye.forward + reach;
@@ -297,15 +312,35 @@ __attribute__((noinline))
 #else
         const int scale = slope;
 #endif
-        auto* src = view[side].pixels + clamp(col,120);
+        const unsigned column = clamp(col,120);
+        auto* src = view[side].pixels + (cached ? columnByte(column) : column);
+        const auto pixel = [=](int row) -> uint32_t {
+            if constexpr (cached) return (src[row*pitch] >> (column&4)) & 15;
+            return src[row*pitch];
+        };
         int v = origin + ((1-horizon)*scale>>1);
+#ifdef TURN_CACHE_PADDING
+        v -= padding<<12;
+        // With a positive step, a single unsigned comparison covers
+        // both ends of the eight-pixel word. Clamp only boundary words.
+        const unsigned interior = (height<<12) - 7*scale;
+#endif
         // Transpose in OAM. Eight vertically adjacent samples make a tile word.
         int offset = (x>>5)*128 + ((x>>3)&3)*32 + (x&7);
         for (int b = 0; b < 10; ++b) {
             uint32_t bits = 0;
-            #pragma GCC unroll 8
-            for (int k = 0; k < 8; ++k, v += scale)
-                bits |= uint32_t(src[(v>>12)*width]) << (4*k);
+#ifdef TURN_CACHE_PADDING
+            if (unsigned(v) >= interior) {
+                #pragma GCC unroll 8
+                for (int k = 0; k < 8; ++k, v += scale)
+                    bits |= pixel(clamp(v>>12,height)) << (4*k);
+            } else
+#endif
+            {
+                #pragma GCC unroll 8
+                for (int k = 0; k < 8; ++k, v += scale)
+                    bits |= pixel(v>>12) << (4*k);
+            }
             out[offset + (b>>2)*512 + (b&3)*8] = bits;
         }
     }
