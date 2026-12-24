@@ -44,7 +44,9 @@ For visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminate
 
 There are 128 entries, 32 affine matrices and 1,210 OBJ cycles per row. Each affine entry costs 10 plus twice its width, and a plain entry costs its width. Matrix parameters occupy every fourth halfword of four consecutive entries.
 
-The 32 KiB OBJ tile region starts with 13,632 bytes of actor art and shadow shapes. Wall and actor streams reserve up to 6,144 bytes each, leaving 6,848 bytes outside these reservations. BG aperture tiles use a separate area. [Objects.hpp](../game/render/Objects.hpp) checks the end of the streamed region.
+Doorway's 32 KiB OBJ tile region starts with 13,632 bytes of actor art and shadow shapes. Wall and actor streams reserve up to 6,144 bytes each, leaving 6,848 bytes outside these reservations. BG aperture tiles use a separate area. [Objects.hpp](../game/render/Objects.hpp) checks the end of the streamed region.
+
+Budget each profile independently. Doorway has 426 static tiles and two 192-tile streams, leaving 214 of 1,024 tiles. Sump 07 has 570 static tiles including the player, the same streams and a 68-tile HUD, leaving two. Its overlay also reserves 64 entries and 128 cycles per row. Keep its palette and tile layout separate from Doorway's joined strips. Compare the [renderer reservations](renderer.md#sprites) with the actual published OAM in the trial replay.
 
 ## Link contract
 

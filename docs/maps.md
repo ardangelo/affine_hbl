@@ -25,6 +25,21 @@ The compiler validates the complete map in Python and emits `static_assert(bsp::
 
 [render_plan.py](../tools/render_plan.py) resolves sidedefs, room bounds, light banks and apertures. [portal_views.py](../tools/portal_views.py) selects software views, layouts, shared strips and texture copies. Inspect `render_plan` in the [canonical map](../game/generated/doorway.json). The [profile header](../game/generated/profile.gen.hpp) supplies the C++ constants. There are no authored software portal flags.
 
+### Cover and vaults
+
+Add properties to the increasing-Z **top linedef** of a raised, horizontal tread with a vertical riser down at each end. The compiler emits `level::covers` keyed by the linedef. The collision and visible geometry share the same endpoints and room width. Unmarked steps remain ordinary terrain.
+
+| Property | Meaning | Default |
+| --- | --- | --- |
+| `cover` | Automatic crouch sides | `none` |
+| `vault` | Permitted launch sides | `none` |
+| `approach` | Maximum center distance from the approached face, in world units | 1 |
+| `landing` | Landing center distance beyond the opposite face, in world units | 0.75 |
+
+Use `near` for the lower-Z side, `far` for higher Z, or `both`. Distances must quantize to positive unsigned Q8. A usable landing needs at least one body radius. See `Intake-bed1` in [shift.json](../trials/sump07/shift.json) and the [swept clearance rules](collision.md). Partial-width barriers need separate visible geometry and are outside this format.
+
+Place a grounded player as a named thing with its feet on the support for its entire footprint. A camera spawn is a separate marker. The client binds the thing and [pose names](stage-art.md) at build time and checks body clearance when binding. A drawable sector can have steps, slopes or portals the selected body cannot traverse.
+
 ### Visibility and forks
 
 [visibility.py](../tools/visibility.py) tries each sector as an eye sector. A forward path must admit a straight line through its vertical gate intervals. The compiler widens each interval by two source rows and one Q8 tick, then intersects the slope bounds from all pairs of gates. A line that grazes an edge counts. This conservative test ignores the FOV and lateral clipping, so it can reject a layout that would be hidden in play. It never intentionally hides a fifth room. Inspect `render_plan.visibility` for the paths and the first blocked sequences, indexed by opening ID.

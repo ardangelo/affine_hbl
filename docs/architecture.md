@@ -17,12 +17,14 @@ The three calls run in order. Gameplay and rendering share a two-refresh budget.
 | --- | --- | --- |
 | Game | [Game.cpp](../game/Game.cpp), [Input.hpp](../game/Input.hpp) | Turn hardware events and elapsed refreshes into fixed commands. |
 | Play | [World.cpp](../game/World.cpp), [play/](../game/play/) | Own the camera, sector membership and fixed pool of map objects. |
-| Level | [level/](../game/level/) | Define immutable compiled tables, compile-time validation and point lookup. |
+| Level | [level/](../game/level/) | Define immutable compiled tables, compile-time validation, point lookup and [spatial queries](collision.md). |
 | Render | [Renderer.iwram.cpp](../game/render/Renderer.iwram.cpp) | Observe the world and produce rows, objects and diagnostics. Rendering may update caches. It never advances gameplay. |
 | Frame assembly | [Game.iwram.cpp](../game/Game.iwram.cpp) | Choose a writable geometry slot and resolve or reuse its lighting output. |
 | Platform | [system/](../system/) | Read keys, wait, transfer pages and present the result. |
 | Assets | [assets/](../game/assets/), [generated/](../game/generated/) | Unpack textures once and expose immutable data from the compiler. |
 | Math | [math/](../math/) | Supply fixed-point coordinates, angles, division and trigonometry. |
+
+The optional [grounded player](gameplay.md#grounded-player) binds one actor. The client supplies input, arena limits, encounter rules and artwork bindings. The engine moves the actor, evaluates cover and vaults, follows the actor and chooses a pose. The renderer handles admission, lighting and occlusion for the subject just as it does for other actors.
 
 ## Shared paths
 

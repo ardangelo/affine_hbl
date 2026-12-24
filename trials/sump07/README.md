@@ -29,19 +29,22 @@ can move while reloading. Try for seven shots with all three health points.
 
 ## How the player works
 
-[Player movement](player.cpp) owns Runner, the fourth map actor. The
-character faces downrange. Backpedaling reverses the gait. Movement uses
-a half-unit footprint radius, quarter-unit step limit and 4.25 units of
-standing clearance. Axis sweeps use substeps of at most an eighth of a
-unit. Both rails span the room. A vault checks the landing and all 20
-positions along the arc, then preserves the player's lateral position.
-[Station geometry](station.hpp) reads the two flat rooms and their raised
-treads from the compiled profile. This controller assumes that specific
-layout. The fixed forward view stops movement 3.25 units short of a live
-guard and keeps the passage narrow for three units beyond the gate so
-the trailing camera can see the player.
+The [engine controller](../../docs/gameplay.md#grounded-player) owns Runner,
+the fourth map actor. The [trial adapter](player.cpp) maps buttons, restricts
+the arena and binds named poses. The character faces downrange. Backpedaling
+reverses the gait. Movement uses a half-unit footprint radius, quarter-unit
+step limit and 4.25 units of standing clearance. Axis sweeps use substeps of
+at most an eighth of a unit.
 
-The camera follows the feet with bounded lag and absorbs most of the
+The two raised treads in [shift.json](shift.json) allow automatic cover
+from the near side and vaulting from either side. The [engine](../../docs/collision.md)
+checks the landing and the swept volume of the 20-tic arc. Only encounter
+triggers depend on the named rails and sluice in [station.hpp](station.hpp).
+The fixed forward view stops movement 3.25 units short of a live guard
+and keeps the passage narrow for three units beyond the gate so the
+trailing camera can see the player.
+
+The [shared camera](../../docs/camera.md) follows the feet with bounded lag and absorbs most of the
 vault height. Holding aim blends the lens and boom over eight tics.
 
 | View | Behind | Right | Eye above floor | Pitch | Vertical FOV |
@@ -91,7 +94,8 @@ make -C trials/sump07 mgba
 ```
 
 The [native test](check.cpp) sweeps 29,754 camera positions and zoom
-combinations, then checks input, recovery, blocked shots, vaults, portal
+combinations, measures visible player pixels during 160 moving views at
+both jambs, then checks input, recovery, blocked shots, vaults, portal
 crossings, defeat and a full-health clear. The [Wasm replay](replay.mjs)
 compares 12 complete world frames byte for byte against native output.
 The separate Stage Designer checks use the map's static cameras.
@@ -102,22 +106,21 @@ See `build/sump07/performance.json` and `build/sump07/captures/`.
 Set `RECORD=1` to capture every publication of the clear and movement
 routes. Play the numbered frames at 16,777,216 / 561,792 fps.
 
-| Measured on the clear route | Previous movement build (69cf7a1) | World player |
+| Measured on the clear route | Trial controller (5dab0cd) | Shared controller |
 |---|---:|---:|
-| Median preparation cycles | 110,080 | 299,136 |
-| p95 preparation cycles | 311,872 | 430,912 |
-| Peak preparation cycles | 336,704 | 501,504 |
-| Peak published OBJ cycles per row | 632 | 1,082 |
-| Peak published OAM entries | 53 | 66 |
-| ROM bytes | 126,448 | 117,312 |
-| EWRAM bytes | 154,184 | 145,272 |
-| Peak IWRAM bytes | 24,920 | 25,256 |
+| Median preparation cycles | 299,136 | 287,168 |
+| p95 preparation cycles | 430,912 | 429,056 |
+| Peak preparation cycles | 501,504 | 487,104 |
+| Peak published OBJ cycles per row | 1,082 | 1,082 |
+| Peak published OAM entries | 66 | 66 |
+| ROM bytes | 117,312 | 124,176 |
+| EWRAM bytes | 145,272 | 152,128 |
+| Peak IWRAM bytes | 25,256 | 25,256 |
 
-The two routes have different inputs and camera paths. Across all eight
-routes the release build maintained two refreshes per publication for
-1,095 measured intervals. Peak preparation in the instrumented build
-was 536,384 of 561,792 cycles. Timing excludes the VBlank wait and
-publication transfers. Physical hardware has not been tested.
+Across all eight routes the release build maintained two refreshes per
+publication for 1,095 measured intervals. Peak preparation in the
+instrumented build was 539,200 of 561,792 cycles. Timing excludes the
+VBlank wait and publication transfers. Physical hardware has not been tested.
 
 ## Edit and rebuild
 
@@ -138,7 +141,7 @@ close-up and **reference.png** for the unprocessed Blender sheet.
    Inspect the five camera probes and the spawn with the engine preview.
    Move Lookout sideways and compare the silhouette against the gate. Restore
    it for the supplied replay. The encounter depends on Lookout, Mechanic, Chief and
-   Runner in that order and the flat room profile in `station.hpp`. Layout changes can
+   Runner in that order and the named triggers in `station.hpp`. Layout changes can
    require corresponding changes to the driver and recorded inputs.
 4. **Play and inspect.** Run the following commands in order. Outputs live
    in `build/sump07/`. The trial compiles its own generated headers in

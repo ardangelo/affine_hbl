@@ -36,6 +36,8 @@ For the [Blender and PhotoCraft art workflow](stage-art.md), keep the reference 
 
 In the 3D View press N and choose **Stage**. The viewport shows textured editing guides. The Image Editor displays a 240×160 still from the native build of the browser viewer's C++ entry point. Widen or zoom the Image Editor for a larger view. Judge lighting, sprite direction, clipping and admission in the engine frame. Each preview starts in the actors' spawn states without advancing gameplay.
 
+The preview eye and spawn cubes are camera poses. Place a grounded character with **Add Actor** and give the thing the name used by the game. Select a sector to edit a horizontal floor's Cover, Vault, Approach and Landing fields. Use the [tread rules](maps.md#cover-and-vaults). Set both side fields to `none` to remove an annotation before splitting the edge. Check the preview for compiler errors, then test the character in the playable build. The still does not simulate movement.
+
 Stay in Object Mode. Blender XYZ correspond to game XZY (lateral, forward, height). Object names start with their role. Select an object and scroll below the camera controls for its properties.
 
 - Move the **preview eye** with G or the Eye fields. Click a spawn or probe to jump to it. Adjust pitch, vertical FOV and shadows. Moving the eye alone leaves the map unchanged. Moving a marker cube edits its authored position.

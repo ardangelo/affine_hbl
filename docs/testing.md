@@ -30,6 +30,21 @@ The [art handoff test](../tests/stage_designer.py) replaces indexed actor and su
 
 Run `python3 -m tools.profile_graphs` in the GBA environment to build and link-audit isolated release and instrumented ROMs. The command writes captures and a JSON report under `build/graphs/`. It measures release display changes on three input routes and fresh instrumented poses in every room. It fails on a wrong sector, rejected hit, composition conflict or incomplete sweep. Timings depend on geometry, art, actors and motion. See [the measured limits](memory-results.md).
 
+## Grounded controller
+
+The profile probe binds a single-pose actor in slot zero, rejects a floating spawn, checks a ramp and two differently marked treads, tests low headroom and traverses fork and merge openings in both directions. The Doorway tests cover step and drop limits, conservative rounding and obstructed segments.
+
+Run the following from the repository root with the same GBA, Blender and Wasm prerequisites plus Node.js.
+
+```sh
+make -C trials/sump07 check
+make -C trials/sump07 play
+make -C trials/sump07 verify
+make -C trials/sump07 mgba
+```
+
+The native test checks snapped admission, moving player pixels at both jambs, camera recovery, held action, obstruction, damage, loss and a seven-shot clear. Verify compares Stage Designer stills and twelve Wasm frames. The emulator runs release and instrumented builds separately. Inspect `build/sump07/captures` and `performance.json` for publication intervals, peak rows, OAM use and preparation time. See the [trial guide](../trials/sump07/README.md).
+
 ## Acceptance checks
 
 The reference is [Doorway at 0dc1eb1](../tests/baseline/doorway.json). Its manifest records the original ROM digest, host output hashes, timing thresholds and stress histogram. A new linked image has its own digest.

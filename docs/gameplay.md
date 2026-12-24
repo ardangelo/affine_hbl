@@ -43,4 +43,14 @@ Each tic visits active slots in order. Enemies reflect lateral velocity and faci
 
 Both kinds apply velocity, update sector membership and count down the current state. A YZ step outside all sectors or a crossing beyond the destination lane cancels lateral and vertical motion, reverses Z and turns the object around. A zero timer holds indefinitely. A positive timer enters `next_state` when it expires.
 
-This is the current movement model. Collision, combat and AI can extend the play code without changing the renderer. For content-only changes see [maps and assets](maps.md).
+## Grounded player
+
+Use the [Sump adapter](../trials/sump07/player.cpp) and [encounter](../trials/sump07/encounter.cpp) as a working example. The client owns a zero-initialized `play::Player`, `play::Follow`, and immutable movement, view and character settings.
+
+1. Reset the world, then resolve a named map thing with `play::findNamed(level::runtime.mapThings,"Runner")`. Call `player.bind(world, slot, movement)`. Check its return value. A missing, inactive, floating or obstructed spawn fails. Binding initializes stance without ticking other actors. Rebind after a reset.
+2. Map held controls to `play::PlayerCommand`. Supply signed unit axes, sprint, aim, action and a busy flag to inhibit vaults. Set an optional forward limit and position predicate for encounter restrictions.
+3. Call `world.Tick(player, movement, command)` once per due tic. This overload skips ordinary velocity and state timers for the controlled slot. Other active actors advance once. Aim overrides sprint. Diagonal intent uses 181/256 speed per axis. Backpedaling reverses the gait. Holding action through aim release cannot start a vault.
+4. Resolve combat using [world-space traces](collision.md). Update the [follow camera](camera.md) with `follow.update(world, player, movement, view, snap)`. Use `snap=true` for the initial view.
+5. Set the target and overlay reservations in `world.spritePlan`. Call `play::animate` with the bound character, reload flag and recoil timer. The selected pose and optional crop affect only presentation. Render, then project HUD markers while the actor overlay is resident.
+
+The two Tick overloads are alternative drivers for the same world. The free-camera call remains the default. Use one driver per tic.

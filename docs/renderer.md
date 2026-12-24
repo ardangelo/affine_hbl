@@ -41,6 +41,8 @@ Each geometry slot has its own reuse key covering the view sector, XYZ, pitch an
 | Add contacts | Try floor ellipses for admitted actors only. The radius follows the full opaque width before clipping, capped at 64 screen pixels. The floor under the pivot anchors a hovering object's shadow. |
 | Assemble | Place actor attributes ahead of walls in OAM for overlap priority. Preserve the independent interleaved matrix words. |
 
+[SpritePlan](../game/render/Sprites.hpp) defaults to no priority slots and zero overlay reservations. After walls, the subject and focus get first choice of resources. Assembly restores depth order. Occlusion and allocation limits still apply. The subject lift offsets a cropped image without moving the actor. `peakCycles` includes reserved row cycles. `entries` excludes the HUD prefix added at publication. Inspect published OAM to measure the final cost.
+
 Extended profiles bound each actor by the union of its active route intervals before testing pixels. Merges still test gaps between arms. In profiles where the authored population alone could exhaust a row with 64-pixel affine boxes, the compiler includes a fallback for an unmasked projection fitting 8×8. If the affine charge fails, one ordinary tile can reproduce the same samples for eight row cycles. Large nearby actors and overlapping walls can still force drops. See [crowd measurements](memory-results.md).
 
 `visibleObjects` counts projections before the final visibility test. `admittedObjects` counts emitted actors. `droppedObjects` counts allocation failures. A hidden object or omitted optional shadow does not count as a dropped actor. `visiblePrimitives` includes actor pieces and shadows. `entries` also includes wall strips.
