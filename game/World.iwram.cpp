@@ -35,15 +35,25 @@ struct Falloff {
 };
 constexpr Falloff falloff;
 }
-__attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
+__attribute__((noinline)) GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns")
 void buildLightingOutputImpl(
         const LightingFrame& lighting,
         const LightingFrame* previousLighting,
         PaletteFrame& palette,
         EffectFrame& effects) {
+    // A rear lintel still uses the near palette with row attenuation.
+    // A foreground gate replaces its own bank for this frame only.
+    for (unsigned i = 0; i < 3; ++i)
+        palette.gateLevels[i] = lighting::peak(generated::doorway::sectors[i].lightLevel);
     for (unsigned row = 0; row < 161; ++row) {
         const auto& line = lighting.rows[row];
         const uint32_t key = lightKey(line);
+        // A-C gates are the only front ambient faces in block zero.
+        // A gate has one shade for the frame, leaving BLDY to BG3.
+        // Include clean rows since a gate can move without changing shade.
+        const bool gate = line.front.group == uint8_t(bsp::LightingGroup::Ambient) &&
+                          line.front.bank == 0 && line.front.room < 3;
+        if (gate) palette.gateLevels[line.front.room] = line.front.lightLevel;
         if (previousLighting && key == lightKey(previousLighting->rows[row]))
             continue;
         // Resolve a run of identical dirty rows once. Stop at clean
@@ -56,9 +66,7 @@ void buildLightingOutputImpl(
         constexpr auto base = tonc::BG_AFF_64x64 | tonc::BG_8BPP | tonc::BG_SBB30;
         const BackgroundControls control{uint16_t(base | (a.bank << 2) | 1),
                                          uint16_t(base | (b.bank << 2) | 2)};
-        const unsigned front = falloff(a), back = falloff(b);
-        // Use both targets when their attenuation is close. Otherwise
-        // apply the larger loss only. Never darken prelit portal pixels.
+        const unsigned front = gate ? 0 : falloff(a), back = falloff(b);
         const unsigned amount = front > back ? front : back;
         const unsigned targets = (2 * front > amount ? 4 : 0) | (2 * back > amount ? 8 : 0);
         const EffectLine effect{uint16_t(amount ? 0xc0 | targets : 0), 0, uint16_t(amount)};

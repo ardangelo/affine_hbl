@@ -187,6 +187,12 @@ class AssetTests(unittest.TestCase):
         tiles = banks[3]
         self.assertLessEqual(len(tiles) + 48, 192)
         self.assertEqual(table[:24 * 128], original[:24 * 128])
+        for start, width, bank in [(0, 8, 1), (32, 16, 15)]:
+            for y in (6, 7):
+                for x in range(start, start + width):
+                    gate = banks[0][table[y * 128 + x]]
+                    trim = tiles[table[(40 + y) * 128 + x]]
+                    self.assertEqual(trim, bytes((bank << 4) | (c & 15) for c in gate))
         self.assertEqual(len(world["portal_views"]), 2)
 
         for view in world["portal_views"]:

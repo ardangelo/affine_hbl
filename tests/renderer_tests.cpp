@@ -398,6 +398,8 @@ void assertFrameWindows(const bsp::MapData& map, const Camera& camera,
             if (layerIndex && surface.vistaV != bsp::InvalidId) {
                 baseV = surface.vistaV;
             }
+            if (surface.lightingGroup == 1 && surface.textureVDeltaQ8 < 64 * 256)
+                baseV = 320;
             const int32_t expectedY = (baseV << 8) + hit.localV;
             const auto output =
                 renderLayer(
@@ -616,20 +618,26 @@ void assertLightingBuilderContracts() {
     lighting.rows[0] = {{1, 0, 0, 21}, {lighting::vistaGroup, 3, 2, 25}};
     lighting.rows[1] = {{0, 1, 0, 31}, {0, 2, 3, 15}};
     lighting.rows[2] = {{1, 0, 2, 25}, {1, 0, 3, 12}};
+    // Changing the room behind C must never stripe the foreground gate.
+    lighting.rows[3] = {{1, 0, 2, 25}, {0, 2, 3, 15}};
     buildLightingOutput(lighting, palette, effects);
+    assert(effects.rows[3].blendControl == 0xc8 && effects.rows[3].blendY == 7);
+    assert(gateShades.colors[palette.gateLevels[2]][10] == shadedPaletteColor(25, 10));
     assert(palette.controls[0].front == 0x9e81);
     assert(palette.controls[0].back == 0x9e8e);
     assert(palette.controls[1].front == 0x9e85);
     assert(palette.controls[1].back == 0x9e8a);
-    assert(effects.rows[0].blendControl == 0xc4 && effects.rows[0].blendY == 4);
-    assert(effects.rows[1].blendControl == 0xc8 && effects.rows[1].blendY == 5);
-    assert(effects.rows[2].blendControl == 0xc8 && effects.rows[2].blendY == 6);
+    assert(palette.gateLevels[0] == 21 && palette.gateLevels[1] == 19);
+    assert(palette.gateLevels[2] == 25);
+    assert(effects.rows[0].blendControl == 0 && effects.rows[0].blendY == 0);
+    assert(effects.rows[1].blendControl == 0xc8 && effects.rows[1].blendY == 7);
+    assert(effects.rows[2].blendControl == 0xc8 && effects.rows[2].blendY == 8);
     for (unsigned i = 1; i < 16; ++i) {
-        assert(backgroundColor(0x50 + i) == shadedPaletteColor(29, i));
+        assert(backgroundColor(0x50 + i) == shadedPaletteColor(31, i));
         assert(backgroundColor(0x90 + i) == shadedPaletteColor(31, i));
-        assert(backgroundColor(0xe0 + i) == shadedPaletteColor(15, i));
+        assert(backgroundColor(0xe0 + i) == shadedPaletteColor(12, i));
         assert(applyLightingEffect(backgroundColor(0x30 + i), 1, effects.rows[0]) ==
-               shadedPaletteColor(25, i));
+               shadedPaletteColor(18, i));
     }
     LightingFrame changedLighting = lighting;
     changedLighting.rows[0].front.lightLevel = 28;
@@ -719,10 +727,8 @@ void assertHorizontalResponse() {
                 const int lambda = depth == 0 ? hit.frontQ16 : hit.backQ16;
                 const int distance = int((int64_t(lambda) * camera.projection.focalDistance
                                           + 32768) >> 16);
-                // Interpolate from base + 5 to 7/8 of base, plus lava.
-                const int z = distance < 4096 ? distance : 4096;
-                const int expected = ((base + 8) * 32768 - z * (base + 40) + 16384) / 32768;
-                assert(light.lightLevel == (expected > 31 ? 31 : expected));
+                // The fast per-row path must match the scalar curve.
+                assert(light.lightLevel == lighting::level(base, distance, true));
                 ++samples;
             }
         }
@@ -1308,13 +1314,13 @@ void assertDoorwaySeams() {
         assert(objects.portal.tileCount == 24);
         checkObjBudget(objects);
         assert(lights.rows[80].back.group == lighting::vistaGroup);
-        assert(lights.rows[80].front.lightLevel == 26);
-        assert(lights.rows[80].back.lightLevel == 25);
+        assert(lights.rows[80].front.lightLevel == 25);
+        assert(lights.rows[80].back.lightLevel == 18);
     }
     // The same color in B and C has two sector-specific
     // intensities, independent of either dynamic palette group.
-    assert(backgroundColor(0x27) == shadedPaletteColor(9, 7));
-    assert(backgroundColor(0x37) == shadedPaletteColor(25, 7));
+    assert(backgroundColor(0x27) == shadedPaletteColor(6, 7));
+    assert(backgroundColor(0x37) == shadedPaletteColor(18, 7));
 }
 
 void assertPitchedFloorContinuity() {
@@ -1366,10 +1372,12 @@ void assertPitchedFloorContinuity() {
         finalizeObjPriorities(frame, depth, objects);
         buildLightingOutput(lights, palette, effects);
         renderSoftwareFrame(frame, palette, effects, objects, pixels);
+        // The distant red trim has a 49-point red/green difference
+        // with the deeper falloff. A threshold of 60 skips that edge.
         int edge = 24;
         for (; edge < 60; ++edge) {
             const auto pixel = pixels[240 * edge + 116];
-            if ((pixel & 255) > ((pixel >> 8) & 255) + 60) break;
+            if ((pixel & 255) > ((pixel >> 8) & 255) + 40) break;
         }
         assert(edge < 60);
         if (lastEdge >= 0) assert(edge >= lastEdge - 2 && edge <= lastEdge + 2);
@@ -1402,7 +1410,7 @@ void assertForwardHandoff() {
             assert(objects.portal.tileCount == 24);
             assert(lights.rows[80].back.group == lighting::vistaGroup);
             assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
-            assert(lights.rows[80].back.lightLevel == 25);
+            assert(lights.rows[80].back.lightLevel == 18);
         }
     }
 }
@@ -1430,7 +1438,7 @@ void assertPortalHandoff() {
     checkObjBudget(objects);
     assert(reference.affine[80].bg3Y >= 192 * 256 && reference.affine[80].bg3Y < 256 * 256);
     assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
-    assert(lighting.rows[80].back.lightLevel == 25);
+    assert(lighting.rows[80].back.lightLevel == 18);
     assert(frame.window[80].win1H == reference.window[80].win1H);
     assert(frame.window[80].win0H != reference.window[80].win0H);
 
@@ -1625,14 +1633,19 @@ int main() {
     static_assert(offsetof(EffectLine, blendAlpha) == 2);
     static_assert(offsetof(EffectLine, blendY) == 4);
     assertLightingBuilderContracts();
+    for (unsigned sector : {10u, 14u, 24u, 28u}) {
+        for (unsigned d = 1; d <= lighting::farDepthQ8; ++d)
+            assert(lighting::level(sector, d) <= lighting::level(sector, d - 1));
+        assert(lighting::level(sector, 0) >= lighting::level(sector, lighting::farDepthQ8) + 13);
+    }
     assert(darkenColor(0x7fffu, 8) == 0x4210u);
-    assertPortalLighting(10, 0, 26, 9, 0xc4);
+    assertPortalLighting(10, 0, 25, 6, 0);
     // The first doorway fills the screen here. The two live slots now
     // contain rooms B and C even though the player is still in A.
-    assertPortalLighting(14, 0, 9, 25, 0xc4);
-    assertPortalLighting(28, 1, 13, 25, 0xc4);
-    assertPortalLighting(32, 1, 25, 12, 0x00c8);
-    assertPortalLighting(43, 2, 29, 12, 0x00c8);
+    assertPortalLighting(14, 0, 6, 18, 0);
+    assertPortalLighting(28, 1, 14, 18, 0);
+    assertPortalLighting(32, 1, 18, 9, 0x00c8);
+    assertPortalLighting(43, 2, 25, 9, 0x00c8);
     assertHorizontalResponse();
     assertSpritePointProjection();
     assertBillboardRotations();

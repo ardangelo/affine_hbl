@@ -52,9 +52,10 @@ struct BackgroundControls {
 };
 struct PaletteFrame {
     // Preserve the published frame size. DMA1 now streams BG2CNT/BG3CNT
-    // from a contiguous prefix. The room palettes are resident.
+    // from a contiguous prefix. VBlank updates the three gate banks.
     BackgroundControls controls[161];
-    uint16_t reserved[161 * (LightingPaletteColors - 2)];
+    uint8_t gateLevels[4];
+    uint16_t reserved[161 * (LightingPaletteColors - 2) - 2];
 };
 struct EffectLine {
     uint16_t blendControl;

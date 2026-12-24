@@ -43,79 +43,79 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33647608,
+      "address": 33649496,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33647610,
+      "address": 33649498,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33647612,
+      "address": 33649500,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33647614,
+      "address": 33649502,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33647616,
+      "address": 33649504,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33647618,
+      "address": 33649506,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33647620,
+      "address": 33649508,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33647622,
+      "address": 33649510,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33647596,
+      "address": 33649484,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33647598,
+      "address": 33649486,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33647600,
+      "address": 33649488,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33647602,
+      "address": 33649490,
       "width": 16
     },
     {
       "op": "read",
       "id": "clipped_primitives",
-      "address": 33647604,
+      "address": 33649492,
       "width": 16
     },
     {
@@ -182,7 +182,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "f2eaf00b21ded32be0ce636c4ae65ffbff593a22bfadd830285c1910f49ee040"
+      "sha256": "e3c091b4759e2c85f79ca6d8619f61a29cea7d8934484ee57cafa9fc99c7fcbb"
     }
   ]
 }

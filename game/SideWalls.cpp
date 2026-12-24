@@ -50,7 +50,7 @@ constexpr bool supportsWallProjection() {
     return true;
 }
 static_assert(supportsWallProjection());
-// The shared bank matches B after hardware attenuation and C at
+// The shared bank matches the B gate palette and C at
 // long range. Refit it if the runtime falloff changes.
 static_assert(generated::assets::joinedLevels[0] ==
               lighting::level(generated::doorway::sectors[1].lightLevel, 0));
@@ -349,13 +349,13 @@ struct Plan {
             const auto light = generated::doorway::sectors[strip.room].lightLevel;
             const int level = int(lighting::level(light, depth));
             const bool shared = seam.last && j >= frontCount;
-            const unsigned bank = shared ? 0 : level < 13 ? 1 : unsigned(level - 7) / 3;
+            const unsigned bank = shared ? 0 : generated::assets::wallBanks[level];
             for (int i = 0; i < length; ++i) {
                 const int index = frame.matrixCount++;
                 auto& obj = frame.oam[index];
                 obj.attr0 = (slim ? 0x8100 : 0x300) | ((i * height - (strip.small ? 0 : 16)) & 255);
                 obj.attr1 = (strip.small && !slim ? 0x4000 : 0x8000) | (index << 9) | (x & 511);
-                obj.attr2 = ((bank < 8 ? bank : 7) << 12) | 0xc00 | (strip.tile + i * (stride / 8));
+                obj.attr2 = (bank << 12) | 0xc00 | (strip.tile + i * (stride / 8));
                 auto* matrix = &frame.oam[4 * index];
                 matrix[0].affine = 0;
                 matrix[1].affine = 128;

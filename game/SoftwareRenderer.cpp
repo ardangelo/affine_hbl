@@ -138,6 +138,8 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 continue;
             }
             uint16_t color = index ? backgroundColor(index) : WallShadowColor;
+            const unsigned gate = (index >> 4) - 5u;
+            if (gate < 3) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
             if (sampledLayer < 2)
                 color = applyLightingEffect(
                     color, sampledLayer, effects.rows[y]);

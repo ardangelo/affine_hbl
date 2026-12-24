@@ -65,6 +65,23 @@ def allocate_portal_tiles(world, banks, tilemap):
                     tiles.append(tile)
                 tilemap[dest] = indices[tile]
     holes.append(small)
+    # The A/B step faces reuse the bottom 16 pixels of each gate.
+    # Keep them on a fixed near bank for independent row darkening
+    # when the gate itself is lit with a frame palette.
+    for face in world["render_surfaces"]:
+        if face["lighting_group"] == 1 and face["texture_v_delta_q8"] < 64 * Q:
+            if face["material_u0"] not in (0, 256) or face["texture_v0_q8"] < 48 * Q:
+                raise ValueError("riser outside the A/B gate trim")
+    for room, start, width in [(0, 0, 8), (1, 32, 16)]:
+        for y in (6, 7):
+            for x in range(start, start + width):
+                src = banks[0][tilemap[y * 128 + x]]
+                tint = (15 if room else 1) << 4
+                tile = bytes(tint | (c & 15) if c else 0 for c in src)
+                if tile not in indices:
+                    indices[tile] = len(tiles)
+                    tiles.append(tile)
+                tilemap[(40 + y) * 128 + x] = indices[tile]
     capacity = max(map(len, holes))
     if len(tiles) + capacity > 256:
         raise ValueError("portal tiles exceed the 256 affine tile limit")

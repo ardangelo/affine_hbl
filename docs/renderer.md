@@ -15,26 +15,28 @@ The [art source](../gfx/lava-castle/README.md) provides a complete gate or end w
 | 0 | 0–63 | 176 | All gates, end wall and trim | 80 |
 | 1 | 64–127 | 236 | A and B floors and ceilings | 20 |
 | 2 | 128–191 | 249 | C and D floors and ceilings | 7 |
-| 3 | 192–319 | 57 | Prelit surrounds, 48 aperture tiles and 64 slots for the map | 87 |
+| 3 | 192–383 | 77 | Prelit surrounds, step trim, 48 aperture tiles and 64 slots for the map | 67 |
 
 A layer uses one material per scanline. Its lighting record also selects the character block. DMA1 streams BG2CNT and BG3CNT in HBlank. The row's two controls occupy a contiguous array at the start of the original palette frame allocation. SDL and Wasm decode those same control bits. The [lighting notes](lighting.md) cover the resident palette and blend limits.
 
 The software cache occupies 77,824 bytes in external RAM. At startup the empty sidewall area holds one unpacked character block and the map, so the loader can gather B's jamb and the C and D faces without a second copy of those textures in the ROM. The final sidewall stream then overwrites the scratch area. The cache holds texture indices only. Camera projections are computed at runtime.
 
-The multiboot build measures 91,872 bytes with 32,788 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,468 of 28,672 audited bytes. Packed graphic streams total 31,112 bytes including the map and actors. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
+The multiboot build measures 93,760 bytes with 30,900 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,336 of 28,672 audited bytes. Packed graphic streams total 31,996 bytes including the map and actors. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
 
 ### Doorway handoff timing
 
 These mGBA replays include simulation and both actors. A repeat means the display buffer index stayed the same over a refresh. Physical hardware timing remains unverified.
 
-| Replay | Refreshes | Repeats at 61dd7fe | Repeats with shared palette and projection cache |
-| --- | ---: | ---: | ---: |
-| 60° strafes | 3,328 | 337 | 0 |
-| 60° walk | 600 | 9 | 6 |
-| 30° approach | 591 | 0 | 0 |
-| 96 stress paths | 41,960 | 8,588 | 7,396 |
+| Replay | Refreshes | Repeats at 61dd7fe | Repeats at dc787b4 | Repeats with stronger falloff |
+| --- | ---: | ---: | ---: | ---: |
+| 60° strafes | 3,328 | 337 | 0 | 0 |
+| 60° walk | 600 | 9 | 6 | 8 |
+| 30° approach | 591 | 0 | 0 | 0 |
+| 96 stress paths | 41,960 | 8,588 | 7,396 | 8,347 |
 
-Each strafe starts after 80 idle refreshes, a fixed number of forward movement steps and 10 idle refreshes. Forward step counts are 38, 46, 51 through 66 inclusive, 70, 76, 85, 96, 113, 126, 142 and 170. Hold left 32 refreshes, right 64 and left 32. Across these runs the slowest frame reached the VBlank wait at 267,488 of 280,896 cycles. The 60° walk includes forward travel through the handoff, which changes the projection every step. The stress test starts each path in `tools/wall_stress_inputs.txt` after 60 idle refreshes and excludes the next 16 refreshes. Wide, pitched views still frequently miss the 60 Hz budget.
+Each strafe starts after 80 idle refreshes, a fixed number of forward movement steps and 10 idle refreshes. Forward step counts are 38, 46, 51 through 66 inclusive, 70, 76, 85, 96, 113, 126, 142 and 170. Hold left 32 refreshes, right 64 and left 32. Across these runs the slowest frame reached the VBlank wait at 271,333 of 280,896 cycles. The 60° walk includes forward travel through the handoff, which changes the projection every step. The stress test starts each path in `tools/wall_stress_inputs.txt` after 60 idle refreshes and excludes the next 16 refreshes. Wide, pitched views still frequently miss the 60 Hz budget.
+
+The [sprite replacement proposal](sprite-rewrite.md) breaks down matrix sharing, clipping and scanline costs before the next optimization pass.
 
 ## Compiled portal spans
 

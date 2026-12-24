@@ -26,6 +26,11 @@ TILE_SIZE = 8
 MAX_TILES = 256
 MAX_OBJ_BYTES = 32 * 1024
 
+# The same light curve drives the live renderer and offline OBJ palette fit.
+NEAR_BOOST = 9
+FAR_SIXTEENTHS = 10
+WALL_LEVELS = (6, 9, 12, 15, 18, 23, 29)
+
 
 def artwork():
     walls, flats = (Image.open(ART / f"{name}.png") for name in ("walls", "flats"))
@@ -323,7 +328,7 @@ def joined_palette(palette, surfaces, world):
     """Quantize both sides of the B/C opening into one 4bpp OBJ bank.
 
     Weight actual texel frequencies. The B surround should match the
-    hardware-darkened BG at handoff, C the distant live wall. Keep zero
+    live gate palette at handoff, C the distant live wall. Keep zero
     exclusively for transparency even when two dark colors merge.
     """
     weights = Counter()
@@ -333,13 +338,12 @@ def joined_palette(palette, surfaces, world):
 
     # SideWalls checks these levels against the runtime light curve.
     b, c = (s["light_level"] for s in world["sectors"][1:3])
-    peak, far, spill = min(31, b + 5), (b * 14 + 8) // 16, (c * 14 + 8) // 16
-    loss = ((peak - far) * 16 + peak // 2) // peak
+    peak = min(31, b + NEAR_BOOST)
+    far, spill = ((light * FAR_SIXTEENTHS + 8) // 16 for light in (b, c))
 
     def target(room, index):
-        color = shade_color(palette[index], spill if room else peak)
-        rgb = tuple((color >> shift) & 31 for shift in (0, 5, 10))
-        return rgb if room else tuple(c - c * loss // 16 for c in rgb)
+        color = shade_color(palette[index], spill if room else far)
+        return tuple((color >> shift) & 31 for shift in (0, 5, 10))
 
     colors = {key: target(*key) for key in weights}
 
@@ -378,6 +382,8 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfa
     lines = [
         "#pragma once", "#include <cstdint>", "namespace generated::assets {",
         f"inline constexpr unsigned affineMapSize = {map_size};",
+        f"inline constexpr unsigned nearBoost = {NEAR_BOOST};",
+        f"inline constexpr unsigned farSixteenths = {FAR_SIXTEENTHS};",
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
     lines += emit_array("wallBounds", "int32_t", bounds)
@@ -393,7 +399,10 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfa
     actors = obj_palette.copy()
     for i in range(8):
         obj_palette[(8+i)*16:(9+i)*16] = actors[(2*i+1)*16:(2*i+2)*16]
-    for i, level in enumerate((11, 14, 17, 20, 23, levels[2], 30), 1):
+    wall_banks = [min(range(1, 8), key=lambda i: abs(WALL_LEVELS[i-1] - level))
+                  for level in range(32)]
+    lines += emit_array("wallBanks", "uint8_t", wall_banks)
+    for i, level in enumerate(WALL_LEVELS, 1):
         obj_palette[i*16:i*16+16] = [shade_color(c, level) if j else 0
                                       for j, c in enumerate(palette)]
     # Reserve bank zero for strips spanning both B and C. Regular

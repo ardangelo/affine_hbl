@@ -4,6 +4,8 @@
 #include "game/Lighting.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include <algorithm>
+#include <array>
+#include <set>
 #include <cassert>
 #include <bitset>
 #include <cstdio>
@@ -33,6 +35,50 @@ struct Samples {
                     values[n * 95 / 100], values.back());
     }
 };
+// Count matrix values independently of the OAM entries referencing them.
+// Charge the full affine bounding box, even for a partly offscreen OBJ.
+struct ObjectUsage {
+    Samples actors, wallEntries, wallMatrices, allMatrices, peakLine;
+    unsigned clipped = 0, total = 0;
+
+    void observe(const ObjFrame& obj, const SpriteDiagnostics& diag) {
+        static constexpr int widths[3][4] = {{8,16,32,64}, {16,32,32,64}, {8,8,16,32}};
+        static constexpr int heights[3][4] = {{8,16,32,64}, {8,8,16,32}, {16,32,32,64}};
+        std::set<std::array<int16_t, 4>> matrices, walls;
+        unsigned cost[160]{};
+        for (int i = 0; i < obj.matrixCount; ++i) {
+            const auto& entry = obj.oam[i];
+            assert(entry.attr0 & 0x100);
+            const auto* m = obj.oam + ((entry.attr1 >> 9) & 31) * 4;
+            const std::array<int16_t, 4> key{m[0].affine, m[1].affine, m[2].affine, m[3].affine};
+            matrices.insert(key);
+            if (i >= obj.primitiveCount) walls.insert(key);
+            const int shape = entry.attr0 >> 14, size = entry.attr1 >> 14;
+            assert(shape < 3);
+            const int scale = entry.attr0 & 0x200 ? 2 : 1;
+            for (int row = 0; row < 160; ++row)
+                if (((row - entry.attr0) & 255) < heights[shape][size] * scale)
+                    cost[row] += 10 + 2 * widths[shape][size] * scale;
+        }
+        actors.values.push_back(obj.primitiveCount);
+        wallEntries.values.push_back(obj.matrixCount - obj.primitiveCount);
+        wallMatrices.values.push_back(walls.size());
+        allMatrices.values.push_back(matrices.size());
+        peakLine.values.push_back(*std::max_element(cost, cost + 160));
+        assert(peakLine.values.back() <= ObjScanlineCycles);
+        clipped += diag.clippedPrimitives;
+        total += obj.primitiveCount;
+    }
+
+    void report() {
+        actors.report("Actor entries");
+        wallEntries.report("Wall entries");
+        wallMatrices.report("Distinct wall transforms");
+        allMatrices.report("Distinct transforms");
+        peakLine.report("Peak OBJ cycles per line");
+        std::printf("Actor primitives flagged clipped %u of %u\n", clipped, total);
+    }
+};
 } // namespace
 
 int main() {
@@ -42,6 +88,7 @@ int main() {
     LightingFrame light{};
     MapDepthFrame depth{};
     ObjFrame obj{};
+    ObjectUsage usage;
     Samples footprint, texels, pixels, slots, streamed, portalBytes, totalBytes;
     const Angle angles[] = {angle30, angle60, angle90};
     for (int i = 0; i < 30000; ++i) {
@@ -53,6 +100,7 @@ int main() {
                                SignedAngle{int16_t(pitch)}, angles[i / 2 % 3]);
         world.BuildSprites(obj);
         world.Render(frame, light, depth, &obj);
+        usage.observe(obj, world.spriteDiagnostics);
         slots.values.push_back(obj.matrixCount);
         streamed.values.push_back(obj.wallWordCount * 4);
         if (obj.portal.tileCount) {
@@ -98,6 +146,7 @@ int main() {
         }
     }
     slots.report("All active matrices");
+    usage.report();
     streamed.report("Streamed OBJ bytes");
     portalBytes.report("Portal bytes");
     totalBytes.report("Portal + OBJ tile bytes");

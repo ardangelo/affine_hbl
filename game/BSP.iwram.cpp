@@ -725,7 +725,7 @@ struct Span {
     unsigned focalQ8;
     unsigned room;
     LayerLighting material() const {
-        const unsigned bank = group == lighting::vistaGroup ? 3 : surface->materialV0 >> 6;
+        const unsigned bank = context.vBase >= (192 << 8) ? 3 : surface->materialV0 >> 6;
         return {uint8_t(group), uint8_t(bank), uint8_t(room), 0};
     }
     LayerLighting light(int lambdaQ16) const {
@@ -822,7 +822,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     const auto& bounds = windows[k];
     // Hoist the constant portion of the lighting ramp out of the row loop.
     static_assert(lighting::farDepthQ8 == 4096);
-    const int base = (span.level + lighting::nearBoost) << 4;
+    const int base = lighting::peak(span.level) << 4;
     const int loss = base - span.level * lighting::farSixteenths;
     const unsigned maxDepth = lighting::farDepthQ8;
     const int add = span.group == 0 ? lighting::lavaBoost : 0;
@@ -1231,6 +1231,10 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                     }
                     run.end = last + 1;
                 }
+                // Short risers sample the fixed-palette copy of the trim.
+                if (surface.lightingGroup == uint8_t(bsp::LightingGroup::Ambient) &&
+                    surface.textureVDeltaQ8 < 64 * 256)
+                    span.context.vBase = 320 << 8;
                 draw(span, e, row, last, view.rejected);
             }
         }
