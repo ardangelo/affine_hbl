@@ -17,7 +17,7 @@ namespace {
 // (eyeY,eyeZ) + distance * (rayY,rayZ) / abs(u). Sample a 2x2 pixel
 // footprint at its center. Both sides use the same absolute offsets.
 constexpr int startTile = sizeof(generated::assets::objTiles) / 32;
-static_assert(startTile + sizeof(ObjFrame::wallWords) / 32 <= 1024);
+static_assert(startTile + sizeof(ObjFrame::words) / 32 <= 1024);
 // Doorway is symmetric about X=0. Verify the compiled edge used for
 // the pitched depth bound and opening symmetry on map changes.
 constexpr bool supportsWallProjection() {
@@ -295,41 +295,37 @@ struct Plan {
             u += 62;
         }
     }
-    // Actors reserved one full strip on each side. A narrower stack
-    // trades two matrices for 64 or 96 cycles on a busy scanline.
-    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
-    bool fit(const ObjFrame& frame) {
-        const int available = int(WallCycles) + ObjScanlineCycles - int(frame.spriteCycleBound);
-        // Actor admission guarantees a full 64-pixel strip per side.
-        const int budget = available < int(WallCycles) ? int(WallCycles) : available;
-        int cost = count * 138;
-        int slots = frame.matrixCount + count * 3;
-        if (slots > MaxObjAffineMatrices)
-            return false;
-        for (int i = 0; i < count; ++i)
-            strips[i].small = false;
-        for (int i = count - 1; i >= 0 && cost > budget; --i) {
-            auto& strip = strips[i];
-            if (strip.stride > 64 || slots + 2 > MaxObjAffineMatrices)
-                continue;
-            cost -= (strip.stride == 32 ? 96 : 64);
-            slots += 2;
-            strip.small = true;
-        }
-        if (cost > budget)
-            return false;
-
+    // Prefer the cheaper strip where it fits the resident page.
+    // Five short squares need more tile rows than three big ones.
+    int cycles = 0;
+    GBA_OPTIMIZE("Os") bool fit() {
         unsigned words = 0;
         for (int i = 0; i < count; ++i) {
             auto& strip = strips[i];
-            strip.tile = startTile + words / 8;
+            strip.small = strip.stride <= 64;
             if (strip.slim()) words += 16;
             words += strip.small ? 160 : 3 * strip.stride;
         }
-        return words <= WallWordCapacity;
+        if (words > WallWordCapacity) {
+            for (int i = 0; i < count; ++i) {
+                if (strips[i].slim()) strips[i].small = false;
+            }
+        }
+        cycles = 0;
+        words = 0;
+        for (int i = 0; i < count; ++i) {
+            auto& strip = strips[i];
+            strip.tile = startTile + words / 8;
+            cycles += strip.slim() ? 42 : strip.small ? 74 : 138;
+            words += strip.small ? (strip.slim() ? 176 : 160) : 3 * strip.stride;
+        }
+        return words <= WallWordCapacity && cycles <= ObjScanlineCycles;
     }
     IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     void emit(ObjFrame& frame, View& v) const {
+        frame.wallCycles = cycles;
+        frame.jambRatio = seam.ratio;
+        frame.jambStep = seam.step;
         for (int j = 0; j < count; ++j) {
             const auto& strip = strips[j];
             // Transpose the source so eight vertical samples form one
@@ -350,25 +346,22 @@ struct Plan {
             const int level = int(lighting::level(light, depth));
             const bool shared = seam.last && j >= frontCount;
             const unsigned bank = shared ? 0 : generated::assets::wallBanks[level];
+            // -128 on a flipped 16-wide OBJ samples row 20 at the
+            // outside edge, one beyond the eight resident rows.
+            const int16_t pc = strip.side ? 128 : (slim ? -127 : -128);
+            const auto matrix = internMatrix(frame, {0, 128, pc, 0});
             for (int i = 0; i < length; ++i) {
-                const int index = frame.matrixCount++;
+                const int index = frame.entryCount++;
                 auto& obj = frame.oam[index];
                 obj.attr0 = (slim ? 0x8100 : 0x300) | ((i * height - (strip.small ? 0 : 16)) & 255);
-                obj.attr1 = (strip.small && !slim ? 0x4000 : 0x8000) | (index << 9) | (x & 511);
+                obj.attr1 = (strip.small && !slim ? 0x4000 : 0x8000) | (matrix << 9) | (x & 511);
                 obj.attr2 = (bank << 12) | 0xc00 | (strip.tile + i * (stride / 8));
-                auto* matrix = &frame.oam[4 * index];
-                matrix[0].affine = 0;
-                matrix[1].affine = 128;
-                // On a flipped 16-wide OBJ, -128 would sample row
-                // 20 at the outside edge, one beyond the eight rows.
-                matrix[2].affine = strip.side ? 128 : (slim ? -127 : -128);
-                matrix[3].affine = 0;
             }
             // A single-size 16x32 sprite samples source rows 12..19.
             // Skip one 16-word tile row and start four samples into
             // the next. The doubled 16x16 format starts at row zero.
             if (slim) frame.wallWordCount += 16;
-            auto* dst = frame.wallWords + frame.wallWordCount;
+            auto* dst = frame.words + frame.wallWordCount;
             frame.wallWordCount += length * stride;
             v.room = strip.room;
             v.side = strip.side;
@@ -398,7 +391,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
     v.by += (145 * cosine + 16) >> 5;
     v.bz -= (145 * sine + 16) >> 5;
     frame.wallWordCount = 0;
-    if (frame.matrixCount > MaxObjAffineMatrices || id >= map.sectors.count)
+    if (id >= map.sectors.count)
         return false;
     constexpr int layers = 2;
     Plan plan;
@@ -495,7 +488,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         if (end[0] <= 0 && end[1] <= 0)
             break;
     }
-    while (!plan.fit(frame)) {
+    while (!plan.fit()) {
         if (span.seamEnd || !plan.count) return false;
         --plan.count;
     }

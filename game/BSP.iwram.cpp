@@ -1054,12 +1054,7 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
         return false;
     if (layer) {
         auto& span = view.portalRun.span;
-        // Measured admission bounds for the Doorway experiment. Reject
-        // before cutting the lintel so B can keep the software aperture.
-        if ((camera.projection.forwardY && z > 12 * 256) ||
-            (x && camera.projection.verticalFov.raw() > angle60.raw() &&
-             view.portalRun.objects->primitiveCount >= (camera.y.raw() < 0 ? 3 : 4)))
-            return false;
+        if (camera.projection.forwardY && z > 12 * 256) return false;
         span.seamStart = start;
         span.wallStart = first;
         span.seamEnd = last + 1;
@@ -1134,6 +1129,14 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         const auto& parent = map.layers[map.layerStacks[view.root.stackOffset]];
         inside &= camera.x.raw() >= parent.xOffset &&
                   camera.x.raw() <= parent.xOffset + parent.xWidth;
+    }
+    // A child entered by a real BG window, a full-width cut, or the
+    // joined jambs. Keep the route even if its parent layer is reused.
+    if (auto* obj = view.portalRun.objects; obj && range.id > obj->root) {
+        auto& gate = obj->entrances[range.id - 1];
+        using E = ObjFrame::Entrance;
+        gate = {range.first, uint8_t(range.last + 1),
+                !k ? E::Full : view.portalRun.span.seamEnd ? E::Joined : E::Front};
     }
     const auto& projected = projectedSector(view, range);
     const auto* edges = projected.edges;
@@ -1230,6 +1233,12 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                         run.first = row;
                     }
                     run.end = last + 1;
+                    auto* obj = view.portalRun.objects;
+                    if (obj) {
+                        for (unsigned r = range.id; r < 3; ++r)
+                            obj->entrances[r] = {uint8_t(run.first), uint8_t(run.end),
+                                                 ObjFrame::Entrance::Vista};
+                    }
                 }
                 // Short risers sample the fixed-palette copy of the trim.
                 if (surface.lightingGroup == uint8_t(bsp::LightingGroup::Ambient) &&
@@ -1367,7 +1376,14 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
 #ifdef RENDER_BENCHMARK
     beginRasterBenchmark();
 #endif
-    if (objects) objects->portal.tileCount = 0;
+    if (objects) {
+        objects->root = sectorId;
+        objects->jambRatio = objects->jambStep = 0;
+        objects->entryCount = objects->actorCount = objects->matrixCount = 0;
+        objects->wallWordCount = objects->fragmentWords = objects->wallCycles = 0;
+        objects->portal.tileCount = 0;
+        for (auto& entry : objects->entrances) entry = {};
+    }
     lighting.rows[160] = {
         {InvalidLightingGroup, 0, 0, 0},
         {InvalidLightingGroup, 0, 0, 0}

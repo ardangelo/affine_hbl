@@ -20,7 +20,7 @@ register_tests.exe: register_tests.cpp $(SRC)/register.hpp $(SRC)/math/Fp.hpp
 renderer_tests.exe: renderer_tests.cpp $(SRC)/game/World.cpp $(SRC)/game/World.iwram.cpp \
 	$(SRC)/game/BSP.iwram.cpp $(SRC)/game/Sprites.cpp $(SRC)/game/SideWalls.cpp $(SRC)/game/Portal.cpp \
 	$(SRC)/game/SoftwareRenderer.cpp $(SRC)/math/division.iwram.cpp \
-	$(SRC)/system/Optimize.hpp $(SRC)/game/Sprites.hpp $(SRC)/game/SoftwareRenderer.hpp $(SRC)/game/Lighting.hpp $(SRC)/game/VistaPalette.hpp $(SRC)/game/TileStream.hpp $(SRC)/game/SurfaceTextures.hpp \
+	$(SRC)/system/Optimize.hpp $(SRC)/system/ActorTiles.hpp $(SRC)/game/Sprites.hpp $(SRC)/game/SoftwareRenderer.hpp $(SRC)/game/Lighting.hpp $(SRC)/game/VistaPalette.hpp $(SRC)/game/TileStream.hpp $(SRC)/game/SurfaceTextures.hpp \
 	$(SRC)/game/generated/doorway_map.gen.hpp $(SRC)/game/generated/demo_assets.gen.hpp
 	$(CXX) $(CXXFLAGS) renderer_tests.cpp $(SRC)/game/World.cpp \
 		$(SRC)/game/World.iwram.cpp $(SRC)/game/BSP.iwram.cpp \
@@ -28,4 +28,4 @@ renderer_tests.exe: renderer_tests.cpp $(SRC)/game/World.cpp $(SRC)/game/World.i
 		$(SRC)/math/division.iwram.cpp -o $@
 
 clean:
-	rm -f math_tests.exe register_tests.exe renderer_tests.exe
+	rm -f math_tests.exe register_tests.exe renderer_tests.exe sprite_probe.exe

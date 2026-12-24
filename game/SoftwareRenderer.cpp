@@ -46,15 +46,16 @@ bool dimensions(uint8_t shape, uint8_t size, int32_t& width, int32_t& height) {
 struct ObjSample {
     uint16_t color;
     uint8_t priority;
-    bool present;
+    bool present, shadow;
 };
 
 ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
     // Match the active attribute range published during VBlank. The
     // remaining entries only supply interleaved matrix components.
-    for (uint16_t entryIndex = 0; entryIndex < frame.matrixCount; ++entryIndex) {
+    for (uint16_t entryIndex = 0; entryIndex < frame.entryCount; ++entryIndex) {
         const OamEntry& entry = frame.oam[entryIndex];
-        if (!(entry.attr0 & 0x0100u)) continue;
+        const bool affine = entry.attr0 & 0x100;
+        if (!affine && (entry.attr0 & 0x200)) continue;
         if (entry.attr0 & 0x2000u) continue;
         int32_t sourceWidth = 0, sourceHeight = 0;
         if (!dimensions(uint8_t(entry.attr0 >> 14),
@@ -74,10 +75,10 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
             screenY < top || screenY >= top + boundHeight)
             continue;
         const uint8_t matrix = uint8_t((entry.attr1 >> 9) & 31u);
-        const int16_t pa = frame.oam[matrix * 4 + 0].affine;
-        const int16_t pb = frame.oam[matrix * 4 + 1].affine;
-        const int16_t pc = frame.oam[matrix * 4 + 2].affine;
-        const int16_t pd = frame.oam[matrix * 4 + 3].affine;
+        const int16_t pa = affine ? frame.oam[matrix * 4 + 0].affine : 256;
+        const int16_t pb = affine ? frame.oam[matrix * 4 + 1].affine : 0;
+        const int16_t pc = affine ? frame.oam[matrix * 4 + 2].affine : 0;
+        const int16_t pd = affine ? frame.oam[matrix * 4 + 3].affine : 256;
         const int32_t dx = screenX - (left + boundWidth / 2);
         const int32_t dy = screenY - (top + boundHeight / 2);
         const int32_t sourceXQ8 = int32_t(pa) * dx + int32_t(pb) * dy +
@@ -95,17 +96,17 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         const uint32_t wordIndex = tile * 16u +
             uint32_t(sourceY & 7) * 2u + uint32_t((sourceX & 7) >> 2);
         constexpr unsigned base = sizeof(generated::assets::objTiles) / 2;
-        if (wordIndex >= base + 2 * frame.wallWordCount) continue;
+        if (wordIndex >= base + 2u * (frame.wallWordCount + frame.fragmentWords)) continue;
         const uint16_t word = wordIndex < base ? generated::assets::objTiles[wordIndex] :
-            uint16_t(frame.wallWords[(wordIndex - base) >> 1] >> ((wordIndex & 1) * 16));
+            uint16_t(frame.words[(wordIndex - base) >> 1] >> ((wordIndex & 1) * 16));
         const uint8_t index = uint8_t(
             (word >> (uint32_t(sourceX & 3) * 4u)) & 15u);
         if (index == 0) continue;
         const uint8_t bank = uint8_t(entry.attr2 >> 12);
         return {generated::assets::objPalette[bank * 16u + index],
-                uint8_t((entry.attr2 >> 10) & 3u), true};
+                uint8_t((entry.attr2 >> 10) & 3u), true, (entry.attr0 & 0xc00) == 0x400};
     }
-    return {0, 0, false};
+    return {0, 0, false, false};
 }
 }
 
@@ -132,7 +133,7 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
             const ObjSample object = sampleObj(objects, x, y);
             const uint8_t bgPriority = sampledLayer == 0 ? 1 :
                                        sampledLayer == 1 ? 2 : 0xff;
-            if (object.present &&
+            if (object.present && !object.shadow &&
                 (sampledLayer == 0xff || object.priority <= bgPriority)) {
                 pixels[y * 240 + x] = rgba(object.color);
                 continue;
@@ -140,7 +141,11 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
             uint16_t color = index ? backgroundColor(index) : WallShadowColor;
             const unsigned gate = (index >> 4) - 5u;
             if (gate < 3) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
-            if (sampledLayer < 2)
+            if (object.shadow && sampledLayer < 2) {
+                const unsigned evb = effects.rows[y].blendAlpha >> 8;
+                const unsigned rb = ((color & 0x7c1f) * evb >> 4) & 0x7c1f;
+                color = rb | (((color & 0x3e0) * evb >> 4) & 0x3e0);
+            } else if (sampledLayer < 2)
                 color = applyLightingEffect(
                     color, sampledLayer, effects.rows[y]);
             pixels[y * 240 + x] = rgba(color);

@@ -17,11 +17,7 @@ LIGHTING_GROUPS = {"horizontal": 0, "ambient": 1}
 MAX_RENDER_SEGMENTS = 64
 MAX_SECTOR_BOUNDARY_EDGES = 16
 MAX_MAP_THINGS = 32
-OBJ_SIZES = {
-    (8, 8), (16, 16), (32, 32), (64, 64),
-    (16, 8), (32, 8), (32, 16), (64, 32),
-    (8, 16), (8, 32), (16, 32), (32, 64),
-}
+OBJ_SIZES = {(8, 8), (16, 16), (32, 32)}
 
 class MapError(ValueError):
     pass
@@ -212,6 +208,9 @@ def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
         obj_image_bytes = obj_image_path.read_bytes()
         with Image.open(obj_image_path) as image:
             obj_width, obj_height = image.size
+            if image.mode != "P" or image.info.get("transparency") != 0:
+                raise MapError("sprites need an indexed PNG with transparent index zero")
+            pixels = image.copy()
     except (OSError, ValueError) as exc:
         raise MapError(f"cannot read OBJ image {obj_image_path}: {exc}") from exc
 
@@ -241,10 +240,19 @@ def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
                for other in rectangles):
             raise MapError(f"sprite patch {name} overlaps another patch")
         tile_count = width * height // 64
+        pivot_x = require_integer(props, "pivot_x", 0, width)
+        pivot_y = require_integer(props, "pivot_y", 0, height)
+        # One bit per texel encodes every opaque run, including holes.
+        masks = [sum(1 << u for u in range(width) if pixels.getpixel((x+u, y+v)))
+                 for v in range(height)]
+        bounds = pixels.crop(rectangle).getbbox()
+        if not bounds:
+            raise MapError(f"sprite patch {name} is empty")
         patch_ids[name] = len(sprite_patches)
         sprite_patches.append({
             "id": name, "tile_index": next_tile, "x": x, "y": y,
             "width": width, "height": height,
+            "pivot_x": pivot_x, "pivot_y": pivot_y, "bounds": list(bounds), "rows": masks,
         })
         rectangles.append(rectangle)
         next_tile += tile_count
@@ -262,28 +270,18 @@ def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
         frame_ids[name] = len(frame_specs)
         frame_specs.append((name, props))
     for name, props in frame_specs:
-        mode = require_string(props, "mode")
-        if mode == "billboard":
-            rotation_names = [f"rotation{i}" for i in range(8)]
-            present = [key for key in rotation_names if key in props]
-            if present not in ([rotation_names[0]], rotation_names):
-                raise MapError(f"billboard frame {name} needs rotation0 only or rotations 0 through 7")
-            keys = present
-            kind = 0
-        elif mode == "box":
-            keys = ["positive_x", "negative_x", "positive_y",
-                    "negative_y", "positive_z", "negative_z"]
-            if any(key not in props for key in keys):
-                raise MapError(f"box frame {name} needs all six face patches")
-            kind = 1
-        else:
-            raise MapError("sprite frame mode must be exactly billboard or box")
-        patch_names = [require_string(props, key) for key in keys]
-        if any(patch not in patch_ids for patch in patch_names):
+        keys = [f"rotation{i}" for i in range(8)]
+        count = len(props)
+        if count not in (1, 5, 8) or set(props) != set(keys[:count]):
+            raise MapError(f"frame {name} needs rotation0, rotations 0 through 4 or rotations 0 through 7")
+        names = [require_string(props, key) for key in keys[:count]]
+        if any(patch not in patch_ids for patch in names):
             raise MapError(f"sprite frame {name} references unknown patch")
+        if count == 5:
+            names += names[3:0:-1]
         sprite_frames.append({
-            "id": name, "kind": kind,
-            "patches": [patch_ids[patch] for patch in patch_names],
+            "id": name, "mirror_mask": 0xe0 if count == 5 else 0,
+            "patches": [patch_ids[patch] for patch in names],
         })
 
     state_specs: list[tuple[str, dict[str, Any]]] = []
@@ -314,29 +312,20 @@ def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
         if name in type_ids:
             raise MapError(f"duplicate thing type {name}")
         kind_name = require_string(props, "kind")
-        if kind_name not in ("billboard", "box"):
-            raise MapError("thing type kind must be exactly billboard or box")
-        dimensions = [q24(props.get(key), positive=key != "size_z" or kind_name == "box")
-                      for key in ("size_x", "size_y", "size_z")]
-        if kind_name == "billboard" and dimensions[2] != 0:
-            raise MapError(f"billboard thing type {name} size_z must be zero")
+        if kind_name not in ("enemy", "prop") or "size_z" in props:
+            raise MapError("thing type requires enemy or prop and two dimensions")
+        dimensions = [q24(props.get(key), positive=True) for key in ("size_x", "size_y")]
         if any(value > 32767 for value in dimensions):
             raise MapError(f"thing type {name} dimensions exceed signed Q8")
         spawn_state = require_string(props, "spawn_state")
         if spawn_state not in state_ids:
             raise MapError(f"thing type {name} references unknown spawn state")
-        kind = int(kind_name == "box")
-        state = state_ids[spawn_state]
-        for _ in range(len(sprite_states)):
-            frame = sprite_states[state]["frame"]
-            if sprite_frames[frame]["kind"] != kind:
-                raise MapError(f"thing type {name} state cycle changes kind")
-            state = sprite_states[state]["next"]
+        kind = int(kind_name == "enemy")
         type_ids[name] = len(thing_types)
         thing_types.append({
             "id": name, "stable_id": stable_id(name), "kind": kind,
             "size_x_q8": dimensions[0], "size_y_q8": dimensions[1],
-            "size_z_q8": dimensions[2], "spawn_state": state_ids[spawn_state],
+            "spawn_state": state_ids[spawn_state],
         })
 
     canonical = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
@@ -739,8 +728,6 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
         angle_degrees = frac(props.get("angle_deg", 0))
         if angle_degrees < 0 or angle_degrees >= 360:
             raise MapError(f"map thing {name} angle_deg must be in [0,360)")
-        if asset_data["thing_types"][type_id]["kind"] == 1 and angle_degrees != 0:
-            raise MapError(f"box map thing {name} angle must be zero")
         angle = round_away(angle_degrees * Fraction(65536, 360)) & 0xffff
         map_things.append({
             "id": name, "stable_id": stable_id(name),
@@ -791,7 +778,7 @@ def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = 
               "bound_surfaces": sum(e["surface"] != INVALID for e in visibility),
               "max_sector_boundary_edges": max(
                   sector["polygon_count"] for sector in sectors)}
-    return {"schema": 5, "name": map_path.stem, "asset_hash": asset_hash,
+    return {"schema": 6, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
             "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes,
@@ -840,21 +827,22 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("stacks", "bsp::LayerId", [str(x) for x in data["layer_stacks"]]))
     p.append(cpp_array("spawns", "bsp::Spawn", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['pitch']}, {x['fov']}, {x['sector']}}}" for x in data["spawns"]]))
     p.append(cpp_array("spritePatches", "bsp::SpritePatch", [
-        f"{{{x['tile_index']}, {x['width']}, {x['height']}}}"
+        f"{{{x['tile_index']}, {x['width']}, {x['pivot_x']}, {x['pivot_y']}, " +
+        ", ".join(map(str, x["bounds"])) + ", {" +
+        ", ".join(f"0x{mask:x}u" for mask in x["rows"]) + "}}"
         for x in data["sprite_patches"]]))
     p.append(cpp_array("spriteFrames", "bsp::SpriteFrame", [
         "{{" + ", ".join(str(patch) for patch in
             (x["patches"] + [INVALID] * (8 - len(x["patches"])))) + "}, " +
-        str(len(x["patches"])) + ", bsp::ThingKind::" +
-        ("Box" if x["kind"] else "Billboard") + "}"
+        f"{len(x['patches'])}, {x['mirror_mask']}}}"
         for x in data["sprite_frames"]]))
     p.append(cpp_array("spriteStates", "bsp::SpriteState", [
         f"{{{x['frame']}, {x['next']}, {x['tics']}, 0}}"
         for x in data["sprite_states"]]))
     p.append(cpp_array("thingTypes", "bsp::ThingType", [
         f"{{{x['stable_id']}u, {x['size_x_q8']}, {x['size_y_q8']}, "
-        f"{x['size_z_q8']}, {x['spawn_state']}, "
-        f"bsp::ThingKind::{'Box' if x['kind'] else 'Billboard'}, 0}}"
+        f"{x['spawn_state']}, "
+        f"bsp::ThingKind::{'Enemy' if x['kind'] else 'Prop'}, 0}}"
         for x in data["thing_types"]]))
     p.append(cpp_array("mapThings", "bsp::MapThing", [
         f"{{{x['stable_id']}u, {x['x_q8']}, {x['y_q8']}, {x['z_q8']}, "

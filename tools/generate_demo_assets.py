@@ -370,6 +370,16 @@ def joined_palette(palette, surfaces, world):
     return bank, remap, (peak, far, spill)
 
 
+def append_shadow(obj_tiles):
+    # One shared 16x16 black disc. BLDALPHA supplies the opacity.
+    for ty in (0, 8):
+        for tx in (0, 8):
+            for y in range(ty, ty + 8):
+                for x in (tx, tx + 4):
+                    obj_tiles.append(sum(1 << (4 * k) for k in range(4)
+                                         if (x + k - 8)**2 + (y - 8)**2 <= 7**2))
+
+
 def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfaces, world):
     map_size, tilemap = compact_affine_map(tilemap)
     if map_size != 64 or len(banks[-1]) + 48 > 192:
@@ -394,11 +404,17 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfa
     for key, value in geometry.items():
         lines.append(f"inline constexpr uint16_t {key} = {value};")
     lines.append("}")
+    lines.append(f"inline constexpr unsigned shadowTile = {len(obj_tiles) // 16};")
+    append_shadow(obj_tiles)
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     # Walls use the lower eight banks, actors the upper eight.
     actors = obj_palette.copy()
     for i in range(8):
         obj_palette[(8+i)*16:(9+i)*16] = actors[(2*i+1)*16:(2*i+2)*16]
+        # Keep the hot coals, visor slit and spectral highlights legible
+        # even at the darkest end of the sector falloff.
+        for index in (10, 11, 13, 14):
+            obj_palette[(8+i)*16+index] = actors[max(11, 2*i+1)*16+index]
     wall_banks = [min(range(1, 8), key=lambda i: abs(WALL_LEVELS[i-1] - level))
                   for level in range(32)]
     lines += emit_array("wallBanks", "uint8_t", wall_banks)

@@ -91,6 +91,4 @@ void Game::Simulate() {
         world.TickObjects();
         ++lastTicSimulated_;
     }
-    world.BuildSprites(frames::objBuffers[frames::buildIndex]);
-    spriteDiagnostics = world.spriteDiagnostics;
 }

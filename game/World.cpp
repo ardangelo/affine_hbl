@@ -153,8 +153,7 @@ void World::reset() {
         const auto& type = map.thingTypes[thing.type];
         if (type.spawnState >= map.spriteStates.count) continue;
         const auto& state = map.spriteStates[type.spawnState];
-        if (state.frame >= map.spriteFrames.count ||
-            map.spriteFrames[state.frame].kind != type.kind)
+        if (state.frame >= map.spriteFrames.count)
             continue;
         const auto sector = locateSector(
             map, MapCoord::fromRaw(thing.yQ8), MapCoord::fromRaw(thing.zQ8));
@@ -218,6 +217,9 @@ bool World::MoveCamera(CameraStep mode) {
         reset();
         return false;
     }
+    if (held(event::Key::L) && held(event::Key::R) &&
+        (rising(event::Key::L) || rising(event::Key::R)))
+        shadowsEnabled = !shadowsEnabled;
     if (rising(event::Key::Select)) {
         const uint16_t fov = camera.projection.verticalFov.raw();
         camera.projection.setVerticalFov(fov == angle30.raw() ? angle60
@@ -278,6 +280,12 @@ void World::TickObjects() {
         const WorldX previousX = mobj.x;
         const MapCoord previousMobjY = mobj.y;
         const MapCoord previousMobjZ = mobj.z;
+        // Patrol the lane between the jambs. Reverse at the ends
+        // instead of walking through the side walls.
+        if (mobj.velocityX.raw() && __builtin_abs(mobj.x.raw() + mobj.velocityX.raw()) > 4 * 256) {
+            mobj.velocityX = WorldX::fromRaw(-mobj.velocityX.raw());
+            mobj.facing = Angle{uint16_t(-mobj.facing.raw())};
+        }
         mobj.x += mobj.velocityX;
         mobj.y += mobj.velocityY;
         mobj.z += mobj.velocityZ;
@@ -290,7 +298,8 @@ void World::TickObjects() {
             mobj.z = previousMobjZ;
             mobj.velocityX = WorldX{};
             mobj.velocityY = MapCoord{};
-            mobj.velocityZ = MapCoord{};
+            mobj.velocityZ = MapCoord::fromRaw(-mobj.velocityZ.raw());
+            mobj.facing = Angle{uint16_t(mobj.facing.raw() + 0x8000)};
         } else {
             mobj.sector = sector;
         }
@@ -303,9 +312,7 @@ void World::TickObjects() {
                     continue;
                 }
                 const auto& nextState = map.spriteStates[next];
-                if (nextState.frame >= map.spriteFrames.count ||
-                    map.spriteFrames[nextState.frame].kind !=
-                        map.thingTypes[mobj.type].kind) {
+                if (nextState.frame >= map.spriteFrames.count) {
                     mobj.active = 0;
                     continue;
                 }
@@ -314,11 +321,6 @@ void World::TickObjects() {
             }
         }
     }
-}
-
-void World::BuildSprites(ObjFrame& frame) {
-    buildObjFrame(generated::doorway::map, camera, mobjs_, frame,
-                  spriteDiagnostics);
 }
 
 void initializeFrameConstants(RenderFrame& frame) {

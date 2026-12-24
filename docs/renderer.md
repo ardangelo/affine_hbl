@@ -4,7 +4,7 @@
 
 Doorway has one BSP-authored YZ profile extruded through logical X layers. The compiler preserves polygon order for point location and the BSP for the structural viewer. It emits a separate, flat list of visibility edges for each sector. SDL, Wasm and GBA share the same visibility, projection and material code.
 
-Each refresh, `Game::Simulate()` processes input, moves the camera, runs any pending 30 Hz object ticks and builds sprites. `Game::Render()` draws the map, resolves OBJ priorities using the live depth rows and prepares lighting. `Game::FlipAffineBuffer()` publishes the completed buffers at VBlank. The 160-row POD layout in `game/World.hpp` is part of the IRQ ABI. HBlank publishes row `vcount + 1`.
+Each refresh, `Game::Simulate()` processes input, moves the camera and runs any pending 30 Hz object ticks. `Game::Render()` draws or reuses the map, clips actors against the live geometry, admits optional shadows and prepares lighting. `Game::FlipAffineBuffer()` publishes the completed buffers at VBlank. The 160-row POD layout in `game/World.hpp` is part of the IRQ ABI. HBlank publishes row `vcount + 1`.
 
 ## Lava Castle runtime layout
 
@@ -21,9 +21,11 @@ A layer uses one material per scanline. Its lighting record also selects the cha
 
 The software cache occupies 77,824 bytes in external RAM. At startup the empty sidewall area holds one unpacked character block and the map, so the loader can gather B's jamb and the C and D faces without a second copy of those textures in the ROM. The final sidewall stream then overwrites the scratch area. The cache holds texture indices only. Camera projections are computed at runtime.
 
-The multiboot build measures 93,760 bytes with 30,900 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,336 of 28,672 audited bytes. Packed graphic streams total 31,996 bytes including the map and actors. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
+The multiboot build measures 110,832 bytes with 5,808 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,392 of 28,672 audited bytes. Packed graphic streams total 37,118 bytes including the map, actors and shadow. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
 
-### Doorway handoff timing
+The [sprite measurements](sprite-rewrite.md) cover the eight-actor build, including the new display timing, shadow controls and crowd limits.
+
+### Historical handoff timing before the sprite rewrite
 
 These mGBA replays include simulation and both actors. A repeat means the display buffer index stayed the same over a refresh. Physical hardware timing remains unverified.
 
@@ -35,8 +37,6 @@ These mGBA replays include simulation and both actors. A repeat means the displa
 | 96 stress paths | 41,960 | 8,588 | 7,396 | 8,347 |
 
 Each strafe starts after 80 idle refreshes, a fixed number of forward movement steps and 10 idle refreshes. Forward step counts are 38, 46, 51 through 66 inclusive, 70, 76, 85, 96, 113, 126, 142 and 170. Hold left 32 refreshes, right 64 and left 32. Across these runs the slowest frame reached the VBlank wait at 271,333 of 280,896 cycles. The 60° walk includes forward travel through the handoff, which changes the projection every step. The stress test starts each path in `tools/wall_stress_inputs.txt` after 60 idle refreshes and excludes the next 16 refreshes. Wide, pitched views still frequently miss the 60 Hz budget.
-
-The [sprite replacement proposal](sprite-rewrite.md) breaks down matrix sharing, clipping and scanline costs before the next optimization pass.
 
 ## Compiled portal spans
 

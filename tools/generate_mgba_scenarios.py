@@ -35,18 +35,20 @@ def main():
         raise SystemExit("spriteDiagnostics symbol missing")
     common = {"schema_version": 1, "seed": 0}
 
+    def hold(mask, count):
+        return {"op": "adapter_action", "name": "hold_mask",
+                "args": {"mask": mask, "count": count}}
+
+    def idle(count):
+        return {"op": "run_frames", "count": count}
+
     write(args.out / "doorway.json", {
         **common,
         "name": "doorway",
-        "frame_budget": 420,
+        "frame_budget": 760,
         "actions": [
-            # The current multiboot build produces its first frame at
-            # refresh 33. Keep the same number of idle game frames before input.
-            {"op": "run_frames", "count": 149},
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 256, "count": 40}},
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 1, "count": 16}},
-            {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 128, "count": 80}},
+            # Walk into B and back to A, looking down over the step.
+            idle(149), hold(64, 280), hold(256, 90), hold(1, 52), hold(128, 164),
             {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
             {"op": "read", "id": "sector", "address": diagnostics + 2, "width": 16},
             {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
@@ -55,57 +57,56 @@ def main():
             {"op": "read", "id": "rejected", "address": diagnostics + 10, "width": 16},
             {"op": "read", "id": "conflicts", "address": diagnostics + 12, "width": 16},
             {"op": "read", "id": "transitions", "address": diagnostics + 14, "width": 16},
-            {"op": "read", "id": "active_mobjs", "address": sprite_diagnostics, "width": 16},
-            {"op": "read", "id": "visible_objects", "address": sprite_diagnostics + 2, "width": 16},
-            {"op": "read", "id": "visible_primitives", "address": sprite_diagnostics + 4, "width": 16},
-            {"op": "read", "id": "dropped_objects", "address": sprite_diagnostics + 6, "width": 16},
-            {"op": "read", "id": "clipped_primitives", "address": sprite_diagnostics + 8, "width": 16},
+            *[{"op": "read", "id": name, "address": sprite_diagnostics + 2 * index, "width": 16}
+              for index, name in enumerate((
+                  "active_mobjs", "visible_objects", "visible_primitives", "dropped_objects",
+                  "masked_objects", "admitted", "fragment_bytes", "peak_cycles", "line_drops",
+                  "tile_drops", "entry_drops", "matrix_drops", "matrices", "entries", "shadows"
+              ))],
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [
-            # Eight repeated refreshes with full artwork and gate lighting.
-            {"observation": "frame", "min": 365, "max": 369},
+            {"observation": "frame", "min": 313, "max": 317},
             {"observation": "sector", "equals": 0},
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
             {"observation": "empty", "equals": 0},
             {"observation": "rejected", "equals": 0},
             {"observation": "conflicts", "equals": 0},
-            {"observation": "transitions", "min": 1, "max": 65535},
-            {"observation": "active_mobjs", "equals": 2},
-            {"observation": "visible_objects", "equals": 2},
-            {"observation": "visible_primitives", "equals": 4},
+            {"observation": "transitions", "equals": 2},
+            {"observation": "active_mobjs", "equals": 8},
+            {"observation": "visible_objects", "equals": 7},
+            {"observation": "visible_primitives", "min": 1, "max": 128},
             {"observation": "dropped_objects", "equals": 0},
-            {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "e3c091b4759e2c85f79ca6d8619f61a29cea7d8934484ee57cafa9fc99c7fcbb"},
+            {"observation": "masked_objects", "min": 1, "max": 7},
+            {"observation": "admitted", "min": 1, "max": 7},
+            {"observation": "fragment_bytes", "min": 32, "max": 6144},
+            {"observation": "peak_cycles", "min": 1, "max": 1210},
+            {"observation": "matrices", "min": 1, "max": 32},
+            {"observation": "entries", "min": 1, "max": 128},
+            {"observation": "shadows", "min": 1, "max": 7},
+            {"artifact": "screenshots/doorway.png", "sha256": "917b978544e01258ac651167017466ca8e93ea16438a332d75cf581c8b04dba6"},
         ],
     })
     # At 30 degrees check the joined jamb, pitch to put C and D on
     # the same page, then return to level and approach D directly.
-    def hold(mask, count):
-        return {"op": "adapter_action", "name": "hold_mask",
-                "args": {"mask": mask, "count": count}}
-
-    def idle(count):
-        return {"op": "run_frames", "count": count}
-
     write(args.out / "portals.json", {
         **common,
         "name": "portals",
-        "frame_budget": 320,
+        "frame_budget": 760,
         "actions": [
             idle(60), hold(4, 6), idle(4), hold(4, 6), idle(4),
-            hold(32, 24), hold(64, 68), idle(5),
+            hold(32, 57), idle(14), hold(64, 200), idle(14),
             {"op": "screenshot", "file": "screenshots/c.png"},
-            hold(32, 8), hold(64, 4), hold(2, 6), idle(5),
+            hold(32, 22), idle(14), hold(64, 15), idle(14), hold(2, 39), idle(14),
             {"op": "screenshot", "file": "screenshots/chain.png"},
-            hold(1, 6), hold(32, 16), hold(64, 76), idle(5),
+            hold(1, 44), idle(14), hold(32, 35), idle(14), hold(64, 132), idle(14),
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [
-            {"artifact": "screenshots/c.png", "sha256": "9dc7a15f3820eceec7524dfe18e9b23d02180c2b7a3e620c1b39172028dc4912"},
-            {"artifact": "screenshots/chain.png", "sha256": "b59718640a3b0c8122c6eb9e3b12f06886a0966ed93f27dcd9b43cad5143739c"},
-            {"artifact": "screenshots/d.png", "sha256": "3b64d2cf2a372f49d58c67a4c2e81a71865c32e4f380766a26028d3e4e157f8b"},
+            {"artifact": "screenshots/c.png", "sha256": "1b81bc93a8962658c10cb95b4f645126e208028cb59de627bbd96ebe2152f910"},
+            {"artifact": "screenshots/chain.png", "sha256": "fe2d1323e54b7c77423c13e1e9944e069ba9d966c0f8e111a43d8a0d8b204053"},
+            {"artifact": "screenshots/d.png", "sha256": "daf45a04f94b3967411aadf4e568bafd1ed3f14bcec98ed1393f256689f5a133"},
         ],
     })
     if "trigSelfTestFailures" in table:

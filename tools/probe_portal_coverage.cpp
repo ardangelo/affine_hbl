@@ -2,6 +2,7 @@
 // Build with the benchmark pose API and the normal shared World sources.
 #include "game/World.hpp"
 #include "game/Lighting.hpp"
+#include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include <algorithm>
 #include <array>
@@ -39,35 +40,47 @@ struct Samples {
 // Charge the full affine bounding box, even for a partly offscreen OBJ.
 struct ObjectUsage {
     Samples actors, wallEntries, wallMatrices, allMatrices, peakLine;
-    unsigned clipped = 0, total = 0;
+    Samples projected, admitted, fragments, shadows;
+    unsigned masked = 0, lines = 0, tiles = 0, entries = 0, transforms = 0, droppedFrames = 0;
 
     void observe(const ObjFrame& obj, const SpriteDiagnostics& diag) {
-        static constexpr int widths[3][4] = {{8,16,32,64}, {16,32,32,64}, {8,8,16,32}};
-        static constexpr int heights[3][4] = {{8,16,32,64}, {8,8,16,32}, {16,32,32,64}};
+        static constexpr int widths[3][4] = {{8, 16, 32, 64}, {16, 32, 32, 64}, {8, 8, 16, 32}};
+        static constexpr int heights[3][4] = {{8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64}};
         std::set<std::array<int16_t, 4>> matrices, walls;
         unsigned cost[160]{};
-        for (int i = 0; i < obj.matrixCount; ++i) {
+        for (int i = 0; i < obj.entryCount; ++i) {
             const auto& entry = obj.oam[i];
-            assert(entry.attr0 & 0x100);
+            const bool affine = entry.attr0 & 0x100;
             const auto* m = obj.oam + ((entry.attr1 >> 9) & 31) * 4;
             const std::array<int16_t, 4> key{m[0].affine, m[1].affine, m[2].affine, m[3].affine};
-            matrices.insert(key);
-            if (i >= obj.primitiveCount) walls.insert(key);
+            if (affine) matrices.insert(key);
+            if (i >= obj.actorCount) walls.insert(key);
             const int shape = entry.attr0 >> 14, size = entry.attr1 >> 14;
             assert(shape < 3);
             const int scale = entry.attr0 & 0x200 ? 2 : 1;
             for (int row = 0; row < 160; ++row)
                 if (((row - entry.attr0) & 255) < heights[shape][size] * scale)
-                    cost[row] += 10 + 2 * widths[shape][size] * scale;
+                    cost[row] +=
+                        affine ? 10 + 2 * widths[shape][size] * scale : widths[shape][size];
         }
-        actors.values.push_back(obj.primitiveCount);
-        wallEntries.values.push_back(obj.matrixCount - obj.primitiveCount);
+        actors.values.push_back(obj.actorCount);
+        wallEntries.values.push_back(obj.entryCount - obj.actorCount);
         wallMatrices.values.push_back(walls.size());
         allMatrices.values.push_back(matrices.size());
         peakLine.values.push_back(*std::max_element(cost, cost + 160));
         assert(peakLine.values.back() <= ObjScanlineCycles);
-        clipped += diag.clippedPrimitives;
-        total += obj.primitiveCount;
+        assert(matrices.size() == obj.matrixCount);
+        assert(peakLine.values.back() == diag.peakCycles);
+        projected.values.push_back(diag.visibleObjects);
+        admitted.values.push_back(diag.admittedObjects);
+        fragments.values.push_back(diag.fragmentBytes);
+        shadows.values.push_back(diag.shadows);
+        masked += diag.maskedObjects;
+        droppedFrames += diag.droppedObjects != 0;
+        lines += diag.lineDrops;
+        tiles += diag.tileDrops;
+        entries += diag.entryDrops;
+        transforms += diag.matrixDrops;
     }
 
     void report() {
@@ -76,12 +89,59 @@ struct ObjectUsage {
         wallMatrices.report("Distinct wall transforms");
         allMatrices.report("Distinct transforms");
         peakLine.report("Peak OBJ cycles per line");
-        std::printf("Actor primitives flagged clipped %u of %u\n", clipped, total);
+        projected.report("Projected");
+        admitted.report("Admitted");
+        fragments.report("Fragment bytes");
+        shadows.report("Shadows");
+        std::printf("Masked %u, frames with drops %u. Dropped by line %u, tiles %u, entries %u, "
+                    "matrices %u\n",
+                    masked, droppedFrames, lines, tiles, entries, transforms);
     }
 };
+// Same depths and art in both layouts. Separate two rows of actors
+// vertically or concentrate them on the horizon. Include the full pool.
+void crowd() {
+    World world;
+    const auto& map = generated::doorway::map;
+    RenderFrame frame{};
+    LightingFrame light{};
+    MapDepthFrame depth{};
+    ObjFrame obj{};
+    std::puts("layout count projected admitted entries matrices peak bytes line tile entry matrix "
+              "shadows");
+    for (bool spread : {false, true}) {
+        for (unsigned count : {0, 1, 4, 8, 16, 32}) {
+            world.SetBenchmarkPose(WorldX{}, MapCoord{}, MapCoord::fromRaw(384), SignedAngle{},
+                                   angle90);
+            auto& pool = world.benchmarkObjects();
+            for (auto& m : pool)
+                m = {};
+            for (unsigned i = 0; i < count; ++i) {
+                auto& m = pool[i];
+                m.active = 1;
+                m.type = i % 4;
+                const auto& type = map.thingTypes[m.type];
+                m.state = type.spawnState;
+                m.facing = Angle{0x8000};
+                m.z = MapCoord::fromRaw(2944);
+                m.x = WorldX::fromRaw(int((i * 5) % 8) * 416 - 1456);
+                int mid = spread ? (i % 4 < 2 ? 1344 : -1344) : 0;
+                m.y = MapCoord::fromRaw(mid - type.sizeYQ8 / 2);
+            }
+            world.Render(frame, light, depth, &obj);
+            const auto& d = world.spriteDiagnostics;
+            ObjectUsage{}.observe(obj, d);
+            std::printf("%s %u %u %u %u %u %u %u %u %u %u %u %u\n", spread ? "spread" : "aligned",
+                        count, d.visibleObjects, d.admittedObjects, d.entries, d.matrices,
+                        d.peakCycles, d.fragmentBytes, d.lineDrops, d.tileDrops, d.entryDrops,
+                        d.matrixDrops, d.shadows);
+        }
+    }
+}
 } // namespace
 
 int main() {
+    crowd();
     std::mt19937 random(74623);
     World world;
     RenderFrame frame{};
@@ -98,14 +158,14 @@ int main() {
         int pitch = int(random() % 10923) - 5461;
         world.SetBenchmarkPose(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
                                SignedAngle{int16_t(pitch)}, angles[i / 2 % 3]);
-        world.BuildSprites(obj);
         world.Render(frame, light, depth, &obj);
         usage.observe(obj, world.spriteDiagnostics);
         slots.values.push_back(obj.matrixCount);
-        streamed.values.push_back(obj.wallWordCount * 4);
+        streamed.values.push_back((obj.wallWordCount + obj.fragmentWords) * 4);
         if (obj.portal.tileCount) {
             portalBytes.values.push_back(obj.portal.tileCount * 64);
-            totalBytes.values.push_back(obj.portal.tileCount * 64 + obj.wallWordCount * 4);
+            totalBytes.values.push_back(obj.portal.tileCount * 64 +
+                                        (obj.wallWordCount + obj.fragmentWords) * 4);
         }
         std::bitset<48 * 64> visited;
         std::bitset<48> blocks;
@@ -133,7 +193,8 @@ int main() {
                 const uint8_t color = obj.portal.words[tile * 16 + pixel / 4] >> (8 * (pixel & 3));
                 assert((color & 15) >= 1 && (color & 15) <= 15);
                 if ((frame.flags[row] & 1) && col >= a.left && col < a.right &&
-                    texel((a.X + a.PA * col) >> 8, a.Y >> 8)) continue;
+                    texel((a.X + a.PA * col) >> 8, a.Y >> 8))
+                    continue;
                 ++visible;
                 visited.set(tile * 64 + pixel);
                 blocks.set(tile);

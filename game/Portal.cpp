@@ -196,5 +196,6 @@ void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span,
     }
     Side side[64];
     sides(side, entry, c);
-    paint(page.words, entry, c, d, page.tileCount, side);
+    // Tile count and pixel height coincide only on the eight-tile-wide page.
+    paint(page.words, entry, c, d, page.tileCount == 12 ? 24 : 48, side);
 }

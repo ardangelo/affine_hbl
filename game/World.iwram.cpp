@@ -69,7 +69,11 @@ void buildLightingOutputImpl(
         const unsigned front = gate ? 0 : falloff(a), back = falloff(b);
         const unsigned amount = front > back ? front : back;
         const unsigned targets = (2 * front > amount ? 4 : 0) | (2 * back > amount ? 8 : 0);
-        const EffectLine effect{uint16_t(amount ? 0xc0 | targets : 0), 0, uint16_t(amount)};
+        // Semi-transparent OBJ overrides brightness on the receiving
+        // pixel. Fold the row's falloff into its background coefficient.
+        const unsigned shadow = (10 * (16 - amount) + 8) >> 4;
+        const EffectLine effect{uint16_t(0xc00 | (amount ? 0xc0 | targets : 0)),
+                                uint16_t(shadow << 8), uint16_t(amount)};
         for (unsigned i = start; i <= row; ++i) {
             palette.controls[i] = control;
             effects.rows[i] = effect;
@@ -80,7 +84,7 @@ void buildLightingOutputImpl(
 void initializeFrameConstants(RenderFrame&);
 
 void World::Render(RenderFrame& frame, LightingFrame& lighting,
-                   MapDepthFrame& depth, ObjFrame* objects) {
+                   MapDepthFrame& depth, ObjFrame* objects, GeometryReuse* reuse) {
     initializeFrameConstants(frame);
     const uint16_t transitionCount =
         diagnostics.stackTransitions;
@@ -116,6 +120,19 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
         renderSectorCacheValid_ = true;
     }
     const bsp::SectorId renderSector = renderSectorCache_;
+    if (reuse && objects && reuse->valid && reuse->sector == renderSector &&
+        reuse->x == camera.x.raw() && reuse->y == camera.y.raw() && reuse->z == camera.z.raw() &&
+        reuse->stats.verticalFov == diagnostics.verticalFov && reuse->stats.pitch == diagnostics.pitch) {
+        diagnostics.primaryHits = reuse->stats.primaryHits;
+        diagnostics.secondaryHits = reuse->stats.secondaryHits;
+        diagnostics.emptyRows = reuse->stats.emptyRows;
+        diagnostics.rejectedHits = reuse->stats.rejectedHits;
+        diagnostics.compositionConflicts = reuse->stats.compositionConflicts;
+        objects->matrixCount = reuse->wallMatrices;
+        emitActors(generated::doorway::map, camera, mobjs_, frame, lighting, depth,
+                   *objects, spriteDiagnostics, shadowsEnabled);
+        return;
+    }
     diagnostics.rejectedHits = rasterizeView(
         generated::doorway::map, camera, renderSector, frame, lighting, depth, objects);
 
@@ -181,4 +198,13 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
     diagnostics.emptyRows = emptyRows;
     diagnostics.compositionConflicts =
         compositionConflicts;
+    if (reuse) {
+        if (objects)
+            *reuse = {true, objects->matrixCount, renderSector, camera.x.raw(), camera.y.raw(),
+                      camera.z.raw(), diagnostics};
+        else reuse->valid = false;
+    }
+    if (objects)
+        emitActors(generated::doorway::map, camera, mobjs_, frame, lighting, depth,
+                   *objects, spriteDiagnostics, shadowsEnabled);
 }

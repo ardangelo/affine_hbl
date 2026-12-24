@@ -2,7 +2,7 @@
   "schema_version": 1,
   "seed": 0,
   "name": "portals",
-  "frame_budget": 320,
+  "frame_budget": 760,
   "actions": [
     {
       "op": "run_frames",
@@ -37,20 +37,24 @@
       "name": "hold_mask",
       "args": {
         "mask": 32,
-        "count": 24
+        "count": 57
       }
+    },
+    {
+      "op": "run_frames",
+      "count": 14
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 64,
-        "count": 68
+        "count": 200
       }
     },
     {
       "op": "run_frames",
-      "count": 5
+      "count": 14
     },
     {
       "op": "screenshot",
@@ -61,28 +65,36 @@
       "name": "hold_mask",
       "args": {
         "mask": 32,
-        "count": 8
+        "count": 22
       }
+    },
+    {
+      "op": "run_frames",
+      "count": 14
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 64,
-        "count": 4
+        "count": 15
       }
+    },
+    {
+      "op": "run_frames",
+      "count": 14
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 2,
-        "count": 6
+        "count": 39
       }
     },
     {
       "op": "run_frames",
-      "count": 5
+      "count": 14
     },
     {
       "op": "screenshot",
@@ -93,28 +105,36 @@
       "name": "hold_mask",
       "args": {
         "mask": 1,
-        "count": 6
+        "count": 44
       }
+    },
+    {
+      "op": "run_frames",
+      "count": 14
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 32,
-        "count": 16
+        "count": 35
       }
+    },
+    {
+      "op": "run_frames",
+      "count": 14
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 64,
-        "count": 76
+        "count": 132
       }
     },
     {
       "op": "run_frames",
-      "count": 5
+      "count": 14
     },
     {
       "op": "screenshot",
@@ -124,15 +144,15 @@
   "expect": [
     {
       "artifact": "screenshots/c.png",
-      "sha256": "9dc7a15f3820eceec7524dfe18e9b23d02180c2b7a3e620c1b39172028dc4912"
+      "sha256": "1b81bc93a8962658c10cb95b4f645126e208028cb59de627bbd96ebe2152f910"
     },
     {
       "artifact": "screenshots/chain.png",
-      "sha256": "b59718640a3b0c8122c6eb9e3b12f06886a0966ed93f27dcd9b43cad5143739c"
+      "sha256": "fe2d1323e54b7c77423c13e1e9944e069ba9d966c0f8e111a43d8a0d8b204053"
     },
     {
       "artifact": "screenshots/d.png",
-      "sha256": "3b64d2cf2a372f49d58c67a4c2e81a71865c32e4f380766a26028d3e4e157f8b"
+      "sha256": "daf45a04f94b3967411aadf4e568bafd1ed3f14bcec98ed1393f256689f5a133"
     }
   ]
 }

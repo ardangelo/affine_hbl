@@ -1,58 +1,62 @@
-# Proposal for replacing the sprite renderer
+# Doorway sprites and measured limits
 
-Start before the next renderer optimization pass. Wall visibility, actor occlusion, and scanline cost all depend on the shape and placement of sprites. The current crate and moving billboard are useful regression fixtures until the first replacement can cross the doorway. The new artwork and runtime described below are proposed work.
+Doorway has eight active things. Two armored sentries patrol the dark hoist and the bright spillway. A wraith crosses the first gate and another floats above the throne room carpet. Two animated braziers, an urn and a crystal beacon give stationary points of reference. See the [indexed sheet](../gfx/lava-castle/actors.png) and [map placements](../maps/doorway.json).
 
-## What the existing demo measures
+**Shadows start enabled.** Press L and R together on GBA, A and S together in SDL, or use Shadows in the browser. Press the pair once more to turn them back on. Each shoulder button still controls height on its own. Start resets the scene. Select cycles through the three fields of view.
 
-The host probe uses 30,000 seeded poses in A and B at 30°, 60° and 90° FOV, including pitch and lateral offsets. It projects the two actors in their initial states. These are distributions per frame, except for the last row, which measures the busiest scanline in each frame.
+## What fits
 
-| Resource | Median | p95 | Maximum |
+Run `make sprite-probe` for the crowd and seeded camera sweeps. The shared renderer charges 1,210 OBJ cycles per line, 128 entries and 32 independent matrices. The fixed simulation pool has 32 slots. The first limit in the crowd test was scanline time.
+
+| Requested | Admitted on one row | Peak cycles | Admitted on two rows | Peak cycles | Repeats in 120 refreshes, one / two rows |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 572 | 0 | 572 | 0 / 0 |
+| 1 | 1 | 710 | 1 | 710 | 0 / 0 |
+| 4 | 4 | 1,060 | 4 | 848 | 0 / 0 |
+| 8 | 5 | 1,198 | 8 | 1,124 | 0 / 0 |
+| 16 | 5 | 1,198 | 10 | 1,208 | 0 / 60 |
+| 32 | 5 | 1,198 | 10 | 1,208 | 60 / 60 |
+
+The camera is stationary at (0, 0, 1.5), looking level at 90°. The actors at Z = 11.5 repeat sentry, brazier, wraith and urn across eight X positions. Their centers are at Y = 0 or ±5.25. The strips alone cost 572 cycles and 26 entries. This synthetic layout has no eligible shadows. Later actors overlap earlier ones. Admitted counts include overlapping objects. Smaller images, different strips and other row distributions change these limits.
+
+The host probe measures resource counts. The repeats column is a separate mGBA run with the same layout written to the live pool at refresh 65. Count adjacent equal display indices on refreshes 91–210. This includes the cost of rejecting excess actors and reuses stationary geometry.
+
+### Camera sweep
+
+The probe uses seed 74623, 30,000 poses in A and B, horizontal and vertical offsets, pitch up to ±30° and 30°, 60° and 90° FOV. Actors have their initial states and shadows are enabled. The probe decodes every OAM entry independently to check the busiest line and the number of distinct matrices.
+
+| Per frame | Median | p95 | Maximum |
 | --- | ---: | ---: | ---: |
-| Actor entries | 1 | 4 | 4 |
-| Wall entries | 9 | 15 | 24 |
-| Matrices allocated today | 10 | 18 | 28 |
-| Distinct wall transforms | 2 | 2 | 3 |
-| Distinct transforms including actors | 3 | 6 | 7 |
-| Charged OBJ cycles on busiest line | 552 | 976 | 1,188 |
+| Projected actors | 5 | 8 | 8 |
+| Admitted actors | 4 | 7 | 8 |
+| Optional shadows | 1 | 3 | 5 |
+| Actor entries including shadows | 11 | 51 | 121 |
+| Wall entries | 11 | 21 | 26 |
+| All matrices | 7 | 12 | 16 |
+| Busiest line, OBJ cycles | 984 | 1,194 | 1,210 |
+| Actor fragment bytes | 1,472 | 4,096 | 6,144 |
+| Total streamed OBJ bytes | 5,312 | 7,488 | 11,072 |
 
-These maxima can occur in different frames. The current renderer assigns one matrix per entry. Exact transform sharing alone fits all measured cases into seven of 32 matrices. It saves no scanline cycles. At the observed peak just 22 cycles remain under the 1,210 limit. Even an 8-pixel affine object costs 26 by the existing model.
+The maxima occur in different frames. Of 30,000 poses, 4,945 dropped at least one actor. There were 8,863 refusals for line cost, 57 for fragment space, 52 for entries and zero for matrices. Occlusion and optional shadow omissions are counted separately from resource failures. The pass admitted 19,548 masked actors. At spawn the browser reported seven admitted actors, four shadows and 952 cycles. Disabling shadows reduced the peak to 868 and freed three matrices.
 
-The engine flagged 14,259 of 37,368 submitted actor primitives as exceeding the hardware box. This counts faces and billboards whose projected extents exceed double size. It cannot tell how many opaque pixels were actually lost. Run the same probe after each stage.
+### Display timing
 
-```bash
-g++ -std=c++17 -O3 -I. -DSYS_SDL -DRENDER_BENCHMARK \
-  tools/probe_portal_coverage.cpp game/{BSP.iwram,World,World.iwram,Sprites,SideWalls,Portal}.cpp \
-  math/division.iwram.cpp -o /tmp/doorway-coverage
-/tmp/doorway-coverage
-```
+In mGBA, wait 100 refreshes at spawn and hold Up for 600 at the default 60° FOV. The display index changed 259 times, about 26 new frames per second, with 341 repeats. The longest gap between updates was three refreshes. The old two-actor walk had eight repeats. Movement advances once per submitted frame, so the heavier scene covers less ground in this interval. Pitched close passes at 30° can be slower still. This remains a CPU performance limitation. The stationary cache cannot help during movement.
 
-## First change to land
+A separate instruction trace measured the end of the final DMA setup in `programDisplayedFrame` from the start of VBlank. The latest completion on the walk was 21,592 cycles, at VCOUNT 177. Forcing 128 entries, 32 matrices, 6 KiB of walls, 6 KiB of fragments and 48 BG tiles together for one publication finished at 38,245 cycles, VCOUNT 191. This tests transfer time only. A repeated frame rearms the four streams without uploading another page. These are emulator measurements. Physical hardware remains untested.
 
-Split active OAM entry count from matrix count. Keep the old art for this one comparison. Give the wall planner fixed matrix IDs for the right strip, flipped left strip and its narrow variant. Each uses PA = PD = 0, PB = 128, and PC = 128, −128 or −127. Preserve the latter's sampling correction. Use exact equality for actor matrix sharing initially.
+## Frame construction
 
-Change the allocator, both emitters, VBlank upload, software sampler and budget tests together. Attributes occupy halfwords 0–2 per entry. Matrix components occupy halfword 3 every four entries. Upload all active attributes, retire stale objects, and write every used matrix even when it extends past the active entry count. Verify this with 40 entries sharing two matrices, then one entry using a high matrix ID, then an empty frame. Keep the published frame ABI and the four HBlank streams.
+1. `Game::Simulate` moves the camera and advances the pool on 30 Hz game ticks. Each enemy has two strides and five authored directions. The compiler resolves three mirrored aliases and records pivots, trimmed bounds, row opacity bits and 1D tile offsets for each patch. Index zero stays transparent.
+2. `World::Render` resolves the BSP, BG windows, depth, entrance intervals and wall strips before actors. Each persistent buffer may reuse its geometry when the sector, position, pitch and FOV match. Actor projection and admission run again on every submission.
+3. The actor pass sorts reachable IDs once by increasing Z, then ID. Upright images have constant Z. A pitched view uses independently projected endpoints and shear. Bounds come from the quantized transform, so a pivot outside the viewport can still contribute visible pixels.
+4. A clear silhouette uses one affine OBJ. Otherwise, the pass intersects opaque rows with the side planes, depth and each gate on the route. Joined jambs use the wall sampler's grid. Software portals use BG3's sampled aperture and the D palette tags inside the C image. The reduced aperture paints all 24 pixel rows in its 12 tiles.
+5. Near images use shifted source tiles on one common 64-pixel grid. The transform maps each grid step to an integer source displacement. Texels sampled on both sides of a cut are removed from the affine image and repaired inside the visible interval with plain 8×8 screen tiles. These cost eight cycles and no matrix. An unsuccessful actor rolls back all its entries, matrix allocations, fragment space and row charges. Geometry stays intact.
+6. Shadows use a shared 16×16 disc projected onto the supporting floor under the pivot, including for floating enemies. The affine scale flattens the disc with distance. A shadow is skipped if its floor footprint is obstructed, crosses a screen edge, lies inside a software portal or exceeds remaining resources. All admitted actors precede shadows and wall strips in OAM.
+7. VBlank uploads the active attributes, any extra interleaved matrix components, the contiguous wall and fragment page, the portal tiles and lighting for one buffer. Stale entries are disabled. The four HBlank streams and the 160-row frame ABI are unchanged.
 
-## Removal order
+## Memory and checks
 
-1. **Remove the center-point priority decision.** `finalizeObjPriorities` samples one clamped point for an entire primitive. A foot behind a stair, a shoulder at a jamb and a head beneath a lintel can require different visibility on the same sprite. Preserve the priority values as a fast path only after checking the covered silhouette.
-2. **Remove box faces and the generic plane builder from the actor path.** The crate can project three faces independently. Each fit approximates perspective, carries its own center depth and can clip independently. Use a solid prop in the world model with a directional image. Author structural cover as map geometry when it must occlude other objects like a wall.
-3. **Replace the 32×32 special case, its early center cull, and double-size cropping.** Reject using projected opaque bounds. A nearby object's center can be offscreen while its silhouette still fills half the display.
-4. **Remove the two sorts, per-object three-face scratch array and unconditional actor-first reservation.** Keep deterministic nearest-first ordering by depth then actor ID. Share one interval budget between walls and admitted actors. Drop the hard-coded actor count heuristic in `advanceRows` once the planner can compare actual costs.
-5. **Retire `gfx/demo-sprites.png`, the box-specific patch schema and the old map fixtures.** Switch the compiler, Doorway data, mirrors and tests in one change. Keep the fixed-size object pool, 30 Hz state ticks, sector lookup, input, fixed-point projection utilities, palette conventions and double buffering.
+Using the previous artwork, matrix sharing reduced the observed peak from 28 matrices to seven with the same 1,188-cycle peak. The new 24 native 32×32 images use 12,288 OBJ VRAM bytes and 6,202 packed bytes. The disc brings those totals to 12,416 and 6,270. The previous 22 patches used 11,264 and 1,148. The two 6 KiB streaming allowances leave 8,064 bytes free in OBJ VRAM. Run `python3 tools/renderer_budget.py` for the packing breakdown.
 
-## Replacement frame
-
-- **Simulate.** Advance objects on game ticks. Collect live IDs by sector. Keep camera-relative projection and drawing at every display refresh.
-- **Render geometry first.** In the shared renderer, record the entry and exit spans of the actual portal chain while producing BG windows. Keep the final depth rows. A window alone is insufficient because opaque gate texels and the software aperture can be inside it. Record the projected sidewall boundaries as well. Reserve the geometry needed to close the scene before admitting actors.
-- **Project candidates.** Reject unreachable sectors and objects wholly outside the frustum. Start with one foot-anchored, camera-facing upright image. Compute forward depth, screen position and projected size from the same reciprocal. For pitch, project head and foot independently and derive the shear between them. Use the authored pivot and opaque bounds for clipping. Reuse the sector light curve at the actor's depth.
-- **Resolve visibility.** Intersect each projected opaque run with the entrance spans along its sector path. Test the resulting rows against the nearer tread, gate and sidewall boundaries. For ordinary BG geometry one priority may already give the right result via tile transparency. Prove that it works across the visible rows. A rear actor in a software portal needs the aperture mask even when the entire room is a single BG3 texture. Clip the actor before emission so its pixels cannot cover the solid surround.
-- **Emit.** Use one affine OBJ for a fitting silhouette with a uniform priority. For a partially hidden or oversized actor, try independently placed pieces from the same source with a common world pivot. Where a boundary still crosses a piece, rasterize just the affected visible region into a bounded scratch tile page with transparent zero. Do not also draw an unmasked original underneath it. Order overlapping OBJ pixels near to far. A hidden actor must not win OBJ selection and then disappear behind a BG, punching a hole in a wall OBJ.
-- **Publish.** Stage tile changes, attributes, transforms and palettes for the same frame. Reuse the existing VBlank transfer point. Test incomplete uploads and repeated display frames. Keep one shared visibility and draw implementation on GBA, SDL and Wasm.
-
-## First art and budget experiment
-
-Use a stationary iron brazier and a walking armored sentry with a bright visor. Give the brazier a foot pivot and two flame poses. Give the sentry asymmetric details to catch incorrect facing, five authored directions mirrored into eight where appropriate, and two stride poses. Start with native 32×32 indexed art. Compile trimmed bounds, row opacity runs, anchors, facing aliases and tile offsets offline. Keep transparency at index zero. Verify the base and the moving silhouette in dark B and bright C.
-
-Twelve unique 32×32 4bpp images cost 6,144 bytes uncompressed. The existing 22 patches use 11,264 bytes of OBJ VRAM but compress to just 1,148 bytes in the image. Richer art may cost more multiboot space even with fewer poses. Measure both. Keep this first set resident. A 32×32 masked patch costs another 512 bytes per upload. Start with a pooled limit of two such patches per frame and measure VBlank before increasing it. Larger near views need padded source pieces or screen-resolution fragments. Splitting geometry alone does not remove the affine double-size bound.
-
-Test 0, 1, 4, 8 and 16 actors both spread apart and aligned on one scanline. Include a strafe past each jamb, a floor step, a gate transition, actors overlapping each other and wall strips, and a near pass with the pivot outside the viewport. Compare to a host reference mask for lost and leaked opaque pixels. Log display repeats, projected and admitted actor counts, fallback bytes, matrix count, worst row and drops by reason. Measure the empty scene and the first real sentry before choosing which subsystem to optimize next.
+`make check` compares 82,863 expected opaque pixels at integer zooms across the jambs, a nearer step and offscreen pivots. There were zero missing and zero leaked pixels in those poses. Additional tests check both software aperture resolutions, nested D visibility, stationary reuse against a fresh render, alpha, stale OAM retirement, high matrix IDs and crowd rollback. The independent mask count covers the selected poses only. Use the Doorway and portals scenarios under `.omp/scenarios` for the moving GBA captures.

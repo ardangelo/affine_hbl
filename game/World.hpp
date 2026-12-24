@@ -189,6 +189,16 @@ struct RendererDiagnostics {
 };
 static_assert(sizeof(RendererDiagnostics) == 22);
 
+// One record per persistent frame set. Geometry no longer depends
+// on actors. Rebuild only their OAM and tile suffix for a stationary eye.
+struct GeometryReuse {
+    bool valid = false;
+    uint8_t wallMatrices;
+    bsp::SectorId sector;
+    int x, y, z;
+    RendererDiagnostics stats;
+};
+
 class World {
     bsp::SectorId currentSector_;
     uint16_t heldKeys_;
@@ -206,6 +216,7 @@ public:
     Camera camera;
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;
+    bool shadowsEnabled = true;
 
     World();
     bool Respond(const event::Event& event);
@@ -213,9 +224,10 @@ public:
     enum class CameraStep { Refresh, Tic };
     bool MoveCamera(CameraStep mode);
     void TickObjects();
-    void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth, ObjFrame* objects = nullptr);
-    void BuildSprites(ObjFrame& frame);
+    void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
+                ObjFrame* objects = nullptr, GeometryReuse* reuse = nullptr);
 #ifdef RENDER_BENCHMARK
+    auto& benchmarkObjects() { return mobjs_; }
     void SetBenchmarkPose(
         WorldX x, MapCoord y, MapCoord z,
         SignedAngle pitch, Angle fov);

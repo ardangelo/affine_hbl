@@ -5,7 +5,7 @@ import {decodeCanonical,initialCamera,resolveProvenance,structuralSurface,traceR
 describe("canonical BSP viewer model",()=>{
   const map=decodeCanonical(doorway);
   test("decodes generated arrays without requantization",()=>{
-    expect(map.schema).toBe(5);expect(map.layer_stacks).toEqual([0,1,1,0,0,1,1,0]);
+    expect(map.schema).toBe(6);expect(map.layer_stacks).toEqual([0,1,1,0,0,1,1,0]);
     expect(worldToThree({y:-256,z:512},3)).toEqual([3,-1,2]);
   });
   test("builds room widths and atlas coordinates from render surfaces",()=>{
@@ -24,16 +24,17 @@ describe("canonical BSP viewer model",()=>{
     const picked=resolveProvenance(map,"linedef",index);
     expect(picked.Source).toBe("door-a-b");expect(picked.Canonical).toBe(index);
     const thing=resolveProvenance(map,"thing",0);
-    expect(thing.Source).toBe("actor");expect(thing.Type).toBe("actor");
+    expect(thing.Source).toBe("gate-watch");expect(thing.Type).toBe("sentry");
   });
   test("validates sprite graphs and map things",()=>{
-    expect(map.sprite_patches).toHaveLength(22);
+    expect(map.sprite_patches).toHaveLength(24);
     expect(map.sprite_patches[0]).toMatchObject({x:0,y:0,width:32,height:32});
     expect(map.sprite_patches[16]).toMatchObject({x:0,y:64,width:32,height:32});
-    expect(map.sprite_frames.map(frame=>frame.patches.length)).toEqual([8,8,6]);
-    expect(map.sprite_states.map(state=>state.tics)).toEqual([4,4,0]);
-    expect(map.thing_types.map(type=>type.id)).toEqual(["actor","crate"]);
-    expect(map.map_things.map(thing=>thing.id)).toEqual(["actor","crate"]);
+    expect(map.sprite_frames.map(frame=>frame.patches.length)).toEqual([8,8,1,1,8,8,1,1]);
+    expect(map.sprite_frames[0]!.mirror_mask).toBe(224);
+    expect(map.sprite_states.map(state=>state.tics)).toEqual([6,6,4,4,8,8,0,0]);
+    expect(map.thing_types.map(type=>type.id)).toEqual(["sentry","brazier","wraith","urn","beacon"]);
+    expect(map.map_things).toHaveLength(8);
     const bad=structuredClone(doorway);bad.sprite_frames[0]!.patches[0]=9999;
     expect(()=>decodeCanonical(bad)).toThrow("sprite frame");
     const badCrop=structuredClone(doorway);badCrop.sprite_patches[0]!.x=-1;

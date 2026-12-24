@@ -46,6 +46,7 @@ class Game {
 
     uint8_t pendingPaletteIndex_{};
     bool paletteDisplayReady_{};
+    GeometryReuse geometry_[2]{};
 public:
     World world;
     Game();

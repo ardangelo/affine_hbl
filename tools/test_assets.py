@@ -135,7 +135,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(door["analysis"]["sector_transitions"], 3)
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
-        self.assertEqual(door["schema"], 5)
+        self.assertEqual(door["schema"], 6)
         self.assertEqual(door["analysis"]["max_depth"], 6)
         self.assertEqual(door["analysis"]["splits"], 0)
         self.assertEqual(len(door["render_surfaces"]), len(door["sidedefs"]))
@@ -151,11 +151,11 @@ class AssetTests(unittest.TestCase):
             [material["lighting_group"] for material in door["materials"]],
             [1, 0, 0] * 4,
         )
-        self.assertEqual(len(door["sprite_patches"]), 22)
-        self.assertEqual(len(door["sprite_frames"]), 3)
-        self.assertEqual(len(door["sprite_states"]), 3)
-        self.assertEqual(len(door["thing_types"]), 2)
-        self.assertEqual(len(door["map_things"]), 2)
+        self.assertEqual(len(door["sprite_patches"]), 24)
+        self.assertEqual(len(door["sprite_frames"]), 8)
+        self.assertEqual(len(door["sprite_states"]), 8)
+        self.assertEqual(len(door["thing_types"]), 5)
+        self.assertEqual(len(door["map_things"]), 8)
 
     def test_visibility_chains_and_openings(self):
         world = compile_map(ROOT / "maps/doorway.json")
@@ -264,42 +264,32 @@ class AssetTests(unittest.TestCase):
 
     def test_obj_sheet_tiles_and_lit_palette(self):
         width, height, pixels, palette, alpha = decode_indexed_png(
-            ROOT / "gfx/demo-sprites.png")
+            ROOT / "gfx/lava-castle/actors.png")
         self.assertEqual((width, height), (256, 96))
         self.assertEqual(alpha[0], 0)
         self.assertLessEqual(max(pixels), 15)
-        expected = [
-            (0, 0, 0), (0x20, 0x30, 0x50), (0x40, 0x60, 0xA0),
-            (0xD8, 0xA0, 0x60), (0xF0, 0xE0, 0x60),
-            (0x50, 0x28, 0x18), (0x8A, 0x4F, 0x28),
-            (0xC0, 0x80, 0x40), (0xF0, 0xC0, 0x60),
-        ]
-        self.assertEqual(
-            [tuple(palette[index * 3:index * 3 + 3])
-             for index in range(len(expected))], expected)
         asset_data, _ = compile_assets(ROOT / "maps/demo-assets.json")
         words, obj_palette = load_obj_assets(asset_data)
-        self.assertEqual(len(words) * 2, 22 * 32 * 32 // 2)
+        self.assertEqual(len(words) * 2, 24 * 32 * 32 // 2)
         self.assertEqual(len(obj_palette), 256)
         self.assertTrue(all(obj_palette[bank * 16] == 0
                             for bank in range(16)))
         self.assertTrue(all(obj_palette[index] == 0 for index in range(16)))
         self.assertNotEqual(obj_palette[15 * 16 + 3], 0)
-        for face in range(6):
-            x0 = face * 32
-            perimeter = (
-                [(x, 64) for x in range(x0, x0 + 32)] +
-                [(x, 95) for x in range(x0, x0 + 32)] +
-                [(x0, y) for y in range(65, 95)] +
-                [(x0 + 31, y) for y in range(65, 95)]
-            )
-            self.assertTrue(all(pixels[y * width + x] != 0
-                                for x, y in perimeter))
+        for patch in asset_data["sprite_patches"]:
+            for v, mask in enumerate(patch["rows"]):
+                base = (patch["y"] + v) * width + patch["x"]
+                self.assertEqual(mask, sum(1 << u for u in range(32)
+                                           if pixels[base + u]))
+        for frame in asset_data["sprite_frames"]:
+            if len(frame["patches"]) > 1:
+                self.assertEqual(frame["mirror_mask"], 0xe0)
+                self.assertEqual(frame["patches"][5:], frame["patches"][3:0:-1])
 
     def test_obj_sheet_rejects_non_4bpp_indices(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            image = Image.open(ROOT / "gfx/demo-sprites.png").copy()
+            image = Image.open(ROOT / "gfx/lava-castle/actors.png").copy()
             image.putpixel((0, 0), 16)
             image.save(root / "sprites.png", transparency=0)
             assets = json.loads((ROOT / "maps/demo-assets.json").read_text())

@@ -20,6 +20,7 @@ class CompilerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         image = Image.new("P", (32, 32), 0)
+        image.putpixel((4, 7), 1)
         image.putpalette([0] * 768)
         image.save(self.root / "sprites.png", transparency=0)
         assets = {
@@ -28,10 +29,10 @@ class CompilerTests(unittest.TestCase):
                 {"type": "tilelayer", "name": "affine-map", "width": 128, "height": 128, "data": [0] * 16384},
                 objects("materials", [{"name": "wall", "x": 0, "y": 0, "width": 2, "height": 16,
                                        "properties": [prop("lighting", "ambient")]}]),
-                objects("sprite-patches", [{"name": "patch", "x": 0, "y": 0, "width": 32, "height": 32}]),
-                objects("sprite-frames", [{"name": "frame", "properties": [prop("mode", "billboard"), prop("rotation0", "patch")]}]),
+                objects("sprite-patches", [{"name": "patch", "x": 0, "y": 0, "width": 32, "height": 32, "properties": [prop("pivot_x", 16), prop("pivot_y", 32)]}]),
+                objects("sprite-frames", [{"name": "frame", "properties": [prop("rotation0", "patch")]}]),
                 objects("sprite-states", [{"name": "state", "properties": [prop("frame", "frame"), prop("tics", 0), prop("next_state", "state")]}]),
-                objects("thing-types", [{"name": "thing", "properties": [prop("kind", "billboard"), prop("size_x", 1), prop("size_y", 1), prop("size_z", 0), prop("spawn_state", "state")]}]),
+                objects("thing-types", [{"name": "thing", "properties": [prop("kind", "prop"), prop("size_x", 1), prop("size_y", 1), prop("spawn_state", "state")]}]),
             ],
             "tilesets": [{"firstgid": 1, "source": "demo.tsj"}],
         }
@@ -81,7 +82,7 @@ class CompilerTests(unittest.TestCase):
         first = compile_map(self.path)
         second = compile_map(self.path)
         self.assertEqual(first, second)
-        self.assertEqual(first["schema"], 5)
+        self.assertEqual(first["schema"], 6)
         self.assertNotIn("subsectors", first)
         self.assertNotEqual(first["root"], 0xffff)
         self.assertEqual(
@@ -221,12 +222,12 @@ class CompilerTests(unittest.TestCase):
         assets = json.loads(assets_path.read_text())
         frame = next(layer for layer in assets["layers"]
                      if layer["name"] == "sprite-frames")["objects"][0]
-        frame["properties"][1]["value"] = "missing"
+        frame["properties"][0]["value"] = "missing"
         assets_path.write_text(json.dumps(assets))
         with self.assertRaisesRegex(MapError, "unknown patch"):
             compile_map(self.path)
         frame["properties"] = [
-            prop("mode", "billboard"), prop("rotation0", "patch"),
+            prop("rotation0", "patch"),
             prop("rotation1", "patch"),
         ]
         assets_path.write_text(json.dumps(assets))
@@ -249,29 +250,17 @@ class CompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(MapError, "capacity 32"):
             compile_map(self.path)
 
-    def test_box_map_thing_rejects_nonzero_angle(self):
+    def test_sprite_pivots_and_runs(self):
         assets_path = self.root / "assets.json"
+        patch = compile_map(self.path)["sprite_patches"][0]
+        self.assertEqual(patch["bounds"], [4, 7, 5, 8])
+        self.assertEqual(patch["rows"][7], 1 << 4)
         assets = json.loads(assets_path.read_text())
-        frame = next(layer for layer in assets["layers"]
-                     if layer["name"] == "sprite-frames")["objects"][0]
-        frame["properties"] = [prop("mode", "box")] + [
-            prop(name, "patch") for name in (
-                "positive_x", "negative_x", "positive_y",
-                "negative_y", "positive_z", "negative_z")
-        ]
-        thing_type = next(layer for layer in assets["layers"]
-                          if layer["name"] == "thing-types")["objects"][0]
-        thing_type["properties"] = [
-            prop("kind", "box"), prop("size_x", 1), prop("size_y", 1),
-            prop("size_z", 1), prop("spawn_state", "state"),
-        ]
+        item = next(layer for layer in assets["layers"]
+                    if layer["name"] == "sprite-patches")["objects"][0]
+        item["properties"][1]["value"] = 33
         assets_path.write_text(json.dumps(assets))
-        self.map["layers"][6]["objects"] = [{
-            "name": "box", "x": 8, "y": 8,
-            "properties": [prop("type", "thing"), prop("angle_deg", 1)],
-        }]
-        self.path.write_text(json.dumps(self.map))
-        with self.assertRaisesRegex(MapError, "angle must be zero"):
+        with self.assertRaisesRegex(MapError, "pivot_y"):
             compile_map(self.path)
 
 

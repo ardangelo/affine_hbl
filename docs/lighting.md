@@ -66,6 +66,8 @@ VBlank updates 48 palette halfwords from the published gate levels and programs 
 
 Ordinary wall strips choose the nearest of levels 6, 9, 12, 15, 18, 23 and 29 in OBJ banks 1–7 using midpoint depth. Bank 0 fits both B's dim surround at level 6 and C's brighter sidewalls at level 18 into 15 opaque colors. The asset compiler merges colors by the smallest increase in frequency-weighted squared RGB555 error. The low nibble retains the ordinary index and the high nibble selects the joined palette. Banks 8–15 hold eight actor shades.
 
+Actors select banks 8–15 using sector light and projected depth. The compiler puts a lower bound on brightness for the ember, visor and spectral accent colors. Optional floor shadows use a semi-transparent disc with zero OBJ contribution and BG2 and BG3 as second targets. The background coefficient starts at 10/16 and includes row falloff because the hardware alpha operation replaces brightness on that pixel. The shared software sampler uses the same RGB555 arithmetic.
+
 ## Checks
 
 `make check` checks indexed transparency, source reconstruction, block selection, row invalidation and the composed output. The Doorway and portal mGBA scenarios exercise layer handoffs and the actual HBlank register streams.

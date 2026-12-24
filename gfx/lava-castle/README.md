@@ -20,6 +20,12 @@ The Blender proof places these textures on the compiled Doorway profile. It uses
 - Floors start at X = 0, ceilings at X = 128. The top of the image faces D. Use a single V range along each room's Z extent across every slope and tread.
 - The [original motif studies](preview.png) and four reduced sidewall studies are included for comparison. The production-size tile export uses only the composed sheets.
 
+## Actors
+
+[Actors](actors.png) is a separate indexed 4bpp sheet with transparent zero. Read the 32×32 cells left to right. The first ten are two sets of five sentry directions, followed by two flame poses, two sets of five wraith directions, an urn and a beacon. The compiler mirrors the three oblique and side directions to complete each turn. Keep the visor, flame and spectral accents in palette indices 10, 11, 13 and 14.
+
+Edit patch positions and foot pivots in [demo-assets.json](../../maps/demo-assets.json), place instances in Doorway and run `make generate`. The wall proof below only rebuilds the environment. The [sprite notes](../../docs/sprite-rewrite.md) cover runtime masks and limits.
+
 ## Rebuild and export
 
 Run from the repository root with Python and Pillow. Run the map generator first if the profile changed. Blender is optional and only builds the art proof. Its four camera markers occupy frames 1 through 4.

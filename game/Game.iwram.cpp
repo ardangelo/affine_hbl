@@ -42,7 +42,7 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame,
     sys.bg3Control.writeRaw(palette.controls[0].back);
     const auto& effect = effects.rows[0];
     sys.blendControl.writeRaw(effect.blendControl);
-    sys.blendAlpha.writeRaw(0);
+    sys.blendAlpha.writeRaw(effect.blendAlpha);
     sys.blendY.writeRaw(effect.blendY);
 }
 
@@ -50,26 +50,17 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (!displayReady) return;
     const uint8_t displayIndex = frames::displayIndex;
     if (programmedObjIndex != displayIndex) {
-        const auto* source = reinterpret_cast<const uint16_t*>(
-            frames::objBuffers[displayIndex].oam);
-        volatile uint16_t* destination = GBA::oam();
-        const unsigned count = frames::objBuffers[displayIndex].matrixCount;
-        // Each matrix extends across four entries. Above the active range
-        // only matrix halfwords change, except retiring stale objects.
-        for (unsigned h = 0; h < 4 * count; ++h) destination[h] = source[h];
-        for (unsigned h = 4 * count + 3; h < 16 * count; h += 4)
-            destination[h] = source[h];
-        for (unsigned i = count; i < previousCount; ++i)
-            destination[4 * i] = 0x0200;
+        const auto& objects = frames::objBuffers[displayIndex];
+        uploadOam(GBA::oam(), objects, previousCount);
         // DMA3 is idle during VBlank. Upload the completed page before
         // rearming the window stream. A repeated frame needs no copy.
-        const auto& objects = frames::objBuffers[displayIndex];
-        if (objects.wallWordCount) {
+        const unsigned words = objects.wallWordCount + objects.fragmentWords;
+        if (words) {
             sys.dma3Control.writeRaw(0);
-            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(objects.wallWords)));
+            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(objects.words)));
             sys.dma3Destination.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(GBA::objVram())) +
                                          sizeof(generated::assets::objTiles));
-            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (objects.wallWordCount * 2));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (words * 2));
         }
         const auto& portal = objects.portal;
         if (portal.tileCount) {
@@ -85,7 +76,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
             const auto* src = gateShades.colors[shades.gateLevels[i]];
             for (unsigned j = 0; j < 16; ++j) dst[j] = src[j];
         }
-        previousCount = count;
+        previousCount = objects.entryCount;
         programmedObjIndex = displayIndex;
     }
     sys.dma0Control.writeRaw(0);
@@ -220,10 +211,9 @@ IWRAM_CODE void Game::Render() {
     auto& lighting =
         frames::lightingBuffers[buildIndex];
     world.Render(frames::buffers[buildIndex], lighting,
-                 frames::depthBuffers[buildIndex], &frames::objBuffers[buildIndex]);
-    finalizeObjPriorities(frames::buffers[buildIndex],
-                          frames::depthBuffers[buildIndex],
-                          frames::objBuffers[buildIndex]);
+                 frames::depthBuffers[buildIndex], &frames::objBuffers[buildIndex],
+                 &geometry_[buildIndex]);
+    spriteDiagnostics = world.spriteDiagnostics;
     if (paletteDisplayReady_ &&
         lightingFramesEqual(
             lighting,

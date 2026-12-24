@@ -33,7 +33,7 @@ GBA_CXXFLAGS += -fstack-usage
 endif
 
 HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
-	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp \
+	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp system/ActorTiles.hpp \
 	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/SurfaceTextures.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
 	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
@@ -87,3 +87,10 @@ viewer-test:
 clean:
 	$(MAKE) -C tests clean
 	rm -f $(GBA_OBJS) $(SDL_OBJS) $(ROMNAME).elf $(ROMNAME).gba $(ROMNAME).map $(ROMNAME)-sdl.exe
+
+.PHONY: sprite-probe
+sprite-probe:
+	g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK $(PROBE_FLAGS) \
+		tools/probe_portal_coverage.cpp game/BSP.iwram.cpp game/World.cpp game/World.iwram.cpp \
+		game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp math/division.iwram.cpp -o tests/sprite_probe.exe
+	./tests/sprite_probe.exe

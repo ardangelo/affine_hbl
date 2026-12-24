@@ -15,46 +15,9 @@
 #define IWRAM_CODE
 #endif
 
+#include "system/ActorTiles.hpp"
+
 namespace {
-struct Vec3 {
-    int32_t x, y, z;
-};
-
-struct VisiblePrimitive {
-    ObjAffine affine;
-    int32_t lambdaQ16;
-    int32_t centerXQ8;
-    int32_t centerYQ8;
-    int16_t left;
-    int16_t top;
-    uint8_t width;
-    uint8_t height;
-    uint16_t tileIndex;
-    int8_t lightOffset;
-    uint8_t shape;
-    uint8_t size;
-    uint8_t doubleSize;
-    uint8_t clipped;
-    MobjId mobj;
-    uint8_t face;
-    uint8_t paletteBank = 0;
-};
-
-struct VisibleMobj {
-    int32_t nearestDepthQ8;
-    MobjId id;
-    uint8_t primitiveCount;
-    uint8_t reserved[2];
-};
-
-struct SpriteBuildScratch {
-    VisibleMobj visibleMobjs[MaxMobjs];
-    VisiblePrimitive projected[MaxMobjs][3];
-    const VisiblePrimitive* visiblePrimitives[MaxVisiblePrimitives];
-};
-
-EWRAM_BSS SpriteBuildScratch spriteBuildScratch{};
-
 __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned bits) {
     // Products here have headroom for the half-unit bias. Arithmetic
     // shift rounds down, so subtract one for negative half-way cases.
@@ -62,458 +25,751 @@ __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned
     return fixed::clampI64((value + bias) >> bits);
 }
 
-__attribute__((always_inline)) inline int32_t cameraDepth(const Camera& camera, const Vec3& point) {
-    const int32_t dy = point.y - camera.y.raw();
-    const int32_t dz = point.z - camera.z.raw();
-    return roundShift(int64_t(dy) * camera.projection.forwardY +
-                      int64_t(dz) * camera.projection.forwardZ, 18);
-}
-
-__attribute__((always_inline)) inline bool
-projectPoint(const Camera& camera, const Vec3& point, ProjectedPoint& projected) {
-    return projectWorldPoint(camera, WorldX::fromRaw(point.x),
-                             MapCoord::fromRaw(point.y),
-                             MapCoord::fromRaw(point.z), projected);
-}
-
-__attribute__((noinline)) bool objShapeSize(uint8_t width, uint8_t height, uint8_t& shape, uint8_t& size) {
-    if (width == height) {
-        shape = 0;
-        if (width == 8) size = 0;
-        else if (width == 16) size = 1;
-        else if (width == 32) size = 2;
-        else if (width == 64) size = 3;
-        else return false;
-        return true;
-    }
-    if (width > height) {
-        shape = 1;
-        if (width == 16 && height == 8) size = 0;
-        else if (width == 32 && height == 8) size = 1;
-        else if (width == 32 && height == 16) size = 2;
-        else if (width == 64 && height == 32) size = 3;
-        else return false;
-        return true;
-    }
-    shape = 2;
-    if (width == 8 && height == 16) size = 0;
-    else if (width == 8 && height == 32) size = 1;
-    else if (width == 16 && height == 32) size = 2;
-    else if (width == 32 && height == 64) size = 3;
-    else return false;
-    return true;
-}
-
-IWRAM_CODE GBA_OPTIMIZE("Os") bool buildPlane(const Camera& camera, const bsp::SpritePatch& patch,
-                           const Vec3& center, const Vec3& uHalf, const Vec3& vHalf,
-                           MobjId mobj, uint8_t face, int8_t lightOffset,
-                           VisiblePrimitive& result) {
-    // All patch axes are world-aligned. Depth is independent of X,
-    // so only the nearest YZ corner needs the near-plane test.
-    const int dy = __builtin_abs(uHalf.y) + __builtin_abs(vHalf.y);
-    const int dz = __builtin_abs(uHalf.z) + __builtin_abs(vHalf.z);
-    const Vec3 closest{center.x, center.y + (camera.projection.forwardY < 0 ? dy : -dy),
-                       center.z - dz};
-    if (cameraDepth(camera, closest) <= ObjNearDepthQ8) return false;
-
-    ProjectedPoint projectedCenter{}, projectedU{}, projectedV{};
-    if (!projectPoint(camera, center, projectedCenter) ||
-        !projectPoint(camera, {center.x + uHalf.x, center.y + uHalf.y,
-                               center.z + uHalf.z}, projectedU) ||
-        !projectPoint(camera, {center.x + vHalf.x, center.y + vHalf.y,
-                               center.z + vHalf.z}, projectedV))
-        return false;
-
-    uint8_t shape = 0, size = 0;
-    if (patch.width == 32 && patch.height == 32) size = 2;
-    else if (!objShapeSize(patch.width, patch.height, shape, size)) return false;
-    const int32_t halfWidth = patch.width / 2;
-    const int32_t halfHeight = patch.height / 2;
-    // Legal patch sizes are powers of two. The Q16 ratio cancels
-    // exactly against the final Q8 rounding, even for a negative axis.
-    static constexpr uint8_t shifts[] = {2, 3, 4, 0, 5};
-    const auto axis = [](int delta, int half) __attribute__((always_inline)) {
-        const int bias = half / 2 - int(delta < 0);
-        return (delta + bias) >> shifts[half / 8];
-    };
-    const int32_t a = axis(projectedU.xQ8 - projectedCenter.xQ8, halfWidth);
-    const int32_t c = axis(projectedU.yQ8 - projectedCenter.yQ8, halfWidth);
-    const int32_t b = axis(projectedV.xQ8 - projectedCenter.xQ8, halfHeight);
-    const int32_t d = axis(projectedV.yQ8 - projectedCenter.yQ8, halfHeight);
-    const int64_t determinant = int64_t(a) * d - int64_t(b) * c;
-    if (determinant == 0) return false;
-    const int32_t pa = normalizedRatioQ16(d, determinant);
-    const int32_t pb = normalizedRatioQ16(-b, determinant);
-    const int32_t pc = normalizedRatioQ16(-c, determinant);
-    const int32_t pd = normalizedRatioQ16(a, determinant);
-    if (pa < INT16_MIN || pa > INT16_MAX || pb < INT16_MIN || pb > INT16_MAX ||
-        pc < INT16_MIN || pc > INT16_MAX || pd < INT16_MIN || pd > INT16_MAX)
-        return false;
-
-    if (a == INT32_MIN || b == INT32_MIN || c == INT32_MIN || d == INT32_MIN)
-        return false;
-    const int64_t extentX = int64_t(a < 0 ? -a : a) * halfWidth +
-                            int64_t(b < 0 ? -b : b) * halfHeight;
-    const int64_t extentY = int64_t(c < 0 ? -c : c) * halfWidth +
-                            int64_t(d < 0 ? -d : d) * halfHeight;
-    const bool doubleSize = extentX * 2 > int64_t(patch.width) * 256 ||
-                            extentY * 2 > int64_t(patch.height) * 256;
-    const int32_t boundWidth = patch.width * (doubleSize ? 2 : 1);
-    const int32_t boundHeight = patch.height * (doubleSize ? 2 : 1);
-    const int32_t centerX = roundShift(projectedCenter.xQ8, 8);
-    const int32_t centerY = roundShift(projectedCenter.yQ8, 8);
-    const int32_t left = centerX - boundWidth / 2;
-    const int32_t top = centerY - boundHeight / 2;
-    if (left >= 240 || top >= 160 || left + boundWidth <= 0 || top + boundHeight <= 0)
-        return false;
-
-    result = {{int16_t(pa), int16_t(pb), int16_t(pc), int16_t(pd)},
-              fixedRatioQ16(projectedCenter.depthQ8,
-                            camera.projection.focalDistance),
-              projectedCenter.xQ8, projectedCenter.yQ8,
-              int16_t(left), int16_t(top), uint8_t(boundWidth),
-              uint8_t(boundHeight), patch.tileIndex, lightOffset, shape, size,
-              uint8_t(doubleSize),
-              uint8_t(extentX > int64_t(patch.width) * 256 ||
-                      extentY > int64_t(patch.height) * 256),
-              mobj, face};
-    return true;
-}
-
-// A billboard is parallel to the camera's right axis. Both endpoints of
-// the horizontal basis have the same depth and screen Y. For 32x32 art
-// the forward matrix is triangular and its columns are simple shifts.
-IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool
-billboard32(const Camera& camera, const bsp::SpritePatch& patch, const Vec3& center, int halfX,
-            int halfY, MobjId id, VisiblePrimitive& result) {
-    ProjectedPoint p, q;
-    if (!projectPoint(camera, center, p)) return false;
-    const int x = roundShift(p.xQ8, 8), y = roundShift(p.yQ8, 8);
-    if (x <= -32 || x >= 272 || y <= -32 || y >= 192) return false;
-    if (cameraDepth(camera, {center.x, center.y + halfY, center.z}) <= ObjNearDepthQ8 ||
-        !projectPoint(camera, {center.x, center.y - halfY, center.z}, q))
-        return false;
-    const int right =
-        roundShift(int64_t(camera.projection.focalDistance) *
-                       fixedRatioQ16(center.x - camera.x.raw() + halfX, p.depthQ8),
-                   16) +
-        (120 << 8);
-    const int a = roundShift(right - p.xQ8, 4);
-    const int b = roundShift(q.xQ8 - p.xQ8, 4);
-    const int d = roundShift(q.yQ8 - p.yQ8, 4);
-    if (!a || !d) return false;
-    int width = a + (b < 0 ? -b : b), height = d < 0 ? -d : d;
-    bool twice = width > 256 || height > 256;
-    int half = twice ? 32 : 16;
-    if (x <= -half || x >= 240 + half || y <= -half || y >= 160 + half) return false;
-    const int64_t det = int64_t(a) * d;
-    const int pa = normalizedRatioQ16(d, det), pd = normalizedRatioQ16(a, det);
-    const int pb = b ? normalizedRatioQ16(-b, det) : 0;
-    if (pa < int(INT16_MIN) || pa > INT16_MAX || pb < int(INT16_MIN) || pb > INT16_MAX ||
-        pd < int(INT16_MIN) || pd > INT16_MAX)
-        return false;
-    result = {{int16_t(pa), int16_t(pb), 0, int16_t(pd)},
-              fixedRatioQ16(p.depthQ8, camera.projection.focalDistance),
-              p.xQ8,
-              p.yQ8,
-              int16_t(x - half),
-              int16_t(y - half),
-              uint8_t(half * 2),
-              uint8_t(half * 2),
-              patch.tileIndex,
-              0,
-              0,
-              2,
-              uint8_t(twice),
-              uint8_t(width > 512 || height > 512),
-              id,
-              0};
-    return true;
-}
-
-// Each admitted face changes the line cost at most twice. Keep sorted
-// boundaries, splitting at the candidate's endpoints, even on rejection.
-// There can be at most three faces per object plus the row-160 sentinel.
-struct Band {
-    unsigned short row, cost;
-};
-struct LineBudget {
-    Band bands[2 + 6 * MaxMobjs];
-    unsigned last;
-    unsigned split(int row) {
-        unsigned i = 0;
-        while (bands[i].row < row) ++i;
-        if (bands[i].row != row) {
-            ++last;
-            for (unsigned j = last; j > i; --j) bands[j] = bands[j - 1];
-            bands[i] = {uint16_t(row), bands[i - 1].cost};
-        }
-        return i;
-    }
-    // All three faces must fit together. Roll back earlier charges on failure.
-    // The uncommon over-budget path can run from ROM.
-    __attribute__((noinline)) bool reserve(const VisiblePrimitive* p, int n) {
-        for (int i = 0; i < n; ++i) {
-            const auto& a = p[i];
-            const int y0 = a.top < 0 ? 0 : a.top;
-            const int y1 = a.top + a.height > 160 ? 160 : a.top + a.height;
-            const unsigned cost = 10 + 2 * a.width;
-            const unsigned begin = split(y0), end = split(y1);
-            for (unsigned j = begin; j < end; ++j) {
-                if (bands[j].cost + cost > ObjScanlineCycles) {
-                    for (int k = 0; k < i; ++k) {
-                        const auto& b = p[k];
-                        for (unsigned m = 0; m < last; ++m)
-                            if (bands[m].row >= b.top && bands[m].row < b.top + b.height)
-                                bands[m].cost -= 10 + 2 * b.width;
-                    }
-                    return false;
-                }
-            }
-            for (unsigned j = begin; j < end; ++j) bands[j].cost += cost;
-        }
-        return true;
-    }
-};
-EWRAM_BSS static LineBudget budget;
-
-uint8_t buildMobjPrimitives(const bsp::MapData& map, const Camera& camera,
-                            const Mobj& mobj, MobjId id,
-                            VisiblePrimitive (&output)[3]) {
-    if (!mobj.active || mobj.type >= map.thingTypes.count ||
-        mobj.state >= map.spriteStates.count)
-        return 0;
-    const auto& type = map.thingTypes[mobj.type];
-    const auto& state = map.spriteStates[mobj.state];
-    if (state.frame >= map.spriteFrames.count) return 0;
-    const auto& frame = map.spriteFrames[state.frame];
-    if (frame.kind != type.kind) return 0;
-
-    const int32_t halfX = type.sizeXQ8 / 2;
-    const int32_t halfY = type.sizeYQ8 / 2;
-    const int32_t halfZ = type.sizeZQ8 / 2;
-    const Vec3 modelCenter{mobj.x.raw(), mobj.y.raw() + halfY, mobj.z.raw()};
-    if (type.kind == bsp::ThingKind::Billboard) {
-        const uint8_t rotation = frame.patchCount == 8 ? billboardRotation(camera, mobj) : 0;
-        if (rotation >= frame.patchCount || frame.patches[rotation] >= map.spritePatches.count)
-            return 0;
-        const auto& patch = map.spritePatches[frame.patches[rotation]];
-        if (patch.width == 32 && patch.height == 32)
-            return billboard32(camera, patch, modelCenter, halfX, halfY, id, output[0])
-                       ? 1
-                       : 0;
-        return buildPlane(camera, patch, modelCenter, {halfX, 0, 0}, {0, -halfY, 0}, id, 0,
-                          0, output[0])
-                   ? 1
-                   : 0;
-    }
-
-    if (frame.patchCount != 6) return 0;
-    const Vec3 centers[6] = {
-        {modelCenter.x + halfX, modelCenter.y, modelCenter.z},
-        {modelCenter.x - halfX, modelCenter.y, modelCenter.z},
-        {modelCenter.x, modelCenter.y + halfY, modelCenter.z},
-        {modelCenter.x, modelCenter.y - halfY, modelCenter.z},
-        {modelCenter.x, modelCenter.y, modelCenter.z + halfZ},
-        {modelCenter.x, modelCenter.y, modelCenter.z - halfZ},
-    };
-    const bool visible[6] = {
-        camera.x.raw() > centers[0].x,
-        camera.x.raw() < centers[1].x,
-        camera.y.raw() > centers[2].y,
-        camera.y.raw() < centers[3].y,
-        camera.z.raw() > centers[4].z,
-        camera.z.raw() < centers[5].z,
-    };
-    const Vec3 uHalf[6] = {
-        {0, 0, halfZ}, {0, 0, -halfZ}, {halfX, 0, 0},
-        {halfX, 0, 0}, {halfX, 0, 0}, {halfX, 0, 0},
-    };
-    const Vec3 vHalf[6] = {
-        {0, -halfY, 0}, {0, -halfY, 0}, {0, 0, halfZ},
-        {0, 0, -halfZ}, {0, -halfY, 0}, {0, -halfY, 0},
-    };
-    const int8_t lightOffset[6] = {-1, -1, 2, -4, 0, 0};
-    uint8_t count = 0;
-    for (uint8_t face = 0; face < 6; ++face) {
-        if (!visible[face] || frame.patches[face] >= map.spritePatches.count) continue;
-        if (buildPlane(camera, map.spritePatches[frame.patches[face]], centers[face],
-                       uHalf[face], vHalf[face], id, face,
-                       lightOffset[face], output[count]))
-            ++count;
-    }
-    return count;
-}
-
-bool primitiveNearer(const VisiblePrimitive& left, const VisiblePrimitive& right) {
-    if (left.lambdaQ16 != right.lambdaQ16) return left.lambdaQ16 < right.lambdaQ16;
-    if (left.mobj != right.mobj) return left.mobj < right.mobj;
-    return left.face < right.face;
-}
-}
-
-// Keep a single fast copy. Inlining the projection into the plane
-// builder's helpers can put a second copy in slower external memory.
+} // namespace
 IWRAM_CODE __attribute__((noinline)) bool
 projectWorldPoint(const Camera& camera, WorldX x, MapCoord y, MapCoord z, ProjectedPoint& result) {
     const int32_t dx = x.raw() - camera.x.raw();
     const int32_t dy = y.raw() - camera.y.raw();
     const int32_t dz = z.raw() - camera.z.raw();
     const int32_t depth = roundShift(
-        int64_t(dy) * camera.projection.forwardY +
-        int64_t(dz) * camera.projection.forwardZ, 18);
+        int64_t(dy) * camera.projection.forwardY + int64_t(dz) * camera.projection.forwardZ, 18);
     if (depth <= ObjNearDepthQ8) return false;
-    const int32_t up = roundShift(
-        int64_t(dy) * camera.projection.upY +
-        int64_t(dz) * camera.projection.upZ, 18);
+    const int32_t up =
+        roundShift(int64_t(dy) * camera.projection.upY + int64_t(dz) * camera.projection.upZ, 18);
     const int32_t lateralRatioQ16 = fixedRatioQ16(dx, depth);
     const int32_t upRatioQ16 = fixedRatioQ16(up, depth);
-    result.xQ8 = fixed::saturatingAdd(120 << 8, roundShift(
-        int64_t(camera.projection.focalDistance) * lateralRatioQ16, 16));
-    result.yQ8 = fixed::saturatingSub(80 << 8, roundShift(
-        int64_t(camera.projection.focalDistance) * upRatioQ16, 16));
+    result.xQ8 = fixed::saturatingAdd(
+        120 << 8, roundShift(int64_t(camera.projection.focalDistance) * lateralRatioQ16, 16));
+    result.yQ8 = fixed::saturatingSub(
+        80 << 8, roundShift(int64_t(camera.projection.focalDistance) * upRatioQ16, 16));
     result.depthQ8 = depth;
     return true;
 }
 
 uint8_t billboardRotation(const Camera& camera, const Mobj& mobj) {
-    const uint16_t view = uint16_t(_cordic_atan2(
-        camera.z.raw() - mobj.z.raw(), camera.x.raw() - mobj.x.raw()));
+    const uint16_t view =
+        uint16_t(_cordic_atan2(camera.z.raw() - mobj.z.raw(), camera.x.raw() - mobj.x.raw()));
     const uint16_t relative = uint16_t(view - mobj.facing.raw());
     return uint8_t(((uint32_t(relative) + 0x1000u) >> 13) & 7u);
 }
 
-IWRAM_CODE GBA_OPTIMIZE("Os")
-void buildObjFrame(const bsp::MapData& map, const Camera& camera,
-                   const Mobj (&mobjs)[MaxMobjs], ObjFrame& frame,
-                   SpriteDiagnostics& diagnostics) {
-    diagnostics = {};
-    frame.primitiveCount = 0;
-    frame.matrixCount = 0;
-    frame.wallWordCount = 0;
-    unsigned maxCycles = WallCycles;
+namespace {
+constexpr int min(int a, int b) { return a < b ? a : b; }
+constexpr int max(int a, int b) { return a > b ? a : b; }
+constexpr unsigned tileBase = sizeof(generated::assets::objTiles) / 32;
+static_assert(sizeof(generated::doorway::openings) / sizeof(bsp::Opening) == 3);
 
-    uint8_t visibleCount = 0;
-    for (MobjId id = 0; id < MaxMobjs; ++id) {
-        if (!mobjs[id].active) continue;
-        ++diagnostics.activeMobjs;
-        auto& primitives = spriteBuildScratch.projected[id];
-        const uint8_t primitiveCount = buildMobjPrimitives(
-            map, camera, mobjs[id], id, primitives);
-        if (primitiveCount == 0) continue;
-        ++diagnostics.visibleObjects;
-        int32_t nearest = INT32_MAX;
-        for (uint8_t primitive = 0; primitive < primitiveCount; ++primitive) {
-            maxCycles += 10 + 2 * primitives[primitive].width;
-            const int32_t depth = roundShift(int64_t(primitives[primitive].lambdaQ16) *
-                                             camera.projection.focalDistance, 16);
-            if (depth < nearest) nearest = depth;
-            const auto sector = mobjs[id].sector;
-            const unsigned base = sector < map.sectors.count ? map.sectors[sector].lightLevel : 0;
-            const int bank = int(lighting::objBank(lighting::level(base, depth))) +
-                             primitives[primitive].lightOffset;
-            primitives[primitive].paletteBank = uint8_t(8 + (bank < 0 ? 0 : bank > 15 ? 7 : bank >> 1));
-        }
-        VisibleMobj candidate{nearest, id, primitiveCount, {0, 0}};
-        uint8_t position = visibleCount;
-        while (position > 0) {
-            const auto& previous = spriteBuildScratch.visibleMobjs[position - 1];
-            if (previous.nearestDepthQ8 < candidate.nearestDepthQ8 ||
-                (previous.nearestDepthQ8 == candidate.nearestDepthQ8 &&
-                 previous.id < candidate.id))
-                break;
-            spriteBuildScratch.visibleMobjs[position] = previous;
-            --position;
-        }
-        spriteBuildScratch.visibleMobjs[position] = candidate;
-        ++visibleCount;
+struct Interval {
+    int lo, hi;
+    void intersect(int left, int right) {
+        lo = max(lo, left);
+        hi = min(hi, right);
     }
+    // Restrict a positive, linear Q8 texture coordinate to [left,right).
+    void texture(int x, int step, int left, int right) {
+        if (x + (hi - 1) * step < left || x + lo * step >= right) {
+            hi = lo;
+            return;
+        }
+        if (x + lo * step < left) lo = 1 + (fixedRatioQ16(left - 1 - x, step) >> 16);
+        if (x + (hi - 1) * step >= right) hi = 1 + (fixedRatioQ16(right - 1 - x, step) >> 16);
+    }
+};
 
-    // Even a partially clipped affine sprite is charged its full bound.
-    // The sum of unclipped widths is an upper bound for any one row.
-    // Construct the interval budget only when that proof fails.
-    frame.spriteCycleBound = uint16_t(maxCycles);
-    const bool guaranteed = maxCycles <= ObjScanlineCycles;
-    if (!guaranteed) {
-        budget.last = 1;
-        budget.bands[0] = {0, WallCycles};
-        budget.bands[1] = {160, 0};
+struct Candidate {
+    const bsp::SpritePatch* patch;
+    int cx, cy, z, room, bank;
+    ObjAffine transform;
+    int left, top, right, bottom;
+    __attribute__((always_inline)) int u(int x, int y) const {
+        return (patch->size * 128 + transform.pa * (x - cx) + transform.pb * (y - cy)) >> 8;
     }
-    uint8_t admittedCount = 0;
-    for (uint8_t candidateIndex = 0; candidateIndex < visibleCount; ++candidateIndex) {
-        const auto candidate = spriteBuildScratch.visibleMobjs[candidateIndex];
-        const auto& primitives = spriteBuildScratch.projected[candidate.id];
-        const uint8_t primitiveCount = candidate.primitiveCount;
-        const bool fits = admittedCount + primitiveCount <= MaxVisiblePrimitives - WallSlots &&
-                          (guaranteed || budget.reserve(primitives, primitiveCount));
-        if (!fits) {
-            ++diagnostics.droppedObjects;
-            continue;
-        }
-        for (uint8_t primitive = 0; primitive < primitiveCount; ++primitive)
-            spriteBuildScratch.visiblePrimitives[admittedCount++] = &primitives[primitive];
+    __attribute__((always_inline)) int v(int y) const {
+        return (patch->size * 128 + transform.pd * (y - cy)) >> 8;
     }
+};
 
-    for (uint8_t i = 1; i < admittedCount; ++i) {
-        const auto primitive = spriteBuildScratch.visiblePrimitives[i];
-        uint8_t position = i;
-        while (
-            position > 0 &&
-            primitiveNearer(*primitive, *spriteBuildScratch.visiblePrimitives[position - 1])) {
-            spriteBuildScratch.visiblePrimitives[position] =
-                spriteBuildScratch.visiblePrimitives[position - 1];
-            --position;
+// Quantizing large images to multiples of four maps a 64-pixel
+// displacement to an integral source offset on both axes. Thus all
+// pieces sample the same image, even across a pitched seam.
+GBA_OPTIMIZE("Os")
+bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c) {
+    auto& type = map.thingTypes[m.type];
+    const int dz = m.z.raw() - camera.z.raw();
+    const auto& p = camera.projection;
+    if (dz <= 0) return false;
+    const int reach = __builtin_abs(m.x.raw() - camera.x.raw()) - type.sizeXQ8;
+    const int nearRay =
+        int((int64_t(p.forwardZ) * p.focalDistance) >> 8) - 80 * __builtin_abs(p.forwardY);
+    if (reach > 0 && int64_t(reach) * nearRay > int64_t(dz) * (121 << 18)) return false;
+    const auto& frame = map.spriteFrames[map.spriteStates[m.state].frame];
+    const int dir = frame.patchCount == 1 ? 0 : billboardRotation(camera, m);
+    const bool flip = frame.mirrorMask & (1 << dir);
+    const auto& art = map.spritePatches[frame.patches[dir]];
+    const int size = art.size;
+    const unsigned shift = size == 32 ? 5 : size == 16 ? 4 : 3;
+    const int bottom = m.y.raw() - (((size - art.pivotY) * type.sizeYQ8) >> shift);
+    const int x = m.x.raw() + (((size / 2 - art.pivotX) * type.sizeXQ8) >> shift) * (flip ? -1 : 1);
+    int depth = dz, width, height, skew = 0, cx, cy;
+    const auto scaled = [](int value, int scale) {
+        return int((int64_t(value) * scale + 32768) >> 16);
+    };
+    if (!p.forwardY) {
+        if (dz <= ObjNearDepthQ8) return false;
+        const int scale = fixedRatioQ16(p.focalDistance, dz);
+        width = scaled(type.sizeXQ8, scale);
+        height = scaled(type.sizeYQ8, scale);
+        cx = 120 + ((scaled(x - camera.x.raw(), scale) + 128) >> 8);
+        cy = 80 + ((scaled(camera.y.raw() - bottom, scale) - height / 2 + 128) >> 8);
+    } else {
+        // If an endpoint crosses the near plane, fit to the visible
+        // segment instead. Extend its basis back to the original pivot.
+        const int top = bottom + type.sizeYQ8;
+        auto endpoint = [&](int y, int& clipped, ProjectedPoint& result) {
+            const int forward =
+                scaled(y - camera.y.raw(), p.forwardY >> 2) + scaled(dz, p.forwardZ >> 2);
+            if (forward <= ObjNearDepthQ8) {
+                const int dy = (fixedRatioQ16(ObjNearDepthQ8 + 2 - forward, p.forwardY >> 2));
+                y += dy;
+                if (y < bottom || y > top) return false;
+            }
+            clipped = y;
+            return projectWorldPoint(camera, WorldX::fromRaw(x), MapCoord::fromRaw(y), m.z, result);
+        };
+        int lo, hi;
+        ProjectedPoint foot, head;
+        if (!endpoint(bottom, lo, foot) || !endpoint(top, hi, head) || hi <= lo) return false;
+        depth = (foot.depthQ8 + head.depthQ8) / 2;
+        width = scaled(type.sizeXQ8, fixedRatioQ16(p.focalDistance, depth));
+        height = foot.yQ8 - head.yQ8;
+        skew = foot.xQ8 - head.xQ8;
+        if (lo != bottom || hi != top) {
+            const int offset = fixedRatioQ16(lo - bottom, hi - lo);
+            const int factor = fixedRatioQ16(type.sizeYQ8, hi - lo);
+            foot.xQ8 += scaled(skew, offset);
+            foot.yQ8 += scaled(height, offset);
+            height = scaled(height, factor);
+            skew = scaled(skew, factor);
         }
-        spriteBuildScratch.visiblePrimitives[position] = primitive;
+        cx = (foot.xQ8 - skew / 2 + 128) >> 8;
+        cy = (foot.yQ8 - height / 2 + 128) >> 8;
     }
-
-    for (uint8_t index = 0; index < admittedCount; ++index) {
-        const auto& primitive = *spriteBuildScratch.visiblePrimitives[index];
-        auto& entry = frame.oam[index];
-        entry.attr0 = uint16_t((primitive.top & 0x00ff) | 0x0100 |
-            (primitive.doubleSize ? 0x0200 : 0) | (uint16_t(primitive.shape) << 14));
-        entry.attr1 = uint16_t((primitive.left & 0x01ff) |
-            (uint16_t(index) << 9) | (uint16_t(primitive.size) << 14));
-        entry.attr2 = uint16_t(primitive.tileIndex |
-            (uint16_t(primitive.paletteBank) << 12) | (1u << 10));
-        frame.oam[index * 4 + 0].affine = primitive.affine.pa;
-        frame.oam[index * 4 + 1].affine = primitive.affine.pb;
-        frame.oam[index * 4 + 2].affine = primitive.affine.pc;
-        frame.oam[index * 4 + 3].affine = primitive.affine.pd;
-        frame.primitives[index] = {primitive.lambdaQ16, primitive.centerXQ8,
-                                   primitive.centerYQ8, index, {0, 0, 0}};
-        diagnostics.clippedPrimitives = uint16_t(
-            diagnostics.clippedPrimitives + primitive.clipped);
+    if (width <= 0 || height <= 0) return false;
+    int pa = fixedRatioQ16(size, width), pd = height == width ? pa : fixedRatioQ16(size, height);
+    if (pa > 32767 || pd > 32767) return false;
+    int pb = skew ? -scaled(pa, fixedRatioQ16(skew, height)) : 0;
+    if (pb < -32767 || pb > 32767) return false;
+    if (pa < 128 || pd < 128 || pa < 128 + __builtin_abs(pb)) {
+        const int a = max(4, (pa + 2) & ~3), d = max(4, (pd + 2) & ~3), b = (pb + 2) & ~3;
+        // Preserve the center ray as the slope is rounded. An offscreen
+        // pivot otherwise amplifies a 1/256 step into a large jump.
+        const int oldY = cy;
+        if (pd != d) cy = 80 + scaled(cy - 80, fixedRatioQ16(pd, d));
+        if (pa != a || pb != b || (pb && oldY != cy))
+            cx = 120 + sdiv((cx - 120) * pa + pb * (oldY - 80) - b * (cy - 80), a);
+        pa = a;
+        pd = d;
+        pb = b;
     }
-    frame.primitiveCount = admittedCount;
-    frame.matrixCount = admittedCount;
-    diagnostics.visiblePrimitives = admittedCount;
+    if (flip) {
+        pa = -pa;
+        pb = -pb;
+    }
+    // Invert the actual fixed-point coefficients, rounding outwards.
+    // Bound only the authored nontransparent rectangle.
+    const int t = cy + ((fixedRatioQ16(art.top - size / 2, pd) + 255) >> 8);
+    const int b = cy + ((fixedRatioQ16(art.bottom - size / 2, pd) + 255) >> 8);
+    if (t >= 160 || b <= 0) return false;
+    const int h0 = pb * (max(t, 0) - cy), h1 = pb * (min(b, 160) - cy);
+    const int l = cx + (fixedRatioQ16((art.left - size / 2) * 256 - max(h0, h1), pa) >> 16);
+    const int r = cx + (fixedRatioQ16((art.right - size / 2) * 256 - min(h0, h1), pa) >> 16);
+    int left = max(0, min(l, r)), right = min(240, max(l, r) + 1);
+    if (right > left && !pb) {
+        if (unsigned(((left - cx) * pa + size * 128) >> 8) - art.left >=
+            unsigned(art.right - art.left))
+            ++left;
+        if (unsigned(((right - 1 - cx) * pa + size * 128) >> 8) - art.left >=
+            unsigned(art.right - art.left))
+            --right;
+    }
+    if (left >= right) return false;
+    int light = lighting::level(map.sectors[m.sector].lightLevel, depth);
+    c = {&art,
+         cx,
+         cy,
+         dz,
+         m.sector,
+         8 + (light >> 2),
+         {int16_t(pa), int16_t(pb), 0, int16_t(pd)},
+         left,
+         max(0, t),
+         right,
+         min(160, b)};
+    return true;
 }
 
-IWRAM_CODE GBA_OPTIMIZE("Os")
-void finalizeObjPriorities(const RenderFrame& mapFrame,
-                           const MapDepthFrame& depthFrame, ObjFrame& objFrame) {
-    for (uint8_t primitiveIndex = 0;
-         primitiveIndex < objFrame.primitiveCount; ++primitiveIndex) {
-        const auto& primitive = objFrame.primitives[primitiveIndex];
-        int32_t x = roundShift(primitive.centerXQ8, 8);
-        int32_t y = roundShift(primitive.centerYQ8, 8);
-        if (x < 0) x = 0;
-        else if (x > 239) x = 239;
-        if (y < 0) y = 0;
-        else if (y > 159) y = 159;
-        uint8_t priority = 1;
-        const MapDepthLine& depths = depthFrame.rows[y];
-        if (depths.frontQ16 > 0 && x >= renderLeft(mapFrame, y, 0) &&
-            x < renderRight(mapFrame, y, 0) &&
-            primitive.lambdaQ16 >= depths.frontQ16)
-            priority = 2;
-        if (depths.backQ16 > 0 && x >= renderLeft(mapFrame, y, 1) &&
-            x < renderRight(mapFrame, y, 1) &&
-            primitive.lambdaQ16 >= depths.backQ16)
-            priority = 3;
-        auto& entry = objFrame.oam[primitive.entryIndex];
-        entry.attr2 = uint16_t((entry.attr2 & ~(3u << 10)) |
-                               (uint16_t(priority) << 10));
+// A row's entrance is the intersection of the actual cuts made by
+// drawSector. A software B portal also contains a second aperture into
+// D. Its final tint identifies exactly which rays reached that room.
+struct Geometry {
+    const bsp::MapData& map;
+    const Camera& eye;
+    const RenderFrame& bg;
+    const LightingFrame& light;
+    const MapDepthFrame& depth;
+    const ObjFrame& obj;
+
+    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") Interval
+        clip(const Candidate& c, int y, bool checkDepth = true) const {
+        Interval span{c.left, c.right};
+        const auto& p = eye.projection;
+        const int ray = (int64_t(p.forwardZ) * p.focalDistance >> 8) + (y - 80) * p.forwardY;
+        if (ray <= 0) return {};
+        const auto& room = map.sectors[c.room];
+        const auto& layer = map.layers[map.layerStacks[room.stackOffset]];
+        const int x = eye.x.raw();
+        // The side planes occlude past their intersection with the
+        // actor's constant-Z plane, not at the far BG window edge.
+        const int left = layer.xOffset - x, right = left + layer.xWidth;
+        const int rz = ray >> 10;
+        if (left * rz > (span.lo - 120) * c.z * 256 || right * rz <= (span.hi - 121) * c.z * 256) {
+            const int ratio = fixedRatioQ16(rz, c.z);
+            span.intersect(120 + int((int64_t(left) * ratio + 0xffffff) >> 24),
+                           120 + int((int64_t(right) * ratio + 0xffffff) >> 24));
+        }
+        const auto& lamps = light.rows[y];
+        const auto& d = depth.rows[y];
+        int hit = lamps.front.room == c.room  ? d.frontQ16
+                  : lamps.back.room == c.room ? d.backQ16
+                                              : 0;
+        if (checkDepth && hit > 0 && int64_t(hit) * ray <= (int64_t(c.z) << 26)) return {};
+        for (int i = obj.root; i < c.room; ++i) {
+            const auto& entry = obj.entrances[i];
+            if (y < entry.first || y >= entry.end || span.lo >= span.hi) return {};
+            using E = ObjFrame::Entrance;
+            if (entry.route == E::Full) continue;
+            if (entry.route == E::Joined) {
+                // Match the two-pixel sample grid and 16-line jamb
+                // phase of SideWalls::overlay, including pitch.
+                const auto& gate = map.openings[i];
+                const int ratio = obj.jambRatio + obj.jambStep * (y >> 4);
+                auto edge = [&](int offset) {
+                    return (int((int64_t(offset) * ratio) >> 24) + 1) & ~1;
+                };
+                span.intersect(120 - edge(x - gate.left), 120 + edge(gate.right - x));
+                continue;
+            }
+            const bool rear = entry.route == E::Vista;
+            const auto a = renderLayer(bg, y, rear);
+            span.intersect(a.left, a.right);
+            if (span.lo >= span.hi) return {};
+            if (!rear) {
+                const auto& side =
+                    map.sidedefs[map.linedefs[map.openings[i].linedef].sidedefOffset];
+                const auto& mat = map.materials[side.material];
+                const int margin = (mat.u1 - mat.u0) / 4;
+                span.texture(a.X, a.PA, (mat.u0 + margin) * 256, (mat.u1 - margin) * 256);
+            } else {
+                if (lamps.back.group != lighting::vistaGroup) return {};
+                const int v = a.Y >> 8;
+                const bool reduced = obj.portal.tileCount == 12;
+                const int origin = obj.portal.tileCount == 48 ? 288 : 144;
+                if (v < (i == 2 && obj.portal.tileCount == 24 ? 256 : 192) ||
+                    v >= (obj.portal.tileCount == 24 ? 304
+                          : reduced                  ? 216
+                                                     : 240))
+                    return {};
+                span.texture(a.X, a.PA, origin * 256,
+                             (origin + (obj.portal.tileCount == 48 ? 64 : 32)) * 256);
+                if (i == 2 && obj.portal.tileCount != 24) {
+                    auto reachesD = [&](int sx) {
+                        const int u = (a.X + a.PA * sx) >> 8;
+                        const unsigned tile =
+                            ((v - 192) >> 3) * (reduced ? 4 : 8) + ((u - origin) >> 3);
+                        const unsigned pixel = tile * 64 + (v & 7) * 8 + (u & 7);
+                        const int tint =
+                            (obj.portal.words[pixel >> 2] >> ((pixel & 3) * 8 + 4)) & 15;
+                        return tint == 4 || tint == 14;
+                    };
+                    while (span.lo < span.hi && !reachesD(span.lo))
+                        ++span.lo;
+                    while (span.lo < span.hi && !reachesD(span.hi - 1))
+                        --span.hi;
+                }
+            }
+        }
+        return span;
     }
+};
+
+struct Scratch {
+    uint16_t cycles[160];
+    struct Row {
+        uint8_t left, right;
+    } rows[160];
+    uint32_t hidden[32], visible[32];
+    struct Attr {
+        uint16_t a, b, c;
+    } walls[40];
+    MobjId ids[MaxMobjs], admitted[MaxMobjs];
+};
+EWRAM_BSS Scratch scratch;
+
+uint32_t mask(int lo, int hi) {
+    return hi <= 0 || lo >= 32 || hi <= lo
+               ? 0
+               : (0xffffffffu << max(lo, 0)) & (0xffffffffu >> (32 - min(hi, 32)));
+}
+__attribute__((always_inline)) inline uint32_t range(const Candidate& c, int y, int l, int r) {
+    if (l >= r) return 0;
+    const int a = c.u(l, y), b = c.u(r - 1, y);
+    return mask(min(a, b), max(a, b) + 1);
+}
+
+// Only texels visible everywhere they are sampled may survive on an
+// affine object. Mixed texels get an exact screen-space repair below.
+IWRAM_CODE __attribute__((noinline))
+GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& masked) {
+    const auto& art = *c.patch;
+    const bool level = g.eye.projection.forwardY == 0;
+    // At level sight all horizontal cuts are constant except a nested
+    // software portal. Prove the entire rectangle clear using one X
+    // interval and the final depth rows. A failed proof takes the mask path.
+    Interval uniform{c.left, c.right};
+    int t = c.top, b = c.bottom;
+    for (int i = g.obj.root; i < c.room; ++i) {
+        t = max(t, g.obj.entrances[i].first);
+        b = min(b, g.obj.entrances[i].end);
+    }
+    if (t >= b) return false;
+    const bool constant = level && (c.room < 3 || g.obj.portal.tileCount == 24 ||
+                                    g.obj.entrances[2].route != ObjFrame::Entrance::Vista);
+    int lambda = 0;
+    if (constant) {
+        uniform = g.clip(c, t, false);
+        if (uniform.lo >= uniform.hi) return false;
+        lambda = fixedRatioQ16(c.z, g.eye.projection.focalDistance);
+        bool clear = t == c.top && b == c.bottom && uniform.lo == c.left && uniform.hi == c.right;
+        for (int j = t; clear && j < b; ++j) {
+            const auto& m = g.light.rows[j];
+            const auto& d = g.depth.rows[j];
+            if ((m.front.room == c.room && d.frontQ16 > 0 && d.frontQ16 <= lambda) ||
+                (m.back.room == c.room && d.backQ16 > 0 && d.backQ16 <= lambda))
+                clear = false;
+        }
+        if (clear) {
+            masked = false;
+            return true;
+        }
+    }
+    for (int v = 0; v < art.size; ++v)
+        scratch.hidden[v] = scratch.visible[v] = 0;
+    uint32_t any = 0, cut = 0;
+    for (int y = c.top; y < c.bottom; ++y) {
+        const int v = c.v(y);
+        auto& row = scratch.rows[y];
+        row = {};
+        if (v < art.top || v >= art.bottom || !art.rows[v]) continue;
+        Interval span{};
+        if (y >= t && y < b) {
+            if (!constant)
+                span = g.clip(c, y);
+            else {
+                auto m = g.light.rows[y];
+                auto d = g.depth.rows[y];
+                if (!(m.front.room == c.room && d.frontQ16 > 0 && d.frontQ16 <= lambda) &&
+                    !(m.back.room == c.room && d.backQ16 > 0 && d.backQ16 <= lambda))
+                    span = uniform;
+            }
+        }
+        if (span.lo >= span.hi) span = {c.left, c.left};
+        row = {uint8_t(span.lo), uint8_t(span.hi)};
+        const unsigned bits = art.rows[v];
+        const unsigned seen = bits & range(c, y, span.lo, span.hi);
+        const unsigned lost = bits & (range(c, y, c.left, span.lo) | range(c, y, span.hi, c.right));
+        scratch.visible[v] |= seen;
+        scratch.hidden[v] |= lost;
+        any |= seen;
+        cut |= lost;
+    }
+    masked = cut != 0;
+    return any;
+}
+
+enum class Result { Ok, Line, Tiles, Entries, Matrices };
+struct Writer {
+    ObjFrame& out;
+    int palette;
+    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") Result
+        add(int x, int y, int size, bool twice, unsigned tile, ObjAffine matrix) {
+        if (out.entryCount >= MaxObjEntries) return Result::Entries;
+        // Edge tiles already contain screen pixels. Standard OBJ charges
+        // one cycle per pixel and consumes no transform.
+        const bool plain = matrix.pa == 256 && !matrix.pb && matrix.pd == 256 && !twice;
+        const unsigned id = plain ? 0 : internMatrix(out, matrix);
+        if (id == MaxObjAffineMatrices) return Result::Matrices;
+        const int w = size * (twice ? 2 : 1), cost = plain ? w : 10 + 2 * w;
+        const int end = min(y + w, 160);
+        for (int j = max(y, 0); j < end; ++j)
+            if (scratch.cycles[j] + cost > ObjScanlineCycles) return Result::Line;
+        for (int j = max(y, 0); j < end; ++j)
+            scratch.cycles[j] += cost;
+        auto& a = out.oam[out.actorCount++];
+        ++out.entryCount;
+        a.attr0 = (y & 255) | (plain ? 0 : twice ? 0x300 : 0x100);
+        a.attr1 = (x & 511) | (id << 9) | ((size == 32 ? 2 : size == 16 ? 1 : 0) << 14);
+        a.attr2 = tile | (palette << 12) | 0x400;
+        return Result::Ok;
+    }
+    void rollback(int first) {
+        while (out.actorCount > first) {
+            const auto& a = out.oam[--out.actorCount];
+            --out.entryCount;
+            int y = a.attr0 & 255;
+            if (y >= 160) y -= 256;
+            const int w = (8 << (a.attr1 >> 14)) * (a.attr0 & 512 ? 2 : 1);
+            for (int j = max(y, 0); j < min(y + w, 160); ++j)
+                scratch.cycles[j] -= (a.attr0 & 0x100) ? 10 + 2 * w : w;
+        }
+    }
+    unsigned nextTile() const { return tileBase + (out.wallWordCount + out.fragmentWords) / 8; }
+    uint32_t* dst() const { return out.words + out.wallWordCount + out.fragmentWords; }
+};
+unsigned texel(const bsp::SpritePatch& patch, int u, int v) {
+    const unsigned tile = patch.tileIndex + (v / 8) * (patch.size / 8) + u / 8;
+    return (residentActorTiles()[tile * 16 + (v & 7) * 2 + ((u & 7) >> 2)] >> ((u & 3) * 4)) & 15;
+}
+
+// Spread eight opacity bits into the low bit of each nibble.
+unsigned erase(unsigned word, unsigned bits) {
+    bits = (bits | (bits << 12)) & 0x000f000f;
+    bits = (bits | (bits << 6)) & 0x03030303;
+    bits = (bits | (bits << 3)) & 0x11111111;
+    return word & ~(bits * 15);
+}
+
+// Shift a source rectangle, leaving transparent padding. Skip tile
+// rows above and below the hardware's actual sampling footprint.
+GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, bool masked) {
+    const auto& patch = *c.patch;
+    const int du = c.u(x, y) - 16, dv = c.v(y) - 16;
+    const int l = max(c.left, x - 32), r = min(c.right, x + 32);
+    const int t = max(c.top, y - 32), b = min(c.bottom, y + 32);
+    if (l >= r || t >= b) return Result::Ok;
+    // Drop empty corner pieces before charging a complete double-size
+    // hardware box or allocating transparent source padding.
+    unsigned used = 0;
+    for (int v = max(patch.top, c.v(t)); v <= min(patch.bottom - 1, c.v(b - 1)); ++v)
+        used |= patch.rows[v] & (masked ? ~scratch.hidden[v] : 0xffffffffu);
+    const int a = c.u(l, t), e = c.u(r - 1, t), f = c.u(l, b - 1), h = c.u(r - 1, b - 1);
+    if (!(used & mask(min(min(a, e), min(f, h)), max(max(a, e), max(f, h)) + 1))) return Result::Ok;
+    if (!masked && !du && !dv && patch.size == 32)
+        return w.add(x - 32, y - 32, 32, true, patch.tileIndex, c.transform);
+    const int first =
+        min(int((w.nextTile() - tileBase) / 4), max(0, (c.v(max(0, y - 32)) - dv) >> 3));
+    const int end = min(4, ((c.v(min(159, y + 31)) - dv) >> 3) + 1);
+    if (first >= end) return Result::Ok;
+    const unsigned words = (end - first) * 32;
+    if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
+    auto* dst = w.dst();
+    const auto columns = mask(du, du + 32);
+    bool any = false;
+    for (int j = first * 8; j < end * 8; ++j) {
+        const int v = j + dv;
+        const unsigned row = v >= patch.top && v < patch.bottom
+                                 ? patch.rows[v] & (masked ? ~scratch.hidden[v] : 0xffffffffu)
+                                 : 0;
+        auto* line = dst + (j / 8 - first) * 32 + (j & 7);
+        if (!row || !(row & columns)) {
+            line[0] = line[8] = line[16] = line[24] = 0;
+            continue;
+        }
+        const auto* src =
+            residentActorTiles() + patch.tileIndex * 16 + (v / 8) * (patch.size * 2) + (v & 7) * 2;
+        unsigned buf[6]{};
+        for (int i = 0; i < patch.size; i += 8) {
+            unsigned word = src[i * 2] | (unsigned(src[i * 2 + 1]) << 16);
+            if (masked) word = erase(word, (scratch.hidden[v] >> i) & 255);
+            buf[i / 8 + 1] = word;
+        }
+        int shift = (du & 7) * 4;
+        for (int i = 0; i < 32; i += 8) {
+            const int index = ((du + i) >> 3) + 1;
+            unsigned word = 0;
+            if (unsigned(index) <= 4) {
+                word = buf[index] >> shift;
+                if (shift) word |= buf[index + 1] << (32 - shift);
+            }
+            line[i] = word;
+            any |= word != 0;
+        }
+    }
+    if (!any) return Result::Ok;
+    const int tile = w.nextTile() - 4 * first;
+    w.out.fragmentWords += words;
+    return w.add(x - 32, y - 32, 32, true, tile, c.transform);
+}
+
+GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
+    for (int y = c.top; y < c.bottom; y += 8) {
+        int l = c.right, r = c.left;
+        unsigned mixed = 0;
+        for (int j = y; j < min(y + 8, c.bottom); ++j) {
+            auto row = scratch.rows[j];
+            if (row.left >= row.right) continue;
+            const int v = c.v(j);
+            if (!all && !(scratch.visible[v] & scratch.hidden[v])) continue;
+            mixed |= scratch.visible[v] & scratch.hidden[v];
+            l = min(l, row.left);
+            r = max(r, row.right);
+        }
+        if (l >= r) continue;
+        // A jamb can split just one texel of a screen-wide image.
+        // Keep the original tile grid but skip whole columns that
+        // cannot contain any of the split samples on this band.
+        const int pa = c.transform.pa, pb = c.transform.pb;
+        const int base = c.patch->size * 128 - pa * c.cx + pb * (y - c.cy);
+        if (!all) {
+            int first = 0, end = 32;
+            while (!(mixed & (1u << first)))
+                ++first;
+            while (!(mixed & (1u << (end - 1))))
+                --end;
+            const int a = (first << 8) - base - max(0, 7 * pb);
+            const int b = (end << 8) - base - min(0, 7 * pb);
+            const int lo = fixedRatioQ16(pa > 0 ? a : b, pa) >> 16;
+            const int hi = (fixedRatioQ16(pa > 0 ? b : a, pa) >> 16) + 1;
+            l += max(0, lo - l) & ~7;
+            r = min(r, hi);
+        }
+        for (int x = l; x < r; x += 8) {
+            uint32_t words[8]{};
+            unsigned any = 0;
+            for (int j = y; j < min(y + 8, c.bottom); ++j) {
+                auto row = scratch.rows[j];
+                if (row.left >= row.right) continue;
+                const int v = c.v(j);
+                const unsigned bits = scratch.visible[v] & (all ? 0xffffffffu : scratch.hidden[v]);
+                if (!bits) continue;
+                if (!pb && j > y && c.v(j - 1) == v && scratch.rows[j - 1].left == row.left &&
+                    scratch.rows[j - 1].right == row.right) {
+                    words[j - y] = words[j - y - 1];
+                    continue;
+                }
+                unsigned word = 0;
+                const int start = max(x, row.left);
+                int sample = base + pa * start + pb * (j - y);
+                for (int i = start; i < min(x + 8, row.right); ++i, sample += pa) {
+                    int u = sample >> 8;
+                    if (unsigned(u) < 32 && (bits & (1u << u)))
+                        word |= texel(*c.patch, u, v) << ((i - x) * 4);
+                }
+                any |= word;
+                words[j - y] = word;
+            }
+            if (!any) continue;
+            if (w.out.fragmentWords + 8u > FragmentWords) return Result::Tiles;
+            auto result = w.add(x, y, 8, false, w.nextTile(), {256, 0, 0, 256});
+            if (result != Result::Ok) return result;
+            for (int k = 0; k < 8; ++k)
+                w.dst()[k] = words[k];
+            w.out.fragmentWords += 8;
+        }
+    }
+    return Result::Ok;
+}
+Result emit(Writer& w, const Candidate& c, bool masked) {
+    const int size = c.patch->size;
+    auto fits = [&](int half) {
+        return c.left >= c.cx - half && c.right <= c.cx + half && c.top >= c.cy - half &&
+               c.bottom <= c.cy + half;
+    };
+    if (!masked && fits(size)) {
+        const int half = fits(size / 2) ? size / 2 : size;
+        return w.add(c.cx - half, c.cy - half, size, half == size, c.patch->tileIndex, c.transform);
+    }
+    // A fitted mask preserves the original 1D tile layout and matrix.
+    // Clear only the source samples that could escape a boundary.
+    if (masked && fits(size) && (c.right - c.left) * (c.bottom - c.top) > 320) {
+        const unsigned words = size * size / 8;
+        if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
+        const auto* src = residentActorTiles() + c.patch->tileIndex * 16;
+        auto* dst = w.dst();
+        for (int i = 0; i < size * size / 8; ++i) {
+            const int v = (i >> (size == 32 ? 5 : size == 16 ? 4 : 3)) * 8 + (i & 7);
+            unsigned word = src[i * 2] | (unsigned(src[i * 2 + 1]) << 16);
+            if (word) {
+                const int shift = (i & (size - 1)) & ~7;
+                word = erase(word, (scratch.hidden[v] >> shift) & 255);
+            }
+            dst[i] = word;
+        }
+        const int half = fits(size / 2) ? size / 2 : size;
+        auto result =
+            w.add(c.cx - half, c.cy - half, size, half == size, w.nextTile(), c.transform);
+        if (result != Result::Ok) return result;
+        w.out.fragmentWords += words;
+        return boundary(w, c, false);
+    }
+    // Small masks and extreme foreshortening use exact screen tiles.
+    if ((masked && (c.right - c.left) * (c.bottom - c.top) <= 320) || c.transform.pd > 128 ||
+        __builtin_abs(c.transform.pa) + __builtin_abs(c.transform.pb) > 128) {
+        if (!masked) {
+            for (int i = c.top; i < c.bottom; ++i) {
+                const int v = c.v(i);
+                scratch.rows[i] = {uint8_t(c.left), uint8_t(c.right)};
+                scratch.visible[v] = c.patch->rows[v];
+            }
+        }
+        return boundary(w, c, true);
+    }
+    for (int y = c.cy + 64 * ((c.top - c.cy + 32) >> 6); y - 32 < c.bottom; y += 64) {
+        for (int x = c.cx + 64 * ((c.left - c.cx + 32) >> 6); x - 32 < c.right; x += 64) {
+            auto result = piece(w, c, x, y, masked);
+            if (result != Result::Ok) return result;
+        }
+    }
+    return masked ? boundary(w, c, false) : Result::Ok;
+}
+
+// Find the supporting edge under the pivot, including for hovering
+// enemies. A shadow is optional and must fit entirely on a visible flat.
+GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, Writer& w) {
+    const auto& map = g.map;
+    const auto& room = map.sectors[m.sector];
+    const int z = m.z.raw();
+    if (m.sector > g.obj.root && g.obj.entrances[m.sector - 1].route == ObjFrame::Entrance::Vista)
+        return false;
+    int floor = INT_MIN;
+    for (int i = 0; i < room.polygonCount; ++i) {
+        const auto& line = map.linedefs[map.sectorBoundaryLinedefs[room.polygonOffset + i]];
+        const auto& a = map.vertices[line.v0];
+        const auto& b = map.vertices[line.v1];
+        if (z < min(a.z, b.z) || z >= max(a.z, b.z) || min(a.y, b.y) > m.y.raw()) continue;
+        const int y = a.y == b.y ? a.y : a.y + sdiv((z - a.z) * (b.y - a.y), b.z - a.z);
+        if (y <= m.y.raw()) floor = max(floor, y);
+    }
+    if (floor == INT_MIN || floor >= g.eye.y.raw()) return false;
+    ProjectedPoint foot;
+    if (!projectWorldPoint(g.eye, m.x, MapCoord::fromRaw(floor), m.z, foot)) return false;
+    const int cx = (foot.xQ8 + 128) >> 8, cy = (foot.yQ8 + 128) >> 8;
+    if (unsigned(cx) >= 240 || unsigned(cy) >= 160) return false;
+    const int radius = map.thingTypes[m.type].sizeXQ8 / 4;
+    const int scale = fixedRatioQ16(g.eye.projection.focalDistance, foot.depthQ8);
+    const int rx = min(15, max(2, int((int64_t(scale) * radius + 0x800000) >> 24)));
+    const int ry = min(
+        rx, max(1, int((rx * int64_t(fixedRatioQ16(g.eye.y.raw() - floor, foot.depthQ8)) + 32768) >>
+                       16)));
+    if (cx < rx || cx + rx >= 240 || cy < ry || cy + ry >= 160) return false;
+    Candidate bound{};
+    bound.left = cx - rx;
+    bound.right = cx + rx + 1;
+    bound.room = m.sector;
+    bound.z = z - g.eye.z.raw();
+    const int layer = g.light.rows[cy].front.room == m.sector ? 0 : 1;
+    for (int j = cy - ry; j <= cy + ry; ++j) {
+        const auto& l = layer ? g.light.rows[j].back : g.light.rows[j].front;
+        if (l.room != m.sector || l.group != uint8_t(bsp::LightingGroup::Horizontal) ||
+            renderLeft(g.bg, j, layer) > cx - rx || renderRight(g.bg, j, layer) <= cx + rx)
+            return false;
+        const auto& d = g.depth.rows[j];
+        const int lambda = layer ? d.backQ16 : d.frontQ16;
+        const auto& p = g.eye.projection;
+        const int ray = (int64_t(p.forwardZ) * p.focalDistance >> 8) + (j - 80) * p.forwardY;
+        if (__builtin_abs(int((int64_t(lambda) * ray) >> 26) - bound.z) > radius * 2) return false;
+        if (m.sector != g.obj.root && (j == cy - ry || g.eye.projection.forwardY)) {
+            auto visible = g.clip(bound, j, false);
+            if (visible.lo > bound.left || visible.hi < bound.right) return false;
+        }
+    }
+    const int half = rx <= 7 ? 8 : 16;
+    auto count = w.out.matrixCount;
+    const auto result = w.add(cx - half, cy - half, 16, half == 16, generated::assets::shadowTile,
+                              {int16_t(udiv(2048, rx)), 0, 0, int16_t(udiv(2048, ry))});
+    if (result != Result::Ok) {
+        w.out.matrixCount = count;
+        return false;
+    }
+    w.out.oam[w.out.actorCount - 1].attr0 |= 0x400;
+    return true;
+}
+} // namespace
+
+GBA_OPTIMIZE("Os")
+void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobjs)[MaxMobjs],
+                const RenderFrame& bg, const LightingFrame& light, const MapDepthFrame& depth,
+                ObjFrame& out, SpriteDiagnostics& diag, bool shadows) {
+    diag = {};
+    const int walls = out.entryCount - out.actorCount;
+    for (int i = 0; i < walls; ++i) {
+        const auto& a = out.oam[i + out.actorCount];
+        scratch.walls[i] = {a.attr0, a.attr1, a.attr2};
+    }
+    out.entryCount = walls;
+    out.actorCount = out.fragmentWords = 0;
+    for (auto& cost : scratch.cycles)
+        cost = out.wallCycles;
+    const Geometry g{map, camera, bg, light, depth, out};
+    // Parallel upright planes never cross. Their order on every ray is
+    // increasing Z, including when pitched. Stable insertion breaks ties by ID.
+    int n = 0;
+    for (int i = 0; i < MaxMobjs; ++i) {
+        auto& m = mobjs[i];
+        if (!m.active) continue;
+        ++diag.activeMobjs;
+        if (m.sector < out.root || m.sector >= map.sectors.count ||
+            m.type >= map.thingTypes.count || m.state >= map.spriteStates.count ||
+            m.z <= camera.z || (m.sector > out.root && !out.entrances[m.sector - 1].end))
+            continue;
+        int j = n++;
+        while (j && mobjs[scratch.ids[j - 1]].z > m.z) {
+            scratch.ids[j] = scratch.ids[j - 1];
+            --j;
+        }
+        scratch.ids[j] = i;
+    }
+    for (int i = 0; i < n; ++i) {
+        Candidate c;
+        if (!project(map, camera, mobjs[scratch.ids[i]], c)) continue;
+        ++diag.visibleObjects;
+        bool masked;
+        if (!classify(g, c, masked)) continue;
+        Writer w{out, c.bank};
+        auto first = out.actorCount, matrices = out.matrixCount;
+        auto words = out.fragmentWords;
+        auto result = emit(w, c, masked);
+        if (result != Result::Ok) {
+            w.rollback(first);
+            out.matrixCount = matrices;
+            out.fragmentWords = words;
+            ++diag.droppedObjects;
+            if (result == Result::Line) ++diag.lineDrops;
+            if (result == Result::Tiles) ++diag.tileDrops;
+            if (result == Result::Entries) ++diag.entryDrops;
+            if (result == Result::Matrices) ++diag.matrixDrops;
+        } else if (out.actorCount != first) {
+            scratch.admitted[diag.admittedObjects++] = scratch.ids[i];
+            diag.maskedObjects += masked;
+        }
+    }
+    if (shadows) {
+        Writer w{out, 8};
+        for (int i = 0; i < diag.admittedObjects; ++i)
+            diag.shadows += shadow(g, mobjs[scratch.admitted[i]], w);
+    }
+    // Geometry is reserved first, but only the nearest surviving object
+    // wins OBJ selection. Move attributes alone, never matrix components.
+    for (int i = 0; i < walls; ++i) {
+        auto& a = out.oam[i + out.actorCount];
+        auto& src = scratch.walls[i];
+        a.attr0 = src.a;
+        a.attr1 = src.b;
+        a.attr2 = src.c;
+    }
+    diag.visiblePrimitives = out.actorCount;
+    diag.matrices = out.matrixCount;
+    diag.entries = out.entryCount;
+    diag.fragmentBytes = out.fragmentWords * 4;
+    for (auto cost : scratch.cycles)
+        diag.peakCycles = max(diag.peakCycles, cost);
 }

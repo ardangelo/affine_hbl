@@ -110,16 +110,16 @@ struct Sector {
     uint16_t opening;
 };
 struct Spawn { int32_t x, y, z; int16_t pitch; uint16_t fov; SectorId sector; };
-enum class ThingKind : uint8_t { Billboard, Box };
+enum class ThingKind : uint8_t { Prop, Enemy };
 struct SpritePatch {
     uint16_t tileIndex;
-    uint8_t width;
-    uint8_t height;
+    uint8_t size, pivotX, pivotY;
+    uint8_t left, top, right, bottom;
+    uint32_t rows[32];
 };
 struct SpriteFrame {
     SpritePatchId patches[8];
-    uint8_t patchCount;
-    ThingKind kind;
+    uint8_t patchCount, mirrorMask;
 };
 struct SpriteState {
     SpriteFrameId frame;
@@ -131,7 +131,6 @@ struct ThingType {
     uint32_t stableId;
     int16_t sizeXQ8;
     int16_t sizeYQ8;
-    int16_t sizeZQ8;
     SpriteStateId spawnState;
     ThingKind kind;
     uint8_t reserved;
@@ -219,13 +218,6 @@ constexpr bool subtreeOnSide(const MapData& map, NodeId child,
     return subtreeOnSide(map, node.front, partition, front, uint8_t(depth + 1)) &&
            subtreeOnSide(map, node.back, partition, front, uint8_t(depth + 1));
 }
-constexpr bool validSpritePatchSize(uint8_t width, uint8_t height) {
-    return (width == 8 && (height == 8 || height == 16 || height == 32)) ||
-           (width == 16 && (height == 8 || height == 16 || height == 32)) ||
-           (width == 32 && (height == 8 || height == 16 || height == 32 || height == 64)) ||
-           (width == 64 && (height == 32 || height == 64));
-}
-
 constexpr bool sectorContains(const MapData& map, SectorId sectorId,
                               int32_t y, int32_t z) {
     if (sectorId >= map.sectors.count) return false;
@@ -395,20 +387,27 @@ constexpr bool validateMap(const MapData& map) {
     }
     for (uint16_t i = 0; i < map.spritePatches.count; ++i) {
         const auto& patch = map.spritePatches[i];
-        const uint16_t tileCount = uint16_t(patch.width / 8u) *
-                                   uint16_t(patch.height / 8u);
-        if (!validSpritePatchSize(patch.width, patch.height) ||
-            uint32_t(patch.tileIndex) + tileCount > 1024u)
+        const unsigned size = patch.size;
+        if ((size != 8 && size != 16 && size != 32) ||
+            patch.tileIndex + size * size / 64 > 1024 ||
+            patch.pivotX > size || patch.pivotY > size ||
+            patch.left >= patch.right || patch.top >= patch.bottom ||
+            patch.right > size || patch.bottom > size)
             return false;
+        const auto mask = (0xffffffffu >> (32 - patch.right)) & (0xffffffffu << patch.left);
+        uint32_t used = 0;
+        for (unsigned y = 0; y < size; ++y) {
+            if ((y < patch.top || y >= patch.bottom) && patch.rows[y]) return false;
+            used |= patch.rows[y];
+        }
+        if ((used & ~mask) || !(used & (1u << patch.left)) ||
+            !(used & (1u << (patch.right - 1))) ||
+            !patch.rows[patch.top] || !patch.rows[patch.bottom - 1]) return false;
     }
     for (uint16_t i = 0; i < map.spriteFrames.count; ++i) {
         const auto& frame = map.spriteFrames[i];
-        const bool billboard = frame.kind == ThingKind::Billboard;
-        const bool box = frame.kind == ThingKind::Box;
-        if ((!billboard && !box) ||
-            (billboard && frame.patchCount != 1 && frame.patchCount != 8) ||
-            (box && frame.patchCount != 6))
-            return false;
+        if ((frame.patchCount != 1 && frame.patchCount != 8) ||
+            (frame.mirrorMask >> frame.patchCount)) return false;
         for (uint8_t patch = 0; patch < frame.patchCount; ++patch)
             if (frame.patches[patch] >= map.spritePatches.count) return false;
     }
@@ -420,21 +419,9 @@ constexpr bool validateMap(const MapData& map) {
     }
     for (uint16_t i = 0; i < map.thingTypes.count; ++i) {
         const auto& type = map.thingTypes[i];
-        const bool billboard = type.kind == ThingKind::Billboard;
-        const bool box = type.kind == ThingKind::Box;
-        if ((!billboard && !box) || type.sizeXQ8 <= 0 || type.sizeYQ8 <= 0 ||
-            (billboard && type.sizeZQ8 != 0) || (box && type.sizeZQ8 <= 0) ||
-            type.spawnState >= map.spriteStates.count)
+        if ((type.kind != ThingKind::Prop && type.kind != ThingKind::Enemy) ||
+            type.sizeXQ8 <= 0 || type.sizeYQ8 <= 0 || type.spawnState >= map.spriteStates.count)
             return false;
-        SpriteStateId state = type.spawnState;
-        for (uint16_t step = 0; step < map.spriteStates.count; ++step) {
-            if (state >= map.spriteStates.count) return false;
-            const auto& item = map.spriteStates[state];
-            if (item.frame >= map.spriteFrames.count ||
-                map.spriteFrames[item.frame].kind != type.kind)
-                return false;
-            state = item.next;
-        }
     }
     if (map.mapThings.count > MaxMapThings) return false;
     for (uint16_t i = 0; i < map.mapThings.count; ++i) {

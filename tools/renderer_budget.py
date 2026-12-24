@@ -39,8 +39,10 @@ def report():
     cost = packed(obj)
     unique = len(Counter(tuple(obj[i:i + 16]) for i in range(0, len(obj), 16)))
     print("OBJ actors", actors, "tiles", actors * 32, "VRAM bytes", cost, "packed bytes", unique, "unique")
-    print("Total packed graphics incl. map", tex + indices + elevations + cost)
-    print("OBJ slots before streaming", 1024 - actors)
+    assets.append_shadow(obj)
+    print("OBJ including shadow", len(obj) * 2, "VRAM bytes", packed(obj), "packed bytes")
+    print("Total packed graphics incl. map", tex + indices + elevations + packed(obj))
+    print("OBJ slots before streaming", 1024 - len(obj) // 16)
 
 
 if __name__ == "__main__":
