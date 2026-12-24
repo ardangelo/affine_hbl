@@ -32,7 +32,24 @@
         {"name": "reload4", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 128, "y": 32, "width": 32, "height": 32},
         {"name": "reload5", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 160, "y": 32, "width": 32, "height": 32},
         {"name": "reload6", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 192, "y": 32, "width": 32, "height": 32},
-        {"name": "reload7", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 224, "y": 32, "width": 32, "height": 32}
+        {"name": "reload7", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 30}], "x": 224, "y": 32, "width": 32, "height": 32},
+        {"name": "idle", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 0, "y": 64, "width": 32, "height": 32},
+        {"name": "stepL", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 32, "y": 64, "width": 32, "height": 32},
+        {"name": "passL", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 64, "y": 64, "width": 32, "height": 32},
+        {"name": "stepR", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 96, "y": 64, "width": 32, "height": 32},
+        {"name": "passR", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 128, "y": 64, "width": 32, "height": 32},
+        {"name": "runL", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 160, "y": 64, "width": 32, "height": 32},
+        {"name": "runR", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 192, "y": 64, "width": 32, "height": 32},
+        {"name": "left", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 224, "y": 64, "width": 32, "height": 32},
+        {"name": "right", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 0, "y": 96, "width": 32, "height": 32},
+        {"name": "cover", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 32, "y": 96, "width": 32, "height": 32},
+        {"name": "rise", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 64, "y": 96, "width": 32, "height": 32},
+        {"name": "plant", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 96, "y": 96, "width": 32, "height": 32},
+        {"name": "tuck", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 128, "y": 96, "width": 32, "height": 32},
+        {"name": "raise", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 160, "y": 96, "width": 32, "height": 32},
+        {"name": "sight", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 192, "y": 96, "width": 32, "height": 32},
+        {"name": "recoil", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 224, "y": 96, "width": 32, "height": 32},
+        {"name": "magazine", "properties": [{"name": "pivot_x", "value": 16}, {"name": "pivot_y", "value": 32}], "x": 0, "y": 128, "width": 32, "height": 32}
       ]
     },
     {
@@ -40,7 +57,24 @@
       "name": "sprite-frames",
       "objects": [
         {"name": "watch", "properties": [{"name": "rotation0", "value": "watch0"}, {"name": "rotation1", "value": "watch1"}, {"name": "rotation2", "value": "watch2"}, {"name": "rotation3", "value": "watch3"}, {"name": "rotation4", "value": "watch4"}, {"name": "rotation5", "value": "watch5"}, {"name": "rotation6", "value": "watch6"}, {"name": "rotation7", "value": "watch7"}]},
-        {"name": "reload", "properties": [{"name": "rotation0", "value": "reload0"}, {"name": "rotation1", "value": "reload1"}, {"name": "rotation2", "value": "reload2"}, {"name": "rotation3", "value": "reload3"}, {"name": "rotation4", "value": "reload4"}, {"name": "rotation5", "value": "reload5"}, {"name": "rotation6", "value": "reload6"}, {"name": "rotation7", "value": "reload7"}]}
+        {"name": "reload", "properties": [{"name": "rotation0", "value": "reload0"}, {"name": "rotation1", "value": "reload1"}, {"name": "rotation2", "value": "reload2"}, {"name": "rotation3", "value": "reload3"}, {"name": "rotation4", "value": "reload4"}, {"name": "rotation5", "value": "reload5"}, {"name": "rotation6", "value": "reload6"}, {"name": "rotation7", "value": "reload7"}]},
+        {"name": "idle", "properties": [{"name": "rotation0", "value": "idle"}]},
+        {"name": "stepL", "properties": [{"name": "rotation0", "value": "stepL"}]},
+        {"name": "passL", "properties": [{"name": "rotation0", "value": "passL"}]},
+        {"name": "stepR", "properties": [{"name": "rotation0", "value": "stepR"}]},
+        {"name": "passR", "properties": [{"name": "rotation0", "value": "passR"}]},
+        {"name": "runL", "properties": [{"name": "rotation0", "value": "runL"}]},
+        {"name": "runR", "properties": [{"name": "rotation0", "value": "runR"}]},
+        {"name": "left", "properties": [{"name": "rotation0", "value": "left"}]},
+        {"name": "right", "properties": [{"name": "rotation0", "value": "right"}]},
+        {"name": "cover", "properties": [{"name": "rotation0", "value": "cover"}]},
+        {"name": "rise", "properties": [{"name": "rotation0", "value": "rise"}]},
+        {"name": "plant", "properties": [{"name": "rotation0", "value": "plant"}]},
+        {"name": "tuck", "properties": [{"name": "rotation0", "value": "tuck"}]},
+        {"name": "raise", "properties": [{"name": "rotation0", "value": "raise"}]},
+        {"name": "sight", "properties": [{"name": "rotation0", "value": "sight"}]},
+        {"name": "recoil", "properties": [{"name": "rotation0", "value": "recoil"}]},
+        {"name": "magazine", "properties": [{"name": "rotation0", "value": "magazine"}]}
       ]
     },
     {
@@ -48,14 +82,33 @@
       "name": "sprite-states",
       "objects": [
         {"name": "watch", "properties": [{"name": "frame", "value": "watch"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "watch"}]},
-        {"name": "reload", "properties": [{"name": "frame", "value": "reload"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "reload"}]}
+        {"name": "reload", "properties": [{"name": "frame", "value": "reload"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "reload"}]},
+        {"name": "idle", "properties": [{"name": "frame", "value": "idle"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "idle"}]},
+        {"name": "stepL", "properties": [{"name": "frame", "value": "stepL"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "stepL"}]},
+        {"name": "passL", "properties": [{"name": "frame", "value": "passL"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "passL"}]},
+        {"name": "stepR", "properties": [{"name": "frame", "value": "stepR"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "stepR"}]},
+        {"name": "passR", "properties": [{"name": "frame", "value": "passR"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "passR"}]},
+        {"name": "runL", "properties": [{"name": "frame", "value": "runL"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "runL"}]},
+        {"name": "runR", "properties": [{"name": "frame", "value": "runR"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "runR"}]},
+        {"name": "left", "properties": [{"name": "frame", "value": "left"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "left"}]},
+        {"name": "right", "properties": [{"name": "frame", "value": "right"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "right"}]},
+        {"name": "cover", "properties": [{"name": "frame", "value": "cover"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "cover"}]},
+        {"name": "rise", "properties": [{"name": "frame", "value": "rise"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "rise"}]},
+        {"name": "plant", "properties": [{"name": "frame", "value": "plant"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "plant"}]},
+        {"name": "tuck", "properties": [{"name": "frame", "value": "tuck"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "tuck"}]},
+        {"name": "raise", "properties": [{"name": "frame", "value": "raise"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "raise"}]},
+        {"name": "sight", "properties": [{"name": "frame", "value": "sight"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "sight"}]},
+        {"name": "recoil", "properties": [{"name": "frame", "value": "recoil"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "recoil"}]},
+        {"name": "magazine", "properties": [{"name": "frame", "value": "magazine"}, {"name": "tics", "value": 0}, {"name": "next_state", "value": "magazine"}]}
       ]
     },
     {
       "type": "objectgroup",
       "name": "thing-types",
       "objects": [
-        {"name": "warden", "properties": [{"name": "kind", "value": "enemy"}, {"name": "size_x", "value": 4.5}, {"name": "size_y", "value": 4.5}, {"name": "spawn_state", "value": "watch"}]}
+        {"name": "warden", "properties": [{"name": "kind", "value": "enemy"}, {"name": "size_x", "value": 4.5}, {"name": "size_y", "value": 4.5}, {"name": "spawn_state", "value": "watch"}]},
+        {"name": "runner", "properties": [{"name": "kind", "value": "prop"}, {"name": "size_x", "value": 4.5}, {"name": "size_y", "value": 4.5}, {"name": "spawn_state", "value": "cover"}]},
+        {"name": "shoulder", "properties": [{"name": "kind", "value": "prop"}, {"name": "size_x", "value": 2.5}, {"name": "size_y", "value": 2.5}, {"name": "spawn_state", "value": "sight"}]}
       ]
     }
   ]

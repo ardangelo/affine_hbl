@@ -39,7 +39,7 @@ struct Actors {
     } paths[generated::profile::compact ? 1 : generated::profile::rooms][2];
     struct Contact {
         MobjId id;
-        uint8_t radius;
+        uint8_t radius, end;
     } admitted[MaxMobjs];
 };
 

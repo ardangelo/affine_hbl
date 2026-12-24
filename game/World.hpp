@@ -18,6 +18,7 @@ public:
     Camera camera;
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;
+    SpritePlan spritePlan{};
 
     World();
     void Tick(TicCommand cmd = {});

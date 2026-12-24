@@ -48,6 +48,10 @@ def encode(path, colors, size, regions, aperture=None):
                 if key not in lut:
                     lut[key] = min(range(1,16),key=lambda i: sum((c-d)**2 for c,d in zip(rgb,palette[i])))
                 packed.putpixel((x+u,y+v),lut[key])
+    if path == "crew.png":
+        from bake_player import combine
+        combine(packed, Image.open(HERE/"art"/path).crop((0,64,256,160)))
+        return
     packed.save(HERE / "art" / path, bits=4, transparency=0)
 
 def plate(name):

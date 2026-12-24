@@ -7,12 +7,17 @@ gba $(filter-out gba,$(MAKECMDGOALS)):
 else
 TRIAL := trials/sump07
 OUT := build/sump07
-CORE := $(TRIAL)/encounter.cpp $(shell cat game/core.sources) game/render/SoftwareRenderer.cpp
+CORE := $(TRIAL)/encounter.cpp $(TRIAL)/player.cpp $(shell cat game/core.sources) game/render/SoftwareRenderer.cpp
 FLAGS := -std=c++17 -O3 -I$(OUT)/profile -I. -fno-exceptions -fno-rtti -fno-threadsafe-statics
 
 .PHONY: play model reference art profile wasm check pack
 play: wasm
 	$(MAKE) -f $(TRIAL)/Makefile pack
+
+.PHONY: player
+player:
+	ALSOFT_DRIVERS=null blender -b --factory-startup --python-exit-code 1 --python $(TRIAL)/player_model.py
+	python3 $(TRIAL)/bake_player.py
 
 model:
 	mkdir -p $(OUT)/cache/thumbnails/large
@@ -32,7 +37,7 @@ profile:
 
 wasm: profile
 	emcc $(FLAGS) $(TRIAL)/host.cpp $(CORE) -sSTANDALONE_WASM --no-entry \
-		-Wl,--export=restart -Wl,--export=advance -Wl,--export=paint -Wl,--export=paintPlayer -Wl,--export=readStatus \
+		-Wl,--export=restart -Wl,--export=advance -Wl,--export=paint -Wl,--export=readStatus \
 		-Wl,--export-memory -o $(OUT)/shift.wasm
 
 pack:
@@ -68,7 +73,7 @@ GB := $(OUT)/$(if $(BENCHMARK),timing,gba)
 .PHONY: build-rom
 build-rom:
 	$(MAKE) GB=$(GB) PROFILE_DIR=$(OUT)/profile ROMNAME=SUMP07 \
-		ENTRY="$(TRIAL)/main.cpp $(TRIAL)/encounter.cpp $(TRIAL)/system/Hud.cpp" $(GB)/main.gba
+		ENTRY="$(TRIAL)/main.cpp $(TRIAL)/encounter.cpp $(TRIAL)/player.cpp $(TRIAL)/system/Hud.cpp" $(GB)/main.gba
 	python3 tools/check_gba_link.py --rom $(GB)/main.gba --elf $(GB)/main.elf \
 		--map $(GB)/main.map --objdump arm-none-eabi-objdump
 	cp $(GB)/main.gba $(OUT)/Sump07$(if $(BENCHMARK),-timing).gba

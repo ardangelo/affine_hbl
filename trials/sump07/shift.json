@@ -79,7 +79,8 @@
       "objects": [
         {"name": "Lookout", "properties": [{"name": "x", "value": -3}, {"name": "type", "value": "warden"}, {"name": "angle_deg", "value": 180}], "x": 14, "y": 3},
         {"name": "Mechanic", "properties": [{"name": "x", "value": 3.25}, {"name": "type", "value": "warden"}, {"name": "angle_deg", "value": 180}], "x": 29, "y": 3},
-        {"name": "Chief", "properties": [{"name": "x", "value": -2.75}, {"name": "type", "value": "warden"}, {"name": "angle_deg", "value": 135}], "x": 33, "y": 3}
+        {"name": "Chief", "properties": [{"name": "x", "value": -2.75}, {"name": "type", "value": "warden"}, {"name": "angle_deg", "value": 135}], "x": 33, "y": 3},
+        {"name": "Runner", "properties": [{"name": "x", "value": 0}, {"name": "type", "value": "runner"}, {"name": "angle_deg", "value": 0}], "x": 6.5, "y": 3}
       ]
     },
     {

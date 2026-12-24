@@ -64,27 +64,18 @@ def verify_hud():
 
 
 def verify_player():
-    # The red headband stays visible with the HUD off and follows the pose.
+    # The runner's scarf and headband are the only large red areas in
+    # the lower left. They survive HUD suppression and rise during a vault.
     def band(name):
         with Image.open(out / (name+".png")) as capture:
             image = capture.convert("RGB")
-        points = [(x,y) for y in range(97,160) for x in range(80)
-                  if image.getpixel((x,y)) == (255,74,99)]
-        assert len(points) >= 10, name
-        return points[0]
-
-    x,y = band("lock")
-    assert band("clean")[0] < x and band("fire")[0] < x
-    assert band("block")[1] > y+15 and band("right")[1] > y
-    assert band("coverreload")[1] > band("reload")[1]+15
-    # The head rises above the rail during the vault and settles on landing.
-    def travel_band(name):
-        with Image.open(out / (name+".png")) as capture:
-            image = capture.convert("RGB")
-        return min(y for y in range(60,145) for x in range(24,75)
-                   if image.getpixel((x,y)) == (255,74,99))
-    assert travel_band("vault")+15 < travel_band("land")
-    assert band("arrive")[1] > travel_band("approach")+12
+        points = [(x,y) for y in range(40,160) for x in range(88)
+                  for r,g,b in [image.getpixel((x,y))] if r>110 and g<65 and b<115 and b>g]
+        assert len(points)>=10, name
+        return points
+    assert len(band("lock")) > len(band("block"))
+    assert min(y for x,y in band("vault")) < min(y for x,y in band("land"))
+    band("clean")
 
 
 def distribution(values):
@@ -100,16 +91,18 @@ report = dict(romSha256=hashlib.sha256(release.read_bytes()).hexdigest(), routes
 for stage, rows in flips.items():
     gaps = Counter(b[0]-a[0] for a,b in zip(rows, rows[1:]))
     samples = costs[stage]
-    minimum = {"sprint":44, "walk":68, "crossing":54, "steer":76}.get(stage,50)
+    minimum = {"sprint":54, "walk":80, "crossing":69, "steer":120}.get(stage,50)
     if len(rows)<minimum or min(gaps)<2 or any(b[0]!=a[0]+1 for a,b in zip(samples,samples[1:])):
         raise SystemExit(f"Incomplete measurement for {stage}")
     metrics = dict(
         publications=len(rows), refreshIntervals=dict(gaps),
         fps=round((len(rows)-1)*16777216/280896/(rows[-1][0]-rows[0][0]), 3),
-        scenePeakObjCycles=max(row[3] for row in rows),
+        reservedPeakObjCycles=max(row[3] for row in rows),
         scenePeakEntries=max(row[4] for row in rows),
         publishedPeakObjCycles=max(row[5] for row in rows),
         publishedPeakEntries=max(row[6] for row in rows),
+        fragmentBytes=max(row[7] for row in rows),
+        matrices=max(row[8] for row in rows),
         timedFrames=len(samples),
         prepCycles=distribution([row[1] for row in samples]),
         hudCycles=distribution([row[2] for row in samples]),

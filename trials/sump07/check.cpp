@@ -1,174 +1,222 @@
 #include "host.cpp"
+#include "station.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
-// Run from the checkout root. Probe the actual framebuffer, including the cover cut.
 namespace {
-unsigned count;
+int count;
+Mobj& player() { return world->actor(playerSlot); }
 void capture(const char* name) {
-    char filename[192];
-    std::snprintf(filename, sizeof filename, "build/sump07/%s.rgba", name);
-    auto file = std::fopen(filename,"wb");
-    assert(file && std::fwrite(pixels,sizeof pixels,1,file)==1);
-    std::fclose(file);
+    char path[192];
+    std::snprintf(path,sizeof path,"build/sump07/%s.rgba",name);
+    auto f=std::fopen(path,"wb");
+    assert(f && std::fwrite(pixels,sizeof pixels,1,f)==1);
+    std::fclose(f);
 }
 void checkFrame() {
     paint();
     ++count;
+    if (status.drops || status.rejects || status.conflicts) {
+        auto& d=world->spriteDiagnostics;
+        std::printf("tic %d (%d,%d) eye %d %d pose %d line %d tile %d row %d rejected %d conflicts %d\n",
+                    status.ticks,player().x.raw(),player().z.raw(),world->camera.x.raw(),world->camera.z.raw(),
+                    player().state,d.lineDrops,d.tileDrops,d.peakCycles,status.rejects,status.conflicts);
+        std::fflush(stdout);
+    }
     assert(!status.drops && !status.rejects && !status.conflicts);
+    assert(world->spriteDiagnostics.peakCycles<=ObjScanlineCycles);
+    assert(objects.entryCount+hudEntries<=MaxObjEntries);
+    assert(player().active && player().z.raw()-world->camera.z.raw()>=768);
+    assert(player().sector==station::sector(player().z.raw()));
+    assert(player().y.raw()>=station::support(player().z.raw()));
 }
-void playFor(unsigned keys, int n) {
-    for (int i=0;i<n;i++) {
-        advance(keys);
-        checkFrame();
-    }
+void playFor(unsigned keys,int n) {
+    for (int i=0;i<n;++i) { advance(keys); checkFrame(); }
 }
-// A blank buffer isolates the exact opaque silhouette, including pixels
-// whose color happens to match the guard. Count guards and shadows together.
-void checkOverlap(const char* post, int keys=Left, int views=37) {
-    unsigned blocked=0, visible=0, peak=0;
-    for (int i=0; i<views; ++i) {
-        checkFrame();
-        uint32_t scene[240*160], background[240*160];
-        std::memcpy(scene,pixels,sizeof pixels);
-        bool active[3];
-        for (int j=0; j<3; ++j) {
-            active[j] = world->actor(j).active;
-            world->actor(j).active = false;
-        }
-        paint();
-        for (int j=0; j<3; ++j) world->actor(j).active = active[j];
-        std::memcpy(background,pixels,sizeof pixels);
-        std::memset(pixels,0,sizeof pixels);
-        composePlayer();
-        unsigned overlap=0;
-        for (unsigned j=0; j<240*160; ++j) {
-            if (scene[j]==background[j]) continue;
-            ++visible;
-            if (pixels[j]) ++overlap;
-        }
-        if (overlap>peak) peak=overlap;
-        blocked += overlap;
-        advance(keys);
-    }
-    std::printf("%s overlap %u / %u actor pixels, peak %u per view\n",post,blocked,visible,peak);
-    assert(visible && !blocked);
-}
-
-void visibility(int actor, const char* name) {
-    checkFrame();
-    capture(name);
-    composePlayer();
-    char composed[60];
-    std::snprintf(composed,sizeof composed,"%s-player",name);
-    capture(composed);
-    paint();
+int visible(int slot) {
     uint32_t before[240*160];
     std::memcpy(before,pixels,sizeof pixels);
-    auto& target = world->actor(actor);
-    target.active = false;
+    world->actor(slot).active=false;
+    paint();
+    int changed=0;
+    for (unsigned i=0;i<240*160;++i) changed+=before[i]!=pixels[i];
+    world->actor(slot).active=true;
     checkFrame();
-    target.active = true;
-    int changed=0, contrast=0;
-    auto luma = [](unsigned c) { return (54*(c&255)+183*((c>>8)&255)+19*((c>>16)&255))>>8; };
-    for (unsigned i=0;i<240*160;++i) {
-        if (before[i]==pixels[i]) continue;
-        ++changed;
-        contrast += __builtin_abs(luma(before[i])-luma(pixels[i])) >= 32;
+    return changed;
+}
+void sample(const char* name) {
+    const int n=visible(playerSlot);
+    std::printf("%s tic %d player %d pixels at %d %d HP %d lock %d\n",name,status.ticks,n,
+                player().x.raw(),player().z.raw(),status.health,status.lock);
+    std::fflush(stdout);
+    assert(n>50);
+    capture(name);
+}
+// Include the exact portal plane, both jambs, the rear stop and every
+// intermediate zoom. Isolate the subject to catch silent geometry culling.
+void sweep() {
+    restart();
+    auto& p=player();
+    unsigned views=0;
+    for (int z=832;z<=6784;z+=64) {
+        if (station::support(z-128)!=status.ground || station::support(z+128)!=status.ground)
+            continue;
+        for (int x=-2944;x<=2944;x+=128) {
+            if (z>=station::gate.z-128 && z<=station::gate.z+768 && __builtin_abs(x)>1408)
+                continue;
+            p.z=MapCoord::fromRaw(z);
+            p.x=WorldX::fromRaw(x);
+            p.sector=station::sector(z);
+            status.phase=z<=2752 ? Intake : Crossing;
+            for (int zoom=0;zoom<=zoomTicks;++zoom) {
+                world->actor(0).active=status.phase==Intake;
+                status.zoom=zoom;
+                status.aiming=zoom>0;
+                status.crouch=0;
+                status.camera.update(*world,zoom,status.ground,true);
+                status.animate(*world);
+                world->Render(frame,lights,depth,&objects);
+                assert(!world->spriteDiagnostics.droppedObjects && !world->diagnostics.rejectedHits &&
+                       !world->diagnostics.compositionConflicts);
+                for (int j=0;j<3;++j) world->actor(j).active=0;
+                world->Render(frame,lights,depth,&objects);
+                assert(world->spriteDiagnostics.admittedObjects==1);
+                ++views;
+            }
+        }
     }
-    std::printf("%s: %d changed pixels, %d with luma delta >=32\n",name,changed,contrast);
-    assert(changed>0);
+    std::printf("%u camera views with the player admitted\n",views);
+}
+void designerFrames() {
+    World editor;
+    auto view=[&](int x,int z,const char* name) {
+        editor.SetView(WorldX::fromRaw(x*256),MapCoord{},MapCoord::fromRaw(z*256),SignedAngle{},angle60);
+        editor.Render(frame,lights,depth,&objects);
+        buildLightingOutput(lights,palette);
+        renderSoftwareFrame(frame,palette,objects,pixels);
+        capture(name);
+    };
+    view(0,3,"editor-spawn");
+    view(-3,3,"editor-aligned");
+    view(0,17,"editor-portal");
+    view(0,20,"editor-second");
 }
 }
-int main(){
+
+int main() {
+    designerFrames();
+    sweep();
     restart();
-    visibility(0,"spawn");
-    visibility(2,"far");
-    playFor(Fire,1);
-    assert(status.ammo == 2 && !status.hit);
-    playFor(0,270);
-    assert(status.phase == Lost && !status.health);
-    restart();
+    checkFrame();
+    sample("spawn");
+    assert(status.cover && status.canVault && status.crouch==rise);
     playFor(Left,12);
-    assert(status.lock==0);
-    visibility(0,"aligned");
-    playFor(Duck,40);
+    playFor(0,44);
     assert(status.block && status.health==3);
-    capture("blocked");
-    composePlayer();
-    capture("blocked-player");
-    playFor(0,6);
-    visibility(0,"reload");
-    playFor(Fire,11);
+    sample("blocked");
+    playFor(Aim,1);
+    assert(status.obstructed && status.lock<0);
+    playFor(Aim,3);
+    sample("raise");
+    playFor(Aim,4);
+    assert(status.zoom==zoomTicks && status.close && status.lock==0 && visible(0)>100);
+    sample("aligned");
+    playFor(Aim|Action,1);
+    sample("fire");
+    playFor(Aim|Action,10);
     assert(status.phase==Clear && status.ammo==1);
-    playFor(Reload,40);
+    playFor(Action,4);
+    assert(!status.travel && status.shots==2);
+    playFor(Aim|Reload,10);
+    sample("reload");
+    playFor(Right,25);
+    playFor(0,2);
     assert(status.ammo==3);
-    playFor(Push,10);
-    capture("vault");
-    composePlayer();
-    capture("vault-player");
-    playFor(Push,46);
-    capture("portal");
-    composePlayer();
-    capture("portal-player");
-    playFor(Push,12);
-    assert(status.phase==Turbines);
-    visibility(1,"second");
-    playFor(Right,13);
-    playFor(Fire,11);
+    playFor(Action,10);
+    sample("vault");
+    playFor(0,10);
+    assert(!status.travel && player().y.raw()==status.ground);
+    playFor(Push,4);
+    sample("walk");
+    playFor(Push|Sprint,8);
+    sample("run");
+    playFor(Push|Sprint,13);
+    assert(player().sector==1 && world->diagnostics.currentSector==0);
+    sample("portal");
+    playFor(Push|Sprint,12);
+    playFor(0,14);
+    assert(status.phase==Turbines && status.block && status.health==3);
+    sample("second");
+    playFor(Aim,8);
+    assert(status.lock==1 && visible(1)>100);
+    playFor(Aim|Action,11);
     assert(!status.enemies[1].health);
-    playFor(Duck|Left,24);
-    playFor(Duck|Reload,42);
+    playFor(Left,24);
+    playFor(Reload,40);
     assert(status.ammo==3 && status.health==3);
-    playFor(Duck,12);
-    assert(status.block && status.health==3);
-    playFor(0,6);
-    playFor(Fire,21);
+    playFor(Aim,8);
+    assert(status.lock==2 && visible(2)>100);
+    playFor(Aim|Action,21);
     assert(status.phase==Won && status.health==3 && status.shots==7);
     restart();
-    playFor(Right,40);
-    for(int pass=0;pass<2;pass++) {
-        playFor(Left,36);
-        playFor(Duck|Right,36);
-    }
+    world->actor(0).z=MapCoord::fromInteger(10);
+    playFor(Action,1);
+    assert(!status.travel && !status.canVault && !status.shots);
     restart();
-    playFor(Right,18);
-    checkOverlap("Intake");
+    playFor(Back|Sprint,10);
+    sample("rear");
+    playFor(Action,1);
+    assert(!status.shots && !status.travel);
+    playFor(Aim|Action,1);
+    assert(status.shots==1 && status.lock<0);
+    playFor(0,270);
+    assert(status.phase==Lost);
     restart();
-    playFor(Left,12);
-    playFor(Fire,11);
-    playFor(Push,68);
-    playFor(Right,18);
-    checkOverlap("Turbines");
-    restart();
-    playFor(Left,12);
-    playFor(Fire,11);
-    playFor(Push,1);
-    playFor(0,vaultTicks-1);
-    assert(status.motion==Vault && world->camera.z.raw()==8*256);
+    playFor(Push|Right,1);
+    assert(player().x.raw()==45 && player().z.raw()==1664+45);
+    playFor(Push|Right|Sprint,40);
+    assert(player().z.raw()+128<=station::rooms[0].nearRail && player().x.raw()<=3072-128);
+    playFor(0,20);
+    const int rest=world->camera.z.raw();
     playFor(0,10);
-    assert(status.motion==Stand && status.travel==20);
-    playFor(Push|Right,13);
-    assert(status.motion==Walk && status.travel==33);
-    playFor(Sprint|Fire,3);
-    capture("run");
-    composePlayer();
-    capture("run-player");
-    playFor(Sprint|Fire,14);
-    assert(status.motion==Run && status.travel==67 && status.shots==2);
-    playFor(Sprint,1);
-    assert(status.phase==Turbines && status.lock==1 && world->camera.z.raw()==secondPost);
-    // Stop after the vault, move to either extreme, then resume through the gate.
-    for (int side : {Left,Right}) {
-        restart();
-        playFor(Left,12);
-        playFor(Fire,11);
-        playFor(Push,vaultTicks);
-        playFor(side,18);
-        assert(status.lane==(side==Left ? -9 : 9));
-        checkOverlap(side==Left ? "Left approach" : "Right approach",Push,48);
-        assert(status.phase==Turbines && world->camera.z.raw()==secondPost);
-    }
-    std::printf("%u frames free of drops, rejections and conflicts\n",count);
+    assert(world->camera.z.raw()==rest);
+    restart();
+    playFor(Action,20);
+    playFor(0,1);
+    assert(!status.cover && status.canVault);
+    playFor(Action,20);
+    assert(player().z.raw()==1664);
+    restart();
+    playFor(Left,12);
+    world->SetView(WorldX{},MapCoord{},MapCoord::fromRaw(20*256),SignedAngle{},angle30);
+    playFor(Aim|Action,14);
+    assert(status.phase==Clear && player().sector==0);
+    playFor(0,8);
+    playFor(Action,20);
+    playFor(Push,6);
+    playFor(0,44);
+    assert(status.health==2 && status.hurt);
+    // Walk into the solid part of the gate, slide into the aperture,
+    // vault the second rail and return to its protected side.
+    restart();
+    playFor(Left,12);
+    playFor(Aim|Action,14);
+    playFor(0,8);
+    playFor(Action,20);
+    playFor(Left|Sprint,18);
+    playFor(Push|Sprint,26);
+    assert(player().z.raw()<station::gate.z && player().sector==0);
+    playFor(Right|Push|Sprint,22);
+    assert(player().sector==1);
+    playFor(Push|Sprint,12);
+    assert(status.cover && status.canVault);
+    playFor(Action,20);
+    assert(player().z.raw()>station::rooms[1].farRail);
+    playFor(0,1);
+    playFor(Action,20);
+    playFor(0,rise);
+    assert(status.cover && status.crouch==rise);
+    std::printf("%d frames free of drops, rejections and conflicts\n",count);
 }

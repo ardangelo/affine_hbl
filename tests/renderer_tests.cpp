@@ -1724,6 +1724,26 @@ void assertResourceDrops() {
     for (unsigned i = 0; i < walls.entryCount; ++i)
         assert(!std::memcmp(objects.oam + objects.actorCount + i, walls.oam + i, 6));
     checkObjBudget(objects);
+
+    // A late subject and focus take the two remaining slots. The nearer
+    // focus must still precede the subject, including on equal-depth ties.
+    auto priority = walls;
+    pool[30].x = WorldX::fromInteger(-1);
+    pool[31].x = WorldX::fromInteger(1);
+    const SpritePlan plan{31, 30, uint8_t(MaxObjEntries - walls.entryCount - 2), 96};
+    emitActors(map, world.camera, pool, frame, lights, depth, priority, diag, true, plan);
+    assert(diag.admittedObjects == 2 && diag.entryDrops == MaxMobjs - 2 && !diag.shadows);
+    assert(priority.entryCount + plan.overlayEntries == MaxObjEntries);
+    assert(diag.peakCycles <= ObjScanlineCycles);
+    auto expected = walls;
+    for (int i = 0; i < 30; ++i) pool[i].active = false;
+    SpriteDiagnostics reference{};
+    emitActors(map, world.camera, pool, frame, lights, depth, expected, reference, false);
+    assert(diag.peakCycles == reference.peakCycles + plan.overlayCycles);
+    assert(priority.actorCount == expected.actorCount);
+    for (int i = 0; i < expected.entryCount; ++i)
+        assert(!std::memcmp(priority.oam + i, expected.oam + i, 6));
+
 }
 }
 

@@ -3,7 +3,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from bake_player import bake
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -19,5 +18,3 @@ for script in (root/"tools").glob("*.py"):
 paths = src.stage(build, src.inputs[src.map])
 subprocess.run([sys.executable,"-c","from generate_demo_assets import generate; from pathlib import Path; "
                 "import sys; generate(*map(Path,sys.argv[1:]))", *paths],cwd=build/"tools",check=True)
-
-bake(build)

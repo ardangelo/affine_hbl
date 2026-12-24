@@ -93,7 +93,7 @@ struct Candidate {
 // displacement to an integral source offset on both axes. Thus all
 // pieces sample the same image, even across a pitched seam.
 GBA_OPTIMIZE("Os")
-bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c) {
+bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c, int lift) {
     auto& type = map.thingTypes[m.type];
     const int dz = m.z.raw() - camera.z.raw();
     const auto& p = camera.projection;
@@ -108,7 +108,7 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     const auto& art = map.spritePatches[frame.patches[dir]];
     const int size = art.size;
     const unsigned shift = size == 32 ? 5 : size == 16 ? 4 : 3;
-    const int bottom = m.y.raw() - (((size - art.pivotY) * type.sizeYQ8) >> shift);
+    const int bottom = m.y.raw() + lift - (((size - art.pivotY) * type.sizeYQ8) >> shift);
     const int x = m.x.raw() + (((size / 2 - art.pivotX) * type.sizeXQ8) >> shift) * (flip ? -1 : 1);
     int depth = dz, width, height, skew = 0, cx, cy;
     const auto scaled = [](int value, int scale) {
@@ -846,7 +846,7 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer&
 GBA_OPTIMIZE("Os")
 void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobjs)[MaxMobjs],
                 const RenderFrame& bg, const LightingFrame& light, const MapDepthFrame& depth,
-                ObjFrame& out, SpriteDiagnostics& diag, bool shadows) {
+                ObjFrame& out, SpriteDiagnostics& diag, bool shadows, SpritePlan plan) {
     ::new (&scratch) workspace::Actors;
     diag = {};
     const int walls = out.entryCount - out.actorCount;
@@ -854,9 +854,12 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         const auto& a = out.oam[i + out.actorCount];
         scratch.walls[i] = {a.attr0, a.attr1, a.attr2};
     }
-    out.entryCount = walls;
+    // Charge the overlay before admission. Only the actual wall and actor
+    // entries are published here. The platform supplies the overlay later.
+    const int reserved = min(plan.overlayEntries, MaxObjEntries - walls);
+    out.entryCount = walls + reserved;
     out.actorCount = out.fragmentWords = 0;
-    scratch.runs[0] = {0, out.wallCycles};
+    scratch.runs[0] = {0, uint16_t(out.wallCycles + plan.overlayCycles)};
     scratch.runs[1] = {160, 0};
     scratch.count = 1;
     const Geometry g{map, camera, bg, light, depth, out};
@@ -895,9 +898,22 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         }
         scratch.ids[j] = i;
     }
+    int priority = 0;
+    auto promote = [&](MobjId id) {
+        if (id == InvalidMobjId) return;
+        for (int i = priority; i < n; ++i) {
+            if (scratch.ids[i] != id) continue;
+            for (; i > priority; --i) scratch.ids[i] = scratch.ids[i-1];
+            scratch.ids[priority++] = id;
+            break;
+        }
+    };
+    promote(plan.subject);
+    promote(plan.focus);
     for (int i = 0; i < n; ++i) {
         Candidate c;
-        if (!project(map, camera, mobjs[scratch.ids[i]], c)) continue;
+        if (!project(map, camera, mobjs[scratch.ids[i]], c,
+                     scratch.ids[i] == plan.subject ? plan.subjectLiftQ8 : 0)) continue;
         ++diag.visibleObjects;
         bool masked;
         if (!classify(g, c, masked)) continue;
@@ -923,7 +939,40 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
                                          32768) >>
                                             16));
             }
-            scratch.admitted[diag.admittedObjects++] = {scratch.ids[i], uint8_t(radius)};
+            // Restore stable depth order by inserting the new block before
+            // farther priority actors. Never move interleaved affine words.
+            const auto id = scratch.ids[i];
+            int j = diag.admittedObjects++;
+            if (priority) {
+                while (j) {
+                    const auto prev = scratch.admitted[j-1].id;
+                    if (mobjs[prev].z < mobjs[id].z || (mobjs[prev].z == mobjs[id].z && prev < id))
+                        break;
+                    scratch.admitted[j] = scratch.admitted[j-1];
+                    scratch.admitted[j].end += out.actorCount - first;
+                    --j;
+                }
+                const int dest = j ? scratch.admitted[j-1].end : 0;
+                if (dest < first) {
+                    for (int k = first; k < out.actorCount; ++k) {
+                        const auto src = out.oam[k];
+                        int to = k;
+                        for (; to > dest + k - first; --to) {
+                            auto& a = out.oam[to];
+                            const auto& b = out.oam[to-1];
+                            a.attr0 = b.attr0;
+                            a.attr1 = b.attr1;
+                            a.attr2 = b.attr2;
+                        }
+                        auto& a = out.oam[to];
+                        a.attr0 = src.attr0;
+                        a.attr1 = src.attr1;
+                        a.attr2 = src.attr2;
+                    }
+                }
+            }
+            const int start = j ? scratch.admitted[j-1].end : 0;
+            scratch.admitted[j] = {id, uint8_t(radius), uint8_t(start + out.actorCount - first)};
             diag.maskedObjects += masked;
         }
     }
@@ -941,6 +990,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         a.attr1 = src.b;
         a.attr2 = src.c;
     }
+    out.entryCount -= reserved;
     diag.visiblePrimitives = out.actorCount;
     diag.matrices = out.matrixCount;
     diag.entries = out.entryCount;

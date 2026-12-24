@@ -33,13 +33,13 @@ local function objects()
     return peak, entries
 end
 local frame, last, capture = 0, nil, 0
-local gaitFrames = {walk=0, sprint=0, steer=0}
+local gaitFrames = {walk=0, sprint=0, steer=0, sweep=0}
 local route, sequence, visibleRoute = nil, 0, nil
 local function step(keys)
     emu:setKeys(keys)
     emu:runFrame()
     frame = frame + 1
-    assert(frame < 3600, "encounter timeout")
+    assert(frame < 6000, "encounter timeout")
     local index = emu:read8(display)
     if cost and sequence ~= emu:read16(cost+4) then
         sequence = emu:read16(cost+4)
@@ -63,7 +63,7 @@ local function step(keys)
     if route and not cost and index ~= last then
         local peak, count = objects()
         print("PROFILE|FLIP|"..route.."|"..frame.."|"..ticks().."|"..phase().."|"..
-              emu:read16(sprites+14).."|"..emu:read16(sprites+26).."|"..peak.."|"..count)
+              emu:read16(sprites+14).."|"..emu:read16(sprites+26).."|"..peak.."|"..count.."|"..emu:read16(sprites+12).."|"..emu:read16(sprites+24))
     end
     if route then
         assert(emu:read16(sprites+6)==0, "actor dropped")
@@ -92,134 +92,120 @@ hold(0,10)
 assert(paused>0 and paused==ticks(), "pause")
 shot("paused")
 hold(8,4)
+local A,B,R,L,up,down,left,right=1,2,256,512,64,128,32,16
+local function retry()
+    hold(8,4)
+    assert(phase()==0 and word(1)==3, "retry")
+end
+local function die()
+    route=nil
+    while phase()~=5 do step(R) end
+    hold(0,8)
+end
 route="exposed"
-untilTick(0,58)
+untilTick(down+L,30)
+shot("rear")
+untilTick(R,58)
 shot("hit")
-while phase()~=5 do step(0) end
-route=nil
-hold(0,8)
+untilTick(R,268)
+die()
 shot("down")
 assert(word(1)==0, "loss")
-hold(8,4)
-assert(phase()==0 and word(1)==3, "retry")
+
+-- Same input boundaries as check.cpp and replay.mjs.
+retry()
 route="intake"
-untilTick(32,11)
-shot("raise")
-untilTick(32,12)
-untilTick(0,18)
-shot("lock")
-assert(word(8)==0, "aim lock")
-untilTick(0,38)
-shot("warning")
-untilTick(128,42)
-shot("duck")
-untilTick(128,56)
+untilTick(left,12)
+untilTick(0,56)
 shot("block")
-assert(word(14)>0 and word(1)==3, "blocked shot")
-untilTick(0,65)
-shot("watch")
-untilTick(1,68)
+assert(word(14)>0 and word(1)==3, "automatic cover")
+untilTick(R,57)
+assert(word(35)==1, "muzzle obstruction")
+untilTick(R,60)
+shot("raise")
+untilTick(R,64)
+shot("lock")
+assert(word(8)==0 and word(28)==8, "aim lock")
+untilTick(R+A,67)
 shot("fire")
-untilTick(1,70)
-shot("recover")
-untilTick(1,77)
-assert(phase()==1, "intake")
-untilTick(0,85)
-shot("push")
-untilTick(2,92)
-shot("eject")
-untilTick(2,105)
+untilTick(R+A,75)
+untilTick(A,79)
+assert(phase()==1 and word(31)==0 and word(9)==2, "no held vault")
+untilTick(B+R,89)
 shot("reload")
-assert(word(4)>0, "reload")
-untilTick(0,114)
-shot("seat")
-untilTick(0,127)
+untilTick(right,114)
+untilTick(0,116)
 assert(word(2)==3, "magazine")
 route="crossing"
-untilTick(64,133)
-shot("plant")
-untilTick(64,138)
+untilTick(A,126)
 shot("vault")
-untilTick(64,146)
+untilTick(0,136)
 shot("land")
-untilTick(64,155)
+untilTick(up,140)
 shot("walk")
-untilTick(64,167)
-untilTick(256,171)
+untilTick(up+L,148)
 shot("run")
-untilTick(256,176)
+untilTick(up+L,161)
 shot("gate")
-while phase()==2 do step(256) end
-assert(ticks()==181 and word(31)==68, "mixed crossing")
-assert(phase()==3, "turbines")
+untilTick(up+L,173)
+untilTick(0,187)
+assert(phase()==3 and word(14)>0 and word(1)==3, "arrival under fire")
+shot("arrive")
 route="turbines"
-local start=ticks()
-untilTick(0,start+5)
-shot("turbines")
-untilTick(16,start+18)
-untilTick(1,start+30)
-assert(word(21)==0, "right guard")
-untilTick(160,start+54)
-untilTick(130,start+65)
-shot("coverreload")
-untilTick(130,start+92)
+untilTick(R,195)
+assert(word(8)==1, "right guard")
+untilTick(R+A,206)
+assert(word(21)==0, "right guard down")
+untilTick(left,230)
+untilTick(B,270)
 shot("covered")
-untilTick(128,start+104)
-untilTick(0,start+111)
-while phase()<4 and ticks()<start+135 do step(1) end
+untilTick(R,278)
+untilTick(R+A,299)
 route=nil
 hold(0,8)
 shot("clear")
 local result = "PROFILE|END|"..phase().."|"..word(1).."|"..word(9).."|"..ticks()
 assert(phase()==4 and word(1)==3 and word(9)==7, "perfect clear")
 
--- Retry, then keep both guards alive while traversing the full width of the post.
-hold(8,4)
-untilTick(32,12)
-untilTick(1,24)
-assert(phase()==1, "retry after clear")
+local function setup()
+    retry()
+    untilTick(left,12)
+    untilTick(R+A,26)
+    assert(phase()==1, "retry after clear")
+    untilTick(0,34)
+end
+setup()
 route="sprint"
-while phase()~=3 do step(256) end
-assert(ticks()==68 and word(31)==68, "sprint crossing")
+untilTick(A,54)
+untilTick(up+L,90)
+assert(phase()==3 and word(33)==1, "sprinting to cover")
 route="sweep"
-start=ticks()
-untilTick(16,start+18)
-shot("right")
-for i=1,4 do
-    local base=start+18+(i-1)*72
-    untilTick(32+128,base+36)
-    untilTick(16,base+72)
+for i=1,3 do
+    local base=90+(i-1)*96
+    untilTick(right,base+48)
+    untilTick(left,base+96)
 end
 assert(word(21)==2 and word(25)==3 and phase()==3, "two live guards")
-route=nil
-while phase()~=5 do step(0) end
-hold(8,4)
-untilTick(32,12)
-untilTick(1,24)
+die()
+setup()
 route="walk"
-while phase()~=3 do step(64) end
-assert(ticks()==92 and word(31)==68, "walk crossing")
-route=nil
-while phase()~=5 do step(0) end
-hold(8,4)
-untilTick(32,12)
-untilTick(1,24)
+untilTick(A,54)
+untilTick(up,116)
+assert(phase()==3 and word(33)==1 and word(1)==2, "damage during walk")
+die()
+setup()
 route="steer"
--- A tap commits the vault. Stop, walk right, then sprint into the right lane.
-untilTick(64,26)
-untilTick(0,58)
-assert(word(30)==0 and word(31)==20, "stop after vault")
+untilTick(A,35)
+untilTick(0,62)
+assert(word(30)==0 and word(31)==0, "stop after vault")
 shot("stop")
-untilTick(80,71)
-assert(word(30)==2 and word(31)==33, "walking approach")
-untilTick(256,85)
-assert(word(30)==3, "running approach")
-shot("approach")
-while phase()==2 do step(256) end
-assert(ticks()==89 and word(8)==1 and word(31)==68, "right lane lock")
-untilTick(128,100)
-shot("arrive")
-assert(word(3)==6 and phase()==3, "cover on arrival")
+untilTick(up+right,91)
+untilTick(up+L,116)
+assert(word(33)==1, "diagonal approach")
+untilTick(R,124)
+shot("right")
+untilTick(down+R,140)
+untilTick(down,156)
 route=nil
-hold(128,4)
+hold(0,4)
 print(result)

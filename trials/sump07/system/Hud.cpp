@@ -1,5 +1,4 @@
 #include "Hud.hpp"
-#include "../Runner.hpp"
 #include "system/GBA.hpp"
 #include "system/Optimize.hpp"
 
@@ -9,7 +8,7 @@ namespace {
 static_assert(!generated::profile::joined);
 constexpr unsigned base = FirstStreamTile + (WallWordCapacity + FragmentWords) / 8;
 enum Color { ClearPixel, Ink, Cream, Ice, Red, Gold, Dim };
-using runner::palette;
+constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548};
 enum Icon {
     Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
     Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Count = Progress + 9
@@ -60,18 +59,23 @@ struct Tiles {
     }
 };
 constexpr Tiles tiles{};
-constexpr unsigned playerBase = base + Count;
-static_assert(playerBase + sizeof(runner::tiles)/32 <= 1024);
+static_assert(base + Count <= 1024);
 
 // Ordinary 8x8 sprites cost eight cycles on each touched row. A prefix wins
 // OBJ priority. Only move the three attributes, keeping matrix slots fixed.
 struct Overlay {
     struct Item { uint16_t y, x, tile; };
-    Item list[64];
+    Item list[hudEntries];
     unsigned size;
+    uint8_t rows[160];
 
-    void put(int x, int y, int tile, unsigned flip=0) {
-        if (x<=-8 || x>=240 || y<=-8 || y>=160 || size>=64) return;
+    __attribute__((noinline)) void put(int x, int y, int tile, unsigned flip=0) {
+        if (x<=-8 || x>=240 || y<=-8 || y>=160 || size>=hudEntries) return;
+        const int start=y<0 ? 0 : y;
+        const int end=y>152 ? 160 : y+8;
+        for (int i=start;i<end;++i)
+            if (rows[i]>=hudCycles/8) return;
+        for (int i=start;i<end;++i) ++rows[i];
         list[size++] = {uint16_t(y&255), uint16_t((x&511)|flip), uint16_t(base + tile)};
     }
     void text(int x, int y, const char* str) {
@@ -86,13 +90,6 @@ struct Overlay {
     void bar(int x, int y, int kind, int amount, int width) {
         for (int i=0; i<width; ++i, amount-=8)
             put(x+8*i,y,kind + (amount<0 ? 0 : amount>8 ? 8 : amount));
-    }
-    void part(runner::Part p, int x, int y) {
-        if (y>=160 || size>=64) return;
-        const unsigned shape = p.w==p.h ? 0 : 0x8000;
-        const unsigned scale = p.h==64 ? 3 : p.h==32 ? 2 : 1;
-        list[size++] = {uint16_t((y&255)|shape),uint16_t((x&511)|(scale<<14)|(p.mirror ? 0x1000 : 0)),
-                        uint16_t(playerBase+p.tile)};
     }
     void publish(ObjFrame& page) const {
         if (page.entryCount + size > MaxObjEntries) return;
@@ -119,8 +116,6 @@ EWRAM_BSS Overlay overlay;
 
 void load() {
     for (unsigned i=0; i<sizeof(palette)/2; ++i) GBA::objPalette()[i] = palette[i];
-    for (unsigned i=0; i<sizeof(runner::tiles)/2; ++i)
-        GBA::objVram()[playerBase*16+i] = runner::tiles[i];
     for (unsigned t=0; t<Count; ++t)
         for (unsigned i=0; i<16; ++i)
             GBA::objVram()[(base+t)*16+i] = tiles.data[t][i];
@@ -141,30 +136,17 @@ static void labels(Overlay& h, const Status& s, Mode mode) {
         h.tag(77,score);
         h.tag(101,"START RETRY");
     } else if (mode!=Running) {
-        h.tag(115,mode==Ready ? "SUMP 07" : "PAUSED");
-        h.tag(128,"A FIRE  B RELOAD");
+        h.tag(102,mode==Ready ? "SUMP 07" : "PAUSED");
+        h.tag(115,"R AIM  A FIRE");
+        h.tag(128,"A VAULT  L RUN");
         h.tag(141,mode==Ready ? "PRESS START" : "START RESUME");
     } else {
-        bool danger = false;
-        for (int i=0; i<3; ++i) {
-            if (!s.engaged(i)) continue;
-            const auto& g = s.enemies[i];
-            const int t = g.untilShot;
-            for (int j=0; j<g.health; ++j)
-                h.put(g.x-4*g.health+8*j,g.y-10,t<=26 ? Danger : t>68 ? Open : Wait);
-            if (t<=26) {
-                danger = true;
-                h.bar(g.x-12,g.y-18,Timer,(24*t+25)/26,3);
-            }
-            if (t>102) {
-                for (int k=1; k<=8; ++k)
-                    h.put(g.x-4+((120-g.x)*k)/8,g.y+7+(((s.block ? 69 : 157)-g.y-11)*k)/8,
-                          s.block ? Deflect : Trail);
-            }
-        }
-        if (!s.crouch && (s.phase==Intake || s.phase==Turbines)) {
+        bool danger=false;
+        for (int i=0;i<3;++i)
+            if (s.engaged(i) && s.enemies[i].untilShot<=26) danger=true;
+        if (s.aiming) {
             const int x = s.lock<0 ? 120 : s.enemies[s.lock].x;
-            const int y = s.lock<0 ? 80 : s.enemies[s.lock].y+14;
+            const int y = s.lock<0 ? 80 : s.enemies[s.lock].y;
             const int radius = s.recoil ? 14 : 10;
             for (int i=0; i<4; ++i)
                 h.put(x+(i&1 ? radius-6 : -radius-1), y+(i&2 ? radius-6 : -radius-1),
@@ -174,25 +156,38 @@ static void labels(Overlay& h, const Status& s, Mode mode) {
         if (s.reload) {
             h.tag(137,"RELOADING");
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
-        } else if (s.phase==Clear) h.tag(140,"UP VAULT  R RUN");
-        else if (s.phase==Crossing) {
-            const char* label = s.motion==Vault ? "VAULT" : s.motion==Run ? "RUN" :
-                                s.motion==Walk ? "WALK" : "UP WALK R RUN";
-            h.tag(140,label);
-        }
+        } else if (s.motion==Vault) h.tag(140,"VAULT");
         else if (s.block) h.tag(140,"BLOCKED");
-        else if (s.crouch>=5) h.tag(140,"IN COVER");
-        else if (danger) h.tag(140,"DUCK",true);
+        else if (s.obstructed) h.tag(140,"MUZZLE LOW",true);
+        else if (s.canVault) h.tag(140,s.cover ? "COVER  A VAULT" : "A VAULT BACK");
+        else if (danger) h.tag(140,"INCOMING",true);
+        else if (s.phase==Clear) h.tag(140,"UP TO RAIL");
+        else if (s.motion==Run) h.tag(140,"SPRINT");
         else if (!s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
+        for (int i=0; i<3; ++i) {
+            if (!s.engaged(i)) continue;
+            const auto& g = s.enemies[i];
+            const int t = g.untilShot;
+            for (int j=0; j<g.health; ++j)
+                h.put(g.x-4*g.health+8*j,g.y-23,t<=26 ? Danger : t>68 ? Open : Wait);
+            if (t<=26) {
+                h.bar(g.x-12,g.y-31,Timer,(24*t+25)/26,3);
+            }
+            if (t>cycle-6) {
+                for (int k=1; k<=8; ++k)
+                    h.put(g.x-4+((120-g.x)*k)/8,g.y+7+(((s.block ? 69 : 157)-g.y-11)*k)/8,
+                          s.block ? Deflect : Trail);
+            }
+        }
     }
 }
 
 void draw(ObjFrame& page, const Status& s, Mode mode, bool visible) {
     auto& h = overlay;
     h.size = 0;
+    for (auto& cost : h.rows) cost=0;
     if (visible) labels(h,s,mode);
-    runner::pose(s, [&](runner::Part p, int x, int y) { h.part(p,x,y); });
     h.publish(page);
 }
 } // namespace hud

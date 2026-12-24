@@ -112,6 +112,6 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     if (objects) {
         renderCode::actors();
         emitActors(level::runtime, camera, mobjs_, frame, lighting, depth, *objects,
-                   spriteDiagnostics, shadowsEnabled);
+                   spriteDiagnostics, shadowsEnabled, spritePlan);
     }
 }

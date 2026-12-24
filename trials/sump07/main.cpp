@@ -39,10 +39,11 @@ void simulate(Game& game) {
         unsigned keys = 0;
         if (held & mask(Key::Left)) keys |= Left;
         if (held & mask(Key::Right)) keys |= Right;
-        if (held & mask(Key::Down)) keys |= Duck;
+        if (held & mask(Key::Down)) keys |= Back;
         if (held & mask(Key::Up)) keys |= Push;
-        if (held & mask(Key::R)) keys |= Sprint;
-        if (held & mask(Key::A)) keys |= Fire;
+        if (held & mask(Key::L)) keys |= Sprint;
+        if (held & mask(Key::R)) keys |= Aim;
+        if (held & mask(Key::A)) keys |= Action;
         if (held & mask(Key::B)) keys |= Reload;
         s.advance(game.world, keys);
     }

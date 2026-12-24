@@ -16,18 +16,18 @@ try:
     source = (here/"shift.json").read_bytes()
     initial = session.validate()
     assert session.draft == source
-    assert initial == (out/"spawn.rgba").read_bytes()
+    assert initial == (out/"editor-spawn.rgba").read_bytes()
     for name, probe in designer.stage.markers(session.doc, "camera-probes"):
         bpy.ops.stage.view(role="camera-probes",source=name)
         frame = session.validate()
         assert session.good.sectors[session.stats["sector"]] == designer.stage.props(probe)["expect_sector"]
         assert not any(session.stats[k] for k in ("rejected","conflicts","dropped")), session.stats
         if name == "Left lane":
-            assert frame == (out/"aligned.rgba").read_bytes()
+            assert frame == (out/"editor-aligned.rgba").read_bytes()
         if name == "Near portal":
-            assert frame == (out/"portal.rgba").read_bytes()
+            assert frame == (out/"editor-portal.rgba").read_bytes()
         if name == "Second post":
-            assert frame == (out/"second.rgba").read_bytes()
+            assert frame == (out/"editor-second.rgba").read_bytes()
         print(name, session.stats, flush=True)
     bpy.ops.stage.view()
     bpy.ops.stage.move(role="things",source="Lookout",location=(0,14,-3))

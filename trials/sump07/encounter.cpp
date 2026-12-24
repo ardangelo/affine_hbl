@@ -1,134 +1,146 @@
 #include "encounter.hpp"
-#include "game/level/Level.hpp"
+#include "station.hpp"
 #include <initializer_list>
 
-static_assert(level::runtime.mapThings.count == 3, "Trial requires three wardens in encounter order");
+namespace {
+using namespace station;
+constexpr unsigned id(const char* name) {
+    unsigned hash=2166136261u;
+    while (*name) hash=(hash^*name++)*16777619u;
+    return hash;
+}
+static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId==id("Lookout") &&
+              level::mapThings[1].stableId==id("Mechanic") && level::mapThings[2].stableId==id("Chief") &&
+              level::mapThings[playerSlot].stableId==id("Runner"));
+
+constexpr int targetHeight=768;
+constexpr int muzzleOffset=56;
+
+// Trace in world coordinates. Test both edges of each tread and the
+// transparent gate rectangle by cross multiplication, without division.
+bool clearPath(const Mobj& p,int dx,int height,const Mobj& guard) {
+    const int z=p.z.raw(), end=guard.z.raw(), span=end-z;
+    if (span<=0) return false;
+    const int y=p.y.raw()+height, dy=guard.y.raw()+targetHeight-y;
+    auto at=[&](int plane) { return y*span+dy*(plane-z); };
+    for (const auto& room: rooms) {
+        if (z>=room.farRail || end<=room.nearRail) continue;
+        const int top=room.top*span;
+        if (at(clamp(room.nearRail,z,end))<=top || at(clamp(room.farRail,z,end))<=top)
+            return false;
+    }
+    if (z<=gate.z && end>gate.z) {
+        const int x=p.x.raw()+dx;
+        const int u=x*span+(guard.x.raw()-x)*(gate.z-z);
+        if (u<gate.left*span || u>=gate.right*span ||
+            at(gate.z)<gate.bottom*span || at(gate.z)>gate.top*span) return false;
+    }
+    return true;
+}
+}
 
 bool Status::engaged(int i) const {
-    return enemies[i].health > 0 && (i ? phase == Turbines : phase == Intake);
+    return enemies[i].health>0 && (i ? phase==Turbines || phase==Crossing : phase==Intake);
 }
 
 void Status::project(World& world) {
-    // Ease down as left-lane targets approach the shoulder on the right strafe.
-    const int lane = world.camera.x.raw();
-    framing = lane<=0 ? 0 : lane>=768 ? 12 : lane/64;
-    // Run immediately after rendering while the actor overlay is resident.
-    for (int i=0; i<3; ++i) {
-        auto& guard = enemies[i];
+    // Run after rendering while the actor overlay is resident. HUD pixels
+    // are output only and cannot feed back into selection or damage.
+    for (int i=0;i<3;++i) {
+        auto& g=enemies[i];
+        g.x=g.y=-256;
         if (!engaged(i)) continue;
-        const auto& actor = world.actor(i);
+        const auto& actor=world.actor(i);
         ProjectedPoint point{};
-        if (!projectWorldPoint(world.camera, actor.x, actor.y + MapCoord::fromRaw(1024), actor.z, point))
-            continue;
-        guard.x = point.xQ8 >> 8;
-        guard.y = point.yQ8 >> 8;
+        if (projectWorldPoint(world.camera,actor.x,actor.y+MapCoord::fromRaw(targetHeight),
+                              actor.z,point)) {
+            g.x=point.xQ8>>8;
+            g.y=point.yQ8>>8;
+        }
     }
 }
 
 void Status::reset(World& world) {
     TicCommand command{};
-    command.reset = true;
+    command.reset=true;
     world.Tick(command);
-    *this = {};
-    health = 3;
-    ammo = magazine;
-    for (int i=0; i<3; ++i) {
-        auto& g = enemies[i];
-        g.health = i == 2 ? 3 : 2;
-        g.untilShot = i == 2 ? 100 : 52;
+    *this={};
+    health=3;
+    ammo=magazine;
+    for (int i=0;i<3;++i) {
+        enemies[i].health=i==2 ? 3 : 2;
+        enemies[i].untilShot=i==2 ? 100 : i==1 ? 68 : 52;
     }
-    lock = -1;
+    lock=-1;
+    ground=world.actor(playerSlot).y.raw();
+    move(world,0);
+    crouch=cover ? rise : 0;
+    camera.update(world,zoom,ground,true);
+    animate(world);
 }
 
-void Status::advance(World& world, unsigned keys) {
-    auto& s = *this;
-    if (s.phase >= Won) return;
-    ++s.ticks;
-    for (int* timer : {&cooldown, &s.recoil, &s.hurt, &s.hit, &s.block})
+void Status::advance(World& world,unsigned keys) {
+    if (phase>=Won) return;
+    ++ticks;
+    for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
         if (*timer) --*timer;
-    if (s.reload && !--s.reload) s.ammo = magazine;
-    if (s.phase != Crossing && (keys & Reload) && s.ammo < magazine && !s.reload && !s.recoil)
-        s.reload = reloadTime;
+    if (reload && !--reload) ammo=magazine;
+    if (!travel && (keys&Reload) && ammo<magazine && !reload && !recoil) reload=reloadTime;
 
-    TicCommand cmd{};
-    // Vault over the first rail (z=7.25..8) without interrupting a magazine change.
-    if (s.phase == Clear && (keys & (Push|Sprint)) && !reload) {
-        s.phase = Crossing;
-        motion = Vault;
+    world.Tick();
+    move(world,keys);
+    const auto& p=world.actor(playerSlot);
+    if (!enemies[0].health) {
+        phase=p.z.raw()>=station::gate.z ? Turbines :
+              travel || p.z.raw()>station::rooms[0].nearRail ? Crossing : Clear;
     }
-    const bool crossing = s.phase == Crossing;
-    const int x = world.camera.x.raw();
-    cmd.strafe = int((keys & Right) && x < 1152) - int((keys & Left) && x > -1152);
-    if (crossing) {
-        if (travel < vaultTicks) {
-            // The committed vault brings the camera back to the lane center.
-            cmd.forward = 1;
-            cmd.strafe = int(x<0) - int(x>0);
-        } else {
-            // The level camera advances 64 Q8 units per step. Sprint uses two
-            // steps in the same tic, clamping the last step after a pace change.
-            const int remaining = (secondPost-world.camera.z.raw())/64;
-            const bool run = keys & Sprint;
-            cmd.forward = run && remaining>1 ? 2 : int(run || (keys & Push));
-            motion = cmd.forward || cmd.strafe ? (run ? Run : Walk) : Stand;
-            // Keep the planted foot continuous across gait changes.
-            stride = motion==Stand ? 0 : (stride + (run ? 3 : 2)) % 36;
-        }
-        travel += cmd.forward;
-    }
-    const int goal = !crossing && (keys & Duck) ? rise : 0;
-    cmd.vertical = int(s.crouch>goal) - int(s.crouch<goal);
-    s.crouch -= cmd.vertical;
-    world.Tick(cmd);
-    if (crossing) {
-        lane = world.camera.x.raw()/128;
-        if (world.camera.z.raw() >= secondPost) {
-            s.phase = Turbines;
-            motion = Stand;
-        }
-    }
-    s.lock = -1;
-    if (!s.crouch) {
-        for (int i=0; i<3; ++i) {
-            if (engaged(i) && __builtin_abs(world.actor(i).x.raw()-world.camera.x.raw()) <= 288) {
-                s.lock = i;
-                break;
-            }
-        }
-    }
-
-    const bool raised = !s.crouch && !s.reload && (s.lock>=0 || s.recoil || (keys & Fire));
-    if (raised && s.aim<4) ++s.aim;
-    if (!raised && s.aim>0) --s.aim;
-    if ((keys & Fire) && !s.crouch && !s.reload && !cooldown && s.ammo && !crossing) {
-        --s.ammo;
-        ++s.shots;
-        cooldown = 10;
-        s.recoil = 4;
-        if (s.lock >= 0) {
-            s.hit = 6;
-            auto& g = s.enemies[s.lock];
-            if (!--g.health) {
-                play::RemoveMobj(world.actor(s.lock));
-                if (!s.lock) s.phase = Clear;
-                else if (!s.enemies[1].health && !s.enemies[2].health) s.phase = Won;
-                s.lock = -1;
-            }
-        }
-    }
-    for (int i=0; i<3; ++i) {
+    const int last=lock;
+    lock=-1;
+    obstructed=0;
+    int score=32767;
+    const int muzzle=800-crouch*84;
+    for (int i=0;aiming && i<3;++i) {
         if (!engaged(i)) continue;
-        auto& g = s.enemies[i];
-        if (!--g.untilShot) {
-            g.untilShot = cycle;
-            if (s.crouch >= 5) s.block = 9;
-            else {
-                s.hurt = 10;
-                if (!--s.health) s.phase = Lost;
+        const auto& a=world.actor(i);
+        const int range=a.z.raw()-p.z.raw();
+        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-muzzleOffset);
+        const int error=offset-(i==last ? 64 : 0);
+        if (range<=0 || error>224+range/20 || error>=score) continue;
+        if (!clearPath(p,muzzleOffset,muzzle,a)) { obstructed=1; continue; }
+        lock=i;
+        score=error;
+    }
+    if (lock>=0) obstructed=0;
+    // Holding R+A on entry waits for the muzzle to rise above the rail.
+    if (aiming && (keys&Action) && !obstructed && crouch<4 && !reload && !cooldown && ammo) {
+        --ammo;
+        ++shots;
+        cooldown=10;
+        recoil=4;
+        if (lock>=0) {
+            hit=6;
+            if (!--enemies[lock].health) {
+                play::RemoveMobj(world.actor(lock));
+                if (!lock) phase=p.z.raw()>station::rooms[0].nearRail ? Crossing : Clear;
+                else if (!enemies[1].health && !enemies[2].health) phase=Won;
+                lock=-1;
             }
         }
-        // Raise the rifle and change magazines for the first 40 tics after firing.
-        if (g.untilShot == cycle) play::SetMobjState(level::runtime, world.actor(i), 1);
-        if (g.untilShot == cycle-40) play::SetMobjState(level::runtime, world.actor(i), 0);
     }
+    for (int i=0;i<3;++i) {
+        if (!engaged(i)) continue;
+        auto& g=enemies[i];
+        auto& actor=world.actor(i);
+        if (!--g.untilShot) {
+            g.untilShot=cycle;
+            if (!clearPath(p,0,832-crouch*92,actor)) block=9;
+            else {
+                hurt=10;
+                if (!--health) { phase=Lost; break; }
+            }
+            play::SetMobjState(level::runtime,actor,1);
+        } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,0);
+    }
+    camera.update(world,zoom,ground,false);
+    animate(world);
 }

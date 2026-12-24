@@ -17,6 +17,7 @@ void World::reset() {
             SignedAngle{spawn.pitch}, Angle{spawn.fov});
     play::SpawnMapThings(map, mobjs_);
     spriteDiagnostics = {};
+    spritePlan = {};
 }
 void World::SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov) {
     camera.x = x;
