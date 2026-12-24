@@ -48,8 +48,6 @@ def symbols(objdump: str, elf: Path) -> list[tuple[int, str, str]]:
     return result
 
 
-
-
 def audit(args: argparse.Namespace) -> list[str]:
     elf = Path(args.elf)
     map_path = Path(args.map)
@@ -122,8 +120,23 @@ def audit(args: argparse.Namespace) -> list[str]:
         elif any(not (0x02000000 <= address < 0x02040000) for address, _ in matches):
             errors.append(f"required symbol outside EWRAM: {pattern}")
 
+    # The payload ends before the zero-fill pages. IWRAM overlays
+    # occupy separate load images but share one execution address.
+    start = next((addr for addr, _, name in sym if name == "__sbss_start__"), None)
+    base = 0x02000000
+    end = next((addr for addr, _, name in sym if name == "__end__"), None)
+    if start is None or start < base or start + sections.get(".sbss", -1) != end:
+        errors.append("multiboot payload and zero-fill ranges disagree")
+    else:
+        image = start - base
+        print(f"payloadBytes={image} paddedBytes={(image + 15) & ~15} "
+              f"zeroFillBytes={sections['.sbss']}")
+        print(f"residentCode={sections['.iwram']} geometryCode={sections['.iwram0']} "
+              f"spriteCode={sections['.iwram1']}")
+        if args.rom and Path(args.rom).stat().st_size != ((image + 15) & ~15):
+            errors.append("multiboot file size differs from aligned payload")
+
     # Multiboot shares external RAM between the image and zero-fill storage.
-    end = next((address for address, _, name in sym if name == "__end__"), None)
     if end is None or not 0x02000000 <= end <= 0x02040000:
         errors.append("missing or out-of-range multiboot EWRAM end")
     else:
@@ -134,6 +147,7 @@ def audit(args: argparse.Namespace) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--rom", help="also verify the padded multiboot file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)
     parser.add_argument("--objdump", default="arm-none-eabi-objdump")

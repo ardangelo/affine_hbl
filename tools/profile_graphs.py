@@ -29,6 +29,8 @@ def link(root, benchmark):
         [
             "python3",
             "tools/check_gba_link.py",
+            "--rom",
+            str(out / "main.gba"),
             "--elf",
             str(elf),
             "--map",

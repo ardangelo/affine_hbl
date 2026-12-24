@@ -91,8 +91,8 @@ main.gba: main.elf $(GB)/main.gba
 
 -include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
-check-gba-link: $(ROMNAME).elf
-	python3 tools/check_gba_link.py --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+check-gba-link: $(ROMNAME).gba
+	python3 tools/check_gba_link.py --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
 generate:
 	python3 tools/generate_demo_assets.py
