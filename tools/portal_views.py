@@ -58,27 +58,20 @@ def elevation_store(plan, scratch):
     return plan["sideBytes"]
 
 
-def finish_copies(plan, copies, offset):
-    # A floor and its ceiling share one byte per texel. Either face can
-    # arrive first since extraction is sorted by source character block.
-    packed = True
-    savings = 0
-    for room in plan["rooms"]:
-        if "cache" not in room:
-            continue
-        base = room["cache"]
-        room["cache"] -= savings
+def finish_copies(plan, copies, offset, software, materials):
+    # Gate, then a pair of flat faces sharing the low and high nibbles.
+    for i in software:
+        room = plan["rooms"][i]
+        room["cache"] = offset
         width = room["half"] * 2 >> plan["texelShift"]
-        faces = [c for c in copies if base <= c["offset"] < base + width * 192]
-        if len(faces) != 3:
-            raise ValueError("invalid software cache extent")
-        for c in faces:
-            c["offset"] -= savings
-        if packed:
-            savings += width * 64
-            faces[2]["offset"] = faces[1]["offset"]
-    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset - savings,
-                packedFlats=packed)
+        for name in ("gate", "floor", "ceiling"):
+            mat = materials[room[name]]
+            copies.append(dict(offset=offset + (0 if name == "gate" else width * 64),
+                               u=mat["u0"], v=mat["v0"], width=width, transpose=False,
+                               reverse=name == "ceiling", block=mat["v0"] // 64))
+        offset += width * 128
+    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset,
+                packedFlats=True)
 
 
 def specialize(world):
@@ -150,40 +143,20 @@ def specialize(world):
     offset = elevation_store(plan, views) if plan["compact"] else 0
     copies = []
 
-    def add(mid, transpose=False, reverse=False, *, start=0, span=None):
-        nonlocal offset
-        mat = mats[mid]
-        width = span if span is not None else mat["u1"] - mat["u0"]
-        copies.append(
-            dict(
-                offset=offset,
-                u=mat["u0"] + start,
-                v=mat["v0"],
-                width=width,
-                transpose=transpose,
-                reverse=reverse,
-                block=mat["v0"] // 64,
-            )
-        )
-        offset += width * 64
-
-    params.update(jambOffset=offset, jambWidth=0, jambMargin=0)
-    if joined:
-        room = rooms[joined[0]]
-        mid = room["gate"]
-        # The joined OBJ strip never reads the aperture or its lintel.
-        # Keep the two margins adjacent in the transposed column store.
-        margin = plan["holes"][joined[0]][0] - mats[mid]["u0"]
-        add(mid, True, True, span=margin)
-        add(mid, True, True, start=mats[mid]["u1"] - mats[mid]["u0"] - margin, span=margin)
-        params.update(jambWidth=2 * margin, jambMargin=margin)
-    for view in views:
-        room = rooms[view["destination"]]
-        room["cache"] = offset
-        for face in ("gate", "floor", "ceiling"):
-            add(room[face], reverse=face == "ceiling")
     if plan["compact"]:
-        finish_copies(plan, copies, offset)
+        params.update(jambOffset=offset, jambWidth=0, jambMargin=0)
+        if joined:
+            # Only the margins can be sampled by the joined strip.
+            mat = mats[rooms[joined[0]]["gate"]]
+            margin = plan["holes"][joined[0]][0] - mat["u0"]
+            for start in (mat["u0"], mat["u1"] - margin):
+                copies.append(dict(offset=offset, u=start, v=0, width=margin,
+                                   transpose=True, reverse=True, block=0))
+                offset += margin * 64
+            params.update(jambWidth=2 * margin, jambMargin=margin)
+        finish_copies(plan, copies, offset, [v["destination"] for v in views], mats)
+    else:
+        params.update(jambOffset=0, jambWidth=0, jambMargin=0)
 
     for role, room in (("middle", rooms[-2] if nested else rooms[-1]), ("last", rooms[-1])):
         params.update(

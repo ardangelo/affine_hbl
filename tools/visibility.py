@@ -80,6 +80,8 @@ def resources(world):
         possible_paths=len(graph["routes"]),
         blocked_paths=len(graph["blocked"]),
         software_texture_bytes=plan["textureBytes"],
+        streamed_row_tags=plan.get("streamSlots", 0) * 28,
+        software_slots=plan.get("streamSlots", sum("cache" in r for r in plan["rooms"])),
         writable_tiles=plan.get("pageTiles")
         or max(((x1 - x0) * (y1 - y0) // 64 for x0, x1, y0, y1 in plan["layouts"].values()), default=0),
         palette_banks=len(

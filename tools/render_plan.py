@@ -283,3 +283,47 @@ def validate_forks(world, rooms, exits):
             and gates[exits[a][0]]["next"] == gates[exits[b][0]]["next"],
             "fork arms must terminate together or rejoin the same sector",
         )
+
+
+def balance_flats(world, tilemap):
+    """Preserve authored UVs when possible. On overflow, repack whole
+    flat faces by exact tinted tile usage into the two flat blocks."""
+    mats = world["materials"]
+    tints = world["render_plan"]["tints"]
+    faces = {}
+    used = {64: set(), 128: set()}
+    for i, mat in enumerate(mats):
+        if mat["v0"] not in used:
+            continue
+        rows = []
+        for y in range(mat["v0"], mat["v1"], 8):
+            start = y // 8 * 128 + mat["u0"] // 8
+            rows.append(tilemap[start:start + (mat["u1"] - mat["u0"]) // 8])
+        ids = {(tints[i], tile) for row in rows for tile in row if tile != 1}
+        faces[i] = (ids, rows)
+        used[mat["v0"]].update(ids)
+    if max(map(len, used.values())) < 256:
+        return
+
+    # One tile per bank is reserved for transparency. Prefer a bank that
+    # already contains the same pixels, then the less occupied one.
+    used = {64: set(), 128: set()}
+    cursor = {64: 0, 128: 0}
+    tilemap[8 * 128:24 * 128] = [1] * (16 * 128)
+    for i in sorted(faces, key=lambda j: -len(faces[j][0])):
+        ids, rows = faces[i]
+        width = len(rows[0]) * 8
+        fits = [v for v in used if cursor[v] + width <= 512 and len(used[v] | ids) < 256]
+        require(fits, "flat atlas cannot fit two affine character blocks")
+        v = min(fits, key=lambda b: (len(ids - used[b]), len(used[b]), cursor[b]))
+        u = cursor[v]
+        mats[i].update(u0=u, v0=v, u1=u + width, v1=v + 64)
+        for j, row in enumerate(rows):
+            start = (v // 8 + j) * 128 + u // 8
+            tilemap[start:start + len(row)] = row
+        cursor[v] += width
+        used[v].update(ids)
+    for side, surface in zip(world["sidedefs"], world["render_surfaces"]):
+        mat = mats[side["material"]]
+        surface.update(material_u0=mat["u0"], material_v0=mat["v0"], material_v1=mat["v1"])
+    world["analysis"]["repacked_flats"] = True

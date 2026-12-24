@@ -1,5 +1,6 @@
 #include "SurfaceTextures.hpp"
 #include "TileStream.hpp"
+#include "system/BackgroundTiles.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "system/Optimize.hpp"
 #include <cstddef>
@@ -73,4 +74,38 @@ void textures::load() {
         loadCopies(extract);
     }
     unpackTiles(storage, source().packedSoftware);
+}
+
+// A cache slot has one owner and 192 possible source rows. Changing owner
+// invalidates the entire slot, including when its new row stride differs.
+// Only a sampled row incurs VRAM reads. Arbitrary camera jumps are safe.
+void textures::ensureRow(unsigned id, const uint8_t* row) {
+    namespace p = generated::profile;
+    if constexpr (p::streamSlots) {
+        struct Slot { unsigned owner, mask[6]; };
+        static_assert(sizeof(Slot) == 28);
+        EWRAM_BSS static Slot cache[p::streamSlots ? p::streamSlots : 1];
+        const auto& src = p::sources[id];
+        auto& slot = cache[src.slot];
+        if (slot.owner != id + 1) {
+            slot = {};
+            slot.owner = id + 1;
+        }
+        const auto& room = p::chambers[id];
+        auto* base = reinterpret_cast<uint8_t*>(storage) + room.cache;
+        const unsigned offset = row - base;
+        // offset is an exact multiple of width and below 192 * 128.
+        // A rounded-up Q16 reciprocal therefore recovers the exact row.
+        const unsigned y = (offset * src.inverseWidth) >> 16;
+        auto& mask = slot.mask[y >> 5];
+        const unsigned bit = 1u << (y & 31);
+        if (mask & bit) return;
+        mask |= bit;
+        const unsigned origin = src.cells[y >> 6];
+        const unsigned v = y >= 128 ? 191 - y : y & 63;
+        const unsigned cell = origin + (v / 8) * 64;
+        const unsigned start = (origin / 512) * 16384 + (v & 7) * 8;
+        for (int x = 0; x < room.width; x += 8)
+            readTileRow(base + offset + x, start + backgroundTile(cell + x / 8) * 64);
+    }
 }

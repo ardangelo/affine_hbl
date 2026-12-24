@@ -129,6 +129,29 @@ int main() {
     ObjFrame obj{};
     PaletteFrame palette{};
     static uint32_t pixels[240 * 160];
+    // Exercise every immutable source row, including evictions in both
+    // directions and the ceiling's inverted V. Compare to the authored atlas.
+    if constexpr (profile::streamSlots) {
+        using namespace generated::assets;
+        for (int pass : {0, 1})
+            for (unsigned i = 0; i < profile::rooms; ++i) {
+                const unsigned room = pass ? profile::rooms - i - 1 : i;
+                const auto& c = profile::chambers[room];
+                if (!c.width) continue;
+                for (int j = 0; j < 192; ++j) {
+                    const auto* row = textures::pixels() + c.cache + c.width * j;
+                    textures::ensureRow(room, row);
+                    // The fixture authors its gate, floor and ceiling list in reverse.
+                    const auto& mat = level::materials[3 * (profile::rooms - room) - 1 - j / 64];
+                    const unsigned v = mat.v0 + (j >= 128 ? 191 - j : j % 64);
+                    for (int x = 0; x < c.width; ++x) {
+                        const unsigned u = mat.u0 + x;
+                        const auto id = tilemap[v / 8 * affineMapSize + u / 8] + (v / 64) * 256;
+                        assert(row[x] == (tiles[id * 64 + v % 8 * 8 + u % 8] & 15));
+                    }
+                }
+            }
+    }
     unsigned pages = 0;
     for (int pass : {0, 1})
         for (int j = 0; j < EXPECTED; ++j) {

@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 10;
 inline constexpr int horizontalBoost = 3;
 inline constexpr int fadeDistance = 16;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 133428025u;
+inline constexpr uint32_t hash = 3254969884u;
 inline constexpr int actorBase = 8;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 5;
@@ -101,6 +101,14 @@ inline constexpr uint8_t elevations[][2] = {
     {8, 10},
     {4, 6},
     {0, 2},
+};
+inline constexpr int streamSlots = 0;
+struct FaceSource { uint16_t slot, inverseWidth, cells[3]; };
+inline constexpr FaceSource sources[rooms] = {
+    {},
+    {},
+    {},
+    {},
 };
 inline constexpr uint16_t gateByLine[] = {
     65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 0, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 1, 65535, 65535,

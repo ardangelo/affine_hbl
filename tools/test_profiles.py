@@ -414,7 +414,7 @@ def build(root, doc, manifest):
     (root / "assets.json").write_text(json.dumps(assets))
     (root / "map.json").write_text(json.dumps(doc))
     world, asset_data = compile_level(root / "map.json")
-    banks, table = gen.allocate_banks(tiles, data, world)
+    banks, table = gen.allocate_banks(tiles, asset_data["tilemap"], world)
     gen.allocate_portal_tiles(world, banks, table)
     out = root / "game/generated"
     out.mkdir(parents=True, exist_ok=True)
@@ -454,6 +454,29 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(plan["palette"][plan["gateBase"]], 11)
                 if n > 1:
                     self.assertEqual(w["openings"][0]["top"], (13 * 5 - 48) * 32)
+
+    def test_overfull_flat_bank(self):
+        doc, spec = fixture(self.root, 4)
+        sheet = Image.open(self.root / "source.png")
+        for i in range(4):
+            for tile in range(45):
+                x, y = 128 + (tile % 8) * 8, i * 64 + tile // 8 * 8
+                sheet.putpixel((x, y), tile % 15 + 1)
+                sheet.putpixel((x + 1, y), tile // 15 + 1)
+        sheet.save(self.root / "source.png", transparency=0)
+        world = build(self.root, doc, spec)
+        self.assertTrue(world["analysis"]["repacked_flats"])
+        for face, side in zip(world["render_surfaces"], world["sidedefs"]):
+            mat = world["materials"][side["material"]]
+            self.assertEqual((face["material_u0"], face["material_v0"]), (mat["u0"], mat["v0"]))
+
+    def test_stream_slots(self):
+        plan = build(self.root, *fixture(self.root, 16, long=True))["render_plan"]
+        self.assertLess(plan["streamSlots"], 14)
+        for root in range(16):
+            visible = {r["destination"] for r in plan["visibility"]["routes"]
+                       if r["root"] == root and len(r["path"]) >= 2}
+            self.assertEqual(len(visible), len({plan["rooms"][i]["slot"] for i in visible}))
 
     def test_patrol(self):
         doc, spec = riser(self.root)

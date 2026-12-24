@@ -572,6 +572,18 @@ def profile_header(world):
     lines.append("inline constexpr uint8_t elevations[][2] = {")
     lines += ["    " + rect(pair) + "," for pair in plan["elevations"]]
     lines.append("};")
+    emit("streamSlots", plan.get("streamSlots", 0))
+    # Each source is a tilemap cell in one immutable affine block.
+    lines.append("struct FaceSource { uint16_t slot, inverseWidth, cells[3]; };")
+    lines.append("inline constexpr FaceSource sources[rooms] = {")
+    for room in rooms:
+        if "slot" in room:
+            mats = [world["materials"][room[k]] for k in ("gate", "floor", "ceiling")]
+            cells = [mat["v0"] // 8 * 64 + mat["u0"] // 8 for mat in mats]
+            lines.append("    {" + str(room["slot"]) + ", " + str((65535 // room["width"]) + 1) + ", " + rect(cells) + "},")
+        else:
+            lines.append("    {},")
+    lines.append("};")
     lines += route_header(world)
     lines += graph_header(world)
     lines.append("} // namespace generated::profile")
@@ -717,6 +729,7 @@ def main():
     update_asset_map(materials, data, profile_data(manifest, surfaces))
     write_png(tiles, palette)
     world, assets = compile_level(ROOT / "maps/doorway.json", ASSET_MAP)
+    data = assets["tilemap"]
     write_viewer_atlas(data, tiles, palette, surfaces, world)
     banks, table = allocate_banks(tiles, data, world)
     allocate_portal_tiles(world, banks, table)

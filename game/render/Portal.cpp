@@ -312,8 +312,10 @@ struct Remote {
         auto a = entry, b = wall;
         a.v += y * a.dv;
         b.v += y * b.dv;
-        return traceRoom(a, b, room->width, h0, h1, textures::pixels() + room->cache, room->wall,
-                         room->flat);
+        const auto row = traceRoom(a, b, room->width, h0, h1, textures::pixels() + room->cache,
+                                   room->wall, room->flat);
+        if constexpr (planes::streamSlots) textures::ensureRow(sector, row.pixels);
+        return row;
     }
 
     __attribute__((always_inline)) unsigned sample(const Row& row, int x, int y) const {

@@ -79,6 +79,43 @@ def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift
     )
 
 
+def residency(plan, software):
+    """Color the software rooms by possible simultaneous use.
+
+    Reuse a slot only across disjoint roots. Wider chambers go first so a
+    smaller successor can use the same storage. All entrances to a merge
+    use the same slot. Affine BG data remains available for cache misses.
+    """
+    rooms = plan["rooms"]
+    roots = {i: set() for i in software}
+    for route in plan["visibility"]["routes"]:
+        if len(route["path"]) >= 2:
+            roots[route["destination"]].add(route["root"])
+    slots, widths, owners = [], [], {}
+    for i in sorted(software, key=lambda i: (-rooms[i]["width"], i)):
+        slot = next((j for j, used in enumerate(slots) if roots[i].isdisjoint(used)), len(slots))
+        if slot == len(slots):
+            widths.append(rooms[i]["width"])
+            slots.append(set())
+        slots[slot].update(roots[i])
+        owners[i] = slot
+    # Keep packed, direct access for short maps and large apertures.
+    # Charge a full byte per texel and one tag per cached source row.
+    static = sum(rooms[i]["width"] * 128 for i in software)
+    streamed = sum(w * 192 + 28 for w in widths)
+    if streamed >= static or any(v > 32 for v in widths):
+        return False
+    start = elevation_store(plan, False)
+    offsets = []
+    for width in widths:
+        offsets.append(start)
+        start += width * 192
+    for i, slot in owners.items():
+        rooms[i].update(cache=offsets[slot], slot=slot)
+    plan.update(streamSlots=len(slots), copies=[], packedFlats=False, textureBytes=start)
+    return True
+
+
 def specialize_graph(world):
     plan = world["render_plan"]
     graph, rooms = plan["visibility"], plan["rooms"]
@@ -162,28 +199,11 @@ def specialize_graph(world):
             )
         )
     plan["pageTiles"] = capacity
-    offset = elevation_store(plan, views)
-    copies = []
-    for i in sorted(software):
-        room = rooms[i]
-        room["cache"] = offset
-        for key in ("gate", "floor", "ceiling"):
-            material = world["materials"][room[key]]
-            copies.append(
-                dict(
-                    offset=offset,
-                    u=material["u0"],
-                    v=material["v0"],
-                    width=room["width"],
-                    transpose=False,
-                    reverse=key == "ceiling",
-                    block=material["v0"] // 64,
-                )
-            )
-            offset += room["width"] * 64
+    if not residency(plan, software):
+        offset = elevation_store(plan, views)
+        finish_copies(plan, [], offset, sorted(software), world["materials"])
     # The final cost also includes compressed art and code. Reject
     # layouts that cannot fit even with those two costs set to zero.
-    finish_copies(plan, copies, offset)
     double_buffers = 2 * (10240 + 6924 + 1288 + 644 + 3542) + 6144
     if plan["textureBytes"] + double_buffers > 256 * 1024:
         raise ValueError("software cache and frame buffers exceed multiboot EWRAM")

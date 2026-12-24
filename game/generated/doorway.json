@@ -13,8 +13,10 @@
     "possible_paths": 6,
     "sector_boundary_edges": 39,
     "sector_transitions": 3,
+    "software_slots": 2,
     "software_texture_bytes": 53248,
     "splits": 0,
+    "streamed_row_tags": 0,
     "strict": true,
     "writable_tiles": 48
   },
@@ -1334,7 +1336,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 133428025,
+  "profile_hash": 3254969884,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,

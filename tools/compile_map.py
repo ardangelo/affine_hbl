@@ -12,12 +12,12 @@ from typing import Any
 from PIL import Image
 
 if __package__:
-    from .render_plan import compile_profile
+    from .render_plan import balance_flats, compile_profile
     from .portal_views import specialize
     from .visibility import analyze, resources
     from .graph_plan import specialize_graph
 else:
-    from render_plan import compile_profile
+    from render_plan import balance_flats, compile_profile
     from portal_views import specialize
     from visibility import analyze, resources
     from graph_plan import specialize_graph
@@ -805,6 +805,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             visibility_plan = analyze(world)
             world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects], visibility_plan)
             world["render_plan"]["visibility"] = visibility_plan
+            balance_flats(world, asset_data["tilemap"])
             if not world["render_plan"]["compact"]:
                 specialize_graph(world)
             specialize(world)

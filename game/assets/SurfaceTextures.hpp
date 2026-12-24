@@ -6,6 +6,7 @@ namespace textures {
 // Two transposed elevations per sector, then generated portal copies.
 constexpr unsigned bytes = generated::profile::textureBytes;
 void load();
+void ensureRow(unsigned room, const uint8_t* row);
 extern uint16_t storage[bytes / 2];
 inline const uint8_t* pixels() { return reinterpret_cast<const uint8_t*>(storage); }
 inline const uint8_t* elevation(unsigned room, unsigned side) {
