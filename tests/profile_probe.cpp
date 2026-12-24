@@ -38,6 +38,26 @@ int main() {
                     ++simultaneous;
                 }
         assert(simultaneous);
+        // A single actor in the merged chamber must be admitted along
+        // either arm. Closing that specific cut leaves the other open.
+        for (int y : {-7, 3}) {
+            w.SetView(WorldX{}, MapCoord::fromRaw(y * 256), MapCoord::fromRaw(6 * 256),
+                      SignedAngle{}, angle60);
+            w.Render(frame, light, depth, &obj);
+            Mobj actors[MaxMobjs]{};
+            assert(play::SpawnMobj(level::runtime, actors[0], level::mapThings[3]));
+            actors[0].y = MapCoord::fromRaw((y - 1) * 256);
+            SpriteDiagnostics counts{};
+            const int gate = level::openings[0].bottom == 0 ? int(y < 0) : int(y > 0);
+            auto test = [&](int closed) {
+                auto copy = obj;
+                copy.entrances[closed] = {};
+                emitActors(level::runtime, w.camera, actors, frame, light, depth, copy, counts, false);
+                return counts.admittedObjects;
+            };
+            assert(test(1 - gate) == 1);
+            assert(test(gate) == 0);
+        }
         for (auto& probe : level::probes)
             assert(locateSector(level::runtime, MapCoord::fromRaw(probe.y), MapCoord::fromRaw(probe.z))
                    == probe.expectSector);

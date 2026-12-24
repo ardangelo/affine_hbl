@@ -21,6 +21,13 @@ def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift
         palette[bank] = level
         return 16 * bank
 
+    # Adjacent software depths need disjoint tint indices for sprite
+    # clipping even when both chambers have identical light levels.
+    conflict = set()
+    for r in graph["routes"]:
+        if len(r["path"]) == 3:
+            conflict.add((world["openings"][r["path"][1]]["next"], r["destination"]))
+    tags = []
     slots = []
     for i, room in enumerate(rooms):
         light = world["sectors"][i]["light_level"]
@@ -29,8 +36,11 @@ def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift
         boost = cfg["horizontalBoost"]
         room["peak"] = peak
         slots.append(0 if graph["exits"][i] else 255)
-        room["wallTint"] = static(far)
-        room["flatTint"] = static(min(31, far + boost))
+        used = {tags[parent] for parent, child in conflict if child == i}
+        tag = next(v for v in range(16) if v not in used)
+        tags.append(tag)
+        room["wallTint"] = static(far, tag)
+        room["flatTint"] = static(min(31, far + boost), tag)
         room["nearFlat"] = static(min(31, peak + boost))
     tints = []
     for mid, material in enumerate(materials):

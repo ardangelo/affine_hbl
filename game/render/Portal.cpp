@@ -335,7 +335,6 @@ void drawGraphPortals(ObjFrame& obj, const Camera& eye) {
         // at most one forward exit, so its continuation is adjacent.
         if (i + 1 < planes::routeCount && planes::routes[i + 1].depth == 3) {
             const auto next = planes::routes[i + 1].path[2];
-            obj.entrances[next] = entry;
             rear.prepare(eye, next, a, b, front.wall, scratch.rear);
             nested = true;
         }

@@ -54,6 +54,7 @@ export type MapThing = {
   x_q8: number;
   y_q8: number;
   z_q8: number;
+  patrol_half_q8: number;
   velocity_x_q8: number;
   velocity_y_q8: number;
   velocity_z_q8: number;
@@ -70,14 +71,20 @@ export type CanonicalMap = {
     rooms: {
       start: number; end: number; low: number; high: number; half: number;
       walls: [string, string];
+      peak?: number;
       sideUV: [number, number][];
     }[];
     holes: [number, number, number, number][];
     gateBase: number;
     gateSlots: number[];
+    visibility: {
+      exits: number[][];
+      routes: {root: number; destination: number; path: number[]}[];
+    };
     palette: number[];
     joined: number[];
   };
+  openings: { linedef: number; next: number }[];
   portal_views: { destination: number; v: number; surface: number }[];
   vertices: Vertex[];
   layers: Layer[];
@@ -169,12 +176,33 @@ export function decodeCanonical(input: unknown): CanonicalMap {
   if (
     !Number.isInteger(map.profile_hash) ||
     !Array.isArray(plan?.rooms) || plan.rooms.length !== map.sectors.length ||
-    !Array.isArray(plan.holes) || plan.holes.length !== plan.rooms.length - 1 ||
+    !Array.isArray(canonical.openings) || !Array.isArray(plan.holes) ||
+    plan.holes.length !== canonical.openings.length ||
+    !Array.isArray(plan.visibility?.exits) || plan.visibility.exits.length !== plan.rooms.length ||
+    !Array.isArray(plan.visibility.routes) ||
+    !Array.isArray(plan.gateSlots) || plan.gateSlots.length !== plan.rooms.length ||
     !Array.isArray(map.portal_views) ||
     plan.rooms.some((r) => !(r.half > 0 && r.end > r.start && r.high > r.low) ||
       r.walls?.length !== 2 || r.sideUV?.length !== 2) ||
     map.render_surfaces.some((s) => !["floor", "ceiling", "gate"].includes(s.kind))
   ) throw new Error("invalid compiled render plan");
+  if (
+    plan.visibility.exits.some((edges, source) =>
+      !Array.isArray(edges) || edges.some(i => {
+        const gate = canonical.openings[i];
+        const line = gate && canonical.linedefs[gate.linedef];
+        return !line || line.front_sector !== source || line.back_sector !== gate.next;
+      })) ||
+    plan.visibility.routes.some(r => {
+      let room = r.root;
+      if (!Array.isArray(r.path) || !r.path.length || r.path.length > 3) return true;
+      for (const edge of r.path) {
+        if (!plan.visibility.exits[room]?.includes(edge)) return true;
+        room = canonical.openings[edge]!.next;
+      }
+      return room !== r.destination;
+    })
+  ) throw new Error("invalid portal route");
   if (
     map.sectors.some(
       (sector) =>
@@ -382,21 +410,28 @@ export function resolveProvenance(
   }
   if (kind === "sector") {
     const sector = map.sectors[index];
-    const plan = map.render_plan, room = plan.rooms[index], hole = plan.holes[index];
+    const plan = map.render_plan, room = plan.rooms[index];
     if (!sector || !room) throw new Error("invalid sector selection");
-    const view = map.portal_views.find((v) => v.destination === index + 1);
+    const exits = plan.visibility.exits[index]!;
+    const masks = exits.map(i => plan.holes[i]!).map(
+      ([l, r, t, b]) => `${r-l} × ${b-t} texels`);
+    const views = map.portal_views.filter(v =>
+      map.linedefs[map.sidedefs[v.surface]!.linedef]!.front_sector === index);
+    const paths = plan.visibility.routes.filter(r => r.root === index);
     return {
       Kind: "Sector",
       Canonical: index,
       Source: sector.id,
       "Stack entries": sector.stack_count,
       "Light level": sector.light_level,
-      "Near light": plan.gateSlots[index] === 255 ? "static" : plan.palette[plan.gateBase + plan.gateSlots[index]!]!,
+      "Near light": room.peak ?? plan.palette[plan.gateBase + index]!,
       "Side walls": room.walls.join(" / "),
       "Width": q8(2 * room.half),
       "Default patrol half-width": q8(room.half),
-      "Exit mask": hole ? `${hole[1]-hole[0]} × ${hole[3]-hole[2]} texels` : "closed",
-      "Software view": view ? `V = ${view.v}` : "none",
+      "Exit mask": masks.join(" / ") || "closed",
+      "Software view": views.map(v => `V = ${v.v}`).join(" / ") || "none",
+      "Forward paths": paths.map(r => r.path.map(i =>
+        map.sectors[map.openings[i]!.next]!.id).join(" → ")).join(", ") || "none",
       "Joined strip": plan.joined.includes(index) ? "yes" : "no",
     };
   }
@@ -424,6 +459,7 @@ export function resolveProvenance(
       Y: q8(thing.y_q8),
       Z: q8(thing.z_q8),
       Sector: thing.sector,
+      "Patrol half-width": type.kind ? q8(thing.patrol_half_q8 || map.render_plan.rooms[thing.sector]!.half) : "none",
     };
   }
   return { Kind: kind, Canonical: index };

@@ -58,6 +58,10 @@ describe("canonical BSP viewer model", () => {
     expect(structuralSurface(changed, 0, 1024, 1024).kind).toBe("ceiling");
     expect(resolveProvenance(map, "sector", 1)["Exit mask"]).toBe("64 × 48 texels");
     expect(resolveProvenance(map, "sector", 0)["Side walls"]).toBe("a-left / a-right");
+    expect(resolveProvenance(map, "sector", 0)["Forward paths"]).toBe("B, B → C, B → C → D");
+    expect(resolveProvenance(map, "thing", 0)["Patrol half-width"]).toBe(4);
+    changed.render_plan.visibility.routes[0]!.path[0] = 2;
+    expect(() => decodeCanonical(changed)).toThrow("portal route");
     changed.render_plan.rooms.pop();
     expect(() => decodeCanonical(changed)).toThrow("render plan");
   });
