@@ -49,24 +49,3 @@ void World::Tick(TicCommand cmd) {
     for (auto& mobj : mobjs_)
         if (mobj.active) play::TickMobj(level::runtime, mobj);
 }
-
-// A moving view keeps diagnostic history. The boom already resolved its
-// sector, including which route it took through a shared plane.
-void World::FollowView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov,
-                       bsp::SectorId sector) {
-    camera.x = x;
-    camera.y = y;
-    camera.z = z;
-    if (camera.projection.pitch != pitch) camera.projection.setPitch(pitch);
-    if (camera.projection.verticalFov != fov) camera.projection.setVerticalFov(fov);
-    if (sector != currentSector_) {
-        const auto hash = stackHash(level::runtime,sector);
-        if (hash != baselineStackHash_ && diagnostics.stackTransitions != 0xffffu)
-            ++diagnostics.stackTransitions;
-        currentSector_ = sector;
-        baselineStackHash_ = hash;
-    }
-    diagnostics.currentSector = currentSector_;
-    diagnostics.pitch = camera.projection.pitch.raw();
-    diagnostics.verticalFov = camera.projection.verticalFov.raw();
-}

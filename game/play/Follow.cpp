@@ -8,8 +8,9 @@ namespace {
 int clamp(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 void damp(int target, int& current, int& velocity, int gain, int limit, bool snap) {
+    if (snap) { current = target; velocity = 0; return; }
     int delta = target-current;
-    if (snap || (__builtin_abs(delta) <= 2 && __builtin_abs(velocity) <= 2)) {
+    if (__builtin_abs(delta) <= 2 && __builtin_abs(velocity) <= 2) {
         current = target;
         velocity = 0;
         return;
@@ -107,3 +108,24 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
     return true;
 }
 } // namespace play
+
+// A moving view keeps diagnostic history. The boom already resolved its
+// sector, including which route it took through a shared plane.
+void World::FollowView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov,
+                       bsp::SectorId sector) {
+    camera.x = x;
+    camera.y = y;
+    camera.z = z;
+    if (camera.projection.pitch != pitch) camera.projection.setPitch(pitch);
+    if (camera.projection.verticalFov != fov) camera.projection.setVerticalFov(fov);
+    if (sector != currentSector_) {
+        const auto hash = stackHash(level::runtime,sector);
+        if (hash != baselineStackHash_ && diagnostics.stackTransitions != 0xffffu)
+            ++diagnostics.stackTransitions;
+        currentSector_ = sector;
+        baselineStackHash_ = hash;
+    }
+    diagnostics.currentSector = currentSector_;
+    diagnostics.pitch = camera.projection.pitch.raw();
+    diagnostics.verticalFov = camera.projection.verticalFov.raw();
+}

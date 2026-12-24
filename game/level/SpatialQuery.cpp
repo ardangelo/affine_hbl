@@ -16,7 +16,7 @@ struct Edge {
 };
 struct Index {
     Bounds rooms[profile::rooms]{};
-    Edge edges[bsp::MaxRenderSegments]{};
+    Edge edges[map.linedefs.count]{};
     unsigned offset[profile::rooms + 1]{};
     constexpr Index() {
         unsigned n = 0;
@@ -59,8 +59,9 @@ bsp::SectorId neighbor(const bsp::Opening& gate, bsp::SectorId id, bool forward)
 }
 
 bool resolve(Point& p, Body body, bool grounded) {
-    if (p.sector >= profile::rooms) return false;
+    if (p.sector >= profile::rooms || body.radius <= 0 || body.height <= 0) return false;
     int first = p.z - body.radius, last = p.z + body.radius;
+    if (first > index.rooms[p.sector].end || last < index.rooms[p.sector].start) return false;
     int low = grounded ? p.y - body.drop : p.y;
     int high = grounded ? p.y + body.step : p.y;
     int support = -262144;
@@ -155,6 +156,8 @@ bool trace(Point a, Point b) {
 const Bounds& bounds(bsp::SectorId id) { return index.rooms[id]; }
 
 Clearance sample(bsp::SectorId id, int start, int end) {
+    if (id >= profile::rooms || start > end || start < bounds(id).start || end > bounds(id).end)
+        return {262144,-262144};
     Clearance h{-262144,262144};
     for (unsigned i = index.offset[id]; i < index.offset[id+1]; ++i) {
         const auto& e = index.edges[i];
@@ -173,6 +176,10 @@ bool step(Point& p, Body body, int dx, int dz) {
     if (__builtin_abs(dx) > body.radius || __builtin_abs(dz) > body.radius) return false;
     Point next{p.x+dx,p.y,p.z+dz,p.sector};
     if (!resolve(next,body,true)) return false;
+    // A rise must also fit under the old lintel. For a drop, clear the
+    // destination ceiling before lowering the trailing foot.
+    if (next.y > p.y && !fits({p.x,next.y,p.z,p.sector},body)) return false;
+    if (next.y < p.y && !fits({next.x,p.y,next.z,next.sector},body)) return false;
     p = next;
     return true;
 }

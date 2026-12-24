@@ -13,7 +13,7 @@ struct FollowConfig {
     int lagY = 128, gainY = 6;
 };
 struct Follow {
-    int x, y, z, vx, vy, vz;
+    int x{}, y{}, z{}, vx{}, vy{}, vz{};
     // False leaves the previous view intact if no clear trailing eye fits.
     bool update(World&, const Player&, const Movement&, const FollowConfig&, bool snap = false);
 };

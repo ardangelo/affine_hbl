@@ -63,7 +63,8 @@ bool Player::bind(World& w, uint16_t id, const Movement& cfg) {
         return false;
     auto& m = w.actor(id);
     spatial::Point feet{m.x.raw(),m.y.raw(),m.z.raw(),m.sector};
-    if (!m.active || !spatial::step(feet,cfg.body,0,0) || feet.y != m.y.raw()) return false;
+    if (!m.active || feet.sector >= profile::rooms || feet.z < spatial::bounds(feet.sector).start ||
+        feet.z > spatial::bounds(feet.sector).end || !spatial::step(feet,cfg.body,0,0) || feet.y != m.y.raw()) return false;
     bound = true;
     slot = MobjId(id);
     ground = feet.y;
