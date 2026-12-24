@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 #include "game/Game.hpp"
+#include "game/level/SpatialQuery.hpp"
 #include "game/render/VistaPalette.hpp"
 #include "game/assets/TileStream.hpp"
 #include "game/assets/SurfaceTextures.hpp"
@@ -1748,6 +1749,29 @@ void assertResourceDrops() {
 }
 
 int main() {
+    {
+        using namespace spatial;
+        constexpr Body body{128,1088,64,64};
+        assert(sample(0,1024,1024).floor == -2048);
+        assert(sample(0,3072,3200).floor == -2432);
+        assert(sample(0,3000,3600).ceiling == 1856);
+        assert(sample(2,8704,10752).floor == -1344);
+        assert(sample(2,8705,8705).floor == -1663);
+        assert(sample(3,12801,12801).ceiling == 2303);
+        Point p{0,-2048,5248,1};
+        assert(!step(p,body,0,32) && p.z == 5248);
+        assert(step(p,{128,1088,128,64},0,32) && p.y == -1920);
+        assert(!step(p,body,0,-32));
+        p = {0,-2048,4064,0};
+        assert(step(p,body,0,32) && p.sector == 1);
+        assert(step(p,body,0,-32) && p.sector == 0);
+        assert(!fits({900,-2048,4064,0},body));
+        assert(!fits({0,0,4064,0},body));
+        assert(clearSegment({0,0,3000,0},{0,0,9000,2}));
+        assert(!clearSegment({1200,0,3000,0},{1200,0,9000,2}));
+        assert(!clearSegment({0,1950,3000,0},{0,1950,3700,0}));
+    }
+
     {
         TicClock clock;
         Input input;

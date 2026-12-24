@@ -1,5 +1,6 @@
 // Linked against temporary generated headers by tools.test_profiles.
 #include "game/World.hpp"
+#include "game/level/SpatialQuery.hpp"
 #include "game/level/Level.hpp"
 #include "game/assets/SurfaceTextures.hpp"
 #include "game/render/SoftwareRenderer.hpp"
@@ -9,6 +10,22 @@
 #include <initializer_list>
 
 int main() {
+    // Each gate must select the right arm, including in reverse at merges.
+    for (const auto& g : level::runtime.openings) {
+        const auto from = level::runtime.linedefs[g.linedef].frontSector;
+        int mid = (g.bottom + g.top) / 2;
+        spatial::Point a{0,mid,g.z-8,from}, b{0,mid,g.z+8,g.next};
+        assert(spatial::clearSegment(a,b) && spatial::clearSegment(b,a));
+        constexpr spatial::Body body{16,32,16,16};
+        assert(spatial::fits(a,body) && spatial::fits(b,body));
+        b.x = g.right;
+        assert(!spatial::fits(b,body));
+        if constexpr (profile::forks && profile::rooms == 4) {
+            a.y = g.bottom;
+            assert(spatial::step(a,body,0,16) && a.sector == g.next);
+            assert(spatial::step(a,body,0,-16) && a.sector == from);
+        }
+    }
     if constexpr (profile::forks) {
         World w;
         RenderFrame frame{};

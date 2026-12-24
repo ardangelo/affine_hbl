@@ -3,6 +3,7 @@ game/play/Player.cpp
 game/play/Mobj.cpp
 game/assets/Textures.cpp
 game/level/Sector.cpp
+game/level/SpatialQuery.cpp
 game/render/Projection.cpp
 game/render/Frame.cpp
 game/render/Lighting.iwram.cpp

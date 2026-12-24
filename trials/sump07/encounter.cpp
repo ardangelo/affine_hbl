@@ -1,5 +1,6 @@
 #include "encounter.hpp"
 #include "station.hpp"
+#include "game/level/SpatialQuery.hpp"
 #include <initializer_list>
 
 namespace {
@@ -16,26 +17,10 @@ static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId=
 constexpr int targetHeight=768;
 constexpr int muzzleOffset=56;
 
-// Trace in world coordinates. Test both edges of each tread and the
-// transparent gate rectangle by cross multiplication, without division.
 bool clearPath(const Mobj& p,int dx,int height,const Mobj& guard) {
-    const int z=p.z.raw(), end=guard.z.raw(), span=end-z;
-    if (span<=0) return false;
-    const int y=p.y.raw()+height, dy=guard.y.raw()+targetHeight-y;
-    auto at=[&](int plane) { return y*span+dy*(plane-z); };
-    for (const auto& room: rooms) {
-        if (z>=room.farRail || end<=room.nearRail) continue;
-        const int top=room.top*span;
-        if (at(clamp(room.nearRail,z,end))<=top || at(clamp(room.farRail,z,end))<=top)
-            return false;
-    }
-    if (z<=gate.z && end>gate.z) {
-        const int x=p.x.raw()+dx;
-        const int u=x*span+(guard.x.raw()-x)*(gate.z-z);
-        if (u<gate.left*span || u>=gate.right*span ||
-            at(gate.z)<gate.bottom*span || at(gate.z)>gate.top*span) return false;
-    }
-    return true;
+    return guard.z>p.z && spatial::clearSegment(
+        {p.x.raw()+dx,p.y.raw()+height,p.z.raw(),p.sector},
+        {guard.x.raw(),guard.y.raw()+targetHeight,guard.z.raw(),guard.sector});
 }
 }
 
