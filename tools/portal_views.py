@@ -4,7 +4,7 @@ INVALID = 0xffff
 Q = 256
 
 
-def allocate_portal_tiles(world, banks, tilemap):
+def allocate_portal_tiles(world, banks, tilemap, layouts=None):
     """Build prelit surrounds. Only one aperture is active in a frame."""
     tiles = [bytes(64)]
     banks.append(tiles)
@@ -82,6 +82,17 @@ def allocate_portal_tiles(world, banks, tilemap):
                     indices[tile] = len(tiles)
                     tiles.append(tile)
                 tilemap[(40 + y) * 128 + x] = indices[tile]
+    # Derive clipping rectangles from the actual row-major atlas allocation.
+    for name, hole in zip(("full", "terminal", "reduced"), holes):
+        x, y = hole[0] % 128, hole[0] // 128
+        width = hole[-1] % 128 + 1 - x
+        height = hole[-1] // 128 + 1 - y
+        if hole != [(y + j) * 128 + x + i for j in range(height) for i in range(width)]:
+            raise ValueError(f"non-rectangular {name} aperture")
+        if layouts is not None:
+            layouts[name] = (8*x, 8*(x+width), 8*y, 8*(y+height))
+    if len(set(map(len, holes))) != len(holes):
+        raise ValueError("portal views need distinct transfer lengths")
     capacity = max(map(len, holes))
     if len(tiles) + capacity > 256:
         raise ValueError("portal tiles exceed the 256 affine tile limit")

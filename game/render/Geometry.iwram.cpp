@@ -1292,7 +1292,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         objects->jambRatio = objects->jambStep = 0;
         objects->entryCount = objects->actorCount = objects->matrixCount = 0;
         objects->wallWordCount = objects->fragmentWords = objects->wallCycles = 0;
-        objects->portal.tileCount = 0;
+        objects->portal.view = PortalFrame::Empty;
         for (auto& entry : objects->entrances) entry = {};
     }
     lighting.rows[160] = {

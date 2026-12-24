@@ -1,0 +1,98 @@
+#pragma once
+
+#include <cstddef>
+#include "game/level/Map.hpp"
+#include "game/generated/demo_assets.gen.hpp"
+
+inline constexpr uint8_t MaxObjEntries = 128;
+inline constexpr uint8_t MaxObjAffineMatrices = 32;
+inline constexpr uint16_t ObjScanlineCycles = 1210;
+// A full strip uses three abutting squares. One intersects each row.
+inline constexpr unsigned WallWordCapacity = 4 * 3 * 128;
+inline constexpr unsigned FragmentWords = 1536;
+inline constexpr uint16_t WallShadowColor = 0x0842;
+
+// Two groups of two strips per side, with up to five entries per strip.
+inline constexpr unsigned MaxWallStrips = 8;
+inline constexpr unsigned MaxWallEntries = MaxWallStrips * 5;
+static_assert(MaxWallEntries <= MaxObjEntries && MaxWallStrips <= MaxObjAffineMatrices);
+inline constexpr unsigned FirstStreamTile = sizeof(generated::assets::objTiles) / 32;
+constexpr int objCycles(int width, bool affine = true) {
+    return affine ? 10 + 2 * width : width;
+}
+
+struct ObjAffine {
+    int16_t pa, pb, pc, pd;
+};
+
+struct OamEntry {
+    uint16_t attr0, attr1, attr2;
+    int16_t affine;
+};
+
+// One writable BG aperture shared by the two portal destinations. Stage
+// its tiles alongside the OBJ page for the same frame, in EWRAM.
+struct PortalFrame {
+    // The view ID doubles as the DMA tile count, preserving the page ABI.
+    enum View : uint16_t {
+        Empty = 0,
+        Full = generated::assets::portalGeometry::full.tiles(),
+        Reduced = generated::assets::portalGeometry::reduced.tiles(),
+        Terminal = generated::assets::portalGeometry::terminal.tiles(),
+    };
+    uint16_t firstTile;
+    View view;
+    uint32_t words[Full * 16];
+    unsigned tileCount() const { return unsigned(view); }
+};
+
+struct ObjFrame {
+    OamEntry oam[MaxObjEntries];
+    uint8_t actorCount, entryCount, matrixCount;
+    uint16_t wallCycles; // Each abutting strip charges every row once.
+    uint16_t wallWordCount, fragmentWords;
+    uint32_t words[WallWordCapacity + FragmentWords];
+    // One row interval per opening in the ordered Doorway chain.
+    struct Entrance {
+        uint8_t first, end;
+        enum Route : uint8_t { Closed, Full, Front, Joined, Vista } route;
+    } entrances[3];
+    bsp::SectorId root;
+    int jambRatio, jambStep;
+    PortalFrame portal;
+};
+
+// GBA matrices are interleaved with attributes, independently of
+// the order in which objects are selected on a scanline.
+__attribute__((always_inline)) inline unsigned internMatrix(ObjFrame& frame, ObjAffine m) {
+    for (unsigned i = 0; i < frame.matrixCount; ++i) {
+        const auto* p = frame.oam + 4 * i;
+        if (p[0].affine == m.pa && p[1].affine == m.pb && p[2].affine == m.pc &&
+            p[3].affine == m.pd)
+            return i;
+    }
+    if (frame.matrixCount == MaxObjAffineMatrices) return MaxObjAffineMatrices;
+    const unsigned id = frame.matrixCount++;
+    auto* p = frame.oam + 4 * id;
+    p[0].affine = m.pa;
+    p[1].affine = m.pb;
+    p[2].affine = m.pc;
+    p[3].affine = m.pd;
+    return id;
+}
+
+inline void uploadOam(volatile uint16_t* dst, const ObjFrame& frame, unsigned previous) {
+    const auto* src = reinterpret_cast<const uint16_t*>(frame.oam);
+    const unsigned end = 4u * frame.entryCount;
+    for (unsigned h = 0; h < end; ++h)
+        dst[h] = src[h];
+    for (unsigned h = end + 3; h < 16u * frame.matrixCount; h += 4)
+        dst[h] = src[h];
+    for (unsigned i = frame.entryCount; i < previous; ++i)
+        dst[i * 4] = 0x0200;
+}
+
+static_assert(sizeof(OamEntry) == 8);
+static_assert(offsetof(OamEntry, affine) == 6);
+static_assert(sizeof(ObjAffine) == 8);
+static_assert(FirstStreamTile + sizeof(ObjFrame::words) / 32 <= 1024);

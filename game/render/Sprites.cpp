@@ -56,7 +56,7 @@ uint8_t billboardRotation(const Camera& camera, const Mobj& mobj) {
 namespace {
 constexpr int min(int a, int b) { return a < b ? a : b; }
 constexpr int max(int a, int b) { return a > b ? a : b; }
-constexpr unsigned tileBase = sizeof(generated::assets::objTiles) / 32;
+namespace portals = generated::assets::portalGeometry;
 static_assert(sizeof(generated::doorway::openings) / sizeof(bsp::Opening) == 3);
 
 struct Interval {
@@ -221,14 +221,12 @@ struct Geometry {
 
     // BG3 may contain a full or reduced C/D vista or a D-only page.
     // The material generator validates every gate's central opening.
-    struct Aperture {
-        int left, right, top, bottom;
-    };
+    using Aperture = portals::Layout;
     Aperture aperture(int gate, bool rear) const {
         if (rear) {
-            if (obj.portal.tileCount == 48) return {288, 352, 192, 240};
-            if (obj.portal.tileCount == 24) return {144, 176, 256, 304};
-            return {144, 176, 192, 216};
+            if (obj.portal.view == PortalFrame::Full) return portals::full;
+            if (obj.portal.view == PortalFrame::Terminal) return portals::terminal;
+            return portals::reduced;
         }
         const auto& side = map.sidedefs[map.linedefs[map.openings[gate].linedef].sidedefOffset];
         const auto& mat = map.materials[side.material];
@@ -286,13 +284,13 @@ struct Geometry {
                 if (lamps.back.group != lighting::vistaGroup) return {};
                 const int v = a.Y >> 8;
                 if (v < hole.top || v >= hole.bottom) return {};
-                const bool reduced = obj.portal.tileCount == 12;
+                const bool reduced = obj.portal.view == PortalFrame::Reduced;
                 const int origin = hole.left;
-                if (i == 2 && obj.portal.tileCount != 24) {
+                if (i == 2 && obj.portal.view != PortalFrame::Terminal) {
                     auto reachesD = [&](int sx) {
                         const int u = (a.X + a.PA * sx) >> 8;
                         const unsigned tile =
-                            ((v - 192) >> 3) * (reduced ? 4 : 8) + ((u - origin) >> 3);
+                            ((v - portals::full.top) >> 3) * (reduced ? portals::reduced.width() / 8 : portals::full.width() / 8) + ((u - origin) >> 3);
                         const unsigned pixel = tile * 64 + (v & 7) * 8 + (u & 7);
                         const int tint =
                             (obj.portal.words[pixel >> 2] >> ((pixel & 3) * 8 + 4)) & 15;
@@ -322,7 +320,7 @@ struct Scratch {
     uint32_t hidden[32], visible[32];
     struct Attr {
         uint16_t a, b, c;
-    } walls[40];
+    } walls[MaxWallEntries];
     MobjId ids[MaxMobjs];
     struct Contact {
         MobjId id;
@@ -362,7 +360,7 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
     // Check those hardware texture coordinates on every covered row.
     using E = ObjFrame::Entrance;
     bool uniformX =
-        c.room < 3 || g.obj.portal.tileCount == 24 || g.obj.entrances[2].route != E::Vista;
+        c.room < 3 || g.obj.portal.view == PortalFrame::Terminal || g.obj.entrances[2].route != E::Vista;
     const auto& p = g.eye.projection;
     const int step = p.forwardY;
     const int base = int(int64_t(p.forwardZ) * p.focalDistance >> 8) - 80 * step;
@@ -507,7 +505,7 @@ struct Writer {
         // Edge tiles already contain screen pixels. Standard OBJ charges
         // one cycle per pixel and consumes no transform.
         const bool plain = matrix.pa == 256 && !matrix.pb && matrix.pd == 256 && !twice;
-        const int w = size * (twice ? 2 : 1), cost = plain ? w : 10 + 2 * w;
+        const int w = size * (twice ? 2 : 1), cost = objCycles(w, !plain);
         if (!charge(y, w, cost)) return Result::Line;
         const unsigned id = plain ? 0 : internMatrix(out, matrix);
         if (id == MaxObjAffineMatrices) {
@@ -528,10 +526,10 @@ struct Writer {
             int y = a.attr0 & 255;
             if (y >= 160) y -= 256;
             const int w = (8 << (a.attr1 >> 14)) * (a.attr0 & 512 ? 2 : 1);
-            uncharge(y, w, (a.attr0 & 0x100) ? 10 + 2 * w : w);
+            uncharge(y, w, objCycles(w, a.attr0 & 0x100));
         }
     }
-    unsigned nextTile() const { return tileBase + (out.wallWordCount + out.fragmentWords) / 8; }
+    unsigned nextTile() const { return FirstStreamTile + (out.wallWordCount + out.fragmentWords) / 8; }
     uint32_t* dst() const { return out.words + out.wallWordCount + out.fragmentWords; }
 };
 unsigned texel(const bsp::SpritePatch& patch, int u, int v) {
@@ -565,7 +563,7 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     if (!masked && !du && !dv && patch.size == 32)
         return w.add(x - 32, y - 32, 32, true, patch.tileIndex, c.transform);
     const int first =
-        min(int((w.nextTile() - tileBase) / 4), max(0, (c.v(max(0, y - 32)) - dv) >> 3));
+        min(int((w.nextTile() - FirstStreamTile) / 4), max(0, (c.v(max(0, y - 32)) - dv) >> 3));
     const int end = min(4, ((c.v(min(159, y + 31)) - dv) >> 3) + 1);
     if (first >= end) return Result::Ok;
     const unsigned words = (end - first) * 32;
@@ -791,14 +789,14 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer&
     const bool twice = rx * 2 > size;
     const int width = twice ? 2 * size : size;
     const int top = cy - width / 4;
-    if (!charge(top, width / 2, 10 + width * 2)) return false;
+    if (!charge(top, width / 2, objCycles(width))) return false;
     const int tile = generated::assets::shadowTile + (size == 16 ? 0 : size == 32 ? 2 : 10);
     // Round up so the nontransparent samples stay within the tested footprint.
     const auto matrix =
         internMatrix(w.out, {int16_t((fixedRatioQ16(size * 128, rx) + 65535) >> 16), 0, 0,
                              int16_t((fixedRatioQ16(size * 64, height) + 65535) >> 16)});
     if (matrix == MaxObjAffineMatrices) {
-        uncharge(top, width / 2, 10 + width * 2);
+        uncharge(top, width / 2, objCycles(width));
         return false;
     }
     auto& a = w.out.oam[w.out.actorCount++];

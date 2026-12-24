@@ -162,9 +162,9 @@ int main() {
         usage.observe(obj, world.spriteDiagnostics);
         slots.values.push_back(obj.matrixCount);
         streamed.values.push_back((obj.wallWordCount + obj.fragmentWords) * 4);
-        if (obj.portal.tileCount) {
-            portalBytes.values.push_back(obj.portal.tileCount * 64);
-            totalBytes.values.push_back(obj.portal.tileCount * 64 +
+        if (obj.portal.tileCount()) {
+            portalBytes.values.push_back(obj.portal.tileCount() * 64);
+            totalBytes.values.push_back(obj.portal.tileCount() * 64 +
                                         (obj.wallWordCount + obj.fragmentWords) * 4);
         }
         std::bitset<48 * 64> visited;
@@ -177,18 +177,18 @@ int main() {
             auto b = renderLayer(frame, row, 1);
             const int v = b.Y >> 8;
             using namespace generated::assets;
-            const int base = obj.portal.tileCount == 48 ? 256 : 128;
-            const int width = obj.portal.tileCount == 48 ? 128 : 64;
-            const int top = obj.portal.tileCount == 24 ? 256 : 192;
-            assert(obj.portal.tileCount);
-            assert(v >= top && v < top + (obj.portal.tileCount == 12 ? 32 : 64));
+            const int base = obj.portal.tileCount() == 48 ? 256 : 128;
+            const int width = obj.portal.tileCount() == 48 ? 128 : 64;
+            const int top = obj.portal.tileCount() == 24 ? 256 : 192;
+            assert(obj.portal.tileCount());
+            assert(v >= top && v < top + (obj.portal.tileCount() == 12 ? 32 : 64));
             for (int col = b.left; col < b.right; ++col) {
                 const int u = (b.X + b.PA * col) >> 8;
                 assert(u >= base && u < base + width);
                 const unsigned id = 768 + tilemap[v / 8 * affineMapSize + u / 8];
                 if (id * 64 < sizeof(tiles)) continue;
                 const unsigned tile = id - obj.portal.firstTile;
-                assert(tile < obj.portal.tileCount);
+                assert(tile < obj.portal.tileCount());
                 const unsigned pixel = (v & 7) * 8 + (u & 7);
                 const uint8_t color = obj.portal.words[tile * 16 + pixel / 4] >> (8 * (pixel & 3));
                 assert((color & 15) >= 1 && (color & 15) <= 15);

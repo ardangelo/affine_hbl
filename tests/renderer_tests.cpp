@@ -1238,7 +1238,7 @@ void assertDoorwaySeams() {
     objects = {};
     assert(!rasterizeView(generated::doorway::map, world.camera, 0,
                           frame, lights, depth, &objects));
-    assert(objects.portal.tileCount == 24);
+    assert(objects.portal.tileCount() == 24);
     checkObjBudget(objects);
     buildLightingOutput(lights, palette, effects);
     renderSoftwareFrame(frame, palette, effects, objects, pixels);
@@ -1282,7 +1282,7 @@ void assertDoorwaySeams() {
     for (int x = -39; x <= -29; ++x) {
         world.camera.x = WorldX::fromRaw(x * 32);
         world.Render(frame, lights, depth, &objects);
-        assert(objects.portal.tileCount == 24);
+        assert(objects.portal.tileCount() == 24);
         checkObjBudget(objects);
         assert(lights.rows[80].back.group == lighting::vistaGroup);
         assert(lights.rows[80].front.lightLevel == 25);
@@ -1311,7 +1311,7 @@ void assertPitchedFloorContinuity() {
         world.camera.z = MapCoord::fromRaw(2260 + 30 * step);
         world.Render(frame, lights, depth, &objects);
         checkObjBudget(objects);
-        assert(objects.portal.tileCount == 24);
+        assert(objects.portal.tileCount() == 24);
         buildLightingOutput(lights, palette, effects);
         for (unsigned i = 0; i < objects.actorCount; ++i) objects.oam[i].attr0 = 0x200;
         renderSoftwareFrame(frame, palette, effects, objects, pixels);
@@ -1373,7 +1373,7 @@ void assertForwardHandoff() {
             world.camera.z = MapCoord::fromRaw(step * 32);
             world.Render(frame, lights, depth, &objects);
             checkObjBudget(objects);
-            assert(objects.portal.tileCount == 24);
+            assert(objects.portal.tileCount() == 24);
             assert(lights.rows[80].back.group == lighting::vistaGroup);
             assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
             assert(lights.rows[80].back.lightLevel == 18);
@@ -1389,7 +1389,7 @@ void assertPortalHandoff() {
     MapDepthFrame depth{};
     world.Render(reference, lighting, depth);
     world.Render(frame, lighting, depth, &objects);
-    assert(objects.portal.tileCount == 24);
+    assert(objects.portal.tileCount() == 24);
     assert(objects.actorCount>0);
     checkObjBudget(objects);
     assert(reference.affine[80].bg3Y >= 192 * 256 && reference.affine[80].bg3Y < 256 * 256);
@@ -1405,7 +1405,7 @@ void assertPortalHandoff() {
     world.Render(reference, lighting, depth);
     world.Render(frame, lighting, depth, &objects);
     checkObjBudget(objects);
-    assert(objects.portal.tileCount == 12);
+    assert(objects.portal.tileCount() == 12);
     for (int y = 0; y < 160; ++y) {
         const auto& actual = frame.affine[y];
         const auto& original = reference.affine[y];
@@ -1438,11 +1438,11 @@ void assertPortalHandoff() {
             const int front = wallZ(depth.rows[80].frontQ16);
             const int back = wallZ(depth.rows[80].backQ16);
             if (back == 68) {
-                assert(front == 50 && objects.portal.tileCount == 0);
+                assert(front == 50 && objects.portal.tileCount() == 0);
                 onBackground = true;
                 continue;
             }
-            assert(!onBackground && objects.portal.tileCount == 24);
+            assert(!onBackground && objects.portal.tileCount() == 24);
             assert((front == 16 || front == 34) && back == 50);
             assert(lighting.rows[80].back.group == lighting::vistaGroup);
             assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
@@ -1480,10 +1480,10 @@ void assertSoftwarePortals() {
             assert(!rasterizeView(generated::doorway::map, world.camera, sector, frame,
                                   lighting, depth, &obj));
             const auto& p = obj.portal;
-            assert(p.tileCount == (sector ? 24 : 48));
+            assert(p.tileCount() == (sector ? 24 : 48));
             assert(p.firstTile * 64 == sizeof(generated::assets::tiles));
             unsigned banks = 0;
-            for (unsigned i = 0; i < p.tileCount * 16u; ++i) {
+            for (unsigned i = 0; i < p.tileCount() * 16u; ++i) {
                 for (int j = 0; j < 32; j += 8) {
                     uint8_t color = uint8_t(p.words[i] >> j);
                     assert((color & 15) >= 1 && (color & 15) <= 15);
@@ -1498,12 +1498,12 @@ void assertSoftwarePortals() {
         };
         const auto a = capture(sector ? -1536 : 1024);
         const auto b = capture(sector ? -1408 : 1152);
-        assert(std::memcmp(a.words, b.words, 64 * a.tileCount) != 0);
+        assert(std::memcmp(a.words, b.words, 64 * a.tileCount()) != 0);
     }
     // Reusing a frame for a view with no portal must cancel the upload.
     world.camera.z = MapCoord::fromInteger(56);
     rasterizeView(generated::doorway::map, world.camera, 3, frame, lighting, depth, &obj);
-    assert(obj.portal.tileCount == 0);
+    assert(obj.portal.tileCount() == 0);
 }
 
 // Compare the submitted silhouette to the original source texels at
@@ -1656,7 +1656,7 @@ void assertVistaActors() {
                         unsigned tile = ((pal.controls[j].back >> 2) & 3) * 256 +
                                         generated::assets::tilemap[(v / 8) * 64 + u / 8];
                         const unsigned offset = tile - obj.portal.firstTile;
-                        assert(offset < obj.portal.tileCount);
+                        assert(offset < obj.portal.tileCount());
                         if (room == 3) {
                             unsigned pixel = (v & 7) * 8 + (u & 7);
                             int bank = (obj.portal.words[16 * offset + pixel / 4] >>

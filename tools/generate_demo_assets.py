@@ -384,7 +384,7 @@ def append_shadow(obj_tiles):
                                4 * (2 * y + 1 - height)**2 <= width**2))
 
 
-def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfaces, world):
+def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfaces, world, layouts):
     map_size, tilemap = compact_affine_map(tilemap)
     if map_size != 64 or len(banks[-1]) + 48 > 192:
         raise ValueError("castle tiles overlap screen blocks 30 and 31")
@@ -405,6 +405,12 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfa
     lines += emit_array("tilemap", "uint8_t", tilemap)
     lines += emit_array("palette", "uint16_t", palette)
     lines.append("namespace portalGeometry {")
+    lines.extend(["struct Layout {", "    int left, right, top, bottom;",
+                  "    constexpr int width() const { return right - left; }",
+                  "    constexpr int height() const { return bottom - top; }",
+                  "    constexpr int tiles() const { return width() * height() / 64; }", "};"])
+    for name, bounds in layouts.items():
+        lines.append(f"inline constexpr Layout {name}{{{', '.join(map(str, bounds))}}};")
     for key, value in geometry.items():
         lines.append(f"inline constexpr uint16_t {key} = {value};")
     lines.append("}")
@@ -454,11 +460,12 @@ def main():
     assets, _ = compile_assets(ASSET_MAP)
     world = compile_map(ROOT / "maps/doorway.json", ASSET_MAP)
     banks, table = allocate_banks(tiles, data, assets["materials"])
-    allocate_portal_tiles(world, banks, table)
+    layouts = {}
+    allocate_portal_tiles(world, banks, table, layouts)
     geometry = portal_geometry(world)
     if not geometry:
         raise ValueError("unsupported Doorway portal chain")
-    write_header(banks, table, palette, *load_obj_assets(assets), geometry, surfaces, world)
+    write_header(banks, table, palette, *load_obj_assets(assets), geometry, surfaces, world, layouts)
 
 
 if __name__ == "__main__":

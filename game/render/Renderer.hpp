@@ -33,3 +33,14 @@ struct GeometryReuse {
     int x, y, z;
     RendererDiagnostics stats;
 };
+
+struct PortalSpan {
+    bsp::SidedefId surface = bsp::InvalidId;
+    uint16_t first = 0, end = 0;
+    // Nonempty after B and C have committed their shared strip.
+    uint8_t seamStart = 0, seamEnd = 0, wallStart = 0;
+};
+
+void drawPortal(PortalFrame&, const Camera&, const PortalSpan&, RenderFrame&);
+// A joined strip must fit completely before BG3 can be reassigned.
+bool appendWalls(ObjFrame&, const Camera&, bsp::SectorId, const PortalSpan& = {});

@@ -19,7 +19,7 @@ uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX, uint16_t contro
     if (tile * 64u < sizeof(generated::assets::tiles))
         return generated::assets::tiles[tile * 64 + pixel];
     const unsigned offset = unsigned(tile) - portal.firstTile;
-    if (offset >= portal.tileCount) return 0;
+    if (offset >= portal.tileCount()) return 0;
     return uint8_t(portal.words[offset * 16 + pixel / 4] >> (8 * (pixel & 3)));
 }
 

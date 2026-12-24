@@ -1834,6 +1834,15 @@ inline constexpr uint16_t palette[] = {
     0, 4162, 7301, 10472, 15757, 21043, 22298, 5226, 6290, 4314, 3519, 5855, 19423, 6348, 6550, 10941,
 };
 namespace portalGeometry {
+struct Layout {
+    int left, right, top, bottom;
+    constexpr int width() const { return right - left; }
+    constexpr int height() const { return bottom - top; }
+    constexpr int tiles() const { return width() * height() / 64; }
+};
+inline constexpr Layout full{288, 352, 192, 240};
+inline constexpr Layout terminal{144, 176, 256, 304};
+inline constexpr Layout reduced{144, 176, 192, 216};
 inline constexpr uint16_t surface = 30;
 inline constexpr uint16_t nearTop = 21;
 inline constexpr uint16_t nearBottom = 22;

@@ -142,3 +142,14 @@ void updateLightingOutput(
     const LightingFrame&, const LightingFrame&,
     PaletteFrame&, EffectFrame&);
 void initializeFrameConstants(RenderFrame&);
+
+struct MapDepthLine {
+    int32_t frontQ16;
+    int32_t backQ16;
+};
+
+struct MapDepthFrame {
+    MapDepthLine rows[161];
+};
+
+static_assert(sizeof(MapDepthFrame) == sizeof(MapDepthLine) * 161);

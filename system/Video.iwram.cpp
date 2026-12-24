@@ -62,12 +62,12 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
             sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (words * 2));
         }
         const auto& portal = objects.portal;
-        if (portal.tileCount) {
+        if (portal.tileCount()) {
             sys.dma3Control.writeRaw(0);
             sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(portal.words)));
             sys.dma3Destination.writeRaw(
                 uint32_t(reinterpret_cast<uintptr_t>(GBA::charBase0() + portal.firstTile * 32)));
-            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount * 32));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount() * 32));
         }
         const auto& shades = frames::paletteBuffers[frames::paletteDisplayIndex];
         for (unsigned i = 0; i < 3; ++i) {

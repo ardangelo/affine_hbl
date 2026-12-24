@@ -16,8 +16,7 @@ namespace {
 // At horizontal offset u the side-plane intersection is
 // (eyeY,eyeZ) + distance * (rayY,rayZ) / abs(u). Sample a 2x2 pixel
 // footprint at its center. Both sides use the same absolute offsets.
-constexpr int startTile = sizeof(generated::assets::objTiles) / 32;
-static_assert(startTile + sizeof(ObjFrame::words) / 32 <= 1024);
+
 // Doorway is symmetric about X=0. Verify the compiled edge used for
 // the pitched depth bound and opening symmetry on map changes.
 constexpr bool supportsWallProjection() {
@@ -275,7 +274,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
 struct Plan {
     Seam seam{};
     // Two strip groups, two sides, up to two strips on each side.
-    Strip strips[8];
+    Strip strips[MaxWallStrips];
     int count = 0;
     int frontCount = 0;
 
@@ -315,8 +314,8 @@ struct Plan {
         words = 0;
         for (int i = 0; i < count; ++i) {
             auto& strip = strips[i];
-            strip.tile = startTile + words / 8;
-            cycles += strip.slim() ? 42 : strip.small ? 74 : 138;
+            strip.tile = FirstStreamTile + words / 8;
+            cycles += objCycles(strip.slim() ? 16 : strip.small ? 32 : 64);
             words += strip.small ? (strip.slim() ? 176 : 160) : 3 * strip.stride;
         }
         return words <= WallWordCapacity && cycles <= ObjScanlineCycles;

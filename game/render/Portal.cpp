@@ -162,7 +162,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         auto& r = frame.affine[y];
         r.bg3X = (r.bg3X + (r.bg3Pa & 1) * 120) >> 1;
         r.bg3Pa >>= 1;
-        r.bg3Y = (r.bg3Y >> 1) + (96 << 8);
+        r.bg3Y = (r.bg3Y >> 1) + (planes::reduced.top << 7);
     }
 }
 
@@ -178,24 +178,24 @@ void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span,
                 RenderFrame& frame) {
     page.firstTile = sizeof(generated::assets::tiles) / 64;
     if (span.surface == planes::exitSurface) {
-        page.tileCount = 24;
-        const auto d = project(camera, 32, gate, lintel, far, (64 << 16) / (high.y - far.y));
+        page.view = PortalFrame::Terminal;
+        const auto d = project(camera, planes::terminal.width(), gate, lintel, far, (64 << 16) / (high.y - far.y));
         terminal(page.words, d);
         return;
     }
     Aperture entry{64, -32 * unit + unit / 2, unit, unit / 2, unit};
-    auto d = project(camera, 64, near, top, far, (64 << 16) / (high.y - far.y));
-    auto c = project(camera, 64, near, top, gate, (64 << 16) / (lintel.y - gate.y));
-    page.tileCount = 48;
+    auto d = project(camera, planes::full.width(), near, top, far, (64 << 16) / (high.y - far.y));
+    auto c = project(camera, planes::full.width(), near, top, gate, (64 << 16) / (lintel.y - gate.y));
+    page.view = PortalFrame::Full;
     if (camera.projection.verticalFov.raw() >= angle60.raw()) {
         shrink(entry);
         shrink(c);
         shrink(d);
-        page.tileCount = 12;
+        page.view = PortalFrame::Reduced;
         shrinkRows(frame, span);
     }
     Side side[64];
     sides(side, entry, c);
     // Tile count and pixel height coincide only on the eight-tile-wide page.
-    paint(page.words, entry, c, d, page.tileCount == 12 ? 24 : 48, side);
+    paint(page.words, entry, c, d, page.view == PortalFrame::Reduced ? planes::reduced.height() : planes::full.height(), side);
 }
