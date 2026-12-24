@@ -129,6 +129,40 @@ int main() {
     ObjFrame obj{};
     PaletteFrame palette{};
     static uint32_t pixels[240 * 160];
+#if DENSE
+    // Compare one urn issued normally and against a nearly full scanline.
+    // The latter must reproduce the affine samples without another matrix.
+    static_assert(level::runtime.mapThings.count == MaxMobjs);
+    Mobj actors[MaxMobjs]{};
+    assert(play::SpawnMobj(level::runtime, actors[0], level::mapThings[3]));
+    actors[0].x = WorldX{};
+    static uint32_t reference[240 * 160];
+    for (int pitch : {-1000, 0, 1000}) {
+        w.SetView(WorldX{}, MapCoord{}, MapCoord::fromRaw(6 * 256), SignedAngle{int16_t(pitch)}, angle90);
+        w.Render(frame, light, depth, &obj);
+        assert(w.spriteDiagnostics.activeMobjs == MaxMobjs);
+        assert(w.spriteDiagnostics.peakCycles <= ObjScanlineCycles);
+        buildLightingOutput(light, palette);
+        for (int spare : {200, 16, 7}) {
+            ObjFrame isolated{};
+            isolated.wallCycles = ObjScanlineCycles - spare;
+            SpriteDiagnostics stats{};
+            emitActors(level::runtime, w.camera, actors, frame, light, depth, isolated, stats, false);
+            assert(stats.peakCycles <= ObjScanlineCycles);
+            if (spare == 7) {
+                assert(stats.lineDrops == 1 && !stats.entries && !stats.fragmentBytes);
+                continue;
+            }
+            assert(stats.admittedObjects == 1 && stats.matrices == (spare == 200));
+            renderSoftwareFrame(frame, palette, isolated, pixels);
+            if (spare == 200)
+                std::memcpy(reference, pixels, sizeof(pixels));
+            else
+                assert(!std::memcmp(reference, pixels, sizeof(pixels)));
+        }
+    }
+    puts("32 actors, exact crowded scanlines and rollback passed");
+#endif
     // Exercise every immutable source row, including evictions in both
     // directions and the ceiling's inverted V. Compare to the authored atlas.
     if constexpr (profile::streamSlots) {
@@ -168,7 +202,7 @@ int main() {
                     assert(obj.portal.view == PortalFrame::Graph);
                     const auto* data = reinterpret_cast<const uint8_t*>(obj.portal.words);
 
-                    if (EXPECTED == 8 && !room && !x) {
+                    if (!DENSE && EXPECTED == 8 && !room && !x) {
                         // The lower center ray crosses three inline gates.
                         assert(data[64 + 6 * 8] == (profile::chambers[3].flat | 7));
                     }

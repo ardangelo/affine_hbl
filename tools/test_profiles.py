@@ -184,6 +184,55 @@ def fixture(root, count, joined=False, density=4, long=False):
     return doc, dict(lighting=lighting, faces=faces[::-1])
 
 
+def dense(root, *, spread=False):
+    """Eight vaults with indexed product artwork and a full actor pool."""
+    doc, spec = fixture(root, 8, long=True, density=2)
+    # A deep entrance hall gives the same crowd both distant and close views.
+    doc = json.loads(json.dumps(doc))
+    for layer in doc["layers"]:
+        for obj in layer["objects"]:
+            for point in obj.get("polygon", obj.get("polyline", [obj])):
+                if point.get("x", 0) > 6:
+                    point["x"] += 32
+    faces, _, colors = gen.artwork()
+    sheet = Image.new("P", (256, 512))
+    sheet.putpalette([channel for color in colors for channel in color])
+    for face in spec["faces"]:
+        kind = face["kind"]
+        if kind in ("floor", "ceiling"):
+            face["rect"][0] = 32 if kind == "floor" else 64
+    for zone in doc["layers"][1]["objects"]:
+        i = int(zone["name"][5:])
+        for p in zone["properties"]:
+            if p["name"] in ("left_wall", "right_wall"):
+                p["value"] = p["value"].replace("vault0", f"vault{i % 4}")
+        y = 64 * i
+        for x, kind in enumerate(("d-gate", "a-floor", "a-ceiling")):
+            sheet.paste(faces[kind].crop((0, 0, 32, 64)), (32 * x, y))
+        if i < 7:
+            sheet.paste(0, (8, y + 48, 24, y + 64))
+        for x, side in enumerate(("left", "right")):
+            sheet.paste(faces["abcd"[i % 4] + "-" + side], (128 + x * 64, y))
+    sheet.save(root / "source.png", transparency=0)
+    things = doc["layers"][5]["objects"]
+    things.clear()
+    types = ("sentry", "brazier", "wraith", "urn", "beacon")
+    for i in range(32):
+        room = 0 if i < 16 else 1 + (i - 16) % 7
+        x = i - 7.5 if not room else (i % 3 - 1) * 2
+        if spread:
+            room = i // 4
+            x = (i % 4 - 1.5) * 4
+        floor = 3 if (room // 3) % 2 else -5
+        things.append(
+            dict(
+                name=f"actor{i}", x=49 + 16 * room, y=-floor - 1,
+                properties=props(type=types[i % len(types)], x=x, angle_deg=0),
+            )
+        )
+    return doc, spec
+
+
 def fork(root):
     """Two vertically stacked arms of equal length and a common exit room."""
     doc, spec = fixture(root, 4, long=True)
@@ -633,12 +682,14 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 
 if __name__ == "__main__":
     if "--render" in sys.argv:
-        extended = [(16, False, 4), (8, False, 4), (4, False, -1), (5, False, -1)]
+        extended = [(8, False, -2), (16, False, 4), (8, False, 4), (4, False, -1), (5, False, -1)]
         cases = CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]
         for count, joined, density in ([] if "--graph" in sys.argv else cases) + extended:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                if density < 0:
+                if density == -2:
+                    source = dense(root)
+                elif density < 0:
                     source = fork(root) if count == 4 else recessed_fork(root)
                 elif not count:
                     source = riser(root)
@@ -662,6 +713,7 @@ if __name__ == "__main__":
                         "-I.",
                         f"-DEXPECTED={count}",
                         f"-DWIDE={int(not density)}",
+                        f"-DDENSE={int(density == -2)}",
                         "tests/profile_probe.cpp",
                         "game/render/SoftwareRenderer.cpp",
                         *sources,

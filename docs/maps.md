@@ -39,7 +39,7 @@ A fork must be in one of the two live affine depths for every possible eye secto
 - Room boundaries have at most 16 edges. Floors and ceilings must be monotone in Z. For the pitched sidewall bound, each vertex may extend beyond the far wall vertically by at most its distance in Z from that wall. Rooms reached in software require straight, full-face floors and ceilings. Slopes are supported.
 - Layers are centered on X zero. Choose one horizontal density of 2, 4 or 8 texels per world unit. A gate may open up to the destination width. The compact nested side projection uses quarter-unit entrance and exit heights and a quarter-unit total elevation of at most 32 units. The compiler checks the fixed-point projection range.
 - Each software opening can span up to 64 columns. Simultaneous views share 48 writable tiles in total. Static surrounds, trim, blank tile and the largest writable page share 192 tiles in character block 3. Only compact chains of up to four rooms use reduced views and joined strips. The reduced view needs 16-texel alignment and a nonoverlapping half-scale surround. Otherwise the renderer uses the full view. A joined strip requires the jamb to meet the next side plane.
-- Tile and palette capacity also depend on art. Reuse the same named pair of side surfaces to share elevation storage. Full-height opaque risers use a static trim copy just like partial risers. Check `python3 tools/renderer_budget.py` and the [link audit](gba.md) after any change. Successful compilation alone cannot establish the frame rate.
+- Tile and palette capacity also depend on art. The compiler shares byte-identical oriented elevations across names. Two ordinary 4-bit elevations can share one 4,096-byte block. Joined strips need their own remapped colors and compact software samples can reserve the low nibble. Full-height opaque risers use a static trim copy just like partial risers. Check `python3 tools/renderer_budget.py` and the [link audit](gba.md) after any change. Successful compilation alone cannot establish the frame rate.
 
 ## Place an existing actor
 
@@ -60,6 +60,8 @@ Work through these layers of `maps/actors.json` in order.
 ## Change a surface
 
 Give each face a unique ID, a kind, a sheet filename and a source rectangle `[x, y, width, height]` in pixels. Source art uses a shared 16-color indexed palette with transparent zero. Faces are 64 pixels high. A `side` is 64 pixels wide and has no affine placement. For a `gate`, `floor` or `ceiling`, width equals layer width times density, in multiples of eight up to 128. Use `atlas` for the pixel origin. U must be tile-aligned within the 512-pixel map. V is 0 for gates and 64 or 128 for flats. Use a separate atlas entry per room for independent light banks. Multiple entries may use the same source rectangle.
+
+The compiler preserves authored atlas locations while they fit. If either flat bank exceeds 255 nonblank tinted tiles, it tries to redistribute complete faces across both banks. The greedy packing can reject a layout even when another arrangement would fit. Reduce the number of distinct tinted tiles or adjust the authored layout. Gate placement stays fixed. The compiler updates the sampled UVs and tilemap together.
 
 The generator reverses gate and floor rows and reverses the right elevation horizontally. The [Doorway sheets](../gfx/lava-castle/README.md) illustrate these conventions. The viewer atlas adds the side elevations outside the hardware map.
 

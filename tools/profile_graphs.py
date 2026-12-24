@@ -7,7 +7,7 @@ import tempfile
 from types import SimpleNamespace
 
 from tools import profile_renderer as meter
-from tools.test_profiles import build, fixture, fork, recessed_fork
+from tools.test_profiles import build, dense, fixture, fork, recessed_fork
 
 
 def link(root, benchmark):
@@ -90,6 +90,14 @@ for i=-4,4 do
  local s=samples+((emu:read16(count)-2)%3)*44
  print("PROFILE|STRAFE|"..emu:read32(s+4).."|"..emu:read32(s+8))
 end
+local a=SPRITE_DIAGNOSTICS
+for _,fov in ipairs({5461,10923,16384}) do
+ setPose(0,0,START_Z,0,fov)
+ waitPose()
+ local s=samples+((emu:read16(count)-2)%3)*44
+ print("PROFILE|ACTORS|"..fov.."|"..emu:read16(a).."|"..emu:read16(a+10).."|"..
+       emu:read16(a+6).."|"..emu:read16(a+16).."|"..emu:read16(a+14).."|"..emu:read32(s+4))
+end
 setPose(0,-512,START_Z,0,10923)
 waitPose()
 emu:runFrame()
@@ -98,6 +106,7 @@ emu:screenshot(screenshot)
     )
     start = world["render_plan"]["rooms"][0]["start"] + 768
     script = script.replace("START_Z", str(start))
+    script = script.replace("SPRITE_DIAGNOSTICS", str(table["spriteDiagnostics"]))
     lines = meter.run(args, script)
     strafe = [
         list(map(int, line.split("|")[2:])) for line in lines if line.startswith("PROFILE|STRAFE|")
@@ -107,8 +116,16 @@ emu:screenshot(screenshot)
     ]
     if len(samples) != len(poses) or any(rejected or conflicts for _, rejected, conflicts in samples):
         raise ValueError("incomplete sweep, rejected hits or composition conflict")
+    fields = ("fov", "active", "admitted", "dropped", "lineDrops", "peak", "cycles")
+    actors = [
+        dict(zip(fields, map(int, line.split("|")[2:])))
+        for line in lines if line.startswith("PROFILE|ACTORS|")
+    ]
+    if len(actors) != 3 or any(a["peak"] > 1210 for a in actors):
+        raise ValueError("incomplete or over-budget OBJ sample")
     times = [t for t, _, _ in samples]
     return dict(
+        actors=actors,
         strafe=strafe,
         poses=len(times),
         median=meter.percentile(times, 1, 2),
@@ -124,6 +141,8 @@ def main():
     out = Path("build/graphs")
     out.mkdir(exist_ok=True, parents=True)
     generators = {
+        "dense": dense,
+        "spread": lambda root: dense(root, spread=True),
         "chain": lambda root: fixture(root, 8, long=True),
         "fork": fork,
         "nested": recessed_fork,

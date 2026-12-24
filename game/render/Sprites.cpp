@@ -354,6 +354,15 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         t = max(t, g.obj.entrances[i].first);
         b = min(b, g.obj.entrances[i].end);
     }
+    // A merge may have a gap between its arms. Bound their union here,
+    // then keep the per-row path test inside that range.
+    if constexpr (!portals::compact) {
+        if (c.room != g.obj.root) {
+            const auto& paths = workspace::storage.actors.paths[c.room];
+            t = max(t, paths[1].end ? min(paths[0].first, paths[1].first) : paths[0].first);
+            b = min(b, max(paths[0].end, paths[1].end));
+        }
+    }
     if (t >= b) return false;
     // Except for the nested software aperture, a level view has
     // constant horizontal cuts. Under pitch the side planes and joined
@@ -364,7 +373,12 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         !portals::nested || c.room <= portals::exitOpening ||
         g.obj.portal.view == PortalFrame::Terminal ||
         g.obj.entrances[portals::exitOpening].route != E::Vista;
-    if constexpr (!portals::compact) uniformX = c.room == g.obj.root;
+    if constexpr (!portals::compact) {
+        // A single front cut has constant horizontal limits in a level
+        // view. Deeper views still require the sampled aperture per row.
+        uniformX = c.room == g.obj.root ||
+                   (level && !portals::forks && c.room == g.obj.root + 1);
+    }
     const auto& p = g.eye.projection;
     const int step = p.forwardY;
     const int base = int(int64_t(p.forwardZ) * p.focalDistance >> 8) - 80 * step;
@@ -681,9 +695,19 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
         return c.left >= c.cx - half && c.right <= c.cx + half && c.top >= c.cy - half &&
                c.bottom <= c.cy + half;
     };
+    bool retry = false;
     if (!masked && fits(size)) {
         const int half = fits(size / 2) ? size / 2 : size;
-        return w.add(c.cx - half, c.cy - half, size, half == size, c.patch->tileIndex, c.transform);
+        const Result result = w.add(c.cx - half, c.cy - half, size, half == size, c.patch->tileIndex,
+                                    c.transform);
+        // Crowds can exhaust a row with ordinary fitted actors alone. Retry
+        // a tiny projection as one exact, non-affine 8x8 entry.
+        // A failed charge leaves the writer untouched.
+        if constexpr (level::runtime.mapThings.count * objCycles(64) <= ObjScanlineCycles)
+            return result;
+        if (result != Result::Line || c.right - c.left > 8 || c.bottom - c.top > 8)
+            return result;
+        retry = true;
     }
     // A fitted mask preserves the original 1D tile layout and matrix.
     // Clear only the source samples that could escape a boundary.
@@ -709,7 +733,7 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
         return scratch.repair ? boundary(w, c, false) : Result::Ok;
     }
     // Small masks and extreme foreshortening use exact screen tiles.
-    if ((masked && (c.right - c.left) * (c.bottom - c.top) <= 320) || c.transform.pd > 128 ||
+    if (retry || (masked && (c.right - c.left) * (c.bottom - c.top) <= 320) || c.transform.pd > 128 ||
         __builtin_abs(c.transform.pa) + __builtin_abs(c.transform.pb) > 128) {
         if (!masked) {
             for (int i = c.top; i < c.bottom; ++i) {

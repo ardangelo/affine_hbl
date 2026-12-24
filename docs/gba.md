@@ -6,29 +6,30 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The GBA multiboot image and zero-initialized storage share 256 KiB of EWRAM. These Doorway sizes include both slots where applicable. Each distinct pair of transposed side elevations costs 8,192 bytes. Joined strips require their own remaps. Reserve at least 20,480 bytes for the temporary boot block and tilemap when copying software faces. Each cached software chamber adds 192 bytes per texel of face width. A joined jamb adds its own transposed copy. The compiler sorts copies by character block so boot decodes each needed block once. Each projected sector costs 800 bytes. Four slots suffice even for a longer chain. A cached projection must match the sector, entrance, clip range and camera projection.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. Doorway uses 184,000 bytes in total. The [measurements](memory-results.md) give the before and after figures. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
-| `textures::storage` | 77,824 | Boot unpacking scratch becomes persistent sidewall and portal textures. |
-| `frames::objBuffers` | 32,840 | Two OAM pages with wall, actor and aperture payloads. Retain the wall prefix for reuse. |
+| `textures::storage` | 53,248 | 24,576 for transposed sidewalls, 4,096 for two jamb margins and 24,576 for two software chambers. |
+| `frames::storage` | 37,176 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
-| `frames::depthBuffers` | 2,576 | Geometry slot depth for actor clipping, including reused views. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| `frames::paletteBuffers` | 7,084 | Two independent palette pages containing BG controls, gate shades and blend effects. |
-| `frames::paletteLightingBuffers` | 1,288 | Previous lighting keys for each palette slot. A palette can outlive a geometry swap. |
-| Projected sectors | 3,200 | Cross-frame geometry cache. |
-| `workspace::storage` | 1,600 | Doorway shares space between geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
+| Projected sectors | 2,000 | Compiled edge pool and four cache records. Each slot reserves the longest boundary that can occupy it. |
+| `workspace::storage` | 1,600 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
+
+[Textures.cpp](../game/assets/Textures.cpp) extracts CPU textures before video setup. The initial 20,480 bytes of the elevation region can serve as temporary character block and tilemap storage. The video driver uploads the remaining streams before enabling interrupts. Placement construction then starts the lifetime of `frames::storage.live`. A gameplay reset must retain the decoded data. A fresh boot reloads the image.
+
+Doorway's live allocation contains two OBJ pages with reusable walls and apertures (20,552 bytes), two depth pages (2,576), two palette pages (7,084) and one fragment staging area (6,144). Budget the larger of packed graphics and live storage. When the live pages are larger, the linker includes the union's zero tail in the transmitted file. Keep this cost in the multiboot audit.
 
 Extended profiles add an eye key and one 64-bit row mask per opening to each OBJ page. Each mask is two 32-bit words. Doorway uses the compact page.
 
-The geometry build slot and display slot alternate. If lighting matches the displayed geometry, the palette index stays put. Otherwise [Game::Render](../game/Game.iwram.cpp) updates the other palette page, comparing rows with that page's own history. A page's effects occupy part of the reserved palette space. [Frame.hpp](../game/render/Frame.hpp) asserts the row and page ABI. The remaining padding is still reserved.
+The geometry build slot and display slot alternate. If lighting matches the displayed geometry, the palette index stays put. Otherwise [Game::Render](../game/Game.iwram.cpp) updates the other palette page, comparing rows with that page's own history. A page's effects occupy part of the reserved palette space. [Frame.hpp](../game/render/Frame.hpp) asserts the row and page ABI. A copy of the 644-byte lighting history fits at an aligned address in each palette page's reserved space. The history follows the palette index independently of the geometry index.
 
-The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
+The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The trig tables reside in EWRAM. The actor overlay contains the sprite writer and calls the resident scanline allocator. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
 
 ## From pages to registers
 
-VBlank installs the selected indices and programs row zero. The handler can rearm the displayed pages when a frame repeats. A new object page uploads active OAM attributes, extra interleaved matrix coefficients, streamed tiles, the portal page and active gate palettes. It disables leftover entries from the prior frame. DMA3 is available for tile uploads before the window stream resumes.
+VBlank installs the selected indices and programs row zero. The handler can rearm the displayed pages when a frame repeats. A new object page uploads active OAM attributes, extra interleaved matrix coefficients, streamed tiles, the portal page and active gate palettes. It disables leftover entries from the prior frame. DMA3 uploads the wall prefix and actor fragments consecutively before the window stream resumes. A repeated VBlank keeps the previous tiles in VRAM, so the next build can overwrite the fragment staging area. SDL and Wasm retain complete page-local copies.
 
 | HBlank stream | Start register | Halfwords per row |
 | --- | --- | ---: |
