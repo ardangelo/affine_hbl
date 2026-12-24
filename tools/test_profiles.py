@@ -422,6 +422,27 @@ def wide(root, count):
     return doc, spec
 
 
+def rails(root):
+    """Two differently marked treads and a ramp, independent of the Sump assets."""
+    doc, spec = fixture(root, 1)
+    _, rooms, lines, sides, _, things, _ = [g["objects"] for g in doc["layers"]]
+    path = [(3, 5), (6, 5), (6, 3), (7, 3), (7, 5), (10, 5), (10, 4), (11, 4),
+            (11, 5), (12, 5), (15, 6)]
+    points = [dict(x=x, y=y) for x, y in path]
+    rooms[0]["polygon"][3:] = points[:0:-1]
+    lines[1]["polyline"] = points[:2]
+    for i, (a, b) in enumerate(zip(points[1:], points[2:]), 1):
+        key = f"bed{i}"
+        use = {2: dict(cover="near", vault="both"), 6: dict(cover="far", vault="near")}.get(i, {})
+        lines.append(dict(name=key, x=0, y=0, polyline=[a, b],
+                          properties=props(front_sector="vault0", **use)))
+        kind = "gate" if a["x"] == b["x"] else "floor"
+        sides.append(dict(properties=props(linedef=key, side="front", layer="x0",
+                                           material="vault0"+kind, texture_v0=0, texture_v1=64)))
+    things.insert(0, dict(name="walker", x=5.25, y=5, properties=props(type="urn", x=0)))
+    return doc, spec
+
+
 def riser(root):
     doc = json.loads((gen.ROOT / "maps/doorway.json").read_text())
     doc["properties"] = props(asset_map="assets.json")
@@ -485,6 +506,15 @@ class Profiles(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_cover(self):
+        doc, spec = rails(self.root)
+        uses = build(self.root, doc, spec)["covers"]
+        self.assertEqual([(c["cover"], c["vault"]) for c in uses], [(1, 3), (2, 1)])
+        tread = next(l for l in doc["layers"][2]["objects"] if l["name"] == "bed2")
+        tread["properties"].append(prop("landing", 0.0001))
+        with self.assertRaisesRegex(MapError, "cover distance"):
+            build(self.root, doc, spec)
 
     def test_routes(self):
         for n, joined, density in CASES:
@@ -683,11 +713,13 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 if __name__ == "__main__":
     if "--render" in sys.argv:
         extended = [(8, False, -2), (16, False, 4), (8, False, 4), (4, False, -1), (5, False, -1)]
-        cases = CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]
+        cases = CASES + [(1, False, -3), (0, False, 4), (3, False, 0), (4, False, 0)]
         for count, joined, density in ([] if "--graph" in sys.argv else cases) + extended:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                if density == -2:
+                if density == -3:
+                    source = rails(root)
+                elif density == -2:
                     source = dense(root)
                 elif density < 0:
                     source = fork(root) if count == 4 else recessed_fork(root)

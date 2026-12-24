@@ -5,14 +5,10 @@
 
 namespace {
 using namespace station;
-constexpr unsigned id(const char* name) {
-    unsigned hash=2166136261u;
-    while (*name) hash=(hash^*name++)*16777619u;
-    return hash;
-}
-static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId==id("Lookout") &&
-              level::mapThings[1].stableId==id("Mechanic") && level::mapThings[2].stableId==id("Chief") &&
-              level::mapThings[playerSlot].stableId==id("Runner"));
+using play::nameId;
+static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId==nameId("Lookout") &&
+              level::mapThings[1].stableId==nameId("Mechanic") && level::mapThings[2].stableId==nameId("Chief") &&
+              level::mapThings[playerSlot].stableId==nameId("Runner"));
 
 constexpr int targetHeight=768;
 constexpr int muzzleOffset=56;
@@ -57,10 +53,8 @@ void Status::reset(World& world) {
         enemies[i].untilShot=i==2 ? 100 : i==1 ? 68 : 52;
     }
     lock=-1;
-    ground=world.actor(playerSlot).y.raw();
-    move(world,0);
-    crouch=cover ? rise : 0;
-    camera.update(world,zoom,ground,true);
+    if (!runner.bind(world,playerSlot,movement)) { phase=Lost; return; }
+    camera.update(world,runner.zoom,runner.ground,true);
     animate(world);
 }
 
@@ -70,21 +64,20 @@ void Status::advance(World& world,unsigned keys) {
     for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
         if (*timer) --*timer;
     if (reload && !--reload) ammo=magazine;
-    if (!travel && (keys&Reload) && ammo<magazine && !reload && !recoil) reload=reloadTime;
+    if (!runner.travel && (keys&Reload) && ammo<magazine && !reload && !recoil) reload=reloadTime;
 
-    world.Tick();
     move(world,keys);
     const auto& p=world.actor(playerSlot);
     if (!enemies[0].health) {
         phase=p.z.raw()>=station::gate.z ? Turbines :
-              travel || p.z.raw()>station::rooms[0].nearRail ? Crossing : Clear;
+              runner.travel || p.z.raw()>station::rooms[0].nearRail ? Crossing : Clear;
     }
     const int last=lock;
     lock=-1;
     obstructed=0;
     int score=32767;
-    const int muzzle=800-crouch*84;
-    for (int i=0;aiming && i<3;++i) {
+    const int muzzle=800-runner.crouch*84;
+    for (int i=0;runner.aiming && i<3;++i) {
         if (!engaged(i)) continue;
         const auto& a=world.actor(i);
         const int range=a.z.raw()-p.z.raw();
@@ -97,7 +90,7 @@ void Status::advance(World& world,unsigned keys) {
     }
     if (lock>=0) obstructed=0;
     // Holding R+A on entry waits for the muzzle to rise above the rail.
-    if (aiming && (keys&Action) && !obstructed && crouch<4 && !reload && !cooldown && ammo) {
+    if (runner.aiming && (keys&Action) && !obstructed && runner.crouch<4 && !reload && !cooldown && ammo) {
         --ammo;
         ++shots;
         cooldown=10;
@@ -118,7 +111,7 @@ void Status::advance(World& world,unsigned keys) {
         auto& actor=world.actor(i);
         if (!--g.untilShot) {
             g.untilShot=cycle;
-            if (!clearPath(p,0,832-crouch*92,actor)) block=9;
+            if (!clearPath(p,0,832-runner.crouch*92,actor)) block=9;
             else {
                 hurt=10;
                 if (!--health) { phase=Lost; break; }
@@ -126,6 +119,6 @@ void Status::advance(World& world,unsigned keys) {
             play::SetMobjState(level::runtime,actor,1);
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,0);
     }
-    camera.update(world,zoom,ground,false);
+    camera.update(world,runner.zoom,runner.ground,false);
     animate(world);
 }

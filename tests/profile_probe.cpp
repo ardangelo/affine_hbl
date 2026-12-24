@@ -1,5 +1,6 @@
 // Linked against temporary generated headers by tools.test_profiles.
 #include "game/World.hpp"
+#include "game/play/Player.hpp"
 #include "game/level/SpatialQuery.hpp"
 #include "game/level/Level.hpp"
 #include "game/assets/SurfaceTextures.hpp"
@@ -10,6 +11,37 @@
 #include <initializer_list>
 
 int main() {
+    if constexpr (profile::rooms == 1) {
+        World world;
+        play::Player player{};
+        play::Movement cfg{};
+        auto& actor = world.actor(0);
+        assert(!player.bind(world, bsp::InvalidId, cfg));
+        if constexpr (level::covers.count == 2) {
+            assert(player.bind(world,0,cfg) && player.cover && player.canVault);
+            cfg.body.height = 2500;
+            world.Tick(player,cfg,{});
+            assert(player.cover && !player.canVault);
+            cfg.body.height = 1088;
+            play::PlayerCommand vault{};
+            vault.action = true;
+            for (int i = 0; i < play::VaultTicks; ++i) world.Tick(player,cfg,vault);
+            assert(actor.z.raw() == 1984 && actor.y.raw() == -1280);
+            for (int i = 0; i < 6; ++i) world.Tick(player,cfg,{0,1});
+            assert(!player.cover && player.canVault);
+            for (int i = 0; i < play::VaultTicks; ++i) world.Tick(player,cfg,vault);
+            world.Tick(player,cfg,{});
+            assert(player.cover && !player.canVault);
+        } else {
+            assert(!player.bind(world,0,cfg)); // Floating decorative prop.
+            actor.y = MapCoord::fromRaw(spatial::sample(0,actor.z.raw()-128,actor.z.raw()+128).floor);
+            assert(player.bind(world,0,cfg) && !player.cover && !player.canVault);
+        }
+        actor.velocityX = WorldX::fromRaw(32);
+        auto before = actor.y;
+        for (int i = 0; i < 4; ++i) world.Tick(player,cfg,{0,1});
+        assert(actor.x.raw() == 0 && actor.y < before);
+    }
     // Each gate must select the right arm, including in reverse at merges.
     for (const auto& g : level::runtime.openings) {
         const auto from = level::runtime.linedefs[g.linedef].frontSector;

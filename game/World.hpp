@@ -1,6 +1,7 @@
 #pragma once
 #include "Input.hpp"
 #include "render/Renderer.hpp"
+namespace play { struct Player; struct Movement; struct PlayerCommand; }
 
 class World {
     bsp::SectorId currentSector_;
@@ -22,6 +23,7 @@ public:
 
     World();
     void Tick(TicCommand cmd = {});
+    void Tick(play::Player&, const play::Movement&, play::PlayerCommand);
     Mobj& actor(unsigned slot) { return mobjs_[slot]; }
     void SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov);
     void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,

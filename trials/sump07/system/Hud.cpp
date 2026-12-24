@@ -144,7 +144,7 @@ static void labels(Overlay& h, const Status& s, Mode mode) {
         bool danger=false;
         for (int i=0;i<3;++i)
             if (s.engaged(i) && s.enemies[i].untilShot<=26) danger=true;
-        if (s.aiming) {
+        if (s.runner.aiming) {
             const int x = s.lock<0 ? 120 : s.enemies[s.lock].x;
             const int y = s.lock<0 ? 80 : s.enemies[s.lock].y;
             const int radius = s.recoil ? 14 : 10;
@@ -156,13 +156,13 @@ static void labels(Overlay& h, const Status& s, Mode mode) {
         if (s.reload) {
             h.tag(137,"RELOADING");
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
-        } else if (s.motion==Vault) h.tag(140,"VAULT");
+        } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
         else if (s.block) h.tag(140,"BLOCKED");
         else if (s.obstructed) h.tag(140,"MUZZLE LOW",true);
-        else if (s.canVault) h.tag(140,s.cover ? "COVER  A VAULT" : "A VAULT BACK");
+        else if (s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
         else if (danger) h.tag(140,"INCOMING",true);
         else if (s.phase==Clear) h.tag(140,"UP TO RAIL");
-        else if (s.motion==Run) h.tag(140,"SPRINT");
+        else if (s.runner.motion==Run) h.tag(140,"SPRINT");
         else if (!s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
         for (int i=0; i<3; ++i) {

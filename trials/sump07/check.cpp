@@ -61,7 +61,7 @@ void sweep() {
     auto& p=player();
     unsigned views=0;
     for (int z=832;z<=6784;z+=64) {
-        if (station::support(z-128)!=status.ground || station::support(z+128)!=status.ground)
+        if (station::support(z-128)!=status.runner.ground || station::support(z+128)!=status.runner.ground)
             continue;
         for (int x=-2944;x<=2944;x+=128) {
             if (z>=station::gate.z-128 && z<=station::gate.z+768 && __builtin_abs(x)>1408)
@@ -72,10 +72,10 @@ void sweep() {
             status.phase=z<=2752 ? Intake : Crossing;
             for (int zoom=0;zoom<=zoomTicks;++zoom) {
                 world->actor(0).active=status.phase==Intake;
-                status.zoom=zoom;
-                status.aiming=zoom>0;
-                status.crouch=0;
-                status.camera.update(*world,zoom,status.ground,true);
+                status.runner.zoom=zoom;
+                status.runner.aiming=zoom>0;
+                status.runner.crouch=0;
+                status.camera.update(*world,zoom,status.runner.ground,true);
                 status.animate(*world);
                 world->Render(frame,lights,depth,&objects);
                 assert(!world->spriteDiagnostics.droppedObjects && !world->diagnostics.rejectedHits &&
@@ -111,7 +111,7 @@ int main() {
     restart();
     checkFrame();
     sample("spawn");
-    assert(status.cover && status.canVault && status.crouch==rise);
+    assert(status.runner.cover && status.runner.canVault && status.runner.crouch==rise);
     playFor(Left,12);
     playFor(0,44);
     assert(status.block && status.health==3);
@@ -121,14 +121,14 @@ int main() {
     playFor(Aim,3);
     sample("raise");
     playFor(Aim,4);
-    assert(status.zoom==zoomTicks && status.close && status.lock==0 && visible(0)>100);
+    assert(status.runner.zoom==zoomTicks && status.close && status.lock==0 && visible(0)>100);
     sample("aligned");
     playFor(Aim|Action,1);
     sample("fire");
     playFor(Aim|Action,10);
     assert(status.phase==Clear && status.ammo==1);
     playFor(Action,4);
-    assert(!status.travel && status.shots==2);
+    assert(!status.runner.travel && status.shots==2);
     playFor(Aim|Reload,10);
     sample("reload");
     playFor(Right,25);
@@ -137,7 +137,7 @@ int main() {
     playFor(Action,10);
     sample("vault");
     playFor(0,10);
-    assert(!status.travel && player().y.raw()==status.ground);
+    assert(!status.runner.travel && player().y.raw()==status.runner.ground);
     playFor(Push,4);
     sample("walk");
     playFor(Push|Sprint,8);
@@ -163,12 +163,12 @@ int main() {
     restart();
     world->actor(0).z=MapCoord::fromInteger(10);
     playFor(Action,1);
-    assert(!status.travel && !status.canVault && !status.shots);
+    assert(!status.runner.travel && !status.runner.canVault && !status.shots);
     restart();
     playFor(Back|Sprint,10);
     sample("rear");
     playFor(Action,1);
-    assert(!status.shots && !status.travel);
+    assert(!status.shots && !status.runner.travel);
     playFor(Aim|Action,1);
     assert(status.shots==1 && status.lock<0);
     playFor(0,270);
@@ -185,7 +185,7 @@ int main() {
     restart();
     playFor(Action,20);
     playFor(0,1);
-    assert(!status.cover && status.canVault);
+    assert(!status.runner.cover && status.runner.canVault);
     playFor(Action,20);
     assert(player().z.raw()==1664);
     restart();
@@ -211,12 +211,12 @@ int main() {
     playFor(Right|Push|Sprint,22);
     assert(player().sector==1);
     playFor(Push|Sprint,12);
-    assert(status.cover && status.canVault);
+    assert(status.runner.cover && status.runner.canVault);
     playFor(Action,20);
     assert(player().z.raw()>station::rooms[1].farRail);
     playFor(0,1);
     playFor(Action,20);
     playFor(0,rise);
-    assert(status.cover && status.crouch==rise);
+    assert(status.runner.cover && status.runner.crouch==rise);
     std::printf("%d frames free of drops, rejections and conflicts\n",count);
 }

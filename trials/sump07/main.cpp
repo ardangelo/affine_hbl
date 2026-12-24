@@ -6,7 +6,7 @@
 Sys sys{};
 EWRAM_BSS alignas(Game) static uint8_t gameStorage[sizeof(Game)];
 extern "C" {
-EWRAM_BSS Status shiftStatus;
+EWRAM_BSS Status shiftStatus{};
 #ifdef RENDER_BENCHMARK
 // Timer 2 runs at CPU/64. Timers 0 and 1 belong to the renderer benchmark.
 EWRAM_BSS volatile uint16_t shiftCost[3];

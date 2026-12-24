@@ -85,8 +85,8 @@ function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
 function draw(){
   if(!api)return;
   const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
-  const [mode,hp,ammo,duck,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
-  const [aim,motion,,,cover,vault,blocked]=s.slice(29);
+  const [mode,hp,ammo,blocked,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
+  const [aim,motion,,,cover,vault,duck]=s.slice(29);
   phase=mode;
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
   const alive=guards.filter(g=>g[2]).length;
