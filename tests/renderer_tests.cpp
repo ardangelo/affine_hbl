@@ -833,18 +833,10 @@ void assertIndependentOam() {
 
 void assertWorldMobjTiming() {
     World world;
-    assert(world.paceAt30);
-    for (bool expected : {false, true}) {
-        world.Respond({event::EventType::KeyDown, event::Key::A});
-        world.Respond({event::EventType::KeyDown, event::Key::B});
-        for (int step = 0; step < 2; ++step) {
-            world.MoveCamera(World::CameraStep::Refresh);
-            assert(world.paceAt30 == expected && world.camera.projection.pitch.raw() == 0);
-        }
-        world.Respond({event::EventType::KeyUp, event::Key::A});
-        world.Respond({event::EventType::KeyUp, event::Key::B});
-        world.MoveCamera(World::CameraStep::Refresh);
-    }
+    Input input;
+    input.Respond({event::EventType::KeyDown, event::Key::A});
+    input.Respond({event::EventType::KeyDown, event::Key::B});
+    assert(input.command().pitch == 0);
     ObjFrame a{}, b{};
     RenderFrame frame{};
     LightingFrame light{};
@@ -853,12 +845,11 @@ void assertWorldMobjTiming() {
     const auto initial = world.spriteDiagnostics;
     assert(initial.activeMobjs == generated::doorway::map.mapThings.count);
     assert(initial.shadows && !initial.droppedObjects);
-    world.Respond({event::EventType::KeyDown, event::Key::L});
-    world.Respond({event::EventType::KeyDown, event::Key::R});
-    world.MoveCamera(World::CameraStep::Refresh);
-    world.MoveCamera(World::CameraStep::Refresh);
-    assert(!world.shadowsEnabled && world.camera.y.raw() == 0);
-    world.Render(frame, light, depth, &b);
+    input.Respond({event::EventType::KeyDown, event::Key::L});
+    input.Respond({event::EventType::KeyDown, event::Key::R});
+    assert(input.command().vertical == 0 && !input.shadows);
+    assert(input.command().vertical == 0 && !input.shadows);
+    world.Render(frame, light, depth, &b, nullptr, input.shadows);
     assert(!world.spriteDiagnostics.shadows && initial.shadows + b.actorCount == a.actorCount);
     for (int i = 0; i < b.actorCount; ++i) {
         assert(a.oam[i].attr0 == b.oam[i].attr0 && a.oam[i].attr1 == b.oam[i].attr1 &&
@@ -881,7 +872,7 @@ void assertWorldMobjTiming() {
         }
     assert(changed > 10);
     for (int i = 0; i < 6; ++i)
-        world.TickObjects();
+        world.Tick();
     world.Render(frame, light, depth, &a);
     assert(a.oam[0].attr2 != b.oam[0].attr2);
 }
@@ -1346,7 +1337,7 @@ void assertForwardHandoff() {
     // replace C with the baked view and back during forward travel.
     for (int ticks : {0, 100, 200}) {
         World world;
-        for (int i = 0; i < ticks; ++i) world.TickObjects();
+        for (int i = 0; i < ticks; ++i) world.Tick();
         world.camera.x = WorldX::fromRaw(-32);
         ObjFrame objects{};
         RenderFrame frame{};
@@ -1354,7 +1345,7 @@ void assertForwardHandoff() {
         MapDepthFrame depth{};
         // C stays on BG3 as B takes over from A on BG2.
         for (int step = 32; step <= 97; ++step) {
-            if (!(step & 1)) world.TickObjects();
+            if (!(step & 1)) world.Tick();
             world.camera.z = MapCoord::fromRaw(step * 32);
             world.Render(frame, lights, depth, &objects);
             checkObjBudget(objects);
@@ -1570,8 +1561,8 @@ void assertGeometryReuse() {
         MapDepthFrame depth{};
         ObjFrame obj{};
         uint32_t pixels[240 * 160];
-        void render(World& w, GeometryReuse* cache) {
-            w.Render(bg, light, depth, &obj, cache);
+        void render(World& w, GeometryReuse* cache, bool shadows) {
+            w.Render(bg, light, depth, &obj, cache, shadows);
             PaletteFrame palette{};
             EffectFrame effects{};
             buildLightingOutput(light, palette, effects);
@@ -1585,10 +1576,10 @@ void assertGeometryReuse() {
         if (i == 32) world.camera.projection.setVerticalFov(angle30);
         if (i == 40) world.camera.y = MapCoord::fromInteger(1);
         if (i == 48) world.camera.z = MapCoord::fromInteger(23);
-        world.shadowsEnabled = i % 3 != 0;
-        world.TickObjects();
-        cached.render(world, &reuse);
-        fresh.render(world, nullptr);
+        const bool shadows = i % 3 != 0;
+        world.Tick();
+        cached.render(world, &reuse, shadows);
+        fresh.render(world, nullptr, shadows);
         assert(cached.obj.matrixCount == fresh.obj.matrixCount);
         assert(cached.obj.entryCount == fresh.obj.entryCount);
         assert(!std::memcmp(cached.pixels, fresh.pixels, sizeof(fresh.pixels)));
@@ -1661,7 +1652,7 @@ void assertShadowWidth() {
     World world;
     world.camera.z = MapCoord::fromRaw(13216);
     world.camera.projection.setPitch(SignedAngle{-3367});
-    world.MoveCamera(World::CameraStep::Refresh);
+    world.Tick();
     RenderFrame bg{};
     LightingFrame light{};
     MapDepthFrame depth{};
@@ -1725,22 +1716,26 @@ void assertResourceDrops() {
 
 int main() {
     {
-        World whole, split;
-        for (auto key : {event::Key::Up, event::Key::Right, event::Key::R, event::Key::Select}) {
-            whole.Respond({event::EventType::KeyDown, key});
-            split.Respond({event::EventType::KeyDown, key});
-        }
-        whole.Tick();
-        assert(split.MoveCamera(World::CameraStep::Refresh));
-        assert(split.camera.z.raw() + 32 == whole.camera.z.raw());
-        assert(split.MoveCamera(World::CameraStep::Refresh));
-        split.TickObjects();
-        assert(split.camera.x == whole.camera.x && split.camera.y == whole.camera.y &&
-               split.camera.z == whole.camera.z);
-        assert(split.camera.projection.verticalFov.raw() == whole.camera.projection.verticalFov.raw());
-        split.Respond({event::EventType::KeyDown, event::Key::Start});
-        assert(!split.MoveCamera(World::CameraStep::Refresh));
-        assert(split.camera.z == World{}.camera.z);
+        TicClock clock;
+        Input input;
+        World world;
+        for (auto key : {event::Key::Up, event::Key::Right, event::Key::R, event::Key::Select})
+            input.Respond({event::EventType::KeyDown, key});
+        clock.advance(3);
+        assert(clock.consume());
+        world.Tick(input.command());
+        assert(clock.consume());
+        world.Tick(input.command());
+        assert(!clock.consume());
+        clock.advance(3);
+        while (clock.consume()) world.Tick(input.command());
+        assert(world.camera.z.raw() == 1024 + 3 * 64);
+        assert(world.camera.x.raw() == 192 && world.camera.y.raw() == 192);
+        assert(world.camera.projection.verticalFov == angle90);
+        input.Respond({event::EventType::KeyDown, event::Key::Start});
+        world.Tick(input.command());
+        assert(world.camera.z == World{}.camera.z);
+        assert(!input.command().reset);
     }
     static_assert(offsetof(RenderFrame, affine) + sizeof(AffineRegisters) ==
                   sizeof(AffineRegisters));
@@ -1875,59 +1870,60 @@ int main() {
         assert(queue.push({event::EventType::KeyDown, event::Key::A}));
     assert(!queue.push({event::EventType::KeyDown, event::Key::B}));
 
-    world.Respond({event::EventType::KeyDown, event::Key::Up});
-    for (int tick = 0; tick < 47; ++tick) world.Tick();
+    Input input;
+    input.Respond({event::EventType::KeyDown, event::Key::Up});
+    for (int tick = 0; tick < 47; ++tick) world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromRaw(4032));
     world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
-    world.Tick();
+    world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromInteger(16));
     assert(world.diagnostics.currentSector == 1);
     world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
-    for (int tick = 0; tick < 12; ++tick) world.Tick();
+    for (int tick = 0; tick < 12; ++tick) world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromInteger(19));
-    for (int tick = 0; tick < 4; ++tick) world.Tick();
+    for (int tick = 0; tick < 4; ++tick) world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromInteger(20));
     assert(world.diagnostics.currentSector == 1);
     assert(world.diagnostics.stackTransitions == 1);
-    world.Respond({event::EventType::KeyUp, event::Key::Up});
-    world.Respond({event::EventType::KeyDown, event::Key::Down});
-    for (int tick = 0; tick < 15; ++tick) world.Tick();
+    input.Respond({event::EventType::KeyUp, event::Key::Up});
+    input.Respond({event::EventType::KeyDown, event::Key::Down});
+    for (int tick = 0; tick < 15; ++tick) world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromRaw(4160));
     world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
-    world.Tick();
+    world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromInteger(16));
     assert(world.diagnostics.currentSector == 0);
     world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
-    world.Tick();
+    world.Tick(input.command());
     assert(world.camera.z == MapCoord::fromRaw(4032));
     world.Render(frame, lighting, depth);
     assert(world.diagnostics.emptyRows == 0);
-    world.Respond({event::EventType::KeyUp, event::Key::Down});
+    input.Respond({event::EventType::KeyUp, event::Key::Down});
 
-    world.Respond({event::EventType::KeyDown, event::Key::L});
-    world.Tick();
+    input.Respond({event::EventType::KeyDown, event::Key::L});
+    world.Tick(input.command());
     assert(world.camera.y == MapCoord::fromRaw(-64));
-    world.Respond({event::EventType::KeyDown, event::Key::R});
-    world.Respond({event::EventType::KeyDown, event::Key::Start});
-    world.Tick();
+    input.Respond({event::EventType::KeyDown, event::Key::R});
+    input.Respond({event::EventType::KeyDown, event::Key::Start});
+    world.Tick(input.command());
     assert(world.camera.x == WorldX::fromInteger(0));
     assert(world.camera.y == MapCoord::fromInteger(0));
     assert(world.camera.z == MapCoord::fromInteger(4));
     assert(world.diagnostics.currentSector == 0);
-    world.Respond({event::EventType::KeyUp, event::Key::Start});
-    world.Respond({event::EventType::KeyUp, event::Key::L});
-    world.Respond({event::EventType::KeyUp, event::Key::R});
+    input.Respond({event::EventType::KeyUp, event::Key::Start});
+    input.Respond({event::EventType::KeyUp, event::Key::L});
+    input.Respond({event::EventType::KeyUp, event::Key::R});
 
-    world.Respond({event::EventType::KeyDown, event::Key::Select});
-    world.Tick();
+    input.Respond({event::EventType::KeyDown, event::Key::Select});
+    world.Tick(input.command());
     assert(world.camera.projection.verticalFov == angle90);
-    world.Respond({event::EventType::KeyUp, event::Key::Select});
-    world.Respond({event::EventType::KeyDown, event::Key::B});
-    world.Tick();
+    input.Respond({event::EventType::KeyUp, event::Key::Select});
+    input.Respond({event::EventType::KeyDown, event::Key::B});
+    world.Tick(input.command());
     assert(world.camera.projection.pitch.raw() == 0x00b6);
     return 0;
 }

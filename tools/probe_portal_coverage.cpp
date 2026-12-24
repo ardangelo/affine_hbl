@@ -111,7 +111,7 @@ void crowd() {
               "shadows");
     for (bool spread : {false, true}) {
         for (unsigned count : {0, 1, 4, 8, 16, 32}) {
-            world.SetBenchmarkPose(WorldX{}, MapCoord{}, MapCoord::fromRaw(384), SignedAngle{},
+            world.SetView(WorldX{}, MapCoord{}, MapCoord::fromRaw(384), SignedAngle{},
                                    angle90);
             auto& pool = world.benchmarkObjects();
             for (auto& m : pool)
@@ -156,7 +156,7 @@ int main() {
         int y = int(random() % 2561) - 1280;
         int z = i % 2 ? 4096 + random() % 4608 : random() % 4096;
         int pitch = int(random() % 10923) - 5461;
-        world.SetBenchmarkPose(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
+        world.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
                                SignedAngle{int16_t(pitch)}, angles[i / 2 % 3]);
         world.Render(frame, light, depth, &obj);
         usage.observe(obj, world.spriteDiagnostics);

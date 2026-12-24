@@ -48,7 +48,7 @@ def main():
         "frame_budget": 760,
         "actions": [
             # Walk into B and back to A, looking down over the step.
-            idle(149), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(10),
+            idle(149), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(11),
             {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
             {"op": "read", "id": "sector", "address": diagnostics + 2, "width": 16},
             {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
@@ -100,7 +100,7 @@ def main():
             {"op": "screenshot", "file": "screenshots/c.png"},
             hold(32, 8), idle(14), hold(64, 4), idle(14), hold(2, 6), idle(14),
             {"op": "screenshot", "file": "screenshots/chain.png"},
-            hold(1, 6), idle(14), hold(32, 16), idle(14), hold(64, 76), idle(14),
+            idle(2), hold(1, 6), idle(12), hold(32, 16), idle(14), hold(64, 76), idle(14),
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [

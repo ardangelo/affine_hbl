@@ -13,7 +13,6 @@ int main() {
     PaletteFrame pal{};
     EffectFrame fx{};
     static uint32_t px[160 * 240];
-    w.shadowsEnabled = true;
     std::mt19937 random(74623);
     for (int i = -480; i < 5000; ++i) {
         int x = int(random() % 3073) - 1536;
@@ -25,7 +24,7 @@ int main() {
             x = y = pitch = 0;
             z = 1024 + 32 * (i + 480);
         }
-        w.SetBenchmarkPose(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
+        w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
                            SignedAngle{int16_t(pitch)}, i < 0 ? angle60 : angles[i / 2 % 3]);
         w.Render(f, l, d, &o);
         buildLightingOutput(l, pal, fx);

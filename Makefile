@@ -34,7 +34,10 @@ endif
 CORE := $(shell cat game/core.sources)
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp $(CORE) \
 	math/division_benchmark.iwram.cpp math/division_self_test.cpp math/trig_self_test.cpp
-CONFIG := gba$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
+ifneq (,$(UNCAPPED))
+GBA_CXXFLAGS += -DUNCAPPED
+endif
+CONFIG := gba$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
 SDL_OBJS := $(COMMON_SOURCES:%.cpp=build/sdl/%.o) build/sdl/game/SoftwareRenderer.o build/sdl/system/SDL.o

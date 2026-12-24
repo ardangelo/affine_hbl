@@ -129,18 +129,6 @@ GBA_COLD_CODE void install() {
 }
 }
 
-IWRAM_CODE uint32_t TicTimer::GetTime() {
-#ifdef SYS_GBA
-    const uint16_t current = sys.timer3Data.read();
-#else
-    const uint16_t current = sys.Timer3Count();
-#endif
-    const uint16_t elapsed = uint16_t(current - lastTimerCount_);
-    lastTimerCount_ = current;
-    lastTics_ += elapsed;
-    return lastTics_;
-}
-
 namespace {
 bool lightingFramesEqual(
         const LightingFrame& first,
@@ -214,7 +202,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
         frames::lightingBuffers[buildIndex];
     world.Render(frames::buffers[buildIndex], lighting,
                  frames::depthBuffers[buildIndex], &frames::objBuffers[buildIndex],
-                 &geometry_[buildIndex]);
+                 &geometry_[buildIndex], input_.shadows);
     spriteDiagnostics = world.spriteDiagnostics;
     if (paletteDisplayReady_ &&
         lightingFramesEqual(
@@ -269,17 +257,21 @@ GBA_COLD_CODE
 void Game::FlipAffineBuffer() {
     // Both phases can spend the same two-refresh budget. If rendering
     // crossed a VBlank, it already used the first interval.
-    const unsigned period = world.paceAt30 ? 2 : 1;
+#ifdef UNCAPPED
+    constexpr unsigned period = 1;
+#else
+    constexpr unsigned period = 2;
+#endif
 #ifdef SYS_GBA
     do {
         sys.VBlankIntrWait();
     } while (refreshCount - lastPublication_ < period);
     const uint32_t now = refreshCount;
-    elapsedRefreshes_ = paletteDisplayReady_ ? uint8_t(now - lastPublication_) : period;
+    clock_.advance(paletteDisplayReady_ ? now - lastPublication_ : period);
     lastPublication_ = now;
 #else
     for (unsigned i = 0; i < period; ++i) sys.VBlankIntrWait();
-    elapsedRefreshes_ = period;
+    clock_.advance(period);
 #endif
     swapFrameIndices(frames::buildIndex, frames::displayIndex);
     frames::paletteDisplayIndex =

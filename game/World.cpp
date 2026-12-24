@@ -118,7 +118,7 @@ void updateLightingOutput(
 }
 
 World::World()
-    : currentSector_(0), heldKeys_(0), previousHeldKeys_(0),
+    : currentSector_(0),
       baselineStackHash_(0), renderProbeY_(0), renderProbeZ_(0),
       renderProbeCurrentSector_(bsp::InvalidId),
       renderSectorCache_(bsp::InvalidId),
@@ -141,7 +141,6 @@ void World::reset() {
     camera.projection.setPitch(SignedAngle{spawn.pitch});
     camera.projection.setVerticalFov(Angle{spawn.fov});
     currentSector_ = locateSector(map, camera.y, camera.z);
-    heldKeys_ = previousHeldKeys_ = 0;
     diagnostics = {};
     diagnostics.currentSector = currentSector_;
     baselineStackHash_ = stackHash(map, currentSector_);
@@ -171,8 +170,7 @@ void World::reset() {
     }
     spriteDiagnostics = {};
 }
-#ifdef RENDER_BENCHMARK
-void World::SetBenchmarkPose(
+void World::SetView(
         WorldX x, MapCoord y, MapCoord z,
         SignedAngle pitch, Angle fov) {
     camera.x = x;
@@ -191,76 +189,48 @@ void World::SetBenchmarkPose(
     baselineStackHash_ =
         stackHash(generated::doorway::map, currentSector_);
 }
-#endif
 
-bool World::Respond(const event::Event& event) {
-    const uint16_t bit = event::mask(event.key);
-    if (event.type == event::EventType::KeyDown) heldKeys_ |= bit;
-    else heldKeys_ &= uint16_t(~bit);
-    return true;
-}
-
-void World::Tick() {
-    if (MoveCamera(CameraStep::Tic)) TickObjects();
-}
-
-// The free camera samples controls at display rate. Object state and animation
-// still follow fixed timer ticks. Return false on a reset.
-bool World::MoveCamera(CameraStep mode) {
-    const int32_t step = mode == CameraStep::Refresh ? 32 : 64;
-    const auto held = [this](event::Key key) { return (heldKeys_ & event::mask(key)) != 0; };
-    const auto rising = [this](event::Key key) {
-        const uint16_t bit = event::mask(key);
-        return (heldKeys_ & bit) && !(previousHeldKeys_ & bit);
-    };
-    if (rising(event::Key::Start)) {
+void World::Tick(TicCommand cmd) {
+    if (cmd.reset) {
         reset();
-        return false;
+        return;
     }
-    if (held(event::Key::L) && held(event::Key::R) &&
-        (rising(event::Key::L) || rising(event::Key::R)))
-        shadowsEnabled = !shadowsEnabled;
-    if (held(event::Key::A) && held(event::Key::B) &&
-        (rising(event::Key::A) || rising(event::Key::B)))
-        paceAt30 = !paceAt30;
-    if (rising(event::Key::Select)) {
+    if (cmd.cycleFov) {
         const uint16_t fov = camera.projection.verticalFov.raw();
         camera.projection.setVerticalFov(fov == angle30.raw() ? angle60
             : fov == angle60.raw() ? angle90 : angle30);
     }
-    int32_t pitch = camera.projection.pitch.raw();
-    if (held(event::Key::A)) pitch -= step == 32 ? 91 : 182;
-    if (held(event::Key::B)) pitch += step == 32 ? 91 : 182;
-    if (camera.projection.pitch.raw() != pitch)
-        camera.projection.setPitch(SignedAngle{int16_t(pitch)});
+    moveCamera(cmd);
+    TickObjects();
+}
 
+void World::moveCamera(TicCommand cmd) {
+    constexpr int step = 32;
     const MapCoord previousY = camera.y;
     const MapCoord previousZ = camera.z;
-    const int32_t direction = (held(event::Key::Up) ? 1 : 0) - (held(event::Key::Down) ? 1 : 0);
-    if (direction) {
-        camera.y +=
-            MapCoord::fromRaw(roundShift(camera.projection.forwardY * direction * step, 18));
-        camera.z +=
-            MapCoord::fromRaw(roundShift(camera.projection.forwardZ * direction * step, 18));
+    // Keep the original rounding and pitch sampling at each half-step.
+    for (int i = 0; i < 2; ++i) {
+        auto& p = camera.projection;
+        if (cmd.pitch)
+            p.setPitch(SignedAngle{int16_t(p.pitch.raw() + cmd.pitch * 91)});
+        if (cmd.forward) {
+            camera.y += MapCoord::fromRaw(roundShift(p.forwardY * cmd.forward * step, 18));
+            camera.z += MapCoord::fromRaw(roundShift(p.forwardZ * cmd.forward * step, 18));
+        }
     }
-    const int32_t strafe = (held(event::Key::Right) ? 1 : 0) - (held(event::Key::Left) ? 1 : 0);
-    camera.x += WorldX::fromRaw(strafe * step);
-    const int32_t vertical = (held(event::Key::R) ? 1 : 0) - (held(event::Key::L) ? 1 : 0);
-    camera.y += MapCoord::fromRaw(vertical * step);
+    camera.x += WorldX::fromRaw(cmd.strafe * 2 * step);
+    camera.y += MapCoord::fromRaw(cmd.vertical * 2 * step);
 
-    previousHeldKeys_ = heldKeys_;
     const int32_t yStep =
         (camera.y.raw() > previousY.raw()) - (camera.y.raw() < previousY.raw());
     const int32_t zStep =
         (camera.z.raw() > previousZ.raw()) - (camera.z.raw() < previousZ.raw());
-    auto located = locateSector(generated::doorway::map, camera.y, camera.z);
-    if (yStep != 0 || zStep != 0) {
-        const auto ahead = locateSector(
-            generated::doorway::map,
-            camera.y + MapCoord::fromRaw(yStep),
-            camera.z + MapCoord::fromRaw(zStep));
-        if (ahead != bsp::InvalidId) located = ahead;
-    }
+    // On a shared edge the sector ahead owns the player.
+    const auto& map = generated::doorway::map;
+    auto located = locateSector(map, camera.y + MapCoord::fromRaw(yStep),
+                                camera.z + MapCoord::fromRaw(zStep));
+    if (located == bsp::InvalidId && (yStep || zStep))
+        located = locateSector(map, camera.y, camera.z);
     const uint16_t hash = stackHash(generated::doorway::map, located);
     if (hash != baselineStackHash_) {
         if (diagnostics.stackTransitions != 0xffffu) ++diagnostics.stackTransitions;
@@ -269,7 +239,6 @@ bool World::MoveCamera(CameraStep mode) {
     currentSector_ = located;
     diagnostics.currentSector = located;
 
-    return true;
 }
 
 void World::TickObjects() {

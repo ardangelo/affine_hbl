@@ -21,20 +21,8 @@ EWRAM_BSS RendererDiagnostics rendererDiagnostics{};
 EWRAM_BSS SpriteDiagnostics spriteDiagnostics{};
 }
 
-TicTimer::TicTimer() {
-#ifdef SYS_GBA
-    sys.timer2Data.writeRaw(uint16_t(-546));
-    sys.timer2Control.writeRaw(0x0083);
-    sys.timer3Data.writeRaw(0);
-    sys.timer3Control.writeRaw(0x0084);
-    lastTimerCount_ = sys.timer3Data.read();
-#else
-    lastTimerCount_ = sys.Timer3Count();
-#endif
-}
-
 Game::Game()
-    : ticTimer_{}, lastTicSimulated_{0}, events_{}, pendingPaletteIndex_(0),
+    : events_{}, pendingPaletteIndex_(0),
       paletteDisplayReady_(false), world{} {
 #ifdef SYS_GBA
     sys.irqMaster.writeRaw(0);
@@ -77,25 +65,10 @@ Game::Game()
                              tonc::DCNT_WIN0 | tonc::DCNT_WIN1);
     isr::install();
 #endif
-    lastTicSimulated_ = GetTime();
 }
-
-uint32_t Game::GetTime() { return ticTimer_.GetTime(); }
 
 void Game::Simulate() {
     sys.PumpEvents(events_);
-    while (!events_.empty()) world.Respond(events_.pop());
-    const uint32_t now = GetTime();
-    // Keep camera speed independent of frame pacing. Use refresh-sized
-    // steps so sector crossings and pitch are identical at both rates.
-    for (unsigned i = 0; i < elapsedRefreshes_; ++i) {
-        if (!world.MoveCamera(World::CameraStep::Refresh)) {
-            lastTicSimulated_ = now;
-            break;
-        }
-    }
-    while (lastTicSimulated_ != now) {
-        world.TickObjects();
-        ++lastTicSimulated_;
-    }
+    while (!events_.empty()) input_.Respond(events_.pop());
+    while (clock_.consume()) world.Tick(input_.command());
 }

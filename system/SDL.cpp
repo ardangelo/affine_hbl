@@ -25,8 +25,7 @@ bool translate(SDL_Scancode code, event::Key& key) {
 }
 
 SDL::SDL()
-    : timerEpoch_(std::chrono::steady_clock::now()),
-      nextVBlank_(timerEpoch_ + std::chrono::nanoseconds(16666667)) {
+    : nextVBlank_(std::chrono::steady_clock::now() + std::chrono::nanoseconds(16666667)) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return;
     window_ = SDL_CreateWindow("Affine BSP", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                720, 480, SDL_WINDOW_RESIZABLE);
@@ -55,10 +54,6 @@ void SDL::PumpEvents(event::Queue& queue) {
         if (translate(raw.key.keysym.scancode, key))
             queue.push({raw.type == SDL_KEYDOWN ? event::EventType::KeyDown : event::EventType::KeyUp, key});
     }
-}
-uint16_t SDL::Timer3Count() const {
-    const auto elapsed = std::chrono::steady_clock::now() - timerEpoch_;
-    return uint16_t(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() * 30 / 1000);
 }
 void SDL::PublishFrame(const RenderFrame& frame, const PaletteFrame& palette,
                        const EffectFrame& effects, const ObjFrame& objects) {

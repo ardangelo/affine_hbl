@@ -31,28 +31,18 @@ namespace isr {
 void install();
 }
 
-class TicTimer {
-    uint32_t lastTics_{};
-    uint16_t lastTimerCount_{};
-public:
-    TicTimer();
-    uint32_t GetTime();
-};
-
 class Game {
-    TicTimer ticTimer_;
-    uint32_t lastTicSimulated_{};
+    TicClock clock_;
+    Input input_;
     event::Queue events_;
 
     uint8_t pendingPaletteIndex_{};
     bool paletteDisplayReady_{};
     uint32_t lastPublication_{};
-    uint8_t elapsedRefreshes_ = 2;
     GeometryReuse geometry_[2]{};
 public:
     World world;
     Game();
-    uint32_t GetTime();
     void Simulate();
     IWRAM_CODE void Render();
 #ifdef RENDER_BENCHMARK

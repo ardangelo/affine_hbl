@@ -35,7 +35,7 @@ uint32_t timerCycles() {
 
 void beginRendererBenchmark(World& world) {
     if (rendererBenchmarkControl.apply != 0) {
-        world.SetBenchmarkPose(
+        world.SetView(
             WorldX::fromRaw(rendererBenchmarkControl.xQ8),
             MapCoord::fromRaw(rendererBenchmarkControl.yQ8),
             MapCoord::fromRaw(rendererBenchmarkControl.zQ8),

@@ -87,7 +87,7 @@ def main():
             out.mkdir(parents=True, exist_ok=True)
             for name in ("doorway", "portals"):
                 replay(args, name, out)
-        results = profile_pacing(args, table)["steady"]
+        results = profile_pacing(args, table)
         for route, target in baseline["fps"].items():
             result = results[route]
             print(route, result)

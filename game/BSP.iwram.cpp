@@ -1316,8 +1316,13 @@ GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, Ma
         if (z.raw() < vertices[0].z || z.raw() > doorwayEndZ()) return bsp::InvalidId;
         return (z.raw() > openings[0].z) + (z.raw() > openings[1].z) + (z.raw() > openings[2].z);
     }
+    // Outside the central band, skip polygons whose far edge is behind
+    // the point. Keep equality so shared edges retain authored ownership.
     for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {
         const auto& sector = map.sectors[sectorId];
+        if (fast && &map == &generated::doorway::map &&
+            z.raw() > map.visibilityChains[sector.polygonOffset].farZ)
+            continue;
         bool inside = false;
         for (uint16_t i = 0, j = uint16_t(sector.polygonCount - 1);
              i < sector.polygonCount; j = i++) {

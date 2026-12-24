@@ -241,12 +241,8 @@ def profile_pacing(args, table):
         "narrow": [(4, 6), (0, 8), (4, 6), (0, 10), (64, 480)],
         "wide": [(4, 6), (0, 10), (64, 480)],
     }
-    result = {}
-    for mode, warmup in (("steady", [(0, 100)]), ("uncapped", [(0, 85), (3, 8), (0, 7)])):
-        result[mode] = {}
-        for name, route in routes.items():
-            result[mode][name] = measure_route(args, table, warmup + route, 100)
-    return result
+    return {name: measure_route(args, table, [(0, 100)] + route, 100)
+            for name, route in routes.items()}
 
 
 def measure_route(args, table, route, skip):
@@ -345,7 +341,7 @@ def main():
     parser.add_argument("--rom", type=Path, default=Path("main.gba"))
     parser.add_argument("--out", type=Path)
     parser.add_argument("--pacing", action="store_true",
-                        help="measure display changes in the normal ROM at both frame rates")
+                        help="measure display changes in the normal ROM on timed routes")
     parser.add_argument("--division-trace", action="store_true")
     parser.add_argument("--division-benchmark", action="store_true")
     parser.add_argument("--self-test", action="store_true")

@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "BSP.hpp"
-#include "event.hpp"
+#include "Input.hpp"
 #include "math/Angle.hpp"
 #include "math/Fp.hpp"
 #include "Sprites.hpp"
@@ -201,8 +201,6 @@ struct GeometryReuse {
 
 class World {
     bsp::SectorId currentSector_;
-    uint16_t heldKeys_;
-    uint16_t previousHeldKeys_;
     uint16_t baselineStackHash_;
     int32_t renderProbeY_;
     int32_t renderProbeZ_;
@@ -211,26 +209,20 @@ class World {
     bool renderSectorCacheValid_;
     Mobj mobjs_[MaxMobjs];
     void reset();
+    void moveCamera(TicCommand);
+    void TickObjects();
 
 public:
     Camera camera;
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;
-    bool shadowsEnabled = true;
-    bool paceAt30 = true;
 
     World();
-    bool Respond(const event::Event& event);
-    void Tick();
-    enum class CameraStep { Refresh, Tic };
-    bool MoveCamera(CameraStep mode);
-    void TickObjects();
+    void Tick(TicCommand cmd = {});
+    void SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov);
     void Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
-                ObjFrame* objects = nullptr, GeometryReuse* reuse = nullptr);
+                ObjFrame* objects = nullptr, GeometryReuse* reuse = nullptr, bool shadows = true);
 #ifdef RENDER_BENCHMARK
     auto& benchmarkObjects() { return mobjs_; }
-    void SetBenchmarkPose(
-        WorldX x, MapCoord y, MapCoord z,
-        SignedAngle pitch, Angle fov);
 #endif
 };

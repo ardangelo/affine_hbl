@@ -85,7 +85,7 @@ void buildLightingOutputImpl(
 void initializeFrameConstants(RenderFrame&);
 
 GBA_OPTIMIZE("Os") void World::Render(RenderFrame& frame, LightingFrame& lighting,
-                   MapDepthFrame& depth, ObjFrame* objects, GeometryReuse* reuse) {
+                   MapDepthFrame& depth, ObjFrame* objects, GeometryReuse* reuse, bool shadowsEnabled) {
     initializeFrameConstants(frame);
     const uint16_t transitionCount =
         diagnostics.stackTransitions;

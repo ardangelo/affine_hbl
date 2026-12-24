@@ -101,6 +101,10 @@
       "file": "screenshots/chain.png"
     },
     {
+      "op": "run_frames",
+      "count": 2
+    },
+    {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
@@ -110,7 +114,7 @@
     },
     {
       "op": "run_frames",
-      "count": 14
+      "count": 12
     },
     {
       "op": "adapter_action",

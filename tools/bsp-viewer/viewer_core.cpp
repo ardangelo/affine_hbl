@@ -30,14 +30,9 @@ SpriteDiagnostics latestSpriteDiagnostics;
 extern "C" EXPORT Address renderPreview(
     int32_t xQ8, int32_t yQ8, int32_t zQ8, int16_t pitch, uint16_t fov, int shadows) {
     World* world = new (worldStorage) World;
-    world->camera.x = WorldX::fromRaw(xQ8);
-    world->camera.y = MapCoord::fromRaw(yQ8);
-    world->camera.z = MapCoord::fromRaw(zQ8);
-    world->camera.projection.setPitch(SignedAngle{pitch});
-    world->camera.projection.setVerticalFov(Angle{fov});
-    world->shadowsEnabled = shadows;
-    world->MoveCamera(World::CameraStep::Refresh);
-    world->Render(frame, lighting, depth, &objects);
+    world->SetView(WorldX::fromRaw(xQ8), MapCoord::fromRaw(yQ8), MapCoord::fromRaw(zQ8),
+                   SignedAngle{pitch}, Angle{fov});
+    world->Render(frame, lighting, depth, &objects, nullptr, shadows);
     buildLightingOutput(lighting, palette, effects);
     latestDiagnostics = world->diagnostics;
     latestSpriteDiagnostics = world->spriteDiagnostics;
