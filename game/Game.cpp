@@ -86,7 +86,14 @@ void Game::Simulate() {
     sys.PumpEvents(events_);
     while (!events_.empty()) world.Respond(events_.pop());
     const uint32_t now = GetTime();
-    if (!world.MoveCamera(World::CameraStep::Refresh)) lastTicSimulated_ = now;
+    // Keep camera speed independent of frame pacing. Use refresh-sized
+    // steps so sector crossings and pitch are identical at both rates.
+    for (unsigned i = 0; i < elapsedRefreshes_; ++i) {
+        if (!world.MoveCamera(World::CameraStep::Refresh)) {
+            lastTicSimulated_ = now;
+            break;
+        }
+    }
     while (lastTicSimulated_ != now) {
         world.TickObjects();
         ++lastTicSimulated_;

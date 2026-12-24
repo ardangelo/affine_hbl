@@ -568,12 +568,9 @@ GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
 struct Windows {
     uint8_t left[160], right[160];
 };
-#ifdef SYS_GBA
-__attribute__((section(".iwram")))
-#endif
 // Each level retains its own bounds. The outer window is already the
 // exact clipping interval needed by the deferred children.
-Windows windows[2];
+EWRAM_BSS Windows windows[2];
 
 __attribute__((noinline)) GBA_OPTIMIZE("no-tree-loop-distribute-patterns")
 void projectBound(uint8_t* out, unsigned n, int64_t first,

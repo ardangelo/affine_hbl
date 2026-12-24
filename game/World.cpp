@@ -220,6 +220,9 @@ bool World::MoveCamera(CameraStep mode) {
     if (held(event::Key::L) && held(event::Key::R) &&
         (rising(event::Key::L) || rising(event::Key::R)))
         shadowsEnabled = !shadowsEnabled;
+    if (held(event::Key::A) && held(event::Key::B) &&
+        (rising(event::Key::A) || rising(event::Key::B)))
+        paceAt30 = !paceAt30;
     if (rising(event::Key::Select)) {
         const uint16_t fov = camera.projection.verticalFov.raw();
         camera.projection.setVerticalFov(fov == angle30.raw() ? angle60

@@ -48,7 +48,7 @@ def main():
         "frame_budget": 760,
         "actions": [
             # Walk into B and back to A, looking down over the step.
-            idle(149), hold(64, 280), hold(256, 90), hold(1, 52), hold(128, 164),
+            idle(149), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(10),
             {"op": "read", "id": "frame", "address": diagnostics, "width": 16},
             {"op": "read", "id": "sector", "address": diagnostics + 2, "width": 16},
             {"op": "read", "id": "primary", "address": diagnostics + 4, "width": 16},
@@ -66,7 +66,7 @@ def main():
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [
-            {"observation": "frame", "min": 313, "max": 317},
+            {"observation": "frame", "min": 162, "max": 166},
             {"observation": "sector", "equals": 0},
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
@@ -85,7 +85,7 @@ def main():
             {"observation": "matrices", "min": 1, "max": 32},
             {"observation": "entries", "min": 1, "max": 128},
             {"observation": "shadows", "min": 1, "max": 7},
-            {"artifact": "screenshots/doorway.png", "sha256": "917b978544e01258ac651167017466ca8e93ea16438a332d75cf581c8b04dba6"},
+            {"artifact": "screenshots/doorway.png", "sha256": "3a7947745838568bba2978cec327d86bfe243e85c0930e5bf31050af15054a27"},
         ],
     })
     # At 30 degrees check the joined jamb, pitch to put C and D on
@@ -96,17 +96,17 @@ def main():
         "frame_budget": 760,
         "actions": [
             idle(60), hold(4, 6), idle(4), hold(4, 6), idle(4),
-            hold(32, 57), idle(14), hold(64, 200), idle(14),
+            hold(32, 24), idle(14), hold(64, 68), idle(14),
             {"op": "screenshot", "file": "screenshots/c.png"},
-            hold(32, 22), idle(14), hold(64, 15), idle(14), hold(2, 39), idle(14),
+            hold(32, 8), idle(14), hold(64, 4), idle(14), hold(2, 6), idle(14),
             {"op": "screenshot", "file": "screenshots/chain.png"},
-            hold(1, 44), idle(14), hold(32, 35), idle(14), hold(64, 132), idle(14),
+            hold(1, 6), idle(14), hold(32, 16), idle(14), hold(64, 76), idle(14),
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [
-            {"artifact": "screenshots/c.png", "sha256": "1b81bc93a8962658c10cb95b4f645126e208028cb59de627bbd96ebe2152f910"},
-            {"artifact": "screenshots/chain.png", "sha256": "fe2d1323e54b7c77423c13e1e9944e069ba9d966c0f8e111a43d8a0d8b204053"},
-            {"artifact": "screenshots/d.png", "sha256": "daf45a04f94b3967411aadf4e568bafd1ed3f14bcec98ed1393f256689f5a133"},
+            {"artifact": "screenshots/c.png", "sha256": "2c9308fe604669cff135a0144831636251e060f83ed14351c0d349d1a6ae1788"},
+            {"artifact": "screenshots/chain.png", "sha256": "ddc71ee82265c84d1ddf56314e21d29d8781fc4a62c5a74b7a315e8cfc99eedb"},
+            {"artifact": "screenshots/d.png", "sha256": "321d307300b93d0eca695b8414dbe62cab9f58e8eaa719bf4b983068a2eab873"},
         ],
     })
     if "trigSelfTestFailures" in table:

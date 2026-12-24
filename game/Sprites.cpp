@@ -26,8 +26,8 @@ __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned
 }
 
 } // namespace
-IWRAM_CODE __attribute__((noinline)) bool
-projectWorldPoint(const Camera& camera, WorldX x, MapCoord y, MapCoord z, ProjectedPoint& result) {
+__attribute__((noinline)) bool projectWorldPoint(const Camera& camera, WorldX x, MapCoord y,
+                                                 MapCoord z, ProjectedPoint& result) {
     const int32_t dx = x.raw() - camera.x.raw();
     const int32_t dy = y.raw() - camera.y.raw();
     const int32_t dz = z.raw() - camera.z.raw();
@@ -219,7 +219,24 @@ struct Geometry {
     const MapDepthFrame& depth;
     const ObjFrame& obj;
 
-    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") Interval
+    // BG3 may contain a full or reduced C/D vista or a D-only page.
+    // The material generator validates every gate's central opening.
+    struct Aperture {
+        int left, right, top, bottom;
+    };
+    Aperture aperture(int gate, bool rear) const {
+        if (rear) {
+            if (obj.portal.tileCount == 48) return {288, 352, 192, 240};
+            if (obj.portal.tileCount == 24) return {144, 176, 256, 304};
+            return {144, 176, 192, 216};
+        }
+        const auto& side = map.sidedefs[map.linedefs[map.openings[gate].linedef].sidedefOffset];
+        const auto& mat = map.materials[side.material];
+        const int margin = (mat.u1 - mat.u0) / 4;
+        return {mat.u0 + margin, mat.u1 - margin, 0, 0};
+    }
+
+    __attribute__((noinline)) GBA_OPTIMIZE("Os") Interval
         clip(const Candidate& c, int y, bool checkDepth = true) const {
         Interval span{c.left, c.right};
         const auto& p = eye.projection;
@@ -263,24 +280,14 @@ struct Geometry {
             const auto a = renderLayer(bg, y, rear);
             span.intersect(a.left, a.right);
             if (span.lo >= span.hi) return {};
-            if (!rear) {
-                const auto& side =
-                    map.sidedefs[map.linedefs[map.openings[i].linedef].sidedefOffset];
-                const auto& mat = map.materials[side.material];
-                const int margin = (mat.u1 - mat.u0) / 4;
-                span.texture(a.X, a.PA, (mat.u0 + margin) * 256, (mat.u1 - margin) * 256);
-            } else {
+            const auto hole = aperture(i, rear);
+            span.texture(a.X, a.PA, hole.left * 256, hole.right * 256);
+            if (rear) {
                 if (lamps.back.group != lighting::vistaGroup) return {};
                 const int v = a.Y >> 8;
+                if (v < hole.top || v >= hole.bottom) return {};
                 const bool reduced = obj.portal.tileCount == 12;
-                const int origin = obj.portal.tileCount == 48 ? 288 : 144;
-                if (v < (i == 2 && obj.portal.tileCount == 24 ? 256 : 192) ||
-                    v >= (obj.portal.tileCount == 24 ? 304
-                          : reduced                  ? 216
-                                                     : 240))
-                    return {};
-                span.texture(a.X, a.PA, origin * 256,
-                             (origin + (obj.portal.tileCount == 48 ? 64 : 32)) * 256);
+                const int origin = hole.left;
                 if (i == 2 && obj.portal.tileCount != 24) {
                     auto reachesD = [&](int sx) {
                         const int u = (a.X + a.PA * sx) >> 8;
@@ -303,15 +310,24 @@ struct Geometry {
 };
 
 struct Scratch {
-    uint16_t cycles[160];
+    // Sorted starts of constant-cost spans, followed by the row-160 sentinel.
+    struct Run {
+        uint16_t first, cost;
+    } runs[161];
+    int count;
     struct Row {
         uint8_t left, right;
     } rows[160];
+    bool repair;
     uint32_t hidden[32], visible[32];
     struct Attr {
         uint16_t a, b, c;
     } walls[40];
-    MobjId ids[MaxMobjs], admitted[MaxMobjs];
+    MobjId ids[MaxMobjs];
+    struct Contact {
+        MobjId id;
+        uint8_t radius;
+    } admitted[MaxMobjs];
 };
 EWRAM_BSS Scratch scratch;
 
@@ -332,9 +348,7 @@ IWRAM_CODE __attribute__((noinline))
 GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& masked) {
     const auto& art = *c.patch;
     const bool level = g.eye.projection.forwardY == 0;
-    // At level sight all horizontal cuts are constant except a nested
-    // software portal. Prove the entire rectangle clear using one X
-    // interval and the final depth rows. A failed proof takes the mask path.
+    // Intersect all entrances before checking horizontal visibility.
     Interval uniform{c.left, c.right};
     int t = c.top, b = c.bottom;
     for (int i = g.obj.root; i < c.room; ++i) {
@@ -342,22 +356,64 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         b = min(b, g.obj.entrances[i].end);
     }
     if (t >= b) return false;
-    const bool constant = level && (c.room < 3 || g.obj.portal.tileCount == 24 ||
-                                    g.obj.entrances[2].route != ObjFrame::Entrance::Vista);
-    int lambda = 0;
-    if (constant) {
+    // Except for the nested software aperture, a level view has
+    // constant horizontal cuts. Under pitch the side planes and joined
+    // jambs move monotonically, but BG sampling is independently rounded.
+    // Check those hardware texture coordinates on every covered row.
+    using E = ObjFrame::Entrance;
+    bool uniformX =
+        c.room < 3 || g.obj.portal.tileCount == 24 || g.obj.entrances[2].route != E::Vista;
+    const auto& p = g.eye.projection;
+    const int step = p.forwardY;
+    const int base = int(int64_t(p.forwardZ) * p.focalDistance >> 8) - 80 * step;
+    const int lambda = level ? fixedRatioQ16(c.z, p.focalDistance) : 0;
+    if (uniformX) {
         uniform = g.clip(c, t, false);
-        if (uniform.lo >= uniform.hi) return false;
-        lambda = fixedRatioQ16(c.z, g.eye.projection.focalDistance);
-        bool clear = t == c.top && b == c.bottom && uniform.lo == c.left && uniform.hi == c.right;
-        for (int j = t; clear && j < b; ++j) {
-            const auto& m = g.light.rows[j];
-            const auto& d = g.depth.rows[j];
-            if ((m.front.room == c.room && d.frontQ16 > 0 && d.frontQ16 <= lambda) ||
-                (m.back.room == c.room && d.backQ16 > 0 && d.backQ16 <= lambda))
-                clear = false;
+        if (level && uniform.lo >= uniform.hi) return false;
+        if (!level) {
+            const auto end = g.clip(c, b - 1, false);
+            uniformX = uniform.lo == c.left && uniform.hi == c.right && end.lo == c.left &&
+                       end.hi == c.right;
+            for (int i = g.obj.root; uniformX && i < c.room; ++i) {
+                auto route = g.obj.entrances[i].route;
+                if (route == E::Front || route == E::Vista) {
+                    const bool rear = route == E::Vista;
+                    const auto hole = g.aperture(i, rear);
+                    for (int j = t + 1; j < b - 1; ++j) {
+                        const auto row = renderLayer(g.bg, j, rear);
+                        if (row.left > c.left || row.right < c.right ||
+                            row.X + c.left * row.PA < hole.left * 256 ||
+                            row.X + (c.right - 1) * row.PA >= hole.right * 256 ||
+                            (rear && (g.light.rows[j].back.group != lighting::vistaGroup ||
+                                      (row.Y >> 8) < hole.top || (row.Y >> 8) >= hole.bottom))) {
+                            uniformX = false;
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        if (clear) {
+    }
+    auto blocked = [&](int j) __attribute__((always_inline)) {
+        auto m = g.light.rows[j];
+        const auto& d = g.depth.rows[j];
+        const int hit = m.front.room == c.room ? d.frontQ16 : m.back.room == c.room ? d.backQ16 : 0;
+        return hit > 0 &&
+               (level ? hit <= lambda : int64_t(hit) * (base + j * step) <= (int64_t(c.z) << 26));
+    };
+    if (uniformX && t == c.top && b == c.bottom && uniform.lo == c.left && uniform.hi == c.right) {
+        int j = t;
+        while (j < b && !blocked(j))
+            ++j;
+        if (j == b) {
+            // A pitched box grazing an edge can consist entirely of
+            // transparent padding. Prove at least one run survives.
+            if (!level) {
+                int k = t;
+                while (k < b && !(art.rows[c.v(k)] & range(c, k, c.left, c.right)))
+                    ++k;
+                if (k == b) return false;
+            }
             masked = false;
             return true;
         }
@@ -365,6 +421,10 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
     for (int v = 0; v < art.size; ++v)
         scratch.hidden[v] = scratch.visible[v] = 0;
     uint32_t any = 0, cut = 0;
+    const unsigned full = level ? range(c, t, c.left, c.right) : 0;
+    const unsigned inside = level && uniformX ? range(c, t, uniform.lo, uniform.hi) : 0;
+    const unsigned outside =
+        level && uniformX ? range(c, t, c.left, uniform.lo) | range(c, t, uniform.hi, c.right) : 0;
     for (int y = c.top; y < c.bottom; ++y) {
         const int v = c.v(y);
         auto& row = scratch.rows[y];
@@ -372,29 +432,70 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         if (v < art.top || v >= art.bottom || !art.rows[v]) continue;
         Interval span{};
         if (y >= t && y < b) {
-            if (!constant)
+            if (!uniformX)
                 span = g.clip(c, y);
-            else {
-                auto m = g.light.rows[y];
-                auto d = g.depth.rows[y];
-                if (!(m.front.room == c.room && d.frontQ16 > 0 && d.frontQ16 <= lambda) &&
-                    !(m.back.room == c.room && d.backQ16 > 0 && d.backQ16 <= lambda))
-                    span = uniform;
-            }
+            else if (!blocked(y))
+                span = uniform;
         }
         if (span.lo >= span.hi) span = {c.left, c.left};
         row = {uint8_t(span.lo), uint8_t(span.hi)};
         const unsigned bits = art.rows[v];
-        const unsigned seen = bits & range(c, y, span.lo, span.hi);
-        const unsigned lost = bits & (range(c, y, c.left, span.lo) | range(c, y, span.hi, c.right));
+        unsigned seen, lost;
+        if (level && uniformX) {
+            seen = span.lo < span.hi ? bits & inside : 0;
+            lost = bits & (span.lo < span.hi ? outside : full);
+        } else {
+            seen = bits & range(c, y, span.lo, span.hi);
+            lost = bits & (range(c, y, c.left, span.lo) | range(c, y, span.hi, c.right));
+        }
         scratch.visible[v] |= seen;
         scratch.hidden[v] |= lost;
         any |= seen;
         cut |= lost;
     }
     masked = cut != 0;
+    scratch.repair = false;
+    if (masked)
+        for (int v = art.top; v < art.bottom; ++v)
+            if (scratch.hidden[v] & scratch.visible[v]) {
+                scratch.repair = true;
+                break;
+            }
     return any;
 }
+
+// OBJ charges are constant over a hardware box. A typical scene has
+// only a dozen distinct starts and ends. Split runs at most twice per
+// insertion, then charge just the overlapped intervals.
+IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool charge(int y, int height, int cost) {
+    const int first = max(0, y), end = min(160, y + height);
+    if (first >= end) return true;
+    auto* r = scratch.runs;
+    int a = 0;
+    while (r[a + 1].first <= first)
+        ++a;
+    int b = a;
+    do {
+        if (r[b].cost + cost > ObjScanlineCycles) return false;
+    } while (r[++b].first < end);
+    const int left = r[a].first < first, right = r[b].first > end;
+    if (left + right) {
+        for (int i = scratch.count; i >= b; --i)
+            r[i + left + right] = r[i];
+        if (right) r[b + left] = {uint16_t(end), r[b - 1].cost};
+        if (left) {
+            for (int i = b; i > a; --i)
+                r[i] = r[i - 1];
+            r[++a].first = first;
+            ++b;
+        }
+        scratch.count += left + right;
+    }
+    for (int i = a; i < b; ++i)
+        r[i].cost += cost;
+    return true;
+}
+void uncharge(int y, int h, int cost) { charge(y, h, -cost); }
 
 enum class Result { Ok, Line, Tiles, Entries, Matrices };
 struct Writer {
@@ -406,14 +507,13 @@ struct Writer {
         // Edge tiles already contain screen pixels. Standard OBJ charges
         // one cycle per pixel and consumes no transform.
         const bool plain = matrix.pa == 256 && !matrix.pb && matrix.pd == 256 && !twice;
-        const unsigned id = plain ? 0 : internMatrix(out, matrix);
-        if (id == MaxObjAffineMatrices) return Result::Matrices;
         const int w = size * (twice ? 2 : 1), cost = plain ? w : 10 + 2 * w;
-        const int end = min(y + w, 160);
-        for (int j = max(y, 0); j < end; ++j)
-            if (scratch.cycles[j] + cost > ObjScanlineCycles) return Result::Line;
-        for (int j = max(y, 0); j < end; ++j)
-            scratch.cycles[j] += cost;
+        if (!charge(y, w, cost)) return Result::Line;
+        const unsigned id = plain ? 0 : internMatrix(out, matrix);
+        if (id == MaxObjAffineMatrices) {
+            uncharge(y, w, cost);
+            return Result::Matrices;
+        }
         auto& a = out.oam[out.actorCount++];
         ++out.entryCount;
         a.attr0 = (y & 255) | (plain ? 0 : twice ? 0x300 : 0x100);
@@ -421,15 +521,14 @@ struct Writer {
         a.attr2 = tile | (palette << 12) | 0x400;
         return Result::Ok;
     }
-    void rollback(int first) {
+    GBA_COLD_CODE void rollback(int first) {
         while (out.actorCount > first) {
             const auto& a = out.oam[--out.actorCount];
             --out.entryCount;
             int y = a.attr0 & 255;
             if (y >= 160) y -= 256;
             const int w = (8 << (a.attr1 >> 14)) * (a.attr0 & 512 ? 2 : 1);
-            for (int j = max(y, 0); j < min(y + w, 160); ++j)
-                scratch.cycles[j] -= (a.attr0 & 0x100) ? 10 + 2 * w : w;
+            uncharge(y, w, (a.attr0 & 0x100) ? 10 + 2 * w : w);
         }
     }
     unsigned nextTile() const { return tileBase + (out.wallWordCount + out.fragmentWords) / 8; }
@@ -471,43 +570,38 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     if (first >= end) return Result::Ok;
     const unsigned words = (end - first) * 32;
     if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
+    const int tile = w.nextTile() - 4 * first;
+    auto result = w.add(x - 32, y - 32, 32, true, tile, c.transform);
+    if (result != Result::Ok) return result;
     auto* dst = w.dst();
-    const auto columns = mask(du, du + 32);
-    bool any = false;
+    // Shift the packed row as a unit. Guard words on both sides cover
+    // every horizontal shift with at least one occupied column.
+    unsigned buf[12]{};
+    const unsigned* in = buf + 4 + (du >> 3);
+    const int shift = (du & 7) * 4;
+    const auto* src = residentActorTiles() + patch.tileIndex * 16;
     for (int j = first * 8; j < end * 8; ++j) {
         const int v = j + dv;
-        const unsigned row = v >= patch.top && v < patch.bottom
-                                 ? patch.rows[v] & (masked ? ~scratch.hidden[v] : 0xffffffffu)
-                                 : 0;
         auto* line = dst + (j / 8 - first) * 32 + (j & 7);
-        if (!row || !(row & columns)) {
+        if (v < patch.top || v >= patch.bottom) {
             line[0] = line[8] = line[16] = line[24] = 0;
             continue;
         }
-        const auto* src =
-            residentActorTiles() + patch.tileIndex * 16 + (v / 8) * (patch.size * 2) + (v & 7) * 2;
-        unsigned buf[6]{};
+        const auto* row = src + (v / 8) * (patch.size * 2) + (v & 7) * 2;
+        unsigned hide = masked ? scratch.hidden[v] : 0;
+#pragma GCC unroll 4
         for (int i = 0; i < patch.size; i += 8) {
-            unsigned word = src[i * 2] | (unsigned(src[i * 2 + 1]) << 16);
-            if (masked) word = erase(word, (scratch.hidden[v] >> i) & 255);
-            buf[i / 8 + 1] = word;
+            unsigned word = row[i * 2] | (unsigned(row[i * 2 + 1]) << 16);
+            if (hide & 255) word = erase(word, hide & 255);
+            hide >>= 8;
+            buf[4 + i / 8] = word;
         }
-        int shift = (du & 7) * 4;
-        for (int i = 0; i < 32; i += 8) {
-            const int index = ((du + i) >> 3) + 1;
-            unsigned word = 0;
-            if (unsigned(index) <= 4) {
-                word = buf[index] >> shift;
-                if (shift) word |= buf[index + 1] << (32 - shift);
-            }
-            line[i] = word;
-            any |= word != 0;
-        }
+#pragma GCC unroll 4
+        for (int k = 0; k < 4; ++k)
+            line[k * 8] = (in[k] >> shift) | ((in[k + 1] << 1) << (31 - shift));
     }
-    if (!any) return Result::Ok;
-    const int tile = w.nextTile() - 4 * first;
     w.out.fragmentWords += words;
-    return w.add(x - 32, y - 32, 32, true, tile, c.transform);
+    return Result::Ok;
 }
 
 GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
@@ -598,7 +692,7 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
         for (int i = 0; i < size * size / 8; ++i) {
             const int v = (i >> (size == 32 ? 5 : size == 16 ? 4 : 3)) * 8 + (i & 7);
             unsigned word = src[i * 2] | (unsigned(src[i * 2 + 1]) << 16);
-            if (word) {
+            if (word && scratch.hidden[v]) {
                 const int shift = (i & (size - 1)) & ~7;
                 word = erase(word, (scratch.hidden[v] >> shift) & 255);
             }
@@ -609,7 +703,7 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
             w.add(c.cx - half, c.cy - half, size, half == size, w.nextTile(), c.transform);
         if (result != Result::Ok) return result;
         w.out.fragmentWords += words;
-        return boundary(w, c, false);
+        return scratch.repair ? boundary(w, c, false) : Result::Ok;
     }
     // Small masks and extreme foreshortening use exact screen tiles.
     if ((masked && (c.right - c.left) * (c.bottom - c.top) <= 320) || c.transform.pd > 128 ||
@@ -629,12 +723,12 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
             if (result != Result::Ok) return result;
         }
     }
-    return masked ? boundary(w, c, false) : Result::Ok;
+    return masked && scratch.repair ? boundary(w, c, false) : Result::Ok;
 }
 
 // Find the supporting edge under the pivot, including for hovering
 // enemies. A shadow is optional and must fit entirely on a visible flat.
-GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, Writer& w) {
+GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer& w) {
     const auto& map = g.map;
     const auto& room = map.sectors[m.sector];
     const int z = m.z.raw();
@@ -654,43 +748,64 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, Writer& w) {
     if (!projectWorldPoint(g.eye, m.x, MapCoord::fromRaw(floor), m.z, foot)) return false;
     const int cx = (foot.xQ8 + 128) >> 8, cy = (foot.yQ8 + 128) >> 8;
     if (unsigned(cx) >= 240 || unsigned(cy) >= 160) return false;
-    const int radius = map.thingTypes[m.type].sizeXQ8 / 4;
-    const int scale = fixedRatioQ16(g.eye.projection.focalDistance, foot.depthQ8);
-    const int rx = min(15, max(2, int((int64_t(scale) * radius + 0x800000) >> 24)));
-    const int ry = min(
-        rx, max(1, int((rx * int64_t(fixedRatioQ16(g.eye.y.raw() - floor, foot.depthQ8)) + 32768) >>
+    // Width follows the whole silhouette even when clipped or airborne.
+    const int radius = map.thingTypes[m.type].sizeXQ8 / 2;
+    const int ry =
+        min(rx / 2,
+            max(1, int((rx * int64_t(fixedRatioQ16(g.eye.y.raw() - floor, foot.depthQ8)) + 32768) >>
                        16)));
-    if (cx < rx || cx + rx >= 240 || cy < ry || cy + ry >= 160) return false;
     Candidate bound{};
-    bound.left = cx - rx;
-    bound.right = cx + rx + 1;
+    bound.left = max(0, cx - rx);
+    bound.right = min(240, cx + rx);
     bound.room = m.sector;
     bound.z = z - g.eye.z.raw();
     const int layer = g.light.rows[cy].front.room == m.sector ? 0 : 1;
-    for (int j = cy - ry; j <= cy + ry; ++j) {
-        const auto& l = layer ? g.light.rows[j].back : g.light.rows[j].front;
-        if (l.room != m.sector || l.group != uint8_t(bsp::LightingGroup::Horizontal) ||
-            renderLeft(g.bg, j, layer) > cx - rx || renderRight(g.bg, j, layer) <= cx + rx)
-            return false;
-        const auto& d = g.depth.rows[j];
-        const int lambda = layer ? d.backQ16 : d.frontQ16;
-        const auto& p = g.eye.projection;
-        const int ray = (int64_t(p.forwardZ) * p.focalDistance >> 8) + (j - 80) * p.forwardY;
-        if (__builtin_abs(int((int64_t(lambda) * ray) >> 26) - bound.z) > radius * 2) return false;
-        if (m.sector != g.obj.root && (j == cy - ry || g.eye.projection.forwardY)) {
-            auto visible = g.clip(bound, j, false);
-            if (visible.lo > bound.left || visible.hi < bound.right) return false;
+    const auto& p = g.eye.projection;
+    const int ray0 = int(int64_t(p.forwardZ) * p.focalDistance >> 8);
+    // Flatten a contact at a tread boundary instead of painting the riser.
+    int height = 0;
+    for (int h = 1; h <= ry; ++h) {
+        int j = cy - h;
+        for (; j <= cy + h - 1; j += 2 * h - 1) {
+            if (unsigned(j) >= 160) continue;
+            const auto& l = layer ? g.light.rows[j].back : g.light.rows[j].front;
+            if (l.room != m.sector || l.group != uint8_t(bsp::LightingGroup::Horizontal) ||
+                renderLeft(g.bg, j, layer) > bound.left ||
+                renderRight(g.bg, j, layer) < bound.right)
+                break;
+            const auto& d = g.depth.rows[j];
+            const int lambda = layer ? d.backQ16 : d.frontQ16;
+            const int ray = ray0 + (j - 80) * p.forwardY;
+            if (__builtin_abs(int((int64_t(lambda) * ray) >> 26) - bound.z) > radius * 2) break;
+            if (m.sector != g.obj.root && (j == cy - 1 || p.forwardY)) {
+                auto visible = g.clip(bound, j, false);
+                if (visible.lo > bound.left || visible.hi < bound.right) break;
+            }
         }
+        if (j <= cy + h - 1) break;
+        height = h;
     }
-    const int half = rx <= 7 ? 8 : 16;
-    auto count = w.out.matrixCount;
-    const auto result = w.add(cx - half, cy - half, 16, half == 16, generated::assets::shadowTile,
-                              {int16_t(udiv(2048, rx)), 0, 0, int16_t(udiv(2048, ry))});
-    if (result != Result::Ok) {
-        w.out.matrixCount = count;
+    if (!height || w.out.entryCount == MaxObjEntries) return false;
+    const int size = rx <= 16 ? 16 : rx <= 32 ? 32 : 64;
+    const int code = size == 16 ? 0 : size == 32 ? 2 : 3;
+    const bool twice = rx * 2 > size;
+    const int width = twice ? 2 * size : size;
+    const int top = cy - width / 4;
+    if (!charge(top, width / 2, 10 + width * 2)) return false;
+    const int tile = generated::assets::shadowTile + (size == 16 ? 0 : size == 32 ? 2 : 10);
+    // Round up so the nontransparent samples stay within the tested footprint.
+    const auto matrix =
+        internMatrix(w.out, {int16_t((fixedRatioQ16(size * 128, rx) + 65535) >> 16), 0, 0,
+                             int16_t((fixedRatioQ16(size * 64, height) + 65535) >> 16)});
+    if (matrix == MaxObjAffineMatrices) {
+        uncharge(top, width / 2, 10 + width * 2);
         return false;
     }
-    w.out.oam[w.out.actorCount - 1].attr0 |= 0x400;
+    auto& a = w.out.oam[w.out.actorCount++];
+    ++w.out.entryCount;
+    a.attr0 = (top & 255) | (twice ? 0x4700 : 0x4500);
+    a.attr1 = ((cx - width / 2) & 511) | (matrix << 9) | (code << 14);
+    a.attr2 = tile | 0x8400;
     return true;
 }
 } // namespace
@@ -707,8 +822,9 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     }
     out.entryCount = walls;
     out.actorCount = out.fragmentWords = 0;
-    for (auto& cost : scratch.cycles)
-        cost = out.wallCycles;
+    scratch.runs[0] = {0, out.wallCycles};
+    scratch.runs[1] = {160, 0};
+    scratch.count = 1;
     const Geometry g{map, camera, bg, light, depth, out};
     // Parallel upright planes never cross. Their order on every ray is
     // increasing Z, including when pitched. Stable insertion breaks ties by ID.
@@ -748,14 +864,22 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             if (result == Result::Entries) ++diag.entryDrops;
             if (result == Result::Matrices) ++diag.matrixDrops;
         } else if (out.actorCount != first) {
-            scratch.admitted[diag.admittedObjects++] = scratch.ids[i];
+            // Preserve full width when an edge is hidden by a wall.
+            int radius = 0;
+            if (shadows) {
+                const int pa = __builtin_abs(c.transform.pa);
+                radius = min(64, max(2, (fixedRatioQ16((c.patch->right - c.patch->left) * 128, pa) +
+                                         32768) >>
+                                            16));
+            }
+            scratch.admitted[diag.admittedObjects++] = {scratch.ids[i], uint8_t(radius)};
             diag.maskedObjects += masked;
         }
     }
     if (shadows) {
         Writer w{out, 8};
         for (int i = 0; i < diag.admittedObjects; ++i)
-            diag.shadows += shadow(g, mobjs[scratch.admitted[i]], w);
+            diag.shadows += shadow(g, mobjs[scratch.admitted[i].id], scratch.admitted[i].radius, w);
     }
     // Geometry is reserved first, but only the nearest surviving object
     // wins OBJ selection. Move attributes alone, never matrix components.
@@ -770,6 +894,6 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     diag.matrices = out.matrixCount;
     diag.entries = out.entryCount;
     diag.fragmentBytes = out.fragmentWords * 4;
-    for (auto cost : scratch.cycles)
-        diag.peakCycles = max(diag.peakCycles, cost);
+    for (int i = 0; i < scratch.count; ++i)
+        diag.peakCycles = max(diag.peakCycles, scratch.runs[i].cost);
 }

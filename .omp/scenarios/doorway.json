@@ -13,7 +13,7 @@
       "name": "hold_mask",
       "args": {
         "mask": 64,
-        "count": 280
+        "count": 110
       }
     },
     {
@@ -21,7 +21,7 @@
       "name": "hold_mask",
       "args": {
         "mask": 256,
-        "count": 90
+        "count": 30
       }
     },
     {
@@ -29,7 +29,7 @@
       "name": "hold_mask",
       "args": {
         "mask": 1,
-        "count": 52
+        "count": 16
       }
     },
     {
@@ -37,145 +37,149 @@
       "name": "hold_mask",
       "args": {
         "mask": 128,
-        "count": 164
+        "count": 46
       }
+    },
+    {
+      "op": "run_frames",
+      "count": 10
     },
     {
       "op": "read",
       "id": "frame",
-      "address": 33666696,
+      "address": 33668696,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33666698,
+      "address": 33668698,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33666700,
+      "address": 33668700,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33666702,
+      "address": 33668702,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33666704,
+      "address": 33668704,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33666706,
+      "address": 33668706,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33666708,
+      "address": 33668708,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33666710,
+      "address": 33668710,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33666664,
+      "address": 33668664,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33666666,
+      "address": 33668666,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33666668,
+      "address": 33668668,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33666670,
+      "address": 33668670,
       "width": 16
     },
     {
       "op": "read",
       "id": "masked_objects",
-      "address": 33666672,
+      "address": 33668672,
       "width": 16
     },
     {
       "op": "read",
       "id": "admitted",
-      "address": 33666674,
+      "address": 33668674,
       "width": 16
     },
     {
       "op": "read",
       "id": "fragment_bytes",
-      "address": 33666676,
+      "address": 33668676,
       "width": 16
     },
     {
       "op": "read",
       "id": "peak_cycles",
-      "address": 33666678,
+      "address": 33668678,
       "width": 16
     },
     {
       "op": "read",
       "id": "line_drops",
-      "address": 33666680,
+      "address": 33668680,
       "width": 16
     },
     {
       "op": "read",
       "id": "tile_drops",
-      "address": 33666682,
+      "address": 33668682,
       "width": 16
     },
     {
       "op": "read",
       "id": "entry_drops",
-      "address": 33666684,
+      "address": 33668684,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrix_drops",
-      "address": 33666686,
+      "address": 33668686,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrices",
-      "address": 33666688,
+      "address": 33668688,
       "width": 16
     },
     {
       "op": "read",
       "id": "entries",
-      "address": 33666690,
+      "address": 33668690,
       "width": 16
     },
     {
       "op": "read",
       "id": "shadows",
-      "address": 33666692,
+      "address": 33668692,
       "width": 16
     },
     {
@@ -186,8 +190,8 @@
   "expect": [
     {
       "observation": "frame",
-      "min": 313,
-      "max": 317
+      "min": 162,
+      "max": 166
     },
     {
       "observation": "sector",
@@ -273,7 +277,7 @@
     },
     {
       "artifact": "screenshots/doorway.png",
-      "sha256": "917b978544e01258ac651167017466ca8e93ea16438a332d75cf581c8b04dba6"
+      "sha256": "3a7947745838568bba2978cec327d86bfe243e85c0930e5bf31050af15054a27"
     }
   ]
 }

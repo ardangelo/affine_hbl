@@ -217,6 +217,7 @@ public:
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;
     bool shadowsEnabled = true;
+    bool paceAt30 = true;
 
     World();
     bool Respond(const event::Event& event);

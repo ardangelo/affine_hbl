@@ -76,7 +76,7 @@ struct ObjFrame {
 
 // GBA matrices are interleaved with attributes, independently of
 // the order in which objects are selected on a scanline.
-inline unsigned internMatrix(ObjFrame& frame, ObjAffine m) {
+__attribute__((always_inline)) inline unsigned internMatrix(ObjFrame& frame, ObjAffine m) {
     for (unsigned i = 0; i < frame.matrixCount; ++i) {
         const auto* p = frame.oam + 4 * i;
         if (p[0].affine == m.pa && p[1].affine == m.pb && p[2].affine == m.pc &&

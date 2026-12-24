@@ -371,13 +371,17 @@ def joined_palette(palette, surfaces, world):
 
 
 def append_shadow(obj_tiles):
-    # One shared 16x16 black disc. BLDALPHA supplies the opacity.
-    for ty in (0, 8):
-        for tx in (0, 8):
-            for y in range(ty, ty + 8):
-                for x in (tx, tx + 4):
-                    obj_tiles.append(sum(1 << (4 * k) for k in range(4)
-                                         if (x + k - 8)**2 + (y - 8)**2 <= 7**2))
+    # Center the ellipse between samples. A hardware OBJ can stretch
+    # each diameter up to twice its native size without cutting it off.
+    for width in (16, 32, 64):
+        height = width // 2
+        for ty in range(0, height, 8):
+            for tx in range(0, width, 8):
+                for y in range(ty, ty + 8):
+                    for x in (tx, tx + 4):
+                        obj_tiles.append(sum(1 << (4 * k) for k in range(4)
+                            if (2 * (x + k) + 1 - width)**2 +
+                               4 * (2 * y + 1 - height)**2 <= width**2))
 
 
 def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfaces, world):

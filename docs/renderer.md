@@ -4,7 +4,7 @@
 
 Doorway has one BSP-authored YZ profile extruded through logical X layers. The compiler preserves polygon order for point location and the BSP for the structural viewer. It emits a separate, flat list of visibility edges for each sector. SDL, Wasm and GBA share the same visibility, projection and material code.
 
-Each refresh, `Game::Simulate()` processes input, moves the camera and runs any pending 30 Hz object ticks. `Game::Render()` draws or reuses the map, clips actors against the live geometry, admits optional shadows and prepares lighting. `Game::FlipAffineBuffer()` publishes the completed buffers at VBlank. The 160-row POD layout in `game/World.hpp` is part of the IRQ ABI. HBlank publishes row `vcount + 1`.
+Each update, `Game::Simulate()` processes input, moves the camera in refresh-sized steps and runs any pending 30 Hz object ticks. `Game::Render()` draws or reuses the map, clips actors against the live geometry, admits optional shadows and prepares lighting. `Game::FlipAffineBuffer()` publishes the completed buffers at VBlank. The default shares two refreshes between all stages. A+B switches to the earliest available VBlank. The 160-row POD layout in `game/World.hpp` is part of the IRQ ABI. HBlank publishes row `vcount + 1`.
 
 ## Lava Castle runtime layout
 
@@ -21,7 +21,9 @@ A layer uses one material per scanline. Its lighting record also selects the cha
 
 The software cache occupies 77,824 bytes in external RAM. At startup the empty sidewall area holds one unpacked character block and the map, so the loader can gather B's jamb and the C and D faces without a second copy of those textures in the ROM. The final sidewall stream then overwrites the scratch area. The cache holds texture indices only. Camera projections are computed at runtime.
 
-The multiboot build measures 110,832 bytes with 5,808 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,392 of 28,672 audited bytes. Packed graphic streams total 37,118 bytes including the map, actors and shadow. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
+The multiboot build measures 112,832 bytes with 2,804 bytes of EWRAM left after zero-fill allocations. IWRAM use is 28,240 of 28,672 audited bytes. Packed graphic streams total 37,286 bytes including the map, actors and shadow. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
+
+On GBA the linker places the geometry and actor passes at a shared IWRAM address. The Makefile moves each translation unit’s local text into its own overlay. IRQ code, shared helpers and the caller stay resident. `World::Render` loads geometry before rasterization, then actors before emission. On a stationary cache hit the actor image is already present. The link audit checks both entry points, the external load images and the shared destination. Including data and BSS, the highest occupied offset is 0x6fc7, leaving 56 bytes before the 28 KiB boundary.
 
 The [sprite measurements](sprite-rewrite.md) cover the eight-actor build, including the new display timing, shadow controls and crowd limits.
 

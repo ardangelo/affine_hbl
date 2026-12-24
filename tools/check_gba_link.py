@@ -56,7 +56,27 @@ def audit(args: argparse.Namespace) -> list[str]:
         return [f"missing link artifact: {elf if not elf.is_file() else map_path}"]
     errors: list[str] = []
     sections = section_sizes(args.objdump, elf)
-    iwram = sum(size for name, size in sections.items() if "iwram" in name.lower())
+    # GNU ld overlays occupy the same VMA. Verify the shared address
+    # and both load images before charging the larger resident extent.
+    overlays = [name for name in sections if sections[name] and re.fullmatch(r"\.iwram[0-9]", name)]
+    iwram = sum(size for name, size in sections.items()
+                if "iwram" in name.lower() and name not in overlays)
+    if overlays:
+        addresses = {}
+        for line in run(args.objdump, "-h", str(elf)).splitlines():
+            fields = line.split()
+            if len(fields) >= 5 and fields[1] in overlays:
+                addresses[fields[1]] = int(fields[3], 16)
+                load = int(fields[4], 16)
+                size = sections[fields[1]]
+                if load < 0x02000000 or load + size > 0x02040000 or (load | size) & 3:
+                    errors.append(f"invalid overlay load image: {fields[1]}")
+                start = addresses[fields[1]]
+                if start & 3 or start < 0x03000000 or start + size > 0x03000000 + IWRAM_LIMIT:
+                    errors.append(f"invalid overlay destination: {fields[1]}")
+        if set(addresses) != {".iwram0", ".iwram1"} or len(set(addresses.values())) != 1:
+            errors.append("geometry and actor overlays must share one IWRAM address")
+        iwram += max(sections[name] for name in overlays)
     if iwram > IWRAM_LIMIT:
         errors.append(f"IWRAM {iwram} exceeds {IWRAM_LIMIT} bytes")
     map_text = map_path.read_text(errors="replace")
@@ -67,6 +87,10 @@ def audit(args: argparse.Namespace) -> list[str]:
 
     # CRT-owned empty/init sentinels are permitted; project constructors are not.
     sym = symbols(args.objdump, elf)
+    for function, target in (("rasterizeView", ".iwram0"), ("emitActors", ".iwram1")):
+        if not any(section == target and name.startswith(function + "(")
+                   for _, section, name in sym):
+            errors.append(f"{function} missing from {target}")
     haystack = map_text + "\n" + "\n".join(name for _, _, name in sym)
     for pattern in FORBIDDEN:
         if re.search(pattern, haystack, re.I):

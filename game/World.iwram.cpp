@@ -1,4 +1,5 @@
 #include "World.hpp"
+#include "system/RenderCode.hpp"
 #include "Lighting.hpp"
 #include "register.hpp"
 #include "system/Optimize.hpp"
@@ -83,7 +84,7 @@ void buildLightingOutputImpl(
 
 void initializeFrameConstants(RenderFrame&);
 
-void World::Render(RenderFrame& frame, LightingFrame& lighting,
+GBA_OPTIMIZE("Os") void World::Render(RenderFrame& frame, LightingFrame& lighting,
                    MapDepthFrame& depth, ObjFrame* objects, GeometryReuse* reuse) {
     initializeFrameConstants(frame);
     const uint16_t transitionCount =
@@ -129,10 +130,12 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
         diagnostics.rejectedHits = reuse->stats.rejectedHits;
         diagnostics.compositionConflicts = reuse->stats.compositionConflicts;
         objects->matrixCount = reuse->wallMatrices;
+        renderCode::actors();
         emitActors(generated::doorway::map, camera, mobjs_, frame, lighting, depth,
                    *objects, spriteDiagnostics, shadowsEnabled);
         return;
     }
+    renderCode::geometry();
     diagnostics.rejectedHits = rasterizeView(
         generated::doorway::map, camera, renderSector, frame, lighting, depth, objects);
 
@@ -204,6 +207,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
                       camera.z.raw(), diagnostics};
         else reuse->valid = false;
     }
+    if (objects) renderCode::actors();
     if (objects)
         emitActors(generated::doorway::map, camera, mobjs_, frame, lighting, depth,
                    *objects, spriteDiagnostics, shadowsEnabled);

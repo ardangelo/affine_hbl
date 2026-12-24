@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from collections import Counter
 import hashlib
 import json
 import statistics
@@ -219,6 +220,47 @@ def run(args, script):
             if line.startswith("PROFILE|")]
 
 
+def profile_pacing(args, table):
+    """Time production ROM publications without a benchmark build or timer writes."""
+    routes = {
+        "level": [(64, 480)],
+        "pitch": [(1, 12), (64, 350)],
+        "strafe": [(64, 60), (32, 40), (16, 80), (32, 40)],
+        "narrow": [(4, 6), (0, 8), (4, 6), (0, 10), (64, 480)],
+        "wide": [(4, 6), (0, 10), (64, 480)],
+    }
+    result = {}
+    for mode, warmup in (("steady", [(0, 100)]), ("uncapped", [(0, 85), (3, 8), (0, 7)])):
+        result[mode] = {}
+        for name, route in routes.items():
+            script = f'''local display = {table["frames::displayIndex"]}
+local previous, frame = nil, 0
+local function hold(mask, count)
+    emu:setKeys(mask)
+    for i = 1, count do
+        emu:runFrame()
+        frame = frame + 1
+        local index = emu:read8(display)
+        if frame > 100 and index ~= previous then
+            print("PROFILE|FLIP|" .. frame)
+        end
+        previous = index
+    end
+end
+'''
+            script += "".join(f"hold({mask}, {count})\n" for mask, count in warmup + route)
+            flips = [int(line.split("|")[2]) for line in run(args, script)
+                     if line.startswith("PROFILE|FLIP|")]
+            if len(flips) < 2:
+                raise SystemExit(f"Insufficient frame publications on {mode} {name}")
+            gaps = Counter(b - a for a, b in zip(flips, flips[1:]))
+            result[mode][name] = {
+                "refreshIntervals": dict(gaps),
+                "fps": round((len(flips) - 1) * (16777216 / 280896) / (flips[-1] - flips[0]), 2),
+            }
+    return result
+
+
 def compare_reports(baseline_path: Path, final_path: Path):
     baseline = json.loads(baseline_path.read_text())
     final = json.loads(final_path.read_text())
@@ -286,6 +328,8 @@ def main():
     parser.add_argument("--elf", type=Path, default=Path("main.elf"))
     parser.add_argument("--rom", type=Path, default=Path("main.gba"))
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--pacing", action="store_true",
+                        help="measure display changes in the normal ROM at both frame rates")
     parser.add_argument("--division-trace", action="store_true")
     parser.add_argument("--division-benchmark", action="store_true")
     parser.add_argument("--self-test", action="store_true")
@@ -304,7 +348,9 @@ def main():
     table = symbols(args.elf)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     screenshot = args.out.parent / "doorway.png"
-    if args.self_test:
+    if args.pacing:
+        result = profile_pacing(args, table)
+    elif args.self_test:
         lines = run(args, self_test_lua(table))
         fields = lines[-1].split("|")
         result = {"failures": int(fields[2]), "completed": int(fields[3])}

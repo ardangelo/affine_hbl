@@ -833,6 +833,18 @@ void assertIndependentOam() {
 
 void assertWorldMobjTiming() {
     World world;
+    assert(world.paceAt30);
+    for (bool expected : {false, true}) {
+        world.Respond({event::EventType::KeyDown, event::Key::A});
+        world.Respond({event::EventType::KeyDown, event::Key::B});
+        for (int step = 0; step < 2; ++step) {
+            world.MoveCamera(World::CameraStep::Refresh);
+            assert(world.paceAt30 == expected && world.camera.projection.pitch.raw() == 0);
+        }
+        world.Respond({event::EventType::KeyUp, event::Key::A});
+        world.Respond({event::EventType::KeyUp, event::Key::B});
+        world.MoveCamera(World::CameraStep::Refresh);
+    }
     ObjFrame a{}, b{};
     RenderFrame frame{};
     LightingFrame light{};
@@ -967,7 +979,7 @@ void assertSoftwareObjSemantics() {
 }
 
 constexpr unsigned wallTileBase = sizeof(generated::assets::objTiles) / 32;
-static_assert(wallTileBase == 24 * 16 + 4);
+static_assert(wallTileBase == 24 * 16 + 2 + 8 + 32);
 
 // Reconstruct scanline charges from the published hardware attributes,
 // independently of the renderer's admission bookkeeping.
@@ -1643,6 +1655,43 @@ void assertVistaActors() {
         }
 }
 
+void assertShadowWidth() {
+    // Look down at the hovering wraith in D. Measure the painted spans,
+    // excluding the transparent margins of the affine bounding boxes.
+    World world;
+    world.camera.z = MapCoord::fromRaw(13216);
+    world.camera.projection.setPitch(SignedAngle{-3367});
+    world.MoveCamera(World::CameraStep::Refresh);
+    RenderFrame bg{};
+    LightingFrame light{};
+    MapDepthFrame depth{};
+    ObjFrame obj{};
+    world.Render(bg, light, depth, &obj);
+    assert(world.spriteDiagnostics.admittedObjects == 1);
+    assert(world.spriteDiagnostics.shadows == 1);
+    PaletteFrame palette{};
+    EffectFrame fx{};
+    buildLightingOutput(light, palette, fx);
+    uint32_t full[240 * 160], actor[240 * 160], empty[240 * 160];
+    obj.entryCount = obj.actorCount;
+    renderSoftwareFrame(bg, palette, fx, obj, full);
+    --obj.entryCount;
+    renderSoftwareFrame(bg, palette, fx, obj, actor);
+    obj.entryCount = 0;
+    renderSoftwareFrame(bg, palette, fx, obj, empty);
+    auto width = [](const uint32_t* a, const uint32_t* b) {
+        int left = 240, right = -1;
+        for (int i = 0; i < 240 * 160; ++i) {
+            if (a[i] == b[i]) continue;
+            if (i % 240 < left) left = i % 240;
+            if (i % 240 > right) right = i % 240;
+        }
+        return right - left + 1;
+    };
+    const int body = width(actor, empty), disc = width(full, actor);
+    assert(disc > 32 && disc >= body - 4 && disc <= body + 4);
+}
+
 void assertResourceDrops() {
     World world;
     Mobj pool[MaxMobjs]{};
@@ -1740,6 +1789,7 @@ int main() {
     assertTileStreams();
     assertSideWalls();
     assertResourceDrops();
+    assertShadowWidth();
     assertActorMasks();
     assertVistaActors();
     assertGeometryReuse();

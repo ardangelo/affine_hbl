@@ -33,7 +33,7 @@ GBA_CXXFLAGS += -fstack-usage
 endif
 
 HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
-	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp system/ActorTiles.hpp \
+	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp system/ActorTiles.hpp system/RenderCode.hpp \
 	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/SurfaceTextures.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
 	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
@@ -49,9 +49,16 @@ SDL_OBJS := $(COMMON_SOURCES:%.cpp=%.sdl.o) game/SoftwareRenderer.sdl.o system/S
 
 $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	g++ $(SDL_OBJS) $(SDL_LDFLAGS) -o $@
+# Move only local .text into the two devkitARM overlays. Shared COMDAT
+# helpers, explicit .iwram and cold code stay available in both phases.
+game/BSP.iwram.gba.o: OVERLAY = 0
+game/Sprites.gba.o: OVERLAY = 1
+game/BSP.iwram.gba.o game/Sprites.gba.o: %.gba.o: %.cpp $(HEADERS)
+	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
+	arm-none-eabi-objcopy --rename-section .text=.iwram$(OVERLAY) $@
 %.iwram.gba.o: %.iwram.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
-game/Sprites.gba.o game/SideWalls.gba.o game/Portal.gba.o: %.gba.o: %.cpp $(HEADERS)
+game/SideWalls.gba.o game/Portal.gba.o: %.gba.o: %.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_IARCH) -c $< -o $@
 %.gba.o: %.cpp $(HEADERS)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(GBA_RARCH) -c $< -o $@

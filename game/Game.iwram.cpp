@@ -12,6 +12,7 @@
 
 #ifdef SYS_GBA
 namespace {
+volatile uint32_t refreshCount;
 bool displayReady;
 uint8_t programmedObjIndex = 0xff;
 uint8_t previousCount;
@@ -111,6 +112,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
 }
 
 IWRAM_CODE void onVBlank() {
+    ++refreshCount;
     programDisplayedFrame();
 }
 }
@@ -202,7 +204,7 @@ __attribute__((always_inline)) inline void copyLightingFrame(
 #endif
 }
 }
-IWRAM_CODE void Game::Render() {
+IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
 #ifdef RENDER_BENCHMARK
     beginRendererBenchmark(world);
 #endif
@@ -260,7 +262,20 @@ IWRAM_CODE void Game::Render() {
 }
 
 IWRAM_CODE void Game::FlipAffineBuffer() {
-    sys.VBlankIntrWait();
+    // Both phases can spend the same two-refresh budget. If rendering
+    // crossed a VBlank, it already used the first interval.
+    const unsigned period = world.paceAt30 ? 2 : 1;
+#ifdef SYS_GBA
+    do {
+        sys.VBlankIntrWait();
+    } while (refreshCount - lastPublication_ < period);
+    const uint32_t now = refreshCount;
+    elapsedRefreshes_ = paletteDisplayReady_ ? uint8_t(now - lastPublication_) : period;
+    lastPublication_ = now;
+#else
+    for (unsigned i = 0; i < period; ++i) sys.VBlankIntrWait();
+    elapsedRefreshes_ = period;
+#endif
     swapFrameIndices(frames::buildIndex, frames::displayIndex);
     frames::paletteDisplayIndex =
         pendingPaletteIndex_;
