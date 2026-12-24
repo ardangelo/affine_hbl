@@ -40,7 +40,15 @@ struct Actors {
     } admitted[MaxMobjs];
 };
 
+struct SideColumn {
+    const uint8_t* texels;
+    int v, dv;
+};
+struct PortalColumns {
+    SideColumn front[64], rear[64];
+};
 union Storage {
+    PortalColumns portal;
     Geometry geometry;
     Actors actors;
 };

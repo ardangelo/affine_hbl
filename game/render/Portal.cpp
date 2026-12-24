@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include "Workspace.hpp"
 #include "game/assets/SurfaceTextures.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/level/Level.hpp"
@@ -72,14 +73,11 @@ IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) Row
             lerp(entry.du, wall.du), unsigned(terminal ? planes::lastFlat : planes::middleFlat)};
 }
 
-struct Side {
-    const uint8_t* texels;
-    int v, dv;
-};
+using Side = workspace::SideColumn;
 
 // Rays that leave the inner room laterally before its exit may still strike the
 // sloping floor first. Compute the side intersection once per column.
-void sides(Side* sides, const Aperture& entry, const Aperture& c) {
+void middleSides(Side* sides, const Aperture& entry, const Aperture& c) {
     constexpr int half = firstWidth * unit / 2;
     for (int i = 0; i < c.columns; ++i) {
         const int end = c.u + i * c.du;
@@ -102,9 +100,52 @@ void sides(Side* sides, const Aperture& entry, const Aperture& c) {
     }
 }
 
+// Build only columns that can leave a room. A row that strikes a flat
+// before reaching the side still uses trace's ordinary in-bounds sample.
+void rearSides(Side* columns, const Aperture& entry, const Aperture& wall) {
+    constexpr int width = lastWidth;
+    constexpr int half = width * unit / 2;
+    constexpr int offset = planes::lastSideOffset;
+    constexpr int topY = planes::lastTop;
+    constexpr auto a = gate, b = far;
+    constexpr int h0 = lintel.y - a.y;
+    constexpr int h1 = high.y - b.y;
+    // Wall V in Q12 texels becomes Q12 world height times 64. Preserve
+    // sub-quarter-unit terminal slopes, normalizing only at the intersection.
+    constexpr int height = planes::lastExtent;
+    constexpr int inv = (1 << 24) / height;
+    auto normalize = [](int64_t v) { return int(((v >> 6) * inv) >> 18); };
+    for (int i = 0; i < wall.columns; ++i) {
+        const int end = wall.u + i * wall.du;
+        // Interpolation rounds U and dU separately, up to one tick per column.
+        const int start = entry.u + i * entry.du;
+        if (unsigned(end + half - 64) < width * unit - 128 ||
+            unsigned(start + apertureWidth * unit / 2) >= apertureWidth * unit) continue;
+        const unsigned right = end >= half - 64;
+        const int edge = right ? half : -half;
+        int t = 65536;
+        if (unsigned(end + half) >= width * unit && end != start)
+            t = fixedRatioQ16(edge - start, end - start);
+        if (unsigned(t) > 65536) t = 0; // Occluded by the preceding jamb.
+        auto at = [=](int v0, int v1, int y0, int y1) {
+            const int64_t p = int64_t(y0) * (64 * unit) - int64_t(v0) * h0;
+            const int64_t q = int64_t(y1) * (64 * unit) - int64_t(v1) * h1;
+            return normalize(p + (((q - p) * t) >> 16));
+        };
+        columns[i] = {textures::pixels() + offset + right * 4096 + (t >= 65536 ? 63 : t >> 10) * 64,
+                      at(entry.v, wall.v, topY - a.y, topY - b.y),
+                      at(entry.dv, wall.dv, 0, 0)};
+    }
+}
+
+inline unsigned sampleSide(const Side& s, int y, unsigned tint) {
+    int v = (s.v + y * s.dv) >> 12;
+    return tint | (s.texels[v < 0 ? 0 : v > 63 ? 63 : v] & 15);
+}
+
 // Most rays through the last opening stay within the side planes for the full
 // depth. Check the endpoints once, then sample eight pixels per tile.
-IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) void terminal(uint32_t* dst, Aperture d) {
+IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) void terminal(uint32_t* dst, Aperture d, const Side* side) {
     Aperture entry{apertureWidth, -apertureWidth / 2 * unit + unit / 2, unit, unit / 2, unit};
     for (int y = 0; y < apertureHeight; ++y, entry.v += unit, d.v += d.dv) {
         const Row row = trace<true>(entry, d);
@@ -112,8 +153,9 @@ IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) void terminal(uint32_t* 
         auto* out = dst + (y >> 3) * (apertureWidth * 2) + (y & 7) * 2;
         if (u < 0 || u + (apertureWidth - 1) * row.du >= lastWidth * unit) {
             for (int x = 0; x < apertureWidth; ++x, u += row.du) {
-                const int j = u < 0 ? 0 : u >= lastWidth * unit ? lastWidth - 1 : u >> 12;
-                reinterpret_cast<uint8_t*>(out)[(x >> 3) * 64 + (x & 7)] = row.tint | row.pixels[j];
+                reinterpret_cast<uint8_t*>(out)[(x >> 3) * 64 + (x & 7)] =
+                    unsigned(u) < lastWidth * unit ? row.tint | row.pixels[u >> 12]
+                                                   : sampleSide(side[x], y, planes::lastWall);
             }
             continue;
         }
@@ -132,7 +174,7 @@ IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) void terminal(uint32_t* 
 
 IWRAM_CODE GBA_OPTIMIZE("Os")
     __attribute__((noinline)) void paint(uint32_t* dst, Aperture entry, Aperture c, Aperture d,
-                                         int rows, Side* side) {
+                                         int rows, const workspace::PortalColumns& side) {
     const int width = d.columns;
     for (int y = 0; y < rows; ++y, entry.v += entry.dv, c.v += c.dv, d.v += d.dv) {
         auto* out = reinterpret_cast<uint8_t*>(dst) + (y >> 3) * width * 8 + (y & 7) * 8;
@@ -145,17 +187,16 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
                 const unsigned index = front.pixels[u >> 12];
                 if (index) color = front.tint | index;
             } else {
-                const auto& s = side[x];
+                const auto& s = side.front[x];
                 const int v = (s.v + y * s.dv) >> 12;
                 // The reciprocal is exact over the clamped 64-row range.
                 constexpr int reciprocal = ((1 << 22) + extent - 1) / extent;
                 const int j = v < 0 ? 0 : v >= extent * 64 ? 63 : (v * reciprocal) >> 22;
                 color = planes::middleWall | (s.texels[j] & 15);
             }
-            if (!color) {
-                const int j = w < 0 ? 0 : w >= lastWidth * unit ? lastWidth - 1 : w >> 12;
-                color = rear.tint | rear.pixels[j];
-            }
+            if (!color)
+                color = unsigned(w) < lastWidth * unit ? rear.tint | rear.pixels[w >> 12]
+                                                       : sampleSide(side.rear[x], y, planes::lastWall);
             out[(x >> 3) * 64 + (x & 7)] = color;
         }
     }
@@ -182,12 +223,16 @@ void shrink(Aperture& p) {
 } // namespace
 void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span, RenderFrame& frame) {
     if constexpr (!planes::hasTerminal) return;
+    auto& side = *::new (&workspace::storage.portal) workspace::PortalColumns;
     page.firstTile = sizeof(generated::assets::tiles) / 64;
     if (span.surface == planes::exitSurface) {
         page.view = PortalFrame::Terminal;
         const auto d =
             project(camera, planes::terminal.width(), gate, lintel, far, (64 << 16) / (high.y - far.y));
-        terminal(page.words, d);
+        if (d.u < -lastWidth * unit / 2 + 64 ||
+            d.u + (apertureWidth - 1) * d.du >= lastWidth * unit / 2 - 64)
+            rearSides(side.rear, {apertureWidth, (1 - apertureWidth) * unit / 2, unit, unit / 2, unit}, d);
+        terminal(page.words, d, side.rear);
         return;
     }
     if constexpr (!planes::nested) return;
@@ -203,8 +248,14 @@ void drawPortal(PortalFrame& page, const Camera& camera, const PortalSpan& span,
         page.view = PortalFrame::Reduced;
         shrinkRows(frame, span);
     }
-    Side side[planes::full.width() ? planes::full.width() : 1];
-    sides(side, entry, c);
+    middleSides(side.front, entry, c);
+    // Bound rays through the exit jambs before walking nested columns.
+    // One texel of slack covers Q12 projection and reduced-step rounding.
+    constexpr int jamb = apertureWidth << (planes::texelShift - 1);
+    constexpr int clearance = ((lastWidth - apertureWidth) / 2 - 1) * (1 << planes::texelShift);
+    if (int64_t(__builtin_abs(camera.x.raw()) + jamb) * (far.z - gate.z) >=
+        int64_t(clearance) * (gate.z - camera.z.raw()))
+        rearSides(side.rear, c, d);
     paint(page.words, entry, c, d,
           page.view == PortalFrame::Reduced ? planes::reduced.height() : planes::full.height(), side);
 }

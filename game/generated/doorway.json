@@ -1332,7 +1332,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 1717920603,
+  "profile_hash": 117687684,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1498,8 +1498,11 @@
       "jambOffset": 32768,
       "jambWidth": 128,
       "joined": 1,
+      "lastExtent": 3840,
       "lastFlat": 224,
       "lastOffset": 53248,
+      "lastSideOffset": 24576,
+      "lastTop": 2304,
       "lastWall": 64,
       "lastWidth": 128,
       "maxLateral": 1536,

@@ -166,6 +166,23 @@ def fixture(root, count, joined=False, density=4):
     return doc, dict(lighting=lighting, faces=faces[::-1])
 
 
+def wide(root, count):
+    doc, spec = fixture(root, count, count == 3)
+    img = Image.open(root / "source.png")
+    center = 32 if count == 3 else 48
+    img.paste(2, (0, 0, center * 2, 64))
+    img.paste(0, (center - 8, 24, center + 8, 64))
+    if count == 4:
+        img.paste(0, (16, 160, 80, 192))
+    for side in range(2):
+        for y in range(64):
+            for x in range(64):
+                img.putpixel((128 + 64 * side + x, 64 * (count - 1) + y),
+                             10 + 2 * side + ((x // 4 + y // 8) % 2))
+    img.save(root / "source.png", transparency=0)
+    return doc, spec
+
+
 def riser(root):
     doc = json.loads((gen.ROOT / "maps/doorway.json").read_text())
     doc["properties"] = props(asset_map="assets.json")
@@ -321,10 +338,12 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 
 if __name__ == "__main__":
     if "--render" in sys.argv:
-        for count, joined, density in CASES + [(0, False, 4)]:
+        for count, joined, density in CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                build(root, *(fixture(root, count, joined, density) if count else riser(root)))
+                source = fixture(root, count, joined, density) if count and density else (
+                    wide(root, count) if count else riser(root))
+                build(root, *source)
                 sources = Path("game/core.sources").read_text().split()
                 subprocess.run(
                     [
@@ -339,6 +358,7 @@ if __name__ == "__main__":
                         "-I" + folder,
                         "-I.",
                         f"-DEXPECTED={count}",
+                        f"-DWIDE={int(not density)}",
                         "tests/profile_probe.cpp",
                         "game/render/SoftwareRenderer.cpp",
                         *sources,

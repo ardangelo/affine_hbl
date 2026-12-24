@@ -8,7 +8,34 @@
 #include <initializer_list>
 
 int main() {
-#if EXPECTED == 0
+#if WIDE
+    World w;
+    for (auto fov : {angle30, angle60}) {
+        RenderFrame frame{};
+        LightingFrame light{};
+        MapDepthFrame depth{};
+        ObjFrame obj{};
+        w.SetView(WorldX{}, MapCoord{}, MapCoord::fromRaw((fov == angle30 ? 6 : 11) * 256),
+                  SignedAngle{}, fov);
+        w.Render(frame, light, depth, &obj);
+        const int width = obj.portal.aperture().width();
+        const bool reduced = obj.portal.view == PortalFrame::Reduced;
+        const int y = reduced ? 10 : 21;
+        // These rays cross the last gate and hit different sides. Right
+        // elevations are mirrored. The two fixtures swap the sheet halves.
+        auto index = [&](int x) {
+            int tile = (y >> 3) * (width >> 3) + (x >> 3);
+            int c = reinterpret_cast<uint8_t*>(obj.portal.words)[tile * 64 + (y & 7) * 8 + (x & 7)];
+            assert((c & 240) == profile::lastWall);
+            return c & 15;
+        };
+        assert(width == (EXPECTED == 3 ? 64 : reduced ? 16 : 32));
+        assert(index(0) == (EXPECTED == 3 ? 10 : reduced ? 12 : 13));
+        assert(index(width / 2) == EXPECTED + 1);
+        assert(index(width - 1) == (EXPECTED == 3 ? 13 : 10 + int(reduced)));
+    }
+    printf("%d rooms, patterned terminal sides passed\n", EXPECTED);
+#elif EXPECTED == 0
     World w;
     Mobj m{};
     assert(play::SpawnMobj(level::runtime, m, level::mapThings[0]));

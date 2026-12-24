@@ -132,6 +132,9 @@ def specialize(world):
                 role + "Flat": room.get("flatTint", 0),
             }
         )
+    tail = rooms[-1]
+    params.update(lastSideOffset=(n - 1) * 8192, lastTop=tail["high"],
+                  lastExtent=tail["high"] - tail["low"])
     if nested:
         mid = rooms[-2]
         a = verts[params["nearTop"]]["y"] - verts[params["nearBottom"]]["y"]
