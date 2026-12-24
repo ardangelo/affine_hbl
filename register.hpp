@@ -56,11 +56,17 @@ public:
     using Storage = typename Spec::storage_type;
     using Policy = typename Spec::access;
 private:
+#ifdef SYS_GBA
+    static volatile Storage* pointer() { return reinterpret_cast<volatile Storage*>(Spec::address); }
+public:
+    constexpr Register() = default;
+#else
     uintptr_t address_;
     volatile Storage* pointer() const { return reinterpret_cast<volatile Storage*>(address_); }
 public:
     constexpr Register() : address_(Spec::address) {}
     explicit Register(volatile Storage& storage) : address_(reinterpret_cast<uintptr_t>(&storage)) {}
+#endif
 
     template<class P = Policy, std::enable_if_t<std::is_same<P, read_only>::value ||
         std::is_same<P, read_write>::value || std::is_same<P, write_one_to_clear>::value, int> = 0>

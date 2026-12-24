@@ -57,6 +57,10 @@ $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 # Only local text belongs in the two overlays. Keep COMDAT helpers resident.
 $(GB)/game/render/Geometry.iwram.gba.o: OVERLAY = 0
 $(GB)/game/render/Sprites.gba.o: OVERLAY = 1
+# Keep the renderer's per-function tuning. Limit code growth in the
+# actor overlay and the resident video register setup.
+$(GB)/game/render/Sprites.gba.o: CXXFLAGS += -O2
+$(GB)/system/Video.iwram.gba.o: CXXFLAGS += -Os
 $(GB)/math/%_self_test.gba.o: CXXFLAGS += -Os
 ifneq (,$(DIVISION_BENCHMARK))
 $(GB)/math/division_benchmark.iwram.gba.o: CXXFLAGS += -Os
