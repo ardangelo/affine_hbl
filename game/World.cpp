@@ -49,14 +49,6 @@ void loadSurfaces() {
 int32_t roundShift(int64_t value, unsigned bits) {
     return fixed::clampI64(fixed::roundShiftAway(value, bits));
 }
-uint16_t stackHash(const bsp::MapData& map, bsp::SectorId id) {
-    if (id >= map.sectors.count) return 0;
-    const auto& sector = map.sectors[id];
-    uint16_t hash = 0x811c;
-    for (uint8_t i = 0; i < sector.stackCount; ++i)
-        hash = uint16_t((hash ^ map.layerStacks[sector.stackOffset + i]) * 257u);
-    return hash;
-}
 void updateProjectionHorizon(Projection& projection) {
     const int32_t baseY = roundShift(
         multiplyWide(
@@ -135,39 +127,9 @@ World::World()
 void World::reset() {
     const auto& map = generated::doorway::map;
     const auto& spawn = map.spawns[0];
-    camera.x = WorldX::fromRaw(spawn.x);
-    camera.y = MapCoord::fromRaw(spawn.y);
-    camera.z = MapCoord::fromRaw(spawn.z);
-    camera.projection.setPitch(SignedAngle{spawn.pitch});
-    camera.projection.setVerticalFov(Angle{spawn.fov});
-    currentSector_ = locateSector(map, camera.y, camera.z);
-    diagnostics = {};
-    diagnostics.currentSector = currentSector_;
-    baselineStackHash_ = stackHash(map, currentSector_);
-    renderSectorCacheValid_ = false;
-    for (auto& mobj : mobjs_) mobj = {};
-    for (uint16_t i = 0; i < map.mapThings.count && i < MaxMobjs; ++i) {
-        const auto& thing = map.mapThings[i];
-        if (thing.type >= map.thingTypes.count) continue;
-        const auto& type = map.thingTypes[thing.type];
-        if (type.spawnState >= map.spriteStates.count) continue;
-        const auto& state = map.spriteStates[type.spawnState];
-        if (state.frame >= map.spriteFrames.count)
-            continue;
-        const auto sector = locateSector(
-            map, MapCoord::fromRaw(thing.yQ8), MapCoord::fromRaw(thing.zQ8));
-        if (sector == bsp::InvalidId || sector != thing.sector) continue;
-        mobjs_[i] = {
-            WorldX::fromRaw(thing.xQ8),
-            MapCoord::fromRaw(thing.yQ8),
-            MapCoord::fromRaw(thing.zQ8),
-            WorldX::fromRaw(thing.velocityXQ8),
-            MapCoord::fromRaw(thing.velocityYQ8),
-            MapCoord::fromRaw(thing.velocityZQ8),
-            thing.type, type.spawnState, sector, Angle{thing.angle},
-            state.tics, 1,
-        };
-    }
+    SetView(WorldX::fromRaw(spawn.x), MapCoord::fromRaw(spawn.y), MapCoord::fromRaw(spawn.z),
+            SignedAngle{spawn.pitch}, Angle{spawn.fov});
+    play::SpawnMapThings(map, mobjs_);
     spriteDiagnostics = {};
 }
 void World::SetView(
@@ -178,6 +140,7 @@ void World::SetView(
     camera.z = z;
     camera.projection.setPitch(pitch);
     camera.projection.setVerticalFov(fov);
+    renderSectorCacheValid_ = false;
     currentSector_ = locateSector(
         generated::doorway::map, y, z);
     diagnostics = {};
@@ -201,98 +164,8 @@ void World::Tick(TicCommand cmd) {
             : fov == angle60.raw() ? angle90 : angle30);
     }
     moveCamera(cmd);
-    TickObjects();
-}
-
-void World::moveCamera(TicCommand cmd) {
-    constexpr int step = 32;
-    const MapCoord previousY = camera.y;
-    const MapCoord previousZ = camera.z;
-    // Keep the original rounding and pitch sampling at each half-step.
-    for (int i = 0; i < 2; ++i) {
-        auto& p = camera.projection;
-        if (cmd.pitch)
-            p.setPitch(SignedAngle{int16_t(p.pitch.raw() + cmd.pitch * 91)});
-        if (cmd.forward) {
-            camera.y += MapCoord::fromRaw(roundShift(p.forwardY * cmd.forward * step, 18));
-            camera.z += MapCoord::fromRaw(roundShift(p.forwardZ * cmd.forward * step, 18));
-        }
-    }
-    camera.x += WorldX::fromRaw(cmd.strafe * 2 * step);
-    camera.y += MapCoord::fromRaw(cmd.vertical * 2 * step);
-
-    const int32_t yStep =
-        (camera.y.raw() > previousY.raw()) - (camera.y.raw() < previousY.raw());
-    const int32_t zStep =
-        (camera.z.raw() > previousZ.raw()) - (camera.z.raw() < previousZ.raw());
-    // On a shared edge the sector ahead owns the player.
-    const auto& map = generated::doorway::map;
-    auto located = locateSector(map, camera.y + MapCoord::fromRaw(yStep),
-                                camera.z + MapCoord::fromRaw(zStep));
-    if (located == bsp::InvalidId && (yStep || zStep))
-        located = locateSector(map, camera.y, camera.z);
-    const uint16_t hash = stackHash(generated::doorway::map, located);
-    if (hash != baselineStackHash_) {
-        if (diagnostics.stackTransitions != 0xffffu) ++diagnostics.stackTransitions;
-        baselineStackHash_ = hash;
-    }
-    currentSector_ = located;
-    diagnostics.currentSector = located;
-
-}
-
-void World::TickObjects() {
-    const auto& map = generated::doorway::map;
-    for (auto& mobj : mobjs_) {
-        if (!mobj.active || mobj.type >= map.thingTypes.count ||
-            mobj.state >= map.spriteStates.count) {
-            mobj.active = 0;
-            continue;
-        }
-        const WorldX previousX = mobj.x;
-        const MapCoord previousMobjY = mobj.y;
-        const MapCoord previousMobjZ = mobj.z;
-        // Patrol the lane between the jambs. Reverse at the ends
-        // instead of walking through the side walls.
-        if (mobj.velocityX.raw() && __builtin_abs(mobj.x.raw() + mobj.velocityX.raw()) > 4 * 256) {
-            mobj.velocityX = WorldX::fromRaw(-mobj.velocityX.raw());
-            mobj.facing = Angle{uint16_t(-mobj.facing.raw())};
-        }
-        mobj.x += mobj.velocityX;
-        mobj.y += mobj.velocityY;
-        mobj.z += mobj.velocityZ;
-        const auto sector = mobj.y == previousMobjY && mobj.z == previousMobjZ
-                                ? mobj.sector
-                                : locateSector(map, mobj.y, mobj.z);
-        if (sector == bsp::InvalidId) {
-            mobj.x = previousX;
-            mobj.y = previousMobjY;
-            mobj.z = previousMobjZ;
-            mobj.velocityX = WorldX{};
-            mobj.velocityY = MapCoord{};
-            mobj.velocityZ = MapCoord::fromRaw(-mobj.velocityZ.raw());
-            mobj.facing = Angle{uint16_t(mobj.facing.raw() + 0x8000)};
-        } else {
-            mobj.sector = sector;
-        }
-        if (mobj.stateTics != 0) {
-            --mobj.stateTics;
-            if (mobj.stateTics == 0) {
-                const auto next = map.spriteStates[mobj.state].next;
-                if (next >= map.spriteStates.count) {
-                    mobj.active = 0;
-                    continue;
-                }
-                const auto& nextState = map.spriteStates[next];
-                if (nextState.frame >= map.spriteFrames.count) {
-                    mobj.active = 0;
-                    continue;
-                }
-                mobj.state = next;
-                mobj.stateTics = nextState.tics;
-            }
-        }
-    }
+    for (auto& mobj : mobjs_)
+        if (mobj.active) play::TickMobj(generated::doorway::map, mobj);
 }
 
 void initializeFrameConstants(RenderFrame& frame) {

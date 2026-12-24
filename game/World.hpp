@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "BSP.hpp"
+#include "level/Sector.hpp"
 #include "Input.hpp"
 #include "math/Angle.hpp"
 #include "math/Fp.hpp"
@@ -171,7 +171,6 @@ struct Camera {
 
 bool clipAffineRows(uint8_t& first, uint8_t& last,
                     int64_t intercept, int64_t step, bool strictPositive);
-bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
 uint16_t rasterizeView(const bsp::MapData&, const Camera&, bsp::SectorId,
                        RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame* = nullptr);
 struct RendererDiagnostics {
@@ -210,7 +209,6 @@ class World {
     Mobj mobjs_[MaxMobjs];
     void reset();
     void moveCamera(TicCommand);
-    void TickObjects();
 
 public:
     Camera camera;

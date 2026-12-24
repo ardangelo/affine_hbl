@@ -1,4 +1,6 @@
 game/World.cpp
+game/play/Player.cpp
+game/play/Mobj.cpp
 game/World.iwram.cpp
 game/BSP.iwram.cpp
 game/Sprites.cpp

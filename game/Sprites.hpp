@@ -11,9 +11,8 @@ struct Camera;
 struct RenderFrame;
 struct LightingFrame;
 
-using MobjId = uint8_t;
-inline constexpr MobjId InvalidMobjId = 0xff;
-inline constexpr uint8_t MaxMobjs = bsp::MaxMapThings;
+#include "play/Mobj.hpp"
+
 inline constexpr uint8_t MaxObjEntries = 128;
 inline constexpr uint8_t MaxObjAffineMatrices = 32;
 inline constexpr uint16_t ObjScanlineCycles = 1210;
@@ -22,19 +21,6 @@ inline constexpr unsigned WallWordCapacity = 4 * 3 * 128;
 inline constexpr unsigned FragmentWords = 1536;
 inline constexpr uint16_t WallShadowColor = 0x0842;
 inline constexpr int32_t ObjNearDepthQ8 = 64;
-
-struct Mobj {
-    WorldX x;
-    MapCoord y, z;
-    WorldX velocityX;
-    MapCoord velocityY, velocityZ;
-    bsp::ThingTypeId type;
-    bsp::SpriteStateId state;
-    bsp::SectorId sector;
-    Angle facing{};
-    uint8_t stateTics;
-    uint8_t active;
-};
 
 struct ProjectedPoint {
     int32_t xQ8;

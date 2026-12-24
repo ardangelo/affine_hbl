@@ -831,6 +831,30 @@ void assertIndependentOam() {
     assert(memory[0] == 0x200 && memory[511] == 3);
 }
 
+void assertMobjLifecycle() {
+    const auto& map = generated::doorway::map;
+    Mobj pool[MaxMobjs]{};
+    play::SpawnMapThings(map, pool);
+    auto& sentry = pool[0];
+    const auto initial = sentry.state;
+    sentry.x = WorldX::fromInteger(4);
+    for (int i = 0; i < map.spriteStates[initial].tics; ++i)
+        play::TickMobj(map, sentry);
+    assert(sentry.velocityX.raw() < 0 && sentry.state == map.spriteStates[initial].next);
+    auto& urn = pool[3];
+    const auto idle = urn.state;
+    play::TickMobj(map, urn);
+    assert(urn.active && !urn.stateTics && urn.state == idle);
+    play::RemoveMobj(sentry);
+    const auto last = sentry.x;
+    play::TickMobj(map, sentry);
+    assert(!sentry.active && sentry.x == last);
+    assert(play::SpawnMobj(map, sentry, map.mapThings[0]));
+    assert(sentry.state == initial && sentry.x.raw() == map.mapThings[0].xQ8);
+    play::SetMobjState(map, sentry, bsp::InvalidId);
+    assert(!sentry.active);
+}
+
 void assertWorldMobjTiming() {
     World world;
     Input input;
@@ -1773,6 +1797,7 @@ int main() {
     assertSpritePointProjection();
     assertBillboardRotations();
     assertIndependentOam();
+    assertMobjLifecycle();
     assertWorldMobjTiming();
     assertSoftwareObjSemantics();
     assertStrafeProjection();
