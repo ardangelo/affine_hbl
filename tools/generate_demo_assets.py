@@ -512,8 +512,17 @@ def profile_header(world):
         emit(key, plan[key])
     emit("rooms", len(rooms))
     emit("gates", len(plan["holes"]))
+    emit("linear", int(plan["linear"]))
+    emit("dynamicBanks", plan["dynamicBanks"])
+    lines += emit_array("gateSlots", "uint8_t", plan["gateSlots"])
+    lines += [
+        "constexpr unsigned gateSlot(unsigned room) {",
+        "    return linear ? room : gateSlots[room];",
+        "}",
+        'static_assert(dynamicBanks <= 4 && rooms <= 16, "published frame fields");',
+    ]
     emit("firstZ", rooms[0]["start"])
-    emit("lastZ", rooms[-1]["end"])
+    emit("lastZ", max(room["end"] for room in rooms))
     emit("vistaStart", min([v["v"] for v in world["portal_views"]] + [plan["trimV"]]))
     lines += emit_array("paletteLevels", "uint8_t", plan["palette"])
     lines += emit_array("endLines", "uint16_t", [r["endLine"] for r in rooms])

@@ -1334,7 +1334,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 1735074055,
+  "profile_hash": 3605447977,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1403,7 +1403,14 @@
         "width": 128
       }
     ],
+    "dynamicBanks": 3,
     "gateBase": 5,
+    "gateSlots": [
+      0,
+      1,
+      2,
+      255
+    ],
     "holes": [
       [
         16,
@@ -1472,6 +1479,7 @@
         29
       ]
     },
+    "linear": true,
     "palette": [
       0,
       31,

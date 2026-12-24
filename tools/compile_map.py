@@ -468,7 +468,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
     objects = layer_by_name(doc, "sectors").get("objects", [])
     profile = asset_data["profile"]
     if profile is not None:
-        # Canonical sector indices are forward depth ranks. File order and names are free.
+        # Use a topological order. Siblings can start at the same depth.
         objects = sorted(objects, key=lambda obj: min(
             (world_point(obj, p)[1] for p in obj.get("polygon", [])), default=0))
     for obj in objects:

@@ -34,8 +34,8 @@ GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputI
     const LightingFrame& lighting, const LightingFrame* previousLighting, PaletteFrame& palette) {
     // A rear lintel still uses the near palette with row attenuation.
     // A foreground gate replaces its own bank for this frame only.
-    for (unsigned i = 0; i < profile::gates; ++i)
-        palette.gateLevels[i] = lighting::peak(level::sectors[i].lightLevel);
+    for (unsigned i = 0; i < profile::dynamicBanks; ++i)
+        palette.gateLevels[i] = profile::paletteLevels[profile::gateBase + i];
     for (unsigned row = 0; row < 161; ++row) {
         const auto& line = lighting.rows[row];
         const uint32_t key = lightKey(line);
@@ -43,8 +43,8 @@ GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputI
         // A gate has one shade for the frame, leaving BLDY to BG3.
         // Include clean rows since a gate can move without changing shade.
         const bool gate = line.front.group == uint8_t(bsp::LightingGroup::Ambient) &&
-                          line.front.bank == 0 && line.front.room < profile::gates;
-        if (gate) palette.gateLevels[line.front.room] = line.front.lightLevel;
+                          line.front.bank == 0 && profile::gateSlot(line.front.room) < profile::dynamicBanks;
+        if (gate) palette.gateLevels[profile::gateSlot(line.front.room)] = line.front.lightLevel;
         if (previousLighting && key == lightKey(previousLighting->rows[row])) continue;
         // Resolve a run of identical dirty rows once. Stop at clean
         // rows so a moving boundary never rewrites an entire flat wall.

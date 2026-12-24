@@ -10,7 +10,7 @@ int64_t cross(int32_t ay, int32_t az, int32_t by, int32_t bz) {
 // Compile straight-line comparisons for the common clear vertical band.
 template<unsigned I = 0>
 constexpr unsigned rankAt(int z) {
-    if constexpr (I < profile::gates)
+    if constexpr (I + 1 < profile::rooms)
         return unsigned(z > profile::ends[I]) + rankAt<I+1>(z);
     return 0;
 }
@@ -18,7 +18,7 @@ constexpr unsigned rankAt(int z) {
 
 GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
     const bool fast = &map == &level::runtime;
-    if (fast && y.raw() > profile::bandLow && y.raw() < profile::bandHigh) {
+    if (profile::linear && fast && y.raw() > profile::bandLow && y.raw() < profile::bandHigh) {
         if (z.raw() < profile::firstZ || z.raw() > profile::lastZ) return bsp::InvalidId;
         return rankAt(z.raw());
     }

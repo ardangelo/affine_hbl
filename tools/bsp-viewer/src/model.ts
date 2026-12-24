@@ -74,6 +74,7 @@ export type CanonicalMap = {
     }[];
     holes: [number, number, number, number][];
     gateBase: number;
+    gateSlots: number[];
     palette: number[];
     joined: number[];
   };
@@ -390,7 +391,7 @@ export function resolveProvenance(
       Source: sector.id,
       "Stack entries": sector.stack_count,
       "Light level": sector.light_level,
-      "Near light": plan.palette[plan.gateBase + index]!,
+      "Near light": plan.gateSlots[index] === 255 ? "static" : plan.palette[plan.gateBase + plan.gateSlots[index]!]!,
       "Side walls": room.walls.join(" / "),
       "Width": q8(2 * room.half),
       "Default patrol half-width": q8(room.half),
