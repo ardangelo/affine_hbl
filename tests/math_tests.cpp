@@ -200,6 +200,7 @@ int main() {
     assert(tanReduced(angle90) == INT32_MAX);
     assert(tanReduced(Angle{0xc000}) == INT32_MIN);
     assert(cordicAtan2(0, 0) == Angle{});
+    assert(cordicAtan2(0, 1 << 16) == Angle{});
     assert(cordicAtan2(1 << 16, 0) == angle90);
     assert(cordicAtan2(0, -(1 << 16)) == angle180);
     assert(cordicAtan2(-(1 << 16), 0) == Angle{0xc000});

@@ -666,7 +666,7 @@ void assertPortalLighting(int cameraZ, bsp::SectorId sector,
     RenderFrame frame{};
     LightingFrame lighting{};
     MapDepthFrame depth{};
-    assert(rasterizeView(generated::doorway::map, camera, sector,
+    assert(rasterizeView(generated::doorway::runtime, camera, sector,
                          frame, lighting, depth) == 0);
     bool found = false;
     for (uint16_t row = 0; row < 160; ++row) {
@@ -697,9 +697,9 @@ void assertHorizontalResponse() {
         RenderFrame first{}, second{};
         LightingFrame firstLighting{}, secondLighting{};
         MapDepthFrame firstDepth{}, secondDepth{};
-        rasterizeView(generated::doorway::map, camera, 0, first, firstLighting,
+        rasterizeView(generated::doorway::runtime, camera, 0, first, firstLighting,
                       firstDepth);
-        rasterizeView(generated::doorway::map, camera, 0, second, secondLighting,
+        rasterizeView(generated::doorway::runtime, camera, 0, second, secondLighting,
                       secondDepth);
         assert(std::memcmp(&firstLighting, &secondLighting,
                            sizeof(firstLighting)) == 0);
@@ -825,7 +825,7 @@ void assertIndependentOam() {
 }
 
 void assertMobjLifecycle() {
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     Mobj pool[MaxMobjs]{};
     play::SpawnMapThings(map, pool);
     auto& sentry = pool[0];
@@ -860,7 +860,7 @@ void assertWorldMobjTiming() {
     MapDepthFrame depth{};
     world.Render(frame, light, depth, &a);
     const auto initial = world.spriteDiagnostics;
-    assert(initial.activeMobjs == generated::doorway::map.mapThings.count);
+    assert(initial.activeMobjs == generated::doorway::runtime.mapThings.count);
     assert(initial.shadows && !initial.droppedObjects);
     input.Respond({event::EventType::KeyDown, event::Key::L});
     input.Respond({event::EventType::KeyDown, event::Key::R});
@@ -1152,7 +1152,7 @@ void assertSideWalls() {
 
 void assertStrafeProjection() {
     World world;
-    const auto reference = generated::doorway::map;
+    const auto& reference = generated::doorway::map;
     struct Output {
         RenderFrame frame{};
         LightingFrame lights{};
@@ -1174,9 +1174,9 @@ void assertStrafeProjection() {
                     world.camera.y = MapCoord::fromRaw(y);
                     Output prime, strafe, fresh;
                     world.camera.x = WorldX::fromInteger(-2);
-                    draw(generated::doorway::map, prime);
+                    draw(generated::doorway::runtime, prime);
                     world.camera.x = WorldX::fromInteger(2);
-                    draw(generated::doorway::map, strafe);
+                    draw(generated::doorway::runtime, strafe);
                     draw(reference, fresh);
                     assert(!std::memcmp(&strafe.frame, &fresh.frame, sizeof(RenderFrame)));
                     assert(!std::memcmp(&strafe.lights, &fresh.lights, sizeof(LightingFrame)));
@@ -1202,7 +1202,7 @@ void assertDoorwaySeams() {
     for (int pitch : {-1000, 0, 1000}) {
         world.camera.projection.setPitch(SignedAngle{int16_t(pitch)});
         objects = {};
-        assert(rasterizeView(generated::doorway::map, world.camera, 1,
+        assert(rasterizeView(generated::doorway::runtime, world.camera, 1,
                              frame, lights, depth, &objects) == 0);
         checkObjBudget(objects);
         buildLightingOutput(lights, palette);
@@ -1225,7 +1225,7 @@ void assertDoorwaySeams() {
     world.camera.projection.setVerticalFov(angle30);
     world.camera.projection.setPitch(SignedAngle{0});
     objects = {};
-    assert(!rasterizeView(generated::doorway::map, world.camera, 0,
+    assert(!rasterizeView(generated::doorway::runtime, world.camera, 0,
                           frame, lights, depth, &objects));
     assert(objects.portal.tileCount() == 24);
     checkObjBudget(objects);
@@ -1416,7 +1416,7 @@ void assertPortalHandoff() {
         for (int z = 4 * 256; z < 34 * 256; z += 32) {
             world.camera.z = MapCoord::fromRaw(z);
             const auto sector = z < 16 * 256 ? 0 : 1;
-            assert(rasterizeView(generated::doorway::map, world.camera, sector,
+            assert(rasterizeView(generated::doorway::runtime, world.camera, sector,
                                  frame, lighting, depth, &objects) == 0);
             checkObjBudget(objects);
             const auto wallZ = [&](int lambda) {
@@ -1465,7 +1465,7 @@ void assertSoftwarePortals() {
         auto capture = [&](int x) {
             world.camera.x = WorldX::fromRaw(x);
             obj = {};
-            assert(!rasterizeView(generated::doorway::map, world.camera, sector, frame,
+            assert(!rasterizeView(generated::doorway::runtime, world.camera, sector, frame,
                                   lighting, depth, &obj));
             const auto& p = obj.portal;
             assert(p.tileCount() == (sector ? 24 : 48));
@@ -1490,14 +1490,14 @@ void assertSoftwarePortals() {
     }
     // Reusing a frame for a view with no portal must cancel the upload.
     world.camera.z = MapCoord::fromInteger(56);
-    rasterizeView(generated::doorway::map, world.camera, 3, frame, lighting, depth, &obj);
+    rasterizeView(generated::doorway::runtime, world.camera, 3, frame, lighting, depth, &obj);
     assert(obj.portal.tileCount() == 0);
 }
 
 // Compare the submitted silhouette to the original source texels at
 // exact integer zooms. Decode the gate independently via BG tile data.
 void assertActorMasks() {
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     World world;
     auto& cam = world.camera;
     cam.projection.setVerticalFov(angle90);
@@ -1597,7 +1597,7 @@ void assertGeometryReuse() {
 }
 
 void assertVistaActors() {
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     World world;
     auto& cam = world.camera;
     cam.z = MapCoord::fromInteger(13);
@@ -1707,7 +1707,7 @@ void assertResourceDrops() {
     LightingFrame lights{};
     MapDepthFrame depth{};
     ObjFrame objects{};
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     rasterizeView(map, world.camera, 0, frame, lights, depth, &objects);
     const auto walls = objects;
     SpriteDiagnostics diag{};
@@ -1816,7 +1816,7 @@ int main() {
     };
     camera.projection.setVerticalFov(angle60);
 
-    const auto& door = generated::doorway::map;
+    const auto& door = generated::doorway::runtime;
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(12)) == 0);
     assert(locateSector(door, MapCoord::fromInteger(0), MapCoord::fromInteger(20)) == 1);
     RenderFrame rasterFrame{};

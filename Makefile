@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := all
 ROMNAME := main
 DEVKITPRO ?= /opt/devkitpro
 DEVKITARM ?= $(DEVKITPRO)/devkitARM
@@ -44,6 +45,8 @@ SDL_OBJS := $(COMMON_SOURCES:%.cpp=build/sdl/%.o) build/sdl/game/render/Software
 GBA_LDFLAGS := $(GBA_SPECS) -Wl,-Map,$(GB)/main.map -L$(DEVKITPRO)/libgba/lib -lgba
 
 .PHONY: all check clean check-gba-link generate viewer viewer-test
+all: $(TARGETS)
+
 build/sdl/%.o: %.cpp Makefile game/core.sources
 	@mkdir -p $(@D)
 	g++ $(CXXFLAGS) $(SDL_CXXFLAGS) -MMD -MP -c $< -o $@

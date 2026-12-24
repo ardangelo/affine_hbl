@@ -204,14 +204,15 @@ end
 
 
 def self_test_lua(table):
-    required = ["divisionSelfTestFailures", "divisionSelfTestCompleted"]
+    required = ["divisionSelfTestFailures", "divisionSelfTestCompleted", "trigSelfTestFailures"]
     missing = [name for name in required if name not in table]
     if missing:
         raise SystemExit("missing ELF symbols: " + ", ".join(missing))
     return f'''local failures=0x{table[required[0]]:08x}
 local completed=0x{table[required[1]]:08x}
+local trig=0x{table[required[2]]:08x}
 for i=1,1200 do if emu:read16(completed)~=0 then break end emu:runFrame() end
-print(string.format("PROFILE|SELF|%u|%u",emu:read16(failures),emu:read16(completed)))
+print(string.format("PROFILE|SELF|%u|%u|%u",emu:read16(failures),emu:read16(completed),emu:read16(trig)))
 '''
 
 
@@ -365,7 +366,8 @@ def main():
     elif args.self_test:
         lines = run(args, self_test_lua(table))
         fields = lines[-1].split("|")
-        result = {"failures": int(fields[2]), "completed": int(fields[3])}
+        result = {"failures": int(fields[2]) + int(fields[4]), "completed": int(fields[3]),
+                  "trigFailures": int(fields[4]), "divisionFailures": int(fields[2])}
     elif args.division_benchmark:
         lines = run(args, division_lua(table))
         cases = []
@@ -423,6 +425,8 @@ def main():
         }
     args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(json.dumps(result, sort_keys=True))
+    if args.self_test and (result["failures"] or not result["completed"]):
+        raise SystemExit("GBA self-test failed or timed out")
 
 
 if __name__ == "__main__":

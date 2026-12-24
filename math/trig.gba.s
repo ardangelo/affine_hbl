@@ -174,7 +174,10 @@ _cordic_atan2:
 	addlt r0, #0x8000
 
 _cordic_atan2_core:
+	@ The quadrant reduction already resolved an axis exactly. A zero
+	@ residual must skip both the first rotation and its refinements.
 	cmp     r1, #0
+	bxeq    lr
 	sublt   r0, r0, #0x2000
 	addgt   r0, r0, #0x2000
 	sublt   r2, r3, r1

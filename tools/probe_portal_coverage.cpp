@@ -102,7 +102,7 @@ struct ObjectUsage {
 // vertically or concentrate them on the horizon. Include the full pool.
 void crowd() {
     World world;
-    const auto& map = generated::doorway::map;
+    const auto& map = generated::doorway::runtime;
     RenderFrame frame{};
     LightingFrame light{};
     MapDepthFrame depth{};

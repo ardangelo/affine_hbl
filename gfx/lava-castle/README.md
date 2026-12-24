@@ -24,7 +24,7 @@ The Blender proof places these textures on the compiled Doorway profile. It uses
 
 [Actors](actors.png) is a separate indexed 4bpp sheet with transparent zero. Read the 32×32 cells left to right. The first ten are two sets of five sentry directions, followed by two flame poses, two sets of five wraith directions, an urn and a beacon. The compiler mirrors the three oblique and side directions to complete each turn. Keep the visor, flame and spectral accents in palette indices 10, 11, 13 and 14.
 
-Edit patch positions and foot pivots in [demo-assets.json](../../maps/demo-assets.json), place instances in Doorway and run `make generate`. The wall proof below only rebuilds the environment. The [sprite notes](../../docs/sprite-rewrite.md) cover runtime masks and limits.
+Edit patch positions and foot pivots in [actors.json](../../maps/actors.json), place instances in Doorway and run `make generate`. The wall proof below only rebuilds the environment. The [sprite notes](../../docs/renderer.md#sprites) cover runtime masks and limits.
 
 ## Rebuild and export
 
@@ -47,4 +47,4 @@ The packer splits all 20 surfaces into 8×8 tiles, shares byte-identical pattern
 | palette.bgr555 | 32 | Little-endian, red in bits 0 through 4 |
 | surfaces.json | separate metadata | Byte offset, tile columns and rows per surface |
 
-The standalone export totals 33,376 bytes. The runtime importer reads the two indexed sheets directly and repacks for the affine hardware. See [the runtime layout](../../docs/renderer.md#lava-castle-runtime-layout). Run `python3 tools/renderer_budget.py` to measure packing and per-block headroom.
+The standalone export totals 33,376 bytes. The runtime importer reads the two indexed sheets directly and repacks for the affine hardware. See [the runtime layout](../../docs/gba.md). Run `python3 tools/renderer_budget.py` to measure packing and per-block headroom.

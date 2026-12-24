@@ -2,16 +2,22 @@
   "schema_version": 1,
   "seed": 0,
   "name": "trig-self-test",
-  "frame_budget": 5,
+  "frame_budget": 1200,
   "actions": [
     {
       "op": "run_frames",
-      "count": 5
+      "count": 1200
     },
     {
       "op": "read",
       "id": "failures",
-      "address": 50357878,
+      "address": 50347364,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "completed",
+      "address": 33668084,
       "width": 16
     }
   ],
@@ -19,6 +25,10 @@
     {
       "observation": "failures",
       "equals": 0
+    },
+    {
+      "observation": "completed",
+      "equals": 1
     }
   ]
 }

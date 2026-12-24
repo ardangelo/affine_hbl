@@ -52,6 +52,12 @@ def main():
     def idle(count):
         return {"op": "run_frames", "count": count}
 
+    # Only update scenarios belonging to this ELF. Self-test and production
+    # images have different layouts and startup times.
+    if "trigSelfTestFailures" in table:
+        write_self_tests(args.out, table, common)
+        return
+
     write(args.out / "doorway.json", {
         **common,
         "name": "doorway",
@@ -107,31 +113,21 @@ def main():
             {"artifact": "screenshots/d.png", "sha256": "321d307300b93d0eca695b8414dbe62cab9f58e8eaa719bf4b983068a2eab873"},
         ],
     })
-    if "trigSelfTestFailures" in table:
-        address = table["trigSelfTestFailures"]
-        write(args.out / "trig.json", {
+
+
+def write_self_tests(out: Path, table, common):
+    # Trig runs first. Waiting for division completion covers both tests.
+    for name in ("trig", "division"):
+        write(out / f"{name}.json", {
             **common,
-            "name": "trig-self-test",
-            "frame_budget": 5,
+            "name": f"{name}-self-test",
+            "frame_budget": 1200,
             "actions": [
-                {"op": "run_frames", "count": 5},
-                {"op": "read", "id": "failures", "address": address, "width": 16},
-            ],
-            "expect": [{"observation": "failures", "equals": 0}],
-        })
-    division_failures = table.get("divisionSelfTestFailures")
-    division_completed = table.get("divisionSelfTestCompleted")
-    if division_failures is not None and division_completed is not None:
-        write(args.out / "division.json", {
-            **common,
-            "name": "division-self-test",
-            "frame_budget": 600,
-            "actions": [
-                {"op": "run_frames", "count": 600},
+                {"op": "run_frames", "count": 1200},
                 {"op": "read", "id": "failures",
-                 "address": division_failures, "width": 16},
+                 "address": table[name + "SelfTestFailures"], "width": 16},
                 {"op": "read", "id": "completed",
-                 "address": division_completed, "width": 16},
+                 "address": table["divisionSelfTestCompleted"], "width": 16},
             ],
             "expect": [
                 {"observation": "failures", "equals": 0},

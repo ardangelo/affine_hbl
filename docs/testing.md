@@ -1,0 +1,63 @@
+# Verification and profiling
+
+## Normal build
+
+Use the [build prerequisites](../README.md). The mGBA scripts also need `arm-none-eabi-nm` on PATH and the Lua-capable headless mGBA configured in [.omp](../.omp/skills/mgba-development/project.json). The reference captures use mGBA 0.10.5.
+
+```sh
+make generate
+make check
+make main.gba check-gba-link
+make main-sdl.exe
+make viewer-test viewer
+python3 tools/generate_mgba_scenarios.py --elf main.elf
+python3 tools/regression.py --host
+python3 tools/regression.py --gba --stress --captures build/captures
+```
+
+`make check` runs Python map and asset tests plus AddressSanitizer math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
+
+## Acceptance checks
+
+The reference is [Doorway at 0dc1eb1](../tests/baseline/doorway.json). Its manifest records the original ROM digest, host output hashes, timing thresholds and stress histogram. A new linked image has its own digest.
+
+| Check | What it covers |
+| --- | --- |
+| `--host` | `make pixel-probe` hashes composed views and actor counters at 480 forward and 5,000 seeded poses. `make sprite-probe` covers crowd layouts and 30,000 camera poses with seed 74623. Both outputs must match. |
+| `--gba` | Replays Doorway and portal scenarios, checks observed halfwords and hashes four captures. Measures actual display index changes on five routes. |
+| `--stress` | Runs 96 input paths after 60 warmup refreshes, skipping the first 16 route refreshes. Tallies publication gaps. The mean extra refreshes per interval may exceed the reference by at most 0.001. Gaps must start at two and stay at or below five. |
+
+Production pacing must reach 29.86 FPS for level 60°, narrow 30°, wide 90° and strafe. The pitched route allows 29.03 FPS. Compare [measured results](history/README.md) separately from the hardware budget. These are emulator checks. They do not certify physical hardware.
+
+When a screenshot differs, compare `build/captures` with [the reference images](../tests/baseline/). Check pose, actor state and input timing before changing a golden. Regenerate scenario addresses after linking. Keep screenshot changes intentional and visually reviewed. Leave `.omp/skills/mgba-development/work/` untracked.
+
+## Developer builds
+
+Each configuration has a separate directory under `build/`. The public `main.elf`, `main.map` and `main.gba` follow the last selected configuration. Run these commands in sequence. Use the normal build for release comparisons.
+
+```sh
+python3 tools/profile_renderer.py --pacing --out build/pacing.json
+
+make UNCAPPED=1 main.gba check-gba-link
+python3 tools/profile_renderer.py --pacing --out build/uncapped.json
+
+make BENCHMARK=1 main.gba check-gba-link
+python3 tools/profile_renderer.py --out build/benchmark.json
+
+make BENCHMARK=1 DIVISION_TRACE=1 main.gba check-gba-link
+python3 tools/profile_renderer.py --division-trace --out build/trace.json
+
+make DIVISION_BENCHMARK=1 main.gba check-gba-link
+python3 tools/profile_renderer.py --division-benchmark --out build/division.json
+
+make SELF_TEST=1 main.gba check-gba-link
+python3 tools/generate_mgba_scenarios.py --elf main.elf
+python3 tools/profile_renderer.py --self-test --out build/self-test.json
+
+make main.gba check-gba-link
+python3 tools/generate_mgba_scenarios.py --elf main.elf
+```
+
+The renderer benchmark reads a three-entry ring as samples complete. It covers 504 poses and eight paths. Compare two such reports with `python3 tools/profile_renderer.py --compare before.json after.json`. Pose hashes cover geometry and lighting. Use the pixel and mGBA checks for final appearance.
+
+The trace counts divisions. The division benchmark measures 32 cases. The self-test fails on trig or division errors or a timeout. Its ELF updates only the trig and division scenarios. The normal ELF updates Doorway and portals.

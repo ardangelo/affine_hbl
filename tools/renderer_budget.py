@@ -12,8 +12,7 @@ def packed(words):
 
 
 def report():
-    data, _ = assets.compile_assets(assets.ASSET_MAP)
-    world = assets.compile_map(assets.ROOT / "maps/doorway.json", assets.ASSET_MAP)
+    world, data = assets.compile_level(assets.ROOT / "maps/doorway.json", assets.ASSET_MAP)
     faces, specs, colors = assets.artwork()
     tiles, _ = assets.compose(faces, specs)
     banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], data["materials"])
