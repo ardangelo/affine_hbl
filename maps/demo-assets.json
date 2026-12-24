@@ -17389,5 +17389,74 @@
         }
       ]
     }
-  ]
+  ],
+  "render_profile": {
+    "artwork": "ac03203984d42e50805ff796425e5051fbfc5b604736e90f439d71a9eaa3dd0e",
+    "kinds": {
+      "a-gate": "gate",
+      "a-floor": "floor",
+      "a-ceiling": "ceiling",
+      "a-left": "side",
+      "a-right": "side",
+      "b-gate": "gate",
+      "b-floor": "floor",
+      "b-ceiling": "ceiling",
+      "b-left": "side",
+      "b-right": "side",
+      "c-gate": "gate",
+      "c-floor": "floor",
+      "c-ceiling": "ceiling",
+      "c-left": "side",
+      "c-right": "side",
+      "d-gate": "gate",
+      "d-floor": "floor",
+      "d-ceiling": "ceiling",
+      "d-left": "side",
+      "d-right": "side"
+    },
+    "holes": {
+      "a-gate": [
+        16,
+        48,
+        0,
+        48
+      ],
+      "b-gate": [
+        288,
+        352,
+        0,
+        48
+      ],
+      "c-gate": [
+        144,
+        176,
+        0,
+        48
+      ]
+    },
+    "lighting": {
+      "backdropRGB555": 2114,
+      "nearBoost": 9,
+      "farSixteenths": 10,
+      "horizontalBoost": 3,
+      "fadeDistance": 16,
+      "wallLevels": [
+        6,
+        9,
+        12,
+        15,
+        18,
+        23,
+        29
+      ],
+      "accentIndices": [
+        10,
+        11,
+        13,
+        14
+      ],
+      "accentMinimum": 11,
+      "shadowWeight": 10
+    }
+  }
 }

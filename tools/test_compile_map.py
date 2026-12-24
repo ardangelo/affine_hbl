@@ -106,11 +106,11 @@ class CompilerTests(unittest.TestCase):
             "texture_v0_q8": 0, "texture_v_delta_q8": 4096, "vista_v": 0xffff,
         })
 
-    def test_vista_requires_a_portal(self):
+    def test_reject_obsolete_manual_vista(self):
         side = self.map["layers"][3]["objects"][0]
         side["properties"].append(prop("software_portal", True))
         self.path.write_text(json.dumps(self.map))
-        with self.assertRaisesRegex(MapError, "vista needs a facing portal"):
+        with self.assertRaisesRegex(MapError, "software_portal is obsolete"):
             compile_map(self.path)
 
     def test_sector_light_level_contract(self):

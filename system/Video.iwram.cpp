@@ -69,8 +69,8 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
             sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount() * 32));
         }
         const auto& shades = frames::paletteBuffers[frames::paletteDisplayIndex];
-        for (unsigned i = 0; i < 3; ++i) {
-            auto* dst = GBA::palette() + (5 + i) * 16;
+        for (unsigned i = 0; i < profile::gates; ++i) {
+            auto* dst = GBA::palette() + (profile::gateBase + i) * 16;
             const auto* src = gateShades.colors[shades.gateLevels[i]];
             for (unsigned j = 0; j < 16; ++j)
                 dst[j] = src[j];

@@ -65,12 +65,27 @@ export type CanonicalMap = {
   schema: number;
   name: string;
   asset_hash: string;
+  profile_hash: number;
+  render_plan: {
+    rooms: {
+      start: number; end: number; low: number; high: number; half: number;
+      walls: [string, string];
+      sideUV: [number, number][];
+    }[];
+    holes: [number, number, number, number][];
+    patrol: number;
+    gateBase: number;
+    palette: number[];
+    joined: number[];
+  };
+  portal_views: { destination: number; v: number; surface: number }[];
   vertices: Vertex[];
   layers: Layer[];
   sectors: Sector[];
   linedefs: Linedef[];
   sidedefs: Sidedef[];
   render_surfaces: {
+    kind: "floor" | "ceiling" | "gate";
     layer: number;
     side: number;
     lighting_group: number;
@@ -150,6 +165,16 @@ export function decodeCanonical(input: unknown): CanonicalMap {
   )
     throw new Error("unsupported canonical BSP schema");
   const canonical = map as CanonicalMap;
+  const plan = canonical.render_plan;
+  if (
+    !Number.isInteger(map.profile_hash) ||
+    !Array.isArray(plan?.rooms) || plan.rooms.length !== map.sectors.length ||
+    !Array.isArray(plan.holes) || plan.holes.length !== plan.rooms.length - 1 ||
+    !Array.isArray(map.portal_views) ||
+    plan.rooms.some((r) => !(r.half > 0 && r.end > r.start && r.high > r.low) ||
+      r.walls?.length !== 2 || r.sideUV?.length !== 2) ||
+    map.render_surfaces.some((s) => !["floor", "ceiling", "gate"].includes(s.kind))
+  ) throw new Error("invalid compiled render plan");
   if (
     map.sectors.some(
       (sector) =>
@@ -286,18 +311,7 @@ export function structuralSurface(
   const a = map.vertices[line.v0],
     b = map.vertices[line.v1];
   if (!a || !b) throw new Error(`linedef ${side.linedef} has invalid vertex`);
-  let kind: StructuralSurfaceKind = "wall";
-  const sector = map.sectors[side.side === 0 ? line.front_sector : line.back_sector];
-  if (sector && Math.abs(b.z - a.z) >= Math.abs(b.y - a.y)) {
-    let centerY = 0;
-    for (let offset = 0; offset < sector.polygon_count; offset++) {
-      const vertexId = map.sector_polygon_vertices[sector.polygon_offset + offset],
-        vertex = vertexId === undefined ? undefined : map.vertices[vertexId];
-      if (!vertex) throw new Error("sector has invalid polygon vertex");
-      centerY += vertex.y;
-    }
-    kind = centerY / sector.polygon_count < (a.y + b.y) / 2 ? "ceiling" : "floor";
-  }
+  const kind = surface.kind === "gate" ? "wall" : surface.kind;
   const x0 = q8(surface.x_left_q8),
     x1 = q8(surface.x_right_q8),
     ay = q8(a.y),
@@ -368,13 +382,22 @@ export function resolveProvenance(
   }
   if (kind === "sector") {
     const sector = map.sectors[index];
-    if (!sector) throw new Error("invalid sector selection");
+    const plan = map.render_plan, room = plan.rooms[index], hole = plan.holes[index];
+    if (!sector || !room) throw new Error("invalid sector selection");
+    const view = map.portal_views.find((v) => v.destination === index + 1);
     return {
       Kind: "Sector",
       Canonical: index,
       Source: sector.id,
       "Stack entries": sector.stack_count,
       "Light level": sector.light_level,
+      "Near light": plan.palette[plan.gateBase + index]!,
+      "Side walls": room.walls.join(" / "),
+      "Width": q8(2 * room.half),
+      "Patrol half-width": q8(plan.patrol),
+      "Exit mask": hole ? `${hole[1]-hole[0]} × ${hole[3]-hole[2]} texels` : "closed",
+      "Software view": view ? `V = ${view.v}` : "none",
+      "Joined strip": plan.joined.includes(index) ? "yes" : "no",
     };
   }
   if (kind === "layer") {

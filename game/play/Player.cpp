@@ -1,5 +1,5 @@
 #include "game/World.hpp"
-#include "game/generated/doorway_map.gen.hpp"
+#include "game/level/Level.hpp"
 
 void World::moveCamera(TicCommand cmd) {
     constexpr int step = 32;
@@ -22,7 +22,7 @@ void World::moveCamera(TicCommand cmd) {
     const int32_t yStep = (camera.y.raw() > previousY.raw()) - (camera.y.raw() < previousY.raw());
     const int32_t zStep = (camera.z.raw() > previousZ.raw()) - (camera.z.raw() < previousZ.raw());
     // On a shared edge the sector ahead owns the player.
-    const auto& map = generated::doorway::runtime;
+    const auto& map = level::runtime;
     auto located =
         locateSector(map, camera.y + MapCoord::fromRaw(yStep), camera.z + MapCoord::fromRaw(zStep));
     if (located == bsp::InvalidId && (yStep || zStep))

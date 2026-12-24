@@ -54,7 +54,7 @@ struct EffectFrame {
 };
 struct PaletteFrame {
     // Preserve the published frame size. DMA1 now streams BG2CNT/BG3CNT
-    // from a contiguous prefix. VBlank updates the three gate banks.
+    // from a contiguous prefix. VBlank updates the active gate banks.
     BackgroundControls controls[161];
     uint8_t gateLevels[4];
     // The DMA2 stream travels with the same palette index as DMA1.

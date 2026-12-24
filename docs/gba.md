@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The GBA multiboot image and zero-initialized storage share 256 KiB of EWRAM. These sizes include both slots where applicable.
+The GBA multiboot image and zero-initialized storage share 256 KiB of EWRAM. These Doorway sizes include both slots where applicable. Texture storage scales by 8,192 bytes per room plus the selected software faces and any joined jamb. The compiler sorts copies by character block so boot decodes each needed block once. Each projected sector costs 800 bytes.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |

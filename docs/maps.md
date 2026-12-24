@@ -1,4 +1,4 @@
-# Doorway authoring
+# Authoring a level
 
 ## Source of truth
 
@@ -6,6 +6,7 @@
 | --- | --- |
 | Profile, sector lights, layer stacks, surfaces, connections, spawn, probes and things | [maps/doorway.json](../maps/doorway.json) |
 | Patch rectangles, pivots, rotations, states, types and source sheet references | [maps/actors.json](../maps/actors.json) |
+| Named surfaces, sheet rectangles, affine placement and lighting | [maps/surfaces.json](../maps/surfaces.json) |
 | Indexed artwork | [gfx/lava-castle/](../gfx/lava-castle/README.md) |
 | Surface extraction, palettes, packing and generated outputs | [generate_demo_assets.py](../tools/generate_demo_assets.py) |
 | Geometry and asset validation | [compile_map.py](../tools/compile_map.py) |
@@ -13,7 +14,24 @@
 
 Run `make generate` from the root. It combines the authored actor layers with the environment to create `maps/demo-assets.json`, writes the tile sheet, palette, tileset and viewer atlas, then compiles the level and assets once. The same result feeds the canonical JSON, analysis, C++ header and packed texture banks. The final step emits C++ and TypeScript diagnostics. Generated files are replaced on every run.
 
-The compiler validates the complete map in Python and emits `static_assert(bsp::validateMap(map))`. The runtime view omits source linedefs, BSP nodes, segments and camera probes so they can drop out of the linked image. The canonical JSON still contains them. Doorway's four ordered rooms and three gates are deliberate constraints.
+The compiler validates the complete map in Python and emits `static_assert(bsp::validateMap(map))`. The runtime view omits source linedefs, BSP nodes, segments and camera probes so they can drop out of the linked image. The canonical JSON still contains them. Doorway is the sole product map. [Level.hpp](../game/level/Level.hpp) binds the build to one map. The generated map, profile and atlas headers must agree on a content hash. The viewer also checks the canonical JSON against its Wasm build.
+
+## Geometry and openings
+
+1. Draw the shared YZ profile in Tiled. Horizontal coordinates are Z, screen Y is negative world Y. Name each sector and give it a light level, a primary X layer, and `left_wall` and `right_wall` surface IDs. Adjacent sectors reverse their two-entry layer stacks.
+2. Point floors toward increasing Z and ceilings toward decreasing Z. Use a single upright far edge from floor to ceiling. Provide each boundary's primary sidedef. For each connection supply a back sidedef and camera probes on both sides.
+3. Place the opening in the gate artwork. Use transparent zero for a rectangular opening centered horizontally, reaching the floor and aligned to eight-pixel tiles. Leave opaque jambs and a lintel. Map the complete gate bottom to top with V from 0 to 64. Close the final room with opaque art. Short risers can sample the opaque part of a gate.
+4. Set the spawn and place actors. Sector order comes from Z even if the object list is shuffled. The compiler derives the common clear Y band for sector lookup and the narrowest traversable half-width for enemy patrols. The free camera still permits inspection outside the profile. Collision is separate from sector lookup.
+
+[render_plan.py](../tools/render_plan.py) resolves sidedefs, room bounds, light banks and apertures. [portal_views.py](../tools/portal_views.py) selects software views, layouts, shared strips and texture copies. Inspect `render_plan` in the [canonical map](../game/generated/doorway.json). The [profile header](../game/generated/profile.gen.hpp) supplies the C++ constants. There are no authored software portal flags.
+
+### Limits checked at generation
+
+- One through four contiguous rooms form a single forward chain. The first two depths use affine backgrounds. At most two further depths share one writable aperture. Branches, loops and independent X profiles require a different visibility model.
+- Room boundaries have at most 16 edges. Floors and ceilings must be monotone in Z. For the pitched sidewall bound, each vertex may extend beyond the far wall vertically by at most its distance in Z from that wall. Rooms reached in software require straight, full-face floors and ceilings. Slopes are supported.
+- Layers are centered on X zero. Choose one horizontal density of 2, 4 or 8 texels per world unit. A gate may open up to the destination width. Nested side projection uses quarter-unit entrance and exit heights and a quarter-unit total elevation of at most 32 units. The compiler checks the fixed-point projection range.
+- A software opening can span up to 64 columns and 48 tiles. Static surrounds, trim, blank tile and the largest writable page share 192 tiles in character block 3. The reduced view needs 16-texel alignment and a nonoverlapping half-scale surround. Otherwise the renderer uses the full view. A joined strip requires the jamb to meet the next side plane.
+- Tile and palette capacity also depend on art. Check `python3 tools/renderer_budget.py` and the [link audit](gba.md) after any change. Successful compilation alone cannot establish the frame rate.
 
 ## Place an existing actor
 
@@ -33,6 +51,8 @@ Work through these layers of `maps/actors.json` in order.
 
 ## Change a surface
 
-Follow the [sheet layout](../gfx/lava-castle/README.md). Keep 15 opaque colors and transparent zero. A and C span 16 world units at four texels per unit, giving a 64-pixel gate. B and D span 32 units at the same density. Preserve the portal openings and material bounds when changing the art. Check the sidedef's layer, material and V interval together. Changes to the extraction layout also affect [texture loading](../game/assets/Textures.cpp).
+Give each face a unique ID, a kind, a sheet filename and a source rectangle `[x, y, width, height]` in pixels. Source art uses a shared 16-color indexed palette with transparent zero. Faces are 64 pixels high. A `side` is 64 pixels wide and has no affine placement. For a `gate`, `floor` or `ceiling`, width equals layer width times density, in multiples of eight up to 128. Use `atlas` for the pixel origin. U must be tile-aligned within the 512-pixel map. V is 0 for gates and 64 or 128 for flats. Use a separate atlas entry per room for independent light banks. Multiple entries may use the same source rectangle.
+
+The generator reverses gate and floor rows and reverses the right elevation horizontally. The [Doorway sheets](../gfx/lava-castle/README.md) illustrate these conventions. The viewer atlas adds the side elevations outside the hardware map.
 
 Run `make generate` twice and check that the second run produces no additional differences. Run [the checks](testing.md), review the generated changes and commit the source and outputs together. Intentional content changes require a reviewed baseline update.

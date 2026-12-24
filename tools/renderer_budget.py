@@ -15,7 +15,7 @@ def report():
     world, data = assets.compile_level(assets.ROOT / "maps/doorway.json", assets.ASSET_MAP)
     faces, specs, colors = assets.artwork()
     tiles, _ = assets.compose(faces, specs)
-    banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], data["materials"])
+    banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], world)
     obj, _ = assets.load_obj_assets(data)
     capacity = assets.allocate_portal_tiles(world, banks, tilemap)
     _, remap, _ = assets.joined_palette([assets.gba_color(c) for c in colors], faces, world)

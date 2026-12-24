@@ -2,7 +2,7 @@
 // Build with the benchmark pose API and the normal shared World sources.
 #include "game/World.hpp"
 #include "game/render/Lighting.hpp"
-#include "game/generated/doorway_map.gen.hpp"
+#include "game/level/Level.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include <algorithm>
 #include <array>
@@ -102,7 +102,7 @@ struct ObjectUsage {
 // vertically or concentrate them on the horizon. Include the full pool.
 void crowd() {
     World world;
-    const auto& map = generated::doorway::runtime;
+    const auto& map = level::runtime;
     RenderFrame frame{};
     LightingFrame light{};
     MapDepthFrame depth{};
@@ -177,15 +177,18 @@ int main() {
             auto b = renderLayer(frame, row, 1);
             const int v = b.Y >> 8;
             using namespace generated::assets;
-            const int base = obj.portal.tileCount() == 48 ? 256 : 128;
-            const int width = obj.portal.tileCount() == 48 ? 128 : 64;
-            const int top = obj.portal.tileCount() == 24 ? 256 : 192;
             assert(obj.portal.tileCount());
-            assert(v >= top && v < top + (obj.portal.tileCount() == 12 ? 32 : 64));
+            const auto hole = obj.portal.aperture();
+            const auto& surface = level::renderSurfaces[obj.portal.view == PortalFrame::Terminal
+                                                        ? profile::exitSurface : profile::surface];
+            const int scale = obj.portal.view == PortalFrame::Reduced ? 2 : 1;
+            const int base = surface.materialU0 / scale;
+            const int width = hole.right + hole.left - 2 * base;
+            assert(v >= hole.top && v < hole.top + (surface.materialV1 - surface.materialV0) / scale);
             for (int col = b.left; col < b.right; ++col) {
                 const int u = (b.X + b.PA * col) >> 8;
                 assert(u >= base && u < base + width);
-                const unsigned id = 768 + tilemap[v / 8 * affineMapSize + u / 8];
+                const unsigned id = light.rows[row].back.bank * 256 + tilemap[v / 8 * affineMapSize + u / 8];
                 if (id * 64 < sizeof(tiles)) continue;
                 const unsigned tile = id - obj.portal.firstTile;
                 assert(tile < obj.portal.tileCount());

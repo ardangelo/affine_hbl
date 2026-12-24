@@ -60,13 +60,19 @@ export async function createScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x25282c);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x4b4d50, 2));
-  const camera3d = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
-  camera3d.position.set(38, 48, -24);
+  const rooms = map.render_plan.rooms,
+    low = Math.min(...rooms.map((r) => r.low)) / 256,
+    high = Math.max(...rooms.map((r) => r.high)) / 256,
+    front = rooms[0]!.start / 256, back = rooms[rooms.length - 1]!.end / 256,
+    radius = Math.max(high - low, back - front, ...rooms.map((r) => r.half / 128)),
+    center = new THREE.Vector3(0, (low + high) / 2, (front + back) / 2);
+  const camera3d = new THREE.PerspectiveCamera(55, 1, 0.1, radius * 6);
+  camera3d.position.set(0.56, 0.7, -0.85).multiplyScalar(radius).add(center);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   structural.append(renderer.domElement);
   const orbit = new OrbitControls(camera3d, renderer.domElement);
-  orbit.target.set(0, 0, 34);
+  orbit.target.copy(center);
   orbit.enableDamping = true;
   const content = new THREE.Group(),
     nodeGroup = new THREE.Group(),
@@ -142,6 +148,34 @@ export async function createScene(
     mesh.userData = { kind: "linedef", index: surface.linedef };
     content.add(mesh);
     pickables.push(mesh);
+  });
+  // Clip each elevation to its actual YZ polygon. Show the inside face
+  // only, so the near wall leaves the structural view open.
+  const elevation = new THREE.MeshBasicMaterial({ map: atlas });
+  rooms.forEach((room, index) => {
+    const sector = map.sectors[index]!;
+    const contour = map.sector_polygon_vertices
+      .slice(sector.polygon_offset, sector.polygon_offset + sector.polygon_count)
+      .map((id) => new THREE.Vector2(map.vertices[id]!.z, map.vertices[id]!.y));
+    const triangles = THREE.ShapeUtils.triangulateShape(contour, []).flat();
+    room.sideUV.forEach(([u, v], side) => {
+      const positions = [], uv = [];
+      for (const i of triangles) {
+        const { x: z, y } = contour[i]!;
+        const t = (z - room.start) / (room.end - room.start);
+        positions.push((side ? room.half : -room.half) / 256, y / 256, z / 256);
+        uv.push((u + 64 * (side ? 1 - t : t)) / atlasWidth,
+          1 - (v + 64 * (room.high - y) / (room.high - room.low)) / atlasHeight);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      if (!side) geometry.setIndex(triangles.map((_, i) => triangles.length - i - 1));
+      const mesh = new THREE.Mesh(geometry, elevation);
+      mesh.userData = { kind: "sector", index };
+      content.add(mesh);
+      pickables.push(mesh);
+    });
   });
   map.segs.forEach((seg, index) => {
     const a = worldToThree(map.vertices[seg.v0]!, 0.02),

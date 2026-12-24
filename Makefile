@@ -98,7 +98,7 @@ generate:
 	python3 tools/generate_demo_assets.py
 
 check:
-	python3 -m unittest tools/test_compile_map.py tools/test_assets.py
+	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_profiles.py
 	$(MAKE) -C tests check
 
 viewer:

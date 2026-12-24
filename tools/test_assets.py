@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from tools.compile_map import compile_assets, compile_map, emit_header
-from tools.portal_views import allocate_portal_tiles, portal_geometry
+from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
     allocate_banks, artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, software_textures,
@@ -189,7 +189,7 @@ class AssetTests(unittest.TestCase):
         assets, _ = compile_assets(ROOT / "maps/demo-assets.json")
         src, data = compose(*artwork()[:2])
         self.assertEqual(data, assets["tilemap"])
-        banks, table = allocate_banks(src, data, assets["materials"])
+        banks, table = allocate_banks(src, data, world)
         original = table.copy()
         allocate_portal_tiles(world, banks, table)
         tiles = banks[3]
@@ -255,7 +255,7 @@ class AssetTests(unittest.TestCase):
 
     def test_portal_geometry(self):
         world = compile_map(ROOT / "maps/doorway.json")
-        params = portal_geometry(world)
+        params = world["render_plan"]["portal"]
         entrance, exit_view = world["portal_views"]
         room = world["sectors"][entrance["destination"]]
         self.assertEqual(params["surface"], entrance["surface"])
@@ -267,8 +267,6 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(top["z"], z * 256)
             self.assertEqual(bottom["z"], top["z"])
             self.assertLess(bottom["y"], top["y"])
-        world["openings"][room["opening"]]["left"] += 1
-        self.assertIsNone(portal_geometry(world))
 
     def test_obj_sheet_tiles_and_lit_palette(self):
         width, height, pixels, palette, alpha = decode_indexed_png(
@@ -313,7 +311,7 @@ class AssetTests(unittest.TestCase):
         world = compile_map(ROOT / "maps/doorway.json")
         faces, specs, colors = artwork()
         tiles, data = compose(faces, specs)
-        banks, table = allocate_banks(tiles, data, world["materials"])
+        banks, table = allocate_banks(tiles, data, world)
         self.assertEqual(len(banks), 3)
         for bank in banks:
             self.assertLessEqual(len(bank), 256)

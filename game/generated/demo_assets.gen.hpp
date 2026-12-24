@@ -1,9 +1,8 @@
 #pragma once
 #include <cstdint>
 namespace generated::assets {
+inline constexpr uint32_t profileHash = 2328480481u;
 inline constexpr unsigned affineMapSize = 64;
-inline constexpr unsigned nearBoost = 9;
-inline constexpr unsigned farSixteenths = 10;
 inline constexpr unsigned softwareBytes = 32768;
 inline constexpr int32_t wallBounds[] = {
     0, 45056, 65536, 51150, 83968, 65536, 43008, 58254, 56680, 75776, 139264, 36864, 65536, 67650, 63488, 204800, 36864, 58254, 69905, 61440,
@@ -1833,26 +1832,6 @@ inline constexpr uint8_t tilemap[] = {
 inline constexpr uint16_t palette[] = {
     0, 4162, 7301, 10472, 15757, 21043, 22298, 5226, 6290, 4314, 3519, 5855, 19423, 6348, 6550, 10941,
 };
-namespace portalGeometry {
-struct Layout {
-    int left, right, top, bottom;
-    constexpr int width() const { return right - left; }
-    constexpr int height() const { return bottom - top; }
-    constexpr int tiles() const { return width() * height() / 64; }
-};
-inline constexpr Layout full{288, 352, 192, 240};
-inline constexpr Layout terminal{144, 176, 256, 304};
-inline constexpr Layout reduced{144, 176, 192, 216};
-inline constexpr uint16_t surface = 30;
-inline constexpr uint16_t nearTop = 21;
-inline constexpr uint16_t nearBottom = 22;
-inline constexpr uint16_t farTop = 29;
-inline constexpr uint16_t farBottom = 30;
-inline constexpr uint16_t exitSurface = 34;
-inline constexpr uint16_t exitOpening = 2;
-inline constexpr uint16_t terminalTop = 31;
-inline constexpr uint16_t terminalBottom = 32;
-}
 inline constexpr unsigned shadowTile = 384;
 inline constexpr uint16_t objTiles[] = {
     0, 0, 0, 0, 0, 0, 0, 4096, 0, 4352, 0, 16640, 0, 22032, 0, 22032, 4096, 4369, 37120, 34969, 4352, 34673, 272, 34576, 0, 34576, 1, 4417, 4097, 17492, 16641, 26214,

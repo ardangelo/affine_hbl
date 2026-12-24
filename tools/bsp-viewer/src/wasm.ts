@@ -13,6 +13,7 @@ type Exports = {
     fov: number,
     shadows: number,
   ): number;
+  previewProfileHash(): number;
   previewFrameAddress(): number;
   previewDiagnosticsAddress(): number;
   previewSpriteDiagnosticsAddress(): number;
@@ -24,8 +25,10 @@ const core = fetch("/core.wasm").then(async (response) => {
   exports._initialize();
   return exports;
 });
-export async function renderCore(camera: Camera, shadows = true) {
+export async function renderCore(camera: Camera, profile: number, shadows = true) {
   const wasm = await core;
+  if ((wasm.previewProfileHash() >>> 0) !== profile)
+    throw new Error("Map and renderer differ. Rebuild with make generate viewer.");
   const pitch = Math.round((camera.pitch * 65536) / 360),
     fov = Math.round((camera.fov * 65536) / 360);
   const address = wasm.renderPreview(

@@ -82,7 +82,7 @@ async function renderPreview() {
     ctx = preview.getContext("2d");
   if (!ctx || !map) return;
   try {
-    const result = await renderCore(state.camera, element<HTMLInputElement>("shadows").checked);
+    const result = await renderCore(state.camera, map.profile_hash, element<HTMLInputElement>("shadows").checked);
     if (generation !== previewGeneration) return;
     const image = ctx.createImageData(240, 160);
     image.data.set(result.pixels);

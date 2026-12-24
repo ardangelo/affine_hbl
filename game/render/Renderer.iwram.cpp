@@ -2,7 +2,7 @@
 #include "system/RenderCode.hpp"
 #include "system/Optimize.hpp"
 
-#include "game/generated/doorway_map.gen.hpp"
+#include "game/level/Level.hpp"
 
 namespace {
 int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
@@ -24,7 +24,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     if (!renderSectorCacheValid_ || probeY != renderProbeY_ || probeZ != renderProbeZ_ ||
         currentSector_ != renderProbeCurrentSector_) {
         const bsp::SectorId viewSector = locateSector(
-            generated::doorway::runtime, MapCoord::fromRaw(probeY), MapCoord::fromRaw(probeZ));
+            level::runtime, MapCoord::fromRaw(probeY), MapCoord::fromRaw(probeZ));
         renderSectorCache_ = viewSector != bsp::InvalidId && viewSector != currentSector_
                                  ? viewSector
                                  : currentSector_;
@@ -46,7 +46,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         objects->matrixCount = reuse->wallMatrices;
     } else {
         renderCode::geometry();
-        diagnostics.rejectedHits = rasterizeView(generated::doorway::runtime, camera, renderSector,
+        diagnostics.rejectedHits = rasterizeView(level::runtime, camera, renderSector,
                                                  frame, lighting, depth, objects);
 
         uint16_t primaryHits = 0;
@@ -111,7 +111,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     }
     if (objects) {
         renderCode::actors();
-        emitActors(generated::doorway::runtime, camera, mobjs_, frame, lighting, depth, *objects,
+        emitActors(level::runtime, camera, mobjs_, frame, lighting, depth, *objects,
                    spriteDiagnostics, shadowsEnabled);
     }
 }

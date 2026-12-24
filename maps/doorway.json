@@ -34,6 +34,8 @@
           {"x": 13, "y": 9.5}, {"x": 10, "y": 9.5},
           {"x": 8, "y": 8}
         ], "properties": [
+          {"name": "left_wall", "value": "a-left"},
+          {"name": "right_wall", "value": "a-right"},
           {"name": "light_level", "value": 24},
           {"name": "layer0", "value": "layer-a"},
           {"name": "layer1", "value": "layer-b"}
@@ -48,6 +50,8 @@
           {"x": 26, "y": 7}, {"x": 26, "y": 7.5},
           {"x": 21, "y": 7.5}, {"x": 21, "y": 8}
         ], "properties": [
+          {"name": "left_wall", "value": "b-left"},
+          {"name": "right_wall", "value": "b-right"},
           {"name": "light_level", "value": 10},
           {"name": "layer0", "value": "layer-b"},
           {"name": "layer1", "value": "layer-a"}
@@ -56,6 +60,8 @@
           {"x": 34, "y": 6.5}, {"x": 34, "y": -7},
           {"x": 50, "y": -9}, {"x": 50, "y": 4}
         ], "properties": [
+          {"name": "left_wall", "value": "c-left"},
+          {"name": "right_wall", "value": "c-right"},
           {"name": "light_level", "value": 28},
           {"name": "layer0", "value": "layer-a"},
           {"name": "layer1", "value": "layer-b"}
@@ -64,6 +70,8 @@
           {"x": 50, "y": 4}, {"x": 50, "y": -9},
           {"x": 68, "y": -8}, {"x": 68, "y": 6}
         ], "properties": [
+          {"name": "left_wall", "value": "d-left"},
+          {"name": "right_wall", "value": "d-right"},
           {"name": "light_level", "value": 14},
           {"name": "layer0", "value": "layer-b"},
           {"name": "layer1", "value": "layer-a"}
@@ -146,11 +154,11 @@
         {"properties": [{"name": "linedef", "value": "b-step-4"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "b-floor"}, {"name": "texture_v0", "value": 35.556}, {"name": "texture_v1", "value": 53.333}]},
         {"properties": [{"name": "linedef", "value": "b-step-5"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "b-gate"}, {"name": "texture_v0", "value": 60}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "b-step-6"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "b-floor"}, {"name": "texture_v0", "value": 53.333}, {"name": "texture_v1", "value": 64.0}]},
-        {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "b-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}, {"name": "software_portal", "value": true}]},
+        {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "b-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "door-b-c"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "c-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "c-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "c-ceiling"}, {"name": "texture_v0", "value": 0.0}, {"name": "texture_v1", "value": 64.0}]},
         {"properties": [{"name": "linedef", "value": "c-floor-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "c-floor"}, {"name": "texture_v0", "value": 0.0}, {"name": "texture_v1", "value": 64.0}]},
-        {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "c-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}, {"name": "software_portal", "value": true}]},
+        {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-a"}, {"name": "material", "value": "c-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "door-c-d"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "d-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "d-ceiling-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "d-ceiling"}, {"name": "texture_v0", "value": 0.0}, {"name": "texture_v1", "value": 64.0}]},
         {"properties": [{"name": "linedef", "value": "d-floor-slope"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "layer-b"}, {"name": "material", "value": "d-floor"}, {"name": "texture_v0", "value": 0.0}, {"name": "texture_v1", "value": 64.0}]},

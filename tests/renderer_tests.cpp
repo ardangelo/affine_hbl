@@ -1057,10 +1057,10 @@ void assertTileStreams() {
             }
         }
     };
-    checkFace(textures::jamb, 1, 0, true);
+    checkFace(generated::profile::jambOffset, 1, 0, true);
     for (unsigned face = 0; face < 3; ++face) {
-        checkFace(textures::spillway + face * 4096, 2, face, false);
-        checkFace(textures::throne + face * 8192, 3, face, false);
+        checkFace(generated::profile::middleOffset + face * 4096, 2, face, false);
+        checkFace(generated::profile::lastOffset + face * 8192, 3, face, false);
     }
     uint16_t output[sizeof(objTiles) / 2]{};
     unpackTiles(output, packedObj);

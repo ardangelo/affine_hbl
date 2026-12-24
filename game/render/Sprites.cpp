@@ -6,7 +6,7 @@
 #include "Renderer.hpp"
 #include "Lighting.hpp"
 #include "game/generated/demo_assets.gen.hpp"
-#include "game/generated/doorway_map.gen.hpp"
+#include "game/level/Level.hpp"
 #include "math/division.hpp"
 #include "system/Optimize.hpp"
 #include "math/trig.hpp"
@@ -57,8 +57,7 @@ uint8_t billboardRotation(const Camera& camera, const Mobj& mobj) {
 namespace {
 constexpr int min(int a, int b) { return a < b ? a : b; }
 constexpr int max(int a, int b) { return a > b ? a : b; }
-namespace portals = generated::assets::portalGeometry;
-static_assert(sizeof(generated::doorway::openings) / sizeof(bsp::Opening) == 3);
+namespace portals = generated::profile;
 
 struct Interval {
     int lo, hi;
@@ -200,7 +199,7 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
          cy,
          dz,
          m.sector,
-         8 + (light >> 2),
+         portals::actorBase + ((light * (16 - portals::actorBase)) >> 5),
          {int16_t(pa), int16_t(pb), 0, int16_t(pd)},
          left,
          max(0, t),
@@ -210,8 +209,8 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
 }
 
 // A row's entrance is the intersection of the actual cuts made by
-// drawSector. A software B portal also contains a second aperture into
-// D. Its final tint identifies exactly which rays reached that room.
+// drawSector. A nested aperture uses the sampled tint to distinguish
+// the last room from the nearer surfaces.
 struct Geometry {
     const bsp::MapData& map;
     const Camera& eye;
@@ -220,19 +219,10 @@ struct Geometry {
     const MapDepthFrame& depth;
     const ObjFrame& obj;
 
-    // BG3 may contain a full or reduced C/D vista or a D-only page.
+    // BG3 may contain a full, reduced or terminal view.
     // The material generator validates every gate's central opening.
-    using Aperture = portals::Layout;
-    Aperture aperture(int gate, bool rear) const {
-        if (rear) {
-            if (obj.portal.view == PortalFrame::Full) return portals::full;
-            if (obj.portal.view == PortalFrame::Terminal) return portals::terminal;
-            return portals::reduced;
-        }
-        const auto& side = map.sidedefs[map.linedefs[map.openings[gate].linedef].sidedefOffset];
-        const auto& mat = map.materials[side.material];
-        const int margin = (mat.u1 - mat.u0) / 4;
-        return {mat.u0 + margin, mat.u1 - margin, 0, 0};
+    const portals::Layout& aperture(int gate, bool rear) const {
+        return rear ? obj.portal.aperture() : portals::apertures[gate];
     }
 
     __attribute__((noinline)) GBA_OPTIMIZE("Os") Interval
@@ -279,27 +269,26 @@ struct Geometry {
             const auto a = renderLayer(bg, y, rear);
             span.intersect(a.left, a.right);
             if (span.lo >= span.hi) return {};
-            const auto hole = aperture(i, rear);
+            const auto& hole = aperture(i, rear);
             span.texture(a.X, a.PA, hole.left * 256, hole.right * 256);
             if (rear) {
                 if (lamps.back.group != lighting::vistaGroup) return {};
                 const int v = a.Y >> 8;
                 if (v < hole.top || v >= hole.bottom) return {};
-                const bool reduced = obj.portal.view == PortalFrame::Reduced;
                 const int origin = hole.left;
-                if (i == 2 && obj.portal.view != PortalFrame::Terminal) {
-                    auto reachesD = [&](int sx) {
+                if (portals::nested && i == portals::exitOpening && obj.portal.view != PortalFrame::Terminal) {
+                    auto reachesLast = [&](int sx) {
                         const int u = (a.X + a.PA * sx) >> 8;
                         const unsigned tile =
-                            ((v - portals::full.top) >> 3) * (reduced ? portals::reduced.width() / 8 : portals::full.width() / 8) + ((u - origin) >> 3);
+                            ((v - hole.top) >> 3) * (hole.width() / 8) + ((u - origin) >> 3);
                         const unsigned pixel = tile * 64 + (v & 7) * 8 + (u & 7);
                         const int tint =
                             (obj.portal.words[pixel >> 2] >> ((pixel & 3) * 8 + 4)) & 15;
-                        return tint == 4 || tint == 14;
+                        return tint == (portals::lastWall >> 4) || tint == (portals::lastFlat >> 4);
                     };
-                    while (span.lo < span.hi && !reachesD(span.lo))
+                    while (span.lo < span.hi && !reachesLast(span.lo))
                         ++span.lo;
-                    while (span.lo < span.hi && !reachesD(span.hi - 1))
+                    while (span.lo < span.hi && !reachesLast(span.hi - 1))
                         --span.hi;
                 }
             }
@@ -342,7 +331,9 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
     // Check those hardware texture coordinates on every covered row.
     using E = ObjFrame::Entrance;
     bool uniformX =
-        c.room < 3 || g.obj.portal.view == PortalFrame::Terminal || g.obj.entrances[2].route != E::Vista;
+        !portals::nested || c.room <= portals::exitOpening ||
+        g.obj.portal.view == PortalFrame::Terminal ||
+        g.obj.entrances[portals::exitOpening].route != E::Vista;
     const auto& p = g.eye.projection;
     const int step = p.forwardY;
     const int base = int(int64_t(p.forwardZ) * p.focalDistance >> 8) - 80 * step;
@@ -358,7 +349,7 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
                 auto route = g.obj.entrances[i].route;
                 if (route == E::Front || route == E::Vista) {
                     const bool rear = route == E::Vista;
-                    const auto hole = g.aperture(i, rear);
+                    const auto& hole = g.aperture(i, rear);
                     for (int j = t + 1; j < b - 1; ++j) {
                         const auto row = renderLayer(g.bg, j, rear);
                         if (row.left > c.left || row.right < c.right ||
@@ -785,7 +776,7 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer&
     ++w.out.entryCount;
     a.attr0 = (top & 255) | (twice ? 0x4700 : 0x4500);
     a.attr1 = ((cx - width / 2) & 511) | (matrix << 9) | (code << 14);
-    a.attr2 = tile | 0x8400;
+    a.attr2 = tile | (portals::actorBase << 12) | 0x400;
     return true;
 }
 } // namespace

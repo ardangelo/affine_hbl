@@ -12,7 +12,7 @@ command = [compiler, "-std=c++17", "-O3", "-I", str(root),
            str(viewer / "viewer_core.cpp"), *(str(root / path) for path in
                (root / "game/core.sources").read_text().splitlines()),
            str(root / "game/render/SoftwareRenderer.cpp"), "-sSTANDALONE_WASM", "--no-entry",
-           "-Wl,--export=renderPreview", "-Wl,--export=previewFrameAddress",
+           "-Wl,--export=previewProfileHash", "-Wl,--export=renderPreview", "-Wl,--export=previewFrameAddress",
            "-Wl,--export=previewDiagnosticsAddress",
            "-Wl,--export=previewSpriteDiagnosticsAddress", "-Wl,--export-memory",
            "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-o", str(output)]

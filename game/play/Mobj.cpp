@@ -1,4 +1,5 @@
 #include "Mobj.hpp"
+#include "game/generated/profile.gen.hpp"
 
 #include "game/level/Sector.hpp"
 
@@ -49,8 +50,7 @@ void SpawnMapThings(const bsp::MapData& map, Mobj (&pool)[MaxMobjs]) {
 
 namespace {
 void patrol(Mobj& m) {
-    // Doorway's sentries turn before the jambs.
-    constexpr int laneHalfWidth = 4 * 256;
+    constexpr int laneHalfWidth = generated::profile::patrol;
     if (m.velocityX.raw() && __builtin_abs(m.x.raw() + m.velocityX.raw()) > laneHalfWidth) {
         m.velocityX = WorldX::fromRaw(-m.velocityX.raw());
         m.facing = Angle{uint16_t(-m.facing.raw())};

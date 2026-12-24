@@ -1,166 +1,214 @@
-"""Reserve Doorway's software portal textures and identify the portal geometry."""
-
-INVALID = 0xffff
-Q = 256
+"""Compile the software horizon, aperture masks and boot-time texture copies."""
 
 
-def allocate_portal_tiles(world, banks, tilemap, layouts=None):
-    """Build prelit surrounds. Only one aperture is active in a frame."""
+def portal_geometry(world):
+    plan = world["render_plan"]
+    rooms = plan["rooms"]
+    # Views are already ordered by forward chain depth.
+    views = world["portal_views"]
+    # Unused roles alias the terminal wall, so every emitted constexpr
+    # vertex reference is valid even in a single closed room.
+    tail = rooms[-1]
+    middle = rooms[views[-1]["destination"] - 1] if views else tail
+    entry = rooms[views[0]["destination"] - 1] if views else tail
+    return dict(
+        surface=entry["surface"],
+        nearTop=entry["top"],
+        nearBottom=entry["bottom"],
+        farTop=middle["top"],
+        farBottom=middle["bottom"],
+        exitSurface=middle["surface"],
+        exitOpening=max(0, len(rooms) - 2),
+        terminalTop=tail["top"],
+        terminalBottom=tail["bottom"],
+    )
+
+
+def specialize(world):
+    """Resolve all depth roles before emitting JSON and C++ from the same plan."""
+    plan = world["render_plan"]
+    rooms, views = plan["rooms"], world["portal_views"]
+    mats, verts = world["materials"], world["vertices"]
+    n = len(rooms)
+    params = portal_geometry(world)
+    nested = len(views) == 2
+    layouts = {name: [0] * 4 for name in ("full", "terminal", "reduced")}
+    for view in views:
+        rank = view["destination"] - 1
+        x0, x1, top, bottom = plan["holes"][rank]
+        # At the closest possible eye, the live rear room still separates
+        # the camera from the software plane. Bound Q12 intermediates at
+        # both vertical extremes before specializing Portal::project.
+        origin = rooms[rank]
+        distance = origin["end"] - origin["start"]
+        entry = verts[origin["bottom"]]["y"]
+        height = verts[origin["top"]]["y"] - entry
+        for target in rooms[rank + 1 :]:
+            wall = verts[target["bottom"]]["y"]
+            wall_height = verts[target["top"]]["y"] - wall
+            ratio = (64 << 16) // wall_height
+            scale = ((target["end"] - origin["start"]) * 4096 + distance - 1) // distance
+            dv = height * scale // 64
+            if height * scale >= 2**31 or dv * ratio >= 2**31:
+                raise ValueError("software depth exceeds fixed-point step range")
+            for eye in (min(r["low"] for r in rooms[:rank]), max(r["high"] for r in rooms[:rank])):
+                for t in (4096, scale):
+                    v = (eye - wall) * 4096 + (entry - eye) * t
+                    if max(abs(v), abs(v + dv // 2), abs(((v + dv // 2) >> 6) * ratio)) >= 2**31:
+                        raise ValueError("software depth exceeds fixed-point projection range")
+        y = view["v"]
+        key = "terminal" if rank == n - 2 else "full"
+        layouts[key] = [x0, x1, y, y + bottom - top]
+        if x1 - x0 > 64 or (x1 - x0) * (bottom - top) > 3072:
+            raise ValueError("software opening exceeds 64 columns or 48 writable tiles")
+        if key == "full":
+            mat = mats[rooms[rank]["gate"]]
+            # The cheap half-resolution projection divides U about atlas
+            # zero. Fall back to full size if the two surrounds would alias.
+            if mat["u1"] // 2 <= mat["u0"] and not any(
+                k % 16 for k in (mat["u0"], mat["u1"], x0, x1, bottom, top)
+            ):
+                layouts["reduced"] = [x0 // 2, x1 // 2, y, y + (bottom - top) // 2]
+    plan["layouts"] = layouts
+    # A continuous joined strip requires the next side plane to be the inner jamb.
+    joined = []
+    if nested:
+        rank = views[0]["destination"] - 1
+        if world["openings"][rank]["right"] == rooms[rank + 1]["half"]:
+            joined = [rank, rank + 1]
+    plan["joined"] = joined
+    root = rooms[0]
+    inset = world["openings"][0]["right"] if world["openings"] else 0
+    params.update(
+        hasTerminal=int(bool(views)),
+        nested=int(nested),
+        joined=int(bool(joined)),
+        maxLateral=(root["half"] + inset) // 2,
+        pitchLimit=root["end"] - inset,
+    )
+    plan["portal"] = params
+
+    # Boot copies use the already allocated sidewall store as unpacking scratch.
+    offset = n * 8192
+    copies = []
+
+    def add(mid, transpose=False, reverse=False):
+        nonlocal offset
+        mat = mats[mid]
+        width = mat["u1"] - mat["u0"]
+        copies.append(
+            dict(
+                offset=offset,
+                u=mat["u0"],
+                v=mat["v0"],
+                width=width,
+                transpose=transpose,
+                reverse=reverse,
+                block=mat["v0"] // 64,
+            )
+        )
+        offset += width * 64
+
+    params.update(jambOffset=offset, jambWidth=0, jambMargin=0)
+    if joined:
+        room = rooms[joined[0]]
+        mid = room["gate"]
+        add(mid, True, True)
+        params["jambWidth"] = copies[-1]["width"]
+        params["jambMargin"] = plan["holes"][joined[0]][0] - mats[mid]["u0"]
+    for view in views:
+        room = rooms[view["destination"]]
+        room["cache"] = offset
+        for face in ("gate", "floor", "ceiling"):
+            add(room[face], reverse=face == "ceiling")
+    plan.update(copies=sorted(copies, key=lambda c: c["block"]), textureBytes=offset)
+
+    for role, room in (("middle", rooms[-2] if nested else rooms[-1]), ("last", rooms[-1])):
+        params.update(
+            {
+                role + "Width": 2 * room["half"] >> plan["texelShift"],
+                role + "Offset": room.get("cache", 0),
+                role + "Wall": room.get("wallTint", 0),
+                role + "Flat": room.get("flatTint", 0),
+            }
+        )
+    if nested:
+        mid = rooms[-2]
+        a = verts[params["nearTop"]]["y"] - verts[params["nearBottom"]]["y"]
+        b = verts[params["farTop"]]["y"] - verts[params["farBottom"]]["y"]
+        extent = mid["high"] - mid["low"]
+        if any(d % 64 for d in (a, b, extent)) or extent // 64 > 128:
+            raise ValueError("nested wall projection needs quarter-unit heights up to 32 units")
+        params.update(sideHeight=extent // 64, sideTop=mid["high"], sideOffset=(n - 2) * 8192)
+    else:
+        params.update(sideHeight=1, sideTop=0, sideOffset=0)
+
+
+def allocate_portal_tiles(world, banks, tilemap):
+    """Pack static surrounds first. Each hole aliases one row-major writable page."""
+    plan = world["render_plan"]
     tiles = [bytes(64)]
     banks.append(tiles)
     indices = {tiles[0]: 0}
     holes = []
-    # Full C, D, and the reduced C view. Each cut uses the beginning of
-    # the same contiguous tile block. The source materials stay transparent.
-    views = world["portal_views"]
-    if len(views) != 2 or [v["v"] for v in views] != [192, 256]:
-        raise ValueError("expected the two Doorway atlas bands")
-    for view, width, u0 in zip(views, (16, 8), (32, 16)):
-        side = world["sidedefs"][view["surface"]]
-        mat = world["materials"][side["material"]]
-        bank = (world["linedefs"][side["linedef"]]["front_sector"] + 1) << 4
-        if (mat["u0"] != 8 * u0 or mat["u1"] != 8 * (u0 + width)
-                or mat["v1"] - mat["v0"] != 64):
-            raise ValueError("unexpected Doorway portal dimensions")
+    occupied = set()
+
+    def reserve(cell):
+        if cell in occupied or tilemap[cell]:
+            raise ValueError("portal or trim atlas overlap")
+        occupied.add(cell)
+
+    def store(cell, tile):
+        if tile not in indices:
+            indices[tile] = len(tiles)
+            tiles.append(tile)
+        tilemap[cell] = indices[tile]
+
+    def surround(view, reduced):
+        rank = view["destination"] - 1
+        room = plan["rooms"][rank]
+        mat = world["materials"][room["gate"]]
+        layout = plan["layouts"][
+            "reduced" if reduced else "terminal" if view == world["portal_views"][-1] else "full"
+        ]
+        scale = 2 if reduced else 1
+        tint = room["wallTint"]
         hole = []
-        for y in range(8):
-            for x in range(width):
-                src = banks[0][tilemap[(mat["v0"] // 8 + y) * 128 + u0 + x]]
-                dest = (view["v"] // 8 + y) * 128 + u0 + x
-                if not any(src):
-                    if not (y < 6 and width // 4 <= x < 3 * width // 4):
-                        raise ValueError("unexpected opening in portal surround")
-                    hole.append(dest)
+        for y in range(0, 64 // scale, 8):
+            for x in range(mat["u0"] // scale, mat["u1"] // scale, 8):
+                cell = (view["v"] + y) // 8 * 128 + x // 8
+                reserve(cell)
+                if layout[0] <= x < layout[1] and y < layout[3] - layout[2]:
+                    hole.append(cell)
                     continue
-                if not all(1 <= (c & 15) <= 15 for c in src) or bank >= 256:
-                    raise ValueError("portal surround needs opaque, bankable tiles")
-                tile = bytes(bank | (c & 15) for c in src)
-                if tile not in indices:
-                    indices[tile] = len(tiles)
-                    tiles.append(tile)
-                tilemap[dest] = indices[tile]
-        if len(hole) != 3 * width:
-            raise ValueError("portal opening must cover the central six tile rows")
+
+                def sample(i, j):
+                    u, v = (x + i) * scale + scale - 1, (y + j) * scale + scale - 1
+                    tile = banks[0][tilemap[v // 8 * 128 + u // 8]]
+                    return tile[v % 8 * 8 + u % 8] & 15
+
+                values = [sample(i, j) for j in range(8) for i in range(8)]
+                if not all(values):
+                    raise ValueError("unexpected transparency outside aperture")
+                store(cell, bytes(tint | value for value in values))
         holes.append(hole)
 
-    # The reduced B wall occupies the free space to the left of the
-    # full-size one. Sample the same artwork at half resolution.
-    small = []
-    for y in range(4):
-        for x in range(8):
-            dest = (24 + y) * 128 + 16 + x
-            if tilemap[dest]:
-                raise ValueError("reduced B wall overlaps another material")
-            if y < 3 and 2 <= x < 6:
-                small.append(dest)
-            else:
-                pixels = bytearray()
-                for j in range(1, 16, 2):
-                    for i in range(1, 16, 2):
-                        cell = (24 + 2*y + j//8)*128 + 32 + 2*x + i//8
-                        pixels.append(tiles[tilemap[cell]][j%8*8+i%8])
-                tile = bytes(pixels)
-                if tile not in indices:
-                    indices[tile] = len(tiles)
-                    tiles.append(tile)
-                tilemap[dest] = indices[tile]
-    holes.append(small)
-    # The A/B step faces reuse the bottom 16 pixels of each gate.
-    # Keep them on a fixed near bank for independent row darkening
-    # when the gate itself is lit with a frame palette.
-    for face in world["render_surfaces"]:
-        if face["lighting_group"] == 1 and face["texture_v_delta_q8"] < 64 * Q:
-            if face["material_u0"] not in (0, 256) or face["texture_v0_q8"] < 48 * Q:
-                raise ValueError("riser outside the A/B gate trim")
-    for room, start, width in [(0, 0, 8), (1, 32, 16)]:
-        for y in (6, 7):
-            for x in range(start, start + width):
+    for view in world["portal_views"]:
+        surround(view, False)
+    if any(plan["layouts"]["reduced"]):
+        surround(world["portal_views"][0], True)
+    for trim in plan["trims"]:
+        mat = world["materials"][trim["material"]]
+        for y in range(trim["first"], 8):
+            for x in range(mat["u0"] // 8, mat["u1"] // 8):
                 src = banks[0][tilemap[y * 128 + x]]
-                tint = (15 if room else 1) << 4
-                tile = bytes(tint | (c & 15) if c else 0 for c in src)
-                if tile not in indices:
-                    indices[tile] = len(tiles)
-                    tiles.append(tile)
-                tilemap[(40 + y) * 128 + x] = indices[tile]
-    # Derive clipping rectangles from the actual row-major atlas allocation.
-    for name, hole in zip(("full", "terminal", "reduced"), holes):
-        x, y = hole[0] % 128, hole[0] // 128
-        width = hole[-1] % 128 + 1 - x
-        height = hole[-1] // 128 + 1 - y
-        if hole != [(y + j) * 128 + x + i for j in range(height) for i in range(width)]:
-            raise ValueError(f"non-rectangular {name} aperture")
-        if layouts is not None:
-            layouts[name] = (8*x, 8*(x+width), 8*y, 8*(y+height))
-    if len(set(map(len, holes))) != len(holes):
-        raise ValueError("portal views need distinct transfer lengths")
-    capacity = max(map(len, holes))
-    if len(tiles) + capacity > 256:
-        raise ValueError("portal tiles exceed the 256 affine tile limit")
+                dst = (plan["trimV"] // 8 + y) * 128 + x
+                reserve(dst)
+                store(dst, bytes(trim["tint"] | (c & 15) if c else 0 for c in src))
+    capacity = max(map(len, holes), default=0)
+    if len(tiles) + capacity > 192:
+        raise ValueError("portal page overlaps screen blocks 30 and 31")
     for hole in holes:
-        for i, dest in enumerate(hole, len(tiles)):
-            tilemap[dest] = i
+        for i, cell in enumerate(hole, len(tiles)):
+            tilemap[cell] = i
     return capacity
-
-
-def portal_geometry(world):
-    """Resolve the two apertures and terminal wall used by the span renderer."""
-    by_surface = {v["surface"]: v for v in world["portal_views"]}
-    for entrance in world["portal_views"]:
-        room = world["sectors"][entrance["destination"]]
-        if room["polygon_count"] != 4 or room["opening"] == INVALID:
-            continue
-        first = room["polygon_offset"]
-        edges = world["visibility_chains"][first:first + 4]
-        exits = [e for e in edges if e["surface"] in by_surface]
-        if len(exits) != 1:
-            continue
-        exit_view = by_surface[exits[0]["surface"]]
-        break
-    else:
-        return None
-
-    def endpoints(view):
-        line = world["linedefs"][world["sidedefs"][view["surface"]]["linedef"]]
-        return line["v0"], line["v1"]
-
-    nb, nt = endpoints(entrance)
-    fb, ft = endpoints(exit_view)
-    verts = world["vertices"]
-    if not (verts[nb]["y"] < verts[nt]["y"] and verts[fb]["y"] < verts[ft]["y"]
-            and verts[nb]["z"] < verts[fb]["z"]):
-        return None
-
-    def surface(edges, start, end):
-        for edge in edges:
-            line = world["linedefs"][edge["linedef"]]
-            if (line["v0"], line["v1"]) == (start, end) and edge["surface"] != INVALID:
-                return world["render_surfaces"][edge["surface"]]
-        return None
-
-    wall, floor, ceiling = surface(edges, fb, ft), surface(edges, nb, fb), surface(edges, ft, nt)
-    last = world["sectors"][exit_view["destination"]]
-    gate = world["openings"][room["opening"]]
-    if (last["polygon_count"] != 4 or last["opening"] != INVALID
-            or gate["left"] != -4 * Q or gate["right"] != 4 * Q):
-        return None
-    first = last["polygon_offset"]
-    edges = world["visibility_chains"][first:first + 4]
-    end = max(edges, key=lambda e: (e["far_z"], abs(e["dy"])))
-    line = world["linedefs"][end["linedef"]]
-    bottom, top = line["v0"], line["v1"]
-    if (verts[bottom]["z"] != verts[top]["z"] or verts[top]["z"] <= verts[ft]["z"]
-            or verts[bottom]["y"] >= verts[top]["y"]):
-        return None
-    rear = surface(edges, bottom, top)
-    low, high = surface(edges, fb, bottom), surface(edges, top, ft)
-    for face, half in ((wall, 8), (floor, 8), (ceiling, 8),
-                       (rear, 16), (low, 16), (high, 16)):
-        if (not face or face["x_left_q8"] != -half * Q or face["x_right_q8"] != half * Q
-                or face["texels_per_unit_q8"] != 4 * Q or face["texture_v0_q8"]
-                or face["texture_v_delta_q8"] != 64 * Q
-                or face["material_v1"] - face["material_v0"] != 64):
-            return None
-
-    return dict(surface=entrance["surface"], nearTop=nt, nearBottom=nb,
-                farTop=ft, farBottom=fb, exitSurface=exit_view["surface"],
-                exitOpening=room["opening"], terminalTop=top, terminalBottom=bottom)

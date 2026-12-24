@@ -11,6 +11,13 @@ from pathlib import Path
 from typing import Any
 from PIL import Image
 
+if __package__:
+    from .render_plan import compile_profile
+    from .portal_views import specialize
+else:
+    from render_plan import compile_profile
+    from portal_views import specialize
+
 Q = 256
 INVALID = 0xFFFF
 LIGHTING_GROUPS = {"horizontal": 0, "ambient": 1}
@@ -331,6 +338,7 @@ def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
     canonical = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     digest = hashlib.sha256(canonical + obj_image_bytes).hexdigest()
     return {
+        "profile": doc.get("render_profile"),
         "materials": materials,
         "tilemap": data,
         "obj_image_path": obj_image_path,
@@ -455,7 +463,13 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
     sector_ids: dict[str, int] = {}
     sector_polygons: list[list[tuple[int, int]]] = []
     stacks: list[int] = []; polygon_vertices: list[int] = []
-    for obj in layer_by_name(doc, "sectors").get("objects", []):
+    objects = layer_by_name(doc, "sectors").get("objects", [])
+    profile = asset_data["profile"]
+    if profile is not None:
+        # Canonical sector indices are forward depth ranks. File order and names are free.
+        objects = sorted(objects, key=lambda obj: min(
+            (world_point(obj, p)[1] for p in obj.get("polygon", [])), default=0))
+    for obj in objects:
         props = properties(obj); name = object_name(obj, props)
         if name in sector_ids: raise MapError(f"duplicate sector {name}")
         polygon = [world_point(obj, p) for p in obj.get("polygon", [])]
@@ -540,9 +554,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                 "linedef": line_id, "side": side, "layer": layer_id, "material": material_ids[material_name],
                 "texture_v0": q24(props.get("texture_v0")), "texture_v1": q24(props.get("texture_v1"))}
         if "software_portal" in props:
-            if not isinstance(props["software_portal"], bool):
-                raise MapError("software_portal must be a boolean")
-            item["software_portal"] = props["software_portal"]
+            raise MapError("software_portal is obsolete; views are derived from the profile")
         by_line[line_id].append(item)
     for line_id, group in enumerate(by_line):
         group.sort(key=lambda item: (item["side"], item["layer"]))
@@ -596,31 +608,10 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             "texture_v_delta_q8": side["texture_v1"] - side["texture_v0"],
         })
 
-    # The original material stays transparent. Reserve separate tile-aligned
-    # surrounds with writable openings below the authored atlas.
+    # The profile compiler assigns software views after resolving visibility.
     vistas = []
-    vista_y = (max((mat["v1"] for mat in materials), default=0) + 7) & ~7
-    for index, (side, surface) in enumerate(zip(sidedefs, render_surfaces)):
+    for surface in render_surfaces:
         surface["vista_v"] = INVALID
-        if not side.get("software_portal"):
-            continue
-        line = linedefs[side["linedef"]]
-        a, b = vertices[line["v0"]], vertices[line["v1"]]
-        mat = materials[side["material"]]
-        height = mat["v1"] - mat["v0"]
-        source = line["back_sector"] if side["side"] else line["front_sector"]
-        dest = line["front_sector"] if side["side"] else line["back_sector"]
-        if (INVALID in (source, dest) or source == dest or a["z"] != b["z"]
-                or side["layer"] != stacks[sectors[source]["stack_offset"]]):
-            raise MapError(f"{side['id']} vista needs a facing portal")
-        if (any(mat[k] % 8 for k in ("u0", "u1", "v0", "v1"))
-                or side["texture_v0"] != 0 or side["texture_v1"] != height * Q):
-            raise MapError(f"{side['id']} vista needs a full tile-aligned material")
-        if vista_y + height > 1024:
-            raise MapError("portal views exceed the affine atlas")
-        surface["vista_v"] = vista_y
-        vistas.append({"surface": index, "destination": dest, "v": vista_y})
-        vista_y += height
 
     # Rays always travel toward increasing Z (pitch <= 30, half-FOV <= 45).
     # Resolve material/side and the next sector once. A descending far-Z key
@@ -663,6 +654,8 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                     or edge["destination"] in (sector_id, INVALID)):
                 continue
             line = linedefs[edge["linedef"]]
+            if edge["surface"] == INVALID:
+                continue
             side = sidedefs[edge["surface"]]
             mat = materials[side["material"]]
             layer = layers[side["layer"]]
@@ -785,7 +778,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
               "bound_surfaces": sum(e["surface"] != INVALID for e in visibility),
               "max_sector_boundary_edges": max(
                   sector["polygon_count"] for sector in sectors)}
-    return {"schema": 6, "name": map_path.stem, "asset_hash": asset_hash,
+    world = {"schema": 6, "name": map_path.stem, "asset_hash": asset_hash,
             "vertices": vertices, "materials": materials, "layers": layers,
             "authored_linedefs": authored, "linedefs": linedefs, "sidedefs": sidedefs,
             "render_surfaces": render_surfaces, "segs": segs, "nodes": nodes,
@@ -796,7 +789,17 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             "sprite_frames": asset_data["sprite_frames"],
             "sprite_states": asset_data["sprite_states"],
             "thing_types": asset_data["thing_types"], "map_things": map_things,
-            "probes": probes, "root": root, "analysis": report}, asset_data
+            "probes": probes, "root": root, "analysis": report}
+    if profile is not None:
+        try:
+            world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects])
+            specialize(world)
+            report["portal_views"] = len(vistas)
+            canonical = json.dumps(world, sort_keys=True, separators=(",", ":")).encode()
+            world["profile_hash"] = int(hashlib.sha256(canonical).hexdigest()[:8], 16)
+        except ValueError as exc:
+            raise MapError(str(exc)) from exc
+    return world, asset_data
 
 def cpp_array(name: str, type_name: str, rows: list[str]) -> str:
     if not rows: return f"inline constexpr {type_name} {name}[1]{{}};\n"
@@ -857,6 +860,8 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         f"{x['type']}, {x['angle']}, {x['sector']}, 0}}"
         for x in data["map_things"]]))
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
+    if "profile_hash" in data:
+        p.append(f'inline constexpr uint32_t profileHash = {data["profile_hash"]}u;\n')
     h = int(data["asset_hash"][:8], 16)
     def span(name: str, key: str) -> str: return f"{{{name}, {len(data[key])}}}"
     p.append("inline constexpr bsp::MapData map = {" + ", ".join([

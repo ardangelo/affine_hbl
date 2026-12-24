@@ -23,7 +23,7 @@ struct GeometryReuse {
 struct PortalSpan {
     bsp::SidedefId surface = bsp::InvalidId;
     uint16_t first = 0, end = 0;
-    // Nonempty after B and C have committed their shared strip.
+    // Nonempty after both adjacent rooms have committed their shared strip.
     uint8_t seamStart = 0, seamEnd = 0, wallStart = 0;
 };
 

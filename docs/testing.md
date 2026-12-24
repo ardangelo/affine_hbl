@@ -7,6 +7,7 @@ Use the [build prerequisites](../README.md). The mGBA scripts also need `arm-non
 ```sh
 make generate
 make check
+python3 -m tools.test_profiles --render
 make main.gba check-gba-link
 make main-sdl.exe
 make viewer-test viewer
@@ -16,6 +17,10 @@ python3 tools/regression.py --gba --stress --captures build/captures
 ```
 
 `make check` runs Python map and asset tests plus AddressSanitizer math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
+
+## Temporary profiles
+
+`make check` includes [compiler fixtures](../tools/test_profiles.py) and rejection cases. The separate `--render` run uses g++ with AddressSanitizer and UndefinedBehaviorSanitizer. It compiles the shared core and software sampler against each fixture’s own temporary headers. The fixtures vary room count, slopes, depths, widths, gate masks, materials, palette partitions and texel density. Both four-room cases exercise the full, reduced and terminal views. One uses equal-sized apertures and one supports a joined strip. The [probe](../tests/profile_probe.cpp) also checks cache contents, sector ownership and writable texels. No fixture is a product map or changes generated files.
 
 ## Acceptance checks
 

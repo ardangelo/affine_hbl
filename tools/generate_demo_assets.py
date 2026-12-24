@@ -2,6 +2,7 @@
 """Compile whole Lava Castle surfaces into banked affine and software textures."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from collections import Counter, defaultdict
@@ -11,11 +12,11 @@ from PIL import Image
 try:
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
-    from .portal_views import allocate_portal_tiles, portal_geometry
+    from .portal_views import allocate_portal_tiles
 except ImportError:
     from compile_map import compile_level, write_outputs
     from diagnostics import write_diagnostics
-    from portal_views import allocate_portal_tiles, portal_geometry
+    from portal_views import allocate_portal_tiles
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
@@ -28,47 +29,139 @@ TILE_SIZE = 8
 MAX_TILES = 256
 MAX_OBJ_BYTES = 32 * 1024
 
-# The same light curve drives the live renderer and offline OBJ palette fit.
-NEAR_BOOST = 9
-FAR_SIXTEENTHS = 10
-WALL_LEVELS = (6, 9, 12, 15, 18, 23, 29)
+
+def artwork(manifest=None, art=ART):
+    """Extract explicitly named rectangles. The sheet order carries no semantics."""
+    manifest = manifest or json.loads((ROOT / "maps/surfaces.json").read_text())
+    sheets, surfaces, materials = {}, {}, []
+    occupied = set()
+    palette = None
+    for spec in manifest["faces"]:
+        path = art / spec["sheet"]
+        if path not in sheets:
+            image = Image.open(path)
+            if (
+                image.mode != "P"
+                or image.info.get("transparency") != 0
+                or image.getextrema()[1] > 15
+                or not image.getpalette()
+            ):
+                raise ValueError(f"{path}: expected indexed 4bpp artwork with transparent zero")
+            colors = image.getpalette()[:48]
+            if palette is None:
+                palette = colors
+            if palette != colors or len(colors) != 48:
+                raise ValueError("surface sheets need one shared 16-color palette")
+            sheets[path] = image
+        src = sheets[path]
+        name, kind = spec["id"], spec["kind"]
+        x, y, w, h = spec["rect"]
+        if (
+            not name
+            or name in surfaces
+            or kind not in ("gate", "floor", "ceiling", "side")
+            or any(type(v) is not int for v in (x, y, w, h))
+            or x < 0
+            or y < 0
+            or h != 64
+            or w <= 0
+            or w > 128
+            or w % 8
+            or x + w > src.width
+            or y + h > src.height
+        ):
+            raise ValueError(f"{name}: invalid or duplicate surface rectangle")
+        face = src.crop((x, y, x + w, y + h))
+        if kind in ("gate", "floor"):
+            face = face.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        surfaces[name] = face
+        if kind != "gate" and not face.getextrema()[0]:
+            raise ValueError(f"{name}: only gates may contain transparent pixels")
+        if kind == "side":
+            if w != 64:
+                raise ValueError("side elevation must be 64 square")
+            continue
+        u, v = spec["atlas"]
+        if (
+            type(u) is not int
+            or type(v) is not int
+            or u < 0
+            or u + w > 512
+            or u % 8
+            or v not in (0, 64, 128)
+            or (v == 0) != (kind == "gate")
+        ):
+            raise ValueError(f"{name}: invalid atlas band")
+        cells = {(u + j, v) for j in range(0, w, 8)}
+        if cells & occupied:
+            raise ValueError(f"{name}: overlapping atlas materials")
+        occupied.update(cells)
+        materials.append(
+            dict(
+                name=name,
+                x=u,
+                y=v,
+                width=w,
+                height=h,
+                properties=[dict(name="lighting", value="ambient" if kind == "gate" else "horizontal")],
+            )
+        )
+    if not materials:
+        raise ValueError("empty surface set")
+    return surfaces, materials, [tuple(palette[i : i + 3]) for i in range(0, 48, 3)]
 
 
-def artwork():
-    walls, flats = (Image.open(ART / f"{name}.png") for name in ("walls", "flats"))
-    for sheet in walls, flats:
-        if (sheet.mode != "P" or sheet.size != (256, 256) or sheet.info.get("transparency") != 0
-                or sheet.getextrema()[1] > 15 or sheet.getpalette() != walls.getpalette()):
-            raise ValueError("castle sheets need a shared 4bpp palette and transparent zero")
-    rgb = walls.getpalette()
-    palette = [tuple(rgb[i:i+3]) for i in range(0, 48, 3)]
-    surfaces = {}
-    materials = []
-    for i, room in enumerate("abcd"):
-        width = 64 if i % 2 == 0 else 128
-        for kind, src, x, w in (("gate", walls, 0, width), ("floor", flats, 0, width),
-                                ("ceiling", flats, 128, width), ("left", walls, 128, 64),
-                                ("right", walls, 192, 64)):
-            name = room + "-" + kind
-            face = src.crop((x, i * 64, x + w, (i + 1) * 64))
-            if kind in ("gate", "floor"):
-                face = face.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-            for j, pixel in enumerate(face.tobytes()):
-                opening = (kind == "gate" and i < 3 and j // w < 48
-                           and w // 4 <= j % w < 3 * w // 4)
-                if (pixel == 0) != opening:
-                    raise ValueError(f"{name} unexpected transparency at {j % w},{j // w}")
-            surfaces[name] = face
-            if kind in ("left", "right"):
-                continue
-            gate = kind == "gate"
-            # Each band is a separate 8-bit tile namespace. Leave room
-            # beside B for its half-scale portal surround.
-            u = (0, 256, 128, 384)[i] if gate else (128 * (i % 2) + (kind == "ceiling") * w)
-            v = 0 if gate else 64 * (1 + i // 2)
-            materials.append(dict(name=name, x=u, y=v, width=w, height=64, properties=[
-                dict(name="lighting", value="ambient" if gate else "horizontal")]))
-    return surfaces, materials, palette
+def profile_data(manifest, surfaces):
+    cfg = manifest["lighting"]
+    for key, limit in (
+        ("backdropRGB555", 32767),
+        ("nearBoost", 31),
+        ("horizontalBoost", 31),
+        ("farSixteenths", 16),
+        ("accentMinimum", 15),
+        ("shadowWeight", 16),
+    ):
+        if type(cfg.get(key)) is not int or not 0 <= cfg[key] <= limit:
+            raise ValueError(f"invalid lighting parameter {key}")
+    if type(cfg.get("fadeDistance")) is not int or cfg["fadeDistance"] not in (4, 8, 16, 32, 64):
+        raise ValueError("fade distance must be a power of two in [4,64]")
+    levels = cfg["wallLevels"]
+    if (
+        not 1 <= len(levels) <= 14
+        or sorted(set(levels)) != levels
+        or any(type(v) is not int or not 0 <= v <= 31 for v in levels)
+        or any(type(v) is not int or not 1 <= v <= 15 for v in cfg["accentIndices"])
+    ):
+        raise ValueError("invalid wall levels or accent indices")
+    holes = {}
+    for spec in manifest["faces"]:
+        face = surfaces[spec["id"]]
+        if face.getextrema()[0]:
+            continue
+        x, y = spec["atlas"]
+        left, top, right, bottom = face.point(lambda p: int(p == 0)).getbbox()
+        if (
+            any(v % 8 for v in (left, top, right, bottom))
+            or left == 0
+            or right == face.width
+            or left + right != face.width
+            or top
+            or bottom >= face.height
+            or face.histogram()[0] != (right - left) * bottom
+        ):
+            raise ValueError("expected one centered tile-aligned aperture from floor to lintel")
+        holes[spec["id"]] = [x + left, x + right, y, y + bottom]
+    digest = hashlib.sha256()
+    for name, image in sorted(surfaces.items()):
+        digest.update(name.encode())
+        digest.update(bytes(image.getpalette()[:48]))
+        digest.update(image.tobytes())
+    return dict(
+        artwork=digest.hexdigest(),
+        kinds={s["id"]: s["kind"] for s in manifest["faces"]},
+        holes=holes,
+        lighting=cfg,
+    )
 
 
 def compose(surfaces, materials):
@@ -84,13 +177,19 @@ def compose(surfaces, materials):
     return list(ids), data
 
 
-def update_asset_map(materials, data):
+def update_asset_map(materials, data, profile):
     doc = json.loads((ROOT / "maps/actors.json").read_text())
+    doc["render_profile"] = profile
     if any(layer["name"] in ("affine-map", "materials") for layer in doc["layers"]):
         raise ValueError("actors.json must only contain authored layers")
     doc["layers"][:0] = [
-        {"type": "tilelayer", "name": "affine-map", "width": MAP_WIDTH,
-         "height": MAP_HEIGHT, "data": data},
+        {
+            "type": "tilelayer",
+            "name": "affine-map",
+            "width": MAP_WIDTH,
+            "height": MAP_HEIGHT,
+            "data": data,
+        },
         {"type": "objectgroup", "name": "materials", "objects": materials},
     ]
     ASSET_MAP.write_text(json.dumps(doc, indent=2) + "\n")
@@ -106,13 +205,11 @@ def material_cells(material: dict[str, object]):
             yield tile_y * MAP_WIDTH + tile_x
 
 
-def allocate_banks(tiles, tilemap, materials):
+def allocate_banks(tiles, tilemap, world):
     banks = [{bytes(64): 0} for _ in range(3)]
     table = [0] * len(tilemap)
-    for mat in materials:
+    for mat, tint in zip(world["materials"], world["render_plan"]["tints"]):
         bank = banks[mat["v0"] // 64]
-        # Palette banks 5..8 are walls, 9..12 are horizontal surfaces.
-        tint = (5 + "abcd".index(mat["id"][0]) + 4 * (mat["lighting"] == "horizontal")) << 4
         for cell in material_cells(mat):
             encoded = bytes(tint | c if c else 0 for c in tiles[tilemap[cell] - 1])
             table[cell] = bank.setdefault(encoded, len(bank))
@@ -141,6 +238,8 @@ def write_viewer_atlas(
     tilemap: list[int],
     source_tiles: list[list[int]],
     palette: list[tuple[int, int, int]],
+    surfaces,
+    world,
 ) -> None:
     width = MAP_WIDTH * TILE_SIZE
     pixels = [0] * (width * MAP_HEIGHT * TILE_SIZE)
@@ -161,6 +260,11 @@ def write_viewer_atlas(
     ] + [0] * (768 - len(palette)*3))
     image.putdata(pixels)
     image.info["transparency"] = 0
+    # The viewer has the full 1024-square atlas. Keep elevations outside
+    # the 512-square hardware map and address them by compiled room.
+    for room in world["render_plan"]["rooms"]:
+        for name, uv in zip(room["walls"], room["sideUV"]):
+            image.paste(surfaces[name], tuple(uv))
     image.save(VIEWER_ATLAS, optimize=False, compress_level=9)
 
 
@@ -300,30 +404,24 @@ def compact_affine_map(tilemap: list[int]) -> tuple[int, list[int]]:
 def software_textures(surfaces, world, remap):
     # The OBJ rasterizer traverses an elevation vertically. Store columns
     # consecutively, with the right-hand U axis reversed at build time.
-    if [r["id"] for r in world["sectors"]] != list("ABCD"):
-        raise ValueError("castle texture banks require rooms A through D in order")
+    plan = world["render_plan"]
     pixels, bounds = [], []
-    for i, room in enumerate("abcd"):
-        sector = world["sectors"][i]
-        start = sector["polygon_offset"]
-        verts = [world["vertices"][j] for j in
-                 world["sector_polygon_vertices"][start:start+sector["polygon_count"]]]
-        z = [v["z"] for v in verts]
-        y = [v["y"] for v in verts]
+    for i, room in enumerate(plan["rooms"]):
+        z, y = (room["start"], room["end"]), (room["low"],room["high"])
         # Q8 authored coordinates become Q12. Normalize the full
         # extent to one unsigned 32-bit turn for the 64x64 sampler.
         dz, dy = max(z) - min(z), max(y) - min(y)
         bounds += [min(z) * 16, max(y) * 16, (2**28 + dz//2) // dz,
                    (2**28 + dy//2) // dy, dy * 16]
-        for side in ("left", "right"):
-            face = surfaces[room+"-"+side]
-            if side == "right":
+        for side, name in enumerate(room["walls"]):
+            face = surfaces[name]
+            if side:
                 face = face.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             column_data = face.transpose(Image.Transpose.TRANSPOSE).tobytes()
-            if room in ("b", "c"):
+            if i in plan["joined"]:
                 # The high nibble selects the joined palette. Preserve
                 # the source index for ordinary strips and the portal.
-                base = 16 if room == "c" else 0
+                base = 16 * plan["joined"].index(i)
                 pixels.extend(c | (remap[base + c] << 4) for c in column_data)
             else:
                 pixels.extend(column_data)
@@ -331,21 +429,21 @@ def software_textures(surfaces, world, remap):
 
 
 def joined_palette(palette, surfaces, world):
-    """Quantize both sides of the B/C opening into one 4bpp OBJ bank.
-
-    Weight actual texel frequencies. The B surround should match the
-    live gate palette at handoff, C the distant live wall. Keep zero
-    exclusively for transparency even when two dark colors merge.
-    """
+    """Fit one OBJ palette to the paired elevations and their common jamb."""
+    plan = world["render_plan"]
+    if not plan["joined"]:
+        return [0]*16, [0]*32, (0,0,0)
     weights = Counter()
-    for i, room in enumerate(("b", "c")):
-        for kind in (("gate", "left", "right") if not i else ("left", "right")):
-            weights.update((i, c) for c in surfaces[f"{room}-{kind}"].tobytes() if c)
-
-    # SideWalls checks these levels against the runtime light curve.
-    b, c = (s["light_level"] for s in world["sectors"][1:3])
-    peak = min(31, b + NEAR_BOOST)
-    far, spill = ((light * FAR_SIXTEENTHS + 8) // 16 for light in (b, c))
+    for i, rank in enumerate(plan["joined"]):
+        room = plan["rooms"][rank]
+        names = room["walls"]
+        if not i:
+            names = [world["materials"][room["gate"]]["id"], *names]
+        for name in names:
+            weights.update((i,c) for c in surfaces[name].tobytes() if c)
+    first, second = plan["joined"]
+    peak = plan["palette"][plan["gateBase"]+first]
+    far, spill = plan["palette"][1+first], plan["palette"][1+second]
 
     def target(room, index):
         color = shade_color(palette[index], spill if room else far)
@@ -390,90 +488,154 @@ def append_shadow(obj_tiles):
                                4 * (2 * y + 1 - height)**2 <= width**2))
 
 
-def write_header(banks, tilemap, colors, obj_tiles, obj_palette, geometry, surfaces, world, layouts):
+def profile_header(world):
+    plan = world["render_plan"]
+    cfg = plan["lighting"]
+    rooms = plan["rooms"]
+    lines = ["#pragma once", "#include <cstdint>", "namespace generated::profile {"]
+
+    def emit(key, value):
+        lines.append(f"inline constexpr int {key} = {value};")
+
+    for key in (
+        "backdropRGB555",
+        "nearBoost",
+        "farSixteenths",
+        "horizontalBoost",
+        "fadeDistance",
+        "shadowWeight",
+    ):
+        emit(key, cfg[key])
+    lines.append(f"inline constexpr uint32_t hash = {world['profile_hash']}u;")
+    emit("actorBase", 1 + len(cfg["wallLevels"]))
+    for key in ("patrol", "texelShift", "gateBase", "trimV", "textureBytes", "bandLow", "bandHigh"):
+        emit(key, plan[key])
+    emit("rooms", len(rooms))
+    emit("gates", len(plan["holes"]))
+    emit("firstZ", rooms[0]["start"])
+    emit("lastZ", rooms[-1]["end"])
+    emit("vistaStart", min([v["v"] for v in world["portal_views"]] + [plan["trimV"]]))
+    lines += emit_array("paletteLevels", "uint8_t", plan["palette"])
+    lines += emit_array("endLines", "uint16_t", [r["endLine"] for r in rooms])
+    lines += emit_array("ends", "int32_t", [r["end"] for r in rooms])
+    lines += [
+        "struct Copy { unsigned offset, u, v, width, transpose, reverse, block; };",
+        f"inline constexpr int copyCount = {len(plan['copies'])};",
+        "inline constexpr Copy copies[copyCount ? copyCount : 1] = {",
+    ]
+    for item in plan["copies"]:
+        values = [item[k] for k in ("offset", "u", "v", "width", "transpose", "reverse", "block")]
+        lines.append("    {" + ", ".join(str(int(v)) for v in values) + "},")
+    lines += [
+        "};",
+        "struct Layout {",
+        "    int left, right, top, bottom;",
+        "    constexpr int width() const { return right - left; }",
+        "    constexpr int height() const { return bottom - top; }",
+        "    constexpr int tiles() const { return width() * height() / 64; }",
+        "};",
+    ]
+
+    def rect(bounds):
+        return "{" + ", ".join(map(str, bounds)) + "}"
+
+    lines.append("inline constexpr Layout apertures[gates ? gates : 1] = {")
+    lines += ["    " + rect(bounds) + "," for bounds in plan["holes"]]
+    lines.append("};")
+    for name, bounds in plan["layouts"].items():
+        lines.append(f"inline constexpr Layout {name}{rect(bounds)};")
+    for key, value in plan["portal"].items():
+        emit(key, value)
+    lines.append("} // namespace generated::profile")
+    return "\n".join(lines) + "\n"
+
+
+def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER):
+    plan = world["render_plan"]
+    cfg = plan["lighting"]
     map_size, tilemap = compact_affine_map(tilemap)
-    if map_size != 64 or len(banks[-1]) + 48 > 192:
-        raise ValueError("castle tiles overlap screen blocks 30 and 31")
-    tiles = [t for bank in banks[:3] for t in bank + [bytes(64)]*(256-len(bank))] + banks[-1]
+    if map_size != 64:
+        raise ValueError("physical affine tilemap must fit 64 by 64 cells")
+    tiles = [t for bank in banks[:3] for t in bank + [bytes(64)] * (256 - len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
     palette = [gba_color(rgb) for rgb in colors]
     joined, remap, levels = joined_palette(palette, surfaces, world)
     software, bounds = software_textures(surfaces, world, remap)
     lines = [
-        "#pragma once", "#include <cstdint>", "namespace generated::assets {",
+        "#pragma once",
+        "#include <cstdint>",
+        "namespace generated::assets {",
+        f"inline constexpr uint32_t profileHash = {world['profile_hash']}u;",
         f"inline constexpr unsigned affineMapSize = {map_size};",
-        f"inline constexpr unsigned nearBoost = {NEAR_BOOST};",
-        f"inline constexpr unsigned farSixteenths = {FAR_SIXTEENTHS};",
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
     lines += emit_array("wallBounds", "int32_t", bounds)
     lines += emit_array("tiles", "uint8_t", tile_bytes)
     lines += emit_array("tilemap", "uint8_t", tilemap)
     lines += emit_array("palette", "uint16_t", palette)
-    lines.append("namespace portalGeometry {")
-    lines.extend(["struct Layout {", "    int left, right, top, bottom;",
-                  "    constexpr int width() const { return right - left; }",
-                  "    constexpr int height() const { return bottom - top; }",
-                  "    constexpr int tiles() const { return width() * height() / 64; }", "};"])
-    for name, bounds in layouts.items():
-        lines.append(f"inline constexpr Layout {name}{{{', '.join(map(str, bounds))}}};")
-    for key, value in geometry.items():
-        lines.append(f"inline constexpr uint16_t {key} = {value};")
-    lines.append("}")
     lines.append(f"inline constexpr unsigned shadowTile = {len(obj_tiles) // 16};")
     append_shadow(obj_tiles)
+    if len(obj_tiles) * 2 + 2 * 6144 > MAX_OBJ_BYTES:
+        raise ValueError("static OBJ tiles leave insufficient streaming space")
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
-    # Walls use the lower eight banks, actors the upper eight.
+    # Bank zero is for joined strips. Partition the rest at compile time.
     actors = obj_palette.copy()
-    for i in range(8):
-        obj_palette[(8+i)*16:(9+i)*16] = actors[(2*i+1)*16:(2*i+2)*16]
-        # Keep the hot coals, visor slit and spectral highlights legible
-        # even at the darkest end of the sector falloff.
-        for index in (10, 11, 13, 14):
-            obj_palette[(8+i)*16+index] = actors[max(11, 2*i+1)*16+index]
-    wall_banks = [min(range(1, 8), key=lambda i: abs(WALL_LEVELS[i-1] - level))
-                  for level in range(32)]
+    base = 1 + len(cfg["wallLevels"])
+    for bank in range(base, 16):
+        source = (bank - base + 1) * 16 // (16 - base) - 1
+        obj_palette[bank * 16 : (bank + 1) * 16] = actors[source * 16 : (source + 1) * 16]
+        # Preserve the authored highlights at the darkest end of the ramp.
+        for index in cfg["accentIndices"]:
+            obj_palette[bank * 16 + index] = actors[max(cfg["accentMinimum"], source) * 16 + index]
+    wall_banks = [
+        min(range(1, base), key=lambda i: abs(cfg["wallLevels"][i - 1] - level)) for level in range(32)
+    ]
     lines += emit_array("wallBanks", "uint8_t", wall_banks)
-    for i, level in enumerate(WALL_LEVELS, 1):
-        obj_palette[i*16:i*16+16] = [shade_color(c, level) if j else 0
-                                      for j, c in enumerate(palette)]
-    # Reserve bank zero for strips spanning both B and C. Regular
-    # distant C uses the same far shade as the software portal.
+    for i, level in enumerate(cfg["wallLevels"], 1):
+        obj_palette[i * 16 : i * 16 + 16] = [
+            shade_color(c, level) if j else 0 for j, c in enumerate(palette)
+        ]
+    # Reserve bank zero for joined strips.
     obj_palette[:16] = joined
     lines += emit_array("joinedLevels", "uint8_t", levels)
     lines += emit_array("jambIndices", "uint8_t", remap[:16])
-    # Store complete character blocks independently. The first and third
-    # double as the source for the software aperture and jamb at boot.
+    # Pack each character block independently for boot extraction.
     for i in range(4):
-        block = tile_bytes[16384*i:16384*(i+1)]
+        block = tile_bytes[16384 * i : 16384 * (i + 1)]
         lines += emit_array(f"packedBG{i}", "uint16_t", pack_vram(halfwords(block)))
-    for name, data in (("packedMap", halfwords(tilemap)), ("packedObj", obj_tiles),
-                       ("packedSoftware", halfwords(software))):
+    for name, data in (
+        ("packedMap", halfwords(tilemap)),
+        ("packedObj", obj_tiles),
+        ("packedSoftware", halfwords(software)),
+    ):
         lines += emit_array(name, "uint16_t", pack_vram(data))
     lines += emit_array("objPalette", "uint16_t", obj_palette)
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
     lines.append("static_assert(sizeof(objPalette) == 256 * sizeof(uint16_t));")
     lines.append("}")
-    HEADER.write_text("\n".join(lines) + "\n")
+    output.with_name("profile.gen.hpp").write_text(profile_header(world))
+    output.write_text("\n".join(lines) + "\n")
 
 
 def main():
-    surfaces, materials, palette = artwork()
+    manifest = json.loads((ROOT / "maps/surfaces.json").read_text())
+    surfaces, materials, palette = artwork(manifest)
     tiles, data = compose(surfaces, materials)
-    update_asset_map(materials, data)
-    write_viewer_atlas(data, tiles, palette)
+    update_asset_map(materials, data, profile_data(manifest, surfaces))
     write_png(tiles, palette)
     world, assets = compile_level(ROOT / "maps/doorway.json", ASSET_MAP)
-    banks, table = allocate_banks(tiles, data, assets["materials"])
-    layouts = {}
-    allocate_portal_tiles(world, banks, table, layouts)
-    geometry = portal_geometry(world)
-    if not geometry:
-        raise ValueError("unsupported Doorway portal chain")
-    write_header(banks, table, palette, *load_obj_assets(assets), geometry, surfaces, world, layouts)
+    write_viewer_atlas(data, tiles, palette, surfaces, world)
+    banks, table = allocate_banks(tiles, data, world)
+    allocate_portal_tiles(world, banks, table)
+    write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
     out = HEADER.parent
-    write_outputs(world, "doorway", out / "doorway.json", out / "doorway_map.gen.hpp",
-                  out / "doorway.analysis.json")
+    write_outputs(
+        world,
+        "doorway",
+        out / "doorway.json",
+        out / "doorway_map.gen.hpp",
+        out / "doorway.analysis.json",
+    )
     write_diagnostics(ROOT)
 
 

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include "game/level/Map.hpp"
+#include "game/generated/profile.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 
 inline constexpr uint8_t MaxObjEntries = 128;
@@ -10,7 +11,7 @@ inline constexpr uint16_t ObjScanlineCycles = 1210;
 // A full strip uses three abutting squares. One intersects each row.
 inline constexpr unsigned WallWordCapacity = 4 * 3 * 128;
 inline constexpr unsigned FragmentWords = 1536;
-inline constexpr uint16_t WallShadowColor = 0x0842;
+inline constexpr uint16_t WallShadowColor = generated::profile::backdropRGB555;
 
 // Two groups of two strips per side, with up to five entries per strip.
 inline constexpr unsigned MaxWallStrips = 8;
@@ -33,17 +34,23 @@ struct OamEntry {
 // One writable BG aperture shared by the two portal destinations. Stage
 // its tiles alongside the OBJ page for the same frame, in EWRAM.
 struct PortalFrame {
-    // The view ID doubles as the DMA tile count, preserving the page ABI.
-    enum View : uint16_t {
-        Empty = 0,
-        Full = generated::assets::portalGeometry::full.tiles(),
-        Reduced = generated::assets::portalGeometry::reduced.tiles(),
-        Terminal = generated::assets::portalGeometry::terminal.tiles(),
-    };
+    // Equal-sized holes can have different locations and occlusion semantics.
+    enum View : uint16_t { Empty, Full, Reduced, Terminal };
     uint16_t firstTile;
     View view;
-    uint32_t words[Full * 16];
-    unsigned tileCount() const { return unsigned(view); }
+    static constexpr unsigned capacity = 48;
+    uint32_t words[capacity * 16];
+    const generated::profile::Layout& aperture() const {
+        namespace p = generated::profile;
+        return view == Full ? p::full : view == Terminal ? p::terminal : p::reduced;
+    }
+    unsigned tileCount() const {
+        namespace p = generated::profile;
+        return view == Full ? p::full.tiles() : view == Reduced ? p::reduced.tiles()
+             : view == Terminal ? p::terminal.tiles() : 0;
+    }
+    static_assert(generated::profile::full.tiles() <= capacity &&
+                  generated::profile::terminal.tiles() <= capacity);
 };
 
 struct ObjFrame {
@@ -52,11 +59,11 @@ struct ObjFrame {
     uint16_t wallCycles; // Each abutting strip charges every row once.
     uint16_t wallWordCount, fragmentWords;
     uint32_t words[WallWordCapacity + FragmentWords];
-    // One row interval per opening in the ordered Doorway chain.
+    // One row interval per opening in the compiled chain.
     struct Entrance {
         uint8_t first, end;
         enum Route : uint8_t { Closed, Full, Front, Joined, Vista } route;
-    } entrances[3];
+    } entrances[generated::profile::gates ? generated::profile::gates : 1];
     bsp::SectorId root;
     int jambRatio, jambStep;
     PortalFrame portal;

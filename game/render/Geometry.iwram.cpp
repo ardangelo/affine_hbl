@@ -3,7 +3,7 @@
 #include "Lighting.hpp"
 #include "Renderer.hpp"
 #include "game/Benchmark.hpp"
-#include "game/generated/doorway_map.gen.hpp"
+#include "game/level/Level.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 
 #include <climits>
@@ -723,7 +723,7 @@ struct Span {
     unsigned focalQ8;
     unsigned room;
     LayerLighting material() const {
-        const unsigned bank = context.vBase >= (192 << 8) ? 3 : surface->materialV0 >> 6;
+        const unsigned bank = context.vBase >= (profile::vistaStart << 8) ? 3 : surface->materialV0 >> 6;
         return {uint8_t(group), uint8_t(bank), uint8_t(room), 0};
     }
     LayerLighting light(int lambdaQ16) const {
@@ -761,7 +761,7 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
     const int l = bounds.left[row], r = bounds.right[row];
     if (l >= r)
         return 0;
-    int pa = dist >> 6;
+    int pa = dist >> profile::texelShift;
     if (pa > 32767)
         return end - row;
     const int width = r - l - 1;
@@ -798,13 +798,13 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
 // Clipping bounds mu to [0, 65536]. With a forward 64-texel
 // subrange inside the material only the exclusive end needs clamping.
 constexpr bool compactSurfaceMapping() {
-    for (const auto& surface : generated::doorway::renderSurfaces) {
+    for (const auto& surface : level::renderSurfaces) {
         if (surface.textureV0Q8 < 0 || surface.textureVDeltaQ8 < 0 ||
             surface.textureV0Q8 + surface.textureVDeltaQ8 > 64 * 256 ||
             surface.materialV1 - surface.materialV0 != 64)
             return false;
     }
-    return generated::doorway::uniformScaleQ8 == 1024;
+    return level::uniformScaleQ8 == (65536 >> profile::texelShift);
 }
 template <unsigned k>
 __attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-im", "no-ivopts") unsigned
@@ -819,7 +819,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     auto& lighting = *span.lighting;
     const auto& bounds = windows[k];
     // Hoist the constant portion of the lighting ramp out of the row loop.
-    static_assert(lighting::farDepthQ8 == 4096);
+
     const int base = lighting::peak(span.level) << 4;
     const int loss = base - span.level * lighting::farSixteenths;
     const unsigned maxDepth = lighting::farDepthQ8;
@@ -835,7 +835,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
         if constexpr (compactSurfaceMapping()) {
             localV = surf.textureV0Q8 + int((unsigned(t) * unsigned(scale) + 32768u) >> 16);
             if (localV > 16383) localV = 16383;
-            pa = dist >> 6;
+            pa = dist >> profile::texelShift;
         } else {
             const int clamped = t < 0 ? 0 : t > 65535 ? 65535 : t;
             const int64_t product = int64_t(clamped) * scale;
@@ -867,7 +867,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
         auto& light = lighting.rows[row];
         const unsigned z = (unsigned(dist) * focal + 32768) >> 16;
         unsigned shade =
-            (((base << 12) + 32768 - loss * (z > maxDepth ? maxDepth : z)) >> 16) + add;
+            ((base * maxDepth + 8 * maxDepth - loss * (z > maxDepth ? maxDepth : z)) / (16 * maxDepth)) + add;
         if (shade > 31) shade = 31;
         (k ? light.back : light.front) =
             __builtin_bit_cast(LayerLighting, uint16_t(group + (shade << 8)));
@@ -881,7 +881,7 @@ __attribute__((noinline)) GBA_OPTIMIZE("O2") void draw(const Span& span, const P
     int32_t startL, startT;
     geometryRatiosAt(edge, anchor, startL, startT);
     const auto& bounds = windows[span.layer];
-    const bool flat = generated::doorway::uniformScaleQ8 == 1024 && !edge.denominatorStep &&
+    const bool flat = level::uniformScaleQ8 == (65536 >> profile::texelShift) && !edge.denominatorStep &&
                       span.group != unsigned(bsp::LightingGroup::Horizontal) &&
                       span.surface->textureVDeltaQ8 == 16384 && !span.surface->textureV0Q8 &&
                       span.context.vLimit == 16384 && bounds.left[row] == bounds.left[last] &&
@@ -918,7 +918,7 @@ GBA_COLD_CODE bool fillsScreen(const bsp::Opening& gate, const Camera& camera,
     if (distance <= 0 || camera.z.raw() < gate.startZ) return false;
     const int32_t dx = camera.x.raw();
     // Keep the conservative room-skip margin out of wall rasterization.
-    constexpr int inset = 256 / 2;
+    constexpr int inset = 2 << profile::texelShift;
     if (dx < gate.left + inset || dx > gate.right - inset) return false;
     const int64_t radius = int64_t(distance) * (120 << 18);
     const int32_t nearSide = dx - gate.left < gate.right - dx ? dx - gate.left : gate.right - dx;
@@ -939,26 +939,12 @@ GBA_COLD_CODE bool fillsScreen(const bsp::Opening& gate, const Camera& camera,
 // V even when perspective interpolation rounds a lintel by a pixel.
 struct DoorRows {
     struct Interval { int first = 0, end = 0; };
-    Interval rows[std::size(generated::doorway::linedefs)]{};
+    Interval rows[std::size(level::linedefs)]{};
 
     constexpr DoorRows() {
-        using namespace generated;
-        for (const auto& gate : doorway::openings) {
-            const auto& line = doorway::linedefs[gate.linedef];
-            const auto& side = doorway::sidedefs[line.sidedefOffset];
-            const auto& material = doorway::materials[side.material];
-            auto& interval = rows[gate.linedef];
-            for (int v = material.v0; v < material.v1; ++v) {
-                for (int u = material.u0; u < material.u1; ++u) {
-                    const auto tile = assets::tilemap[
-                        (v >> 3) * assets::affineMapSize + (u >> 3)];
-                    if (assets::tiles[tile * 64 + (v & 7) * 8 + (u & 7)] == 0) {
-                        if (!interval.end) interval.first = v * 256;
-                        interval.end = (v + 1) * 256;
-                        break;
-                    }
-                }
-            }
+        for (int i = 0; i < profile::gates; ++i) {
+            const auto& hole = profile::apertures[i];
+            rows[level::openings[i].linedef] = {hole.top * 256, hole.bottom * 256};
         }
     }
 };
@@ -987,7 +973,7 @@ using workspace::Portal;
 // Both eligible materials have a rectangular opening from V=0 to
 // doorRows.end, and are mapped bottom to top over the full wall.
 GBA_COLD_CODE unsigned openingRow(const ProjectedEdge& edge, unsigned row, unsigned last) {
-    const auto& surface = generated::doorway::renderSurfaces[edge.surface];
+    const auto& surface = level::renderSurfaces[edge.surface];
     const auto opening = doorRows.rows[edge.linedef];
     const int base = surface.materialV0 * 256;
     if (opening.first != base || opening.end <= base || surface.textureVDeltaQ8 != 64 * 256)
@@ -1032,7 +1018,7 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
     const auto& rays = view.projection;
     const int x = camera.x.raw(), z = camera.z.raw();
     const int dx = x < 0 ? -x : x;
-    if (dx > 6 * 256 || edge.surface == bsp::InvalidId ||
+    if (dx > profile::maxLateral || edge.surface == bsp::InvalidId ||
         map.sectors[edge.destination].opening == bsp::InvalidId)
         return false;
     const auto& sector = map.sectors[map.linedefs[edge.linedef].frontSector];
@@ -1049,7 +1035,8 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
         return false;
     if (layer) {
         auto& span = view.portalRun.span;
-        if (camera.projection.forwardY && z > 12 * 256) return false;
+        if (!profile::joined || edge.surface != profile::surface ||
+            (camera.projection.forwardY && z > profile::pitchLimit)) return false;
         span.seamStart = start;
         span.wallStart = first;
         span.seamEnd = last + 1;
@@ -1075,11 +1062,11 @@ struct ProjectedSector {
 
 __attribute__((noinline)) GBA_OPTIMIZE("Os")
 const ProjectedSector& projectedSector(const View& view, Portal range) {
-    EWRAM_BSS static ProjectedSector cache[std::size(generated::doorway::sectors)];
+    EWRAM_BSS static ProjectedSector cache[std::size(level::sectors)];
     const auto& map = view.map;
     const auto& camera = view.camera;
     const auto& sector = map.sectors[range.id];
-    const bool reusable = &map == &generated::doorway::runtime;
+    const bool reusable = &map == &level::runtime;
     auto& saved = cache[reusable ? range.id : 0];
     const auto& p = view.projection;
     // Pack the incoming edge and half-open row range. An exclusive
@@ -1109,7 +1096,7 @@ const ProjectedSector& projectedSector(const View& view, Portal range) {
     return saved;
 }
 
-// A redirect replaces the normal child traversal for Doorway's single
+// A redirect replaces the normal child traversal for the sector's single
 // outgoing portal. Finish emitting the parent spans before descending.
 static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsigned k) {
     const auto& map = view.map;
@@ -1230,7 +1217,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                     run.end = last + 1;
                     auto* obj = view.portalRun.objects;
                     if (obj) {
-                        for (unsigned r = range.id; r < 3; ++r)
+                        for (unsigned r = range.id; r < profile::gates; ++r)
                             obj->entrances[r] = {uint8_t(run.first), uint8_t(run.end),
                                                  ObjFrame::Entrance::Vista};
                     }
@@ -1238,7 +1225,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                 // Short risers sample the fixed-palette copy of the trim.
                 if (surface.lightingGroup == uint8_t(bsp::LightingGroup::Ambient) &&
                     surface.textureVDeltaQ8 < 64 * 256)
-                    span.context.vBase = 320 << 8;
+                    span.context.vBase = profile::trimV << 8;
                 draw(span, e, row, last, view.rejected);
             }
         }
@@ -1247,7 +1234,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     if (cut.id != bsp::InvalidId) {
         auto& run = view.portalRun;
         if (!k) run.wallRoot = cut.id;
-        // Retain the original BG2 window when substituting C for B
+        // Retain the original BG2 window when advancing the rear layer
         // on BG3. The physical X layer comes from B's child stack.
         const View next{map, camera, view.projection, k ? sector : map.sectors[cut.id],
                         view.frame, view.lighting, view.depth, view.rejected, run};

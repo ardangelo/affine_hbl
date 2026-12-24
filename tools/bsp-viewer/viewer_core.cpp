@@ -3,6 +3,7 @@
 
 #include "game/render/SoftwareRenderer.hpp"
 #include "game/World.hpp"
+#include "game/level/Level.hpp"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -38,6 +39,7 @@ extern "C" EXPORT Address renderPreview(
     renderSoftwareFrame(frame, palette, objects, pixels);
     return reinterpret_cast<Address>(pixels);
 }
+extern "C" EXPORT uint32_t previewProfileHash() { return profile::hash; }
 extern "C" EXPORT Address previewFrameAddress() { return reinterpret_cast<Address>(&frame); }
 extern "C" EXPORT Address previewDiagnosticsAddress() { return reinterpret_cast<Address>(&latestDiagnostics); }
 extern "C" EXPORT Address previewSpriteDiagnosticsAddress() {

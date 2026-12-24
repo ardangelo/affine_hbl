@@ -52,6 +52,15 @@ describe("canonical BSP viewer model", () => {
       0.25, 0.375, 0.375, 0.25, 0.375, 0.25,
     ]);
   });
+  test("uses compiled face roles, apertures and wall names", () => {
+    const changed = structuredClone(map);
+    changed.render_surfaces[0]!.kind = "ceiling";
+    expect(structuralSurface(changed, 0, 1024, 1024).kind).toBe("ceiling");
+    expect(resolveProvenance(map, "sector", 1)["Exit mask"]).toBe("64 × 48 texels");
+    expect(resolveProvenance(map, "sector", 0)["Side walls"]).toBe("a-left / a-right");
+    changed.render_plan.rooms.pop();
+    expect(() => decodeCanonical(changed)).toThrow("render plan");
+  });
   test("resolves canonical and source picking IDs", () => {
     const index = map.linedefs.findIndex((line) => line.id === "door-a-b");
     const picked = resolveProvenance(map, "linedef", index);

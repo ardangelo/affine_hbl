@@ -139,8 +139,8 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 continue;
             }
             uint16_t color = index ? backgroundColor(index) : WallShadowColor;
-            const unsigned gate = (index >> 4) - 5u;
-            if (gate < 3) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
+            const unsigned gate = (index >> 4) - profile::gateBase;
+            if (gate < profile::gates) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
             if (object.shadow && sampledLayer < 2) {
                 const unsigned evb = palette.effects.rows[y].blendAlpha >> 8;
                 const unsigned rb = ((color & 0x7c1f) * evb >> 4) & 0x7c1f;

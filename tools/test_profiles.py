@@ -1,0 +1,316 @@
+"""Build disposable Tiled profiles, including their indexed artwork and C++ headers."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from tools import generate_demo_assets as gen
+from tools.compile_map import compile_level, emit_header, MapError
+from tools.test_compile_map import objects, prop
+
+
+def props(**kw):
+    return [prop(k, v) for k, v in kw.items()]
+
+
+def fixture(root, count, joined=False, density=4):
+    widths = (64, 96) if joined else (96, 64)
+    zones, lines, sides, things, faces = [], [], [], [], []
+    sheet = Image.new("P", (256, count * 64), 1)
+    sheet.putpalette([i % 256 for i in range(768)])
+    lighting = dict(
+        backdropRGB555=123,
+        nearBoost=3,
+        horizontalBoost=1,
+        farSixteenths=12,
+        fadeDistance=8,
+        wallLevels=[2, 4, 8, 12, 24],
+        accentIndices=[2],
+        accentMinimum=7,
+        shadowWeight=7,
+    )
+    layers = [
+        dict(
+            name=f"x{i}",
+            properties=props(x_offset=-w / (2 * density), x_width=w / density, texels_per_unit=density),
+        )
+        for i, w in enumerate(widths[:count])
+    ]
+    depths = [3, 15, 31, 48, 61, 77]
+    floors, tops = [-5, -6, -4, -5, -6, -5], [6, 7, 8, 7, 6, 8]
+
+    def point(i, heights):
+        return dict(x=depths[i], y=-heights[i])
+
+    for i in range(count):
+        name = f"vault{i}"
+        layer = f"x{i % 2}"
+        walls = [name + "east", name + "west"]
+        w, y = widths[i % 2], i * 64
+        for j, kind in enumerate(("gate", "floor", "ceiling")):
+            if not j:
+                u, v = (416, 320, 208, 112, 0)[i], 0
+            else:
+                v = 64 * (1 + i // 3)
+                u = sum(widths[k % 2] * 2 for k in range(3 * (i // 3), i)) + (w if j == 1 else 0)
+            faces.append(
+                dict(
+                    id=name + kind,
+                    sheet="source.png",
+                    kind=kind,
+                    rect=[0 if not j else 128, y, w, 64],
+                    atlas=[u, v],
+                )
+            )
+        for k, wall in enumerate(walls):
+            faces.append(dict(id=wall, sheet="source.png", kind="side", rect=[128 + k * 64, y, 64, 64]))
+        sheet.paste(i + 2, (0, y, w, y + 64))
+        sheet.paste(10 - i, (128, y, 256, y + 64))
+        if i + 1 < count:
+            gap = 64 if joined and i == 1 else 32
+            height = 40 if i == 0 else 32
+            sheet.paste(0, ((w - gap) // 2, y + 64 - height, (w + gap) // 2, y + 64))
+        polygon = [point(i, floors), point(i, tops), point(i + 1, tops), point(i + 1, floors)]
+        p = props(
+            layer0=layer, left_wall=walls[i % 2], right_wall=walls[1 - i % 2], light_level=8 + i * 3
+        )
+        if count > 1:
+            p += props(layer1=f"x{1 - i % 2}")
+        zones.append(dict(name=name, x=0, y=0, polygon=polygon, properties=p))
+
+        def edge(label, a, b, kind, **extra):
+            lines.append(
+                dict(
+                    name=label,
+                    x=0,
+                    y=0,
+                    polyline=[polygon[a], polygon[b]],
+                    properties=props(front_sector=name, **extra),
+                )
+            )
+            side(label, kind)
+
+        def side(label, kind, back=False, first=0):
+            sides.append(
+                dict(
+                    properties=props(
+                        linedef=label,
+                        side="back" if back else "front",
+                        layer=layer,
+                        material=name + kind,
+                        texture_v0=first,
+                        texture_v1=64,
+                    )
+                )
+            )
+
+        if i:
+            side(f"exit{i - 1}", "gate", True)
+        else:
+            lines.append(
+                dict(name="rear", x=0, y=0, polyline=polygon[1::-1], properties=props(front_sector=name))
+            )
+            side("rear", "gate", first=56)
+        edge(name + "base", 0, 3, "floor")
+        edge(name + "roof", 2, 1, "ceiling")
+        edge(f"exit{i}", 3, 2, "gate", **(dict(back_sector=f"vault{i + 1}") if i + 1 < count else {}))
+        things.append(
+            dict(
+                name=name + "prop",
+                x=depths[i + 1] - 2,
+                y=0,
+                properties=props(type="urn", x=0, angle_deg=0),
+            )
+        )
+
+    sheet.save(root / "source.png", transparency=0)
+    probes = [
+        dict(
+            name=f"probe{i}{j}",
+            x=depths[i + 1] + 2 * j - 1,
+            y=0,
+            properties=props(
+                x=0,
+                expect_sector=f"vault{i + j}",
+                connection_linedef=f"exit{i}",
+                connection_side=("front", "back")[j],
+            ),
+        )
+        for i in range(count - 1)
+        for j in range(2)
+    ]
+    spawn = dict(x=6, y=0, properties=props(x=0, pitch_deg=0, fov_deg=60))
+    doc = dict(
+        properties=props(asset_map="assets.json"),
+        layers=[
+            objects("affine-layers", layers),
+            objects("sectors", zones[::-1]),
+            objects("linedefs", lines),
+            objects("sidedefs", sides),
+            objects("spawns", [spawn]),
+            objects("things", things),
+            objects("camera-probes", probes),
+        ],
+    )
+    return doc, dict(lighting=lighting, faces=faces[::-1])
+
+
+def build(root, doc, manifest):
+    surfaces, mats, colors = gen.artwork(manifest, root)
+    tiles, data = gen.compose(surfaces, mats)
+    assets = json.loads((gen.ROOT / "maps/actors.json").read_text())
+    assets["properties"] = props(obj_image=str(gen.ART / "actors.png"))
+    assets["render_profile"] = gen.profile_data(manifest, surfaces)
+    assets["layers"][:0] = [
+        dict(type="tilelayer", name="affine-map", width=128, height=128, data=data),
+        objects("materials", mats),
+    ]
+    (root / "assets.json").write_text(json.dumps(assets))
+    (root / "map.json").write_text(json.dumps(doc))
+    world, asset_data = compile_level(root / "map.json")
+    banks, table = gen.allocate_banks(tiles, data, world)
+    gen.allocate_portal_tiles(world, banks, table)
+    out = root / "game/generated"
+    out.mkdir(parents=True, exist_ok=True)
+    gen.write_header(
+        banks,
+        table,
+        colors,
+        *gen.load_obj_assets(asset_data),
+        surfaces,
+        world,
+        output=out / "demo_assets.gen.hpp",
+    )
+    (out / "doorway_map.gen.hpp").write_text(emit_header(world, "doorway"))
+    return world
+
+
+class Profiles(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_routes(self):
+        for n, joined, density in CASES:
+            with self.subTest(rooms=n, joined=joined):
+                w = build(self.root, *fixture(self.root, n, joined, density))
+                plan = w["render_plan"]
+                self.assertEqual([s["id"] for s in w["sectors"]], [f"vault{i}" for i in range(n)])
+                self.assertEqual([v["destination"] for v in w["portal_views"]], list(range(2, n)))
+                self.assertEqual(len(plan["copies"]), 3 * max(n - 2, 0) + int(joined))
+                self.assertEqual(plan["joined"], [1, 2] if joined else [])
+                self.assertEqual(plan["rooms"][0]["half"], (64 if joined else 96) * 128 // density)
+                self.assertEqual(plan["palette"][plan["gateBase"]], 11)
+                if n > 1:
+                    self.assertEqual(w["openings"][0]["top"], (13 * 5 - 48) * 32)
+
+    def test_depth_limit(self):
+        with self.assertRaisesRegex(MapError, "one to four"):
+            build(self.root, *fixture(self.root, 5))
+
+    def test_unaligned_reduction(self):
+        doc, manifest = fixture(self.root, 4)
+        gate = next(f for f in manifest["faces"] if f["id"] == "vault1gate")
+        gate["atlas"] = [328, 0]
+        plan = build(self.root, doc, manifest)["render_plan"]
+        self.assertFalse(any(plan["layouts"]["reduced"]))
+        self.assertEqual(plan["layouts"]["full"][0], 344)
+
+    def test_missing_wall(self):
+        doc, manifest = fixture(self.root, 2)
+        doc["layers"][1]["objects"][0]["properties"][1]["value"] = "unknown"
+        with self.assertRaisesRegex(MapError, "missing side elevation"):
+            build(self.root, doc, manifest)
+
+    def test_offset_layer(self):
+        doc, manifest = fixture(self.root, 2)
+        doc["layers"][0]["objects"][0]["properties"][0]["value"] = -10
+        with self.assertRaisesRegex(MapError, "centered"):
+            build(self.root, doc, manifest)
+
+    def test_oversize_aperture(self):
+        doc, manifest = fixture(self.root, 4, True)
+        img = Image.open(self.root / "source.png")
+        img.paste(0, (16, 72, 80, 128))
+        img.save(self.root / "source.png", transparency=0)
+        with self.assertRaisesRegex(MapError, "48 writable"):
+            build(self.root, doc, manifest)
+
+    def test_too_deep_for_fixed_point(self):
+        doc, manifest = fixture(self.root, 3)
+        doc = json.loads(json.dumps(doc))  # Break shared polygon and line endpoint references.
+
+        # Compress the live rear room. Its view would magnify a tiny
+        # depth interval across the whole terminal chamber.
+        def remap(z):
+            return 15 + (z - 15) / 8 if 15 < z <= 31 else z
+
+        for group in doc["layers"]:
+            for obj in group["objects"]:
+                for point in obj.get("polygon", obj.get("polyline", [obj])):
+                    if "x" in point:
+                        point["x"] = remap(point["x"])
+        with self.assertRaisesRegex(MapError, "fixed-point"):
+            build(self.root, doc, manifest)
+
+    def test_ramp(self):
+        doc, manifest = fixture(self.root, 1)
+        manifest["lighting"]["wallLevels"] = [20, 4]
+        with self.assertRaisesRegex(ValueError, "wall levels"):
+            build(self.root, doc, manifest)
+
+    def test_bad_layout(self):
+        doc, manifest = fixture(self.root, 2)
+        gates = [f for f in manifest["faces"] if f["kind"] == "gate"]
+        gates[0]["atlas"] = gates[1]["atlas"]
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            build(self.root, doc, manifest)
+
+    def test_bad_mask(self):
+        doc, manifest = fixture(self.root, 2)
+        img = Image.open(self.root / "source.png")
+        img.putpixel((40, 40), 1)
+        img.save(self.root / "source.png", transparency=0)
+        with self.assertRaisesRegex(ValueError, "aperture"):
+            build(self.root, doc, manifest)
+
+
+CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4)]
+
+if __name__ == "__main__":
+    if "--render" in sys.argv:
+        for count, joined, density in CASES:
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                build(root, *fixture(root, count, joined, density))
+                sources = Path("game/core.sources").read_text().split()
+                subprocess.run(
+                    [
+                        "g++",
+                        "-std=c++17",
+                        "-O1",
+                        "-fno-strict-aliasing",
+                        "-DSYS_SDL",
+                        "-fsanitize=address,undefined",
+                        "-fno-sanitize-recover=all",
+                        "-no-pie",
+                        "-I" + folder,
+                        "-I.",
+                        f"-DEXPECTED={count}",
+                        "tests/profile_probe.cpp",
+                        "game/render/SoftwareRenderer.cpp",
+                        *sources,
+                        "-o",
+                        folder + "/probe",
+                    ],
+                    check=True,
+                )
+                subprocess.run([folder + "/probe"], check=True)
+    else:
+        unittest.main()

@@ -1,0 +1,68 @@
+// Linked against temporary generated headers by tools.test_profiles.
+#include "game/World.hpp"
+#include "game/level/Level.hpp"
+#include "game/assets/SurfaceTextures.hpp"
+#include "game/render/SoftwareRenderer.hpp"
+#include <cassert>
+#include <cstdio>
+#include <initializer_list>
+
+int main() {
+    static_assert(profile::rooms == EXPECTED);
+    static_assert(profile::firstZ == 3 * 256);
+    World w;
+    // Each fixture uses a unique color per room and a reversed face list.
+    // Inspect the unpacked cache, independent of its physical block order.
+    for (int rank = 0; rank < profile::rooms; ++rank) {
+        assert((textures::pixels()[rank * 8192] & 15) == 10 - rank);
+        if (rank >= 2) {
+            const auto offset =
+                rank == profile::rooms - 1 ? profile::lastOffset : profile::middleOffset;
+            const int width = rank == profile::rooms - 1 ? profile::lastWidth : profile::middleWidth;
+            assert(textures::pixels()[offset] == rank + 2);
+            assert(textures::pixels()[offset + width * 64] == 10 - rank);
+            assert(textures::pixels()[offset + width * 128] == 10 - rank);
+        }
+    }
+    RenderFrame frame{};
+    LightingFrame light{};
+    MapDepthFrame depth{};
+    ObjFrame obj{};
+    PaletteFrame pal{};
+    static uint32_t pixels[160 * 240];
+    unsigned routes = 0, walls = 0, actors = 0;
+    const Angle angles[] = {angle30, angle60, angle90};
+    int start = profile::firstZ;
+    for (int i = 0; i < profile::rooms; ++i) {
+        for (int x : {0, 7 * 256})
+            for (auto fov : angles) {
+                for (int z = start + 128; z < profile::ends[i]; z += 384) {
+                    w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(0), MapCoord::fromRaw(z),
+                              SignedAngle{0}, fov);
+                    w.Tick();
+                    w.Render(frame, light, depth, &obj);
+                    assert(w.diagnostics.currentSector == i);
+                    assert(obj.portal.tileCount() <= PortalFrame::capacity);
+                    assert(obj.entryCount <= MaxObjEntries && obj.matrixCount <= MaxObjAffineMatrices);
+                    // A solid end wall can pass behind the near clip.
+                    if (!x && (profile::ends[i] - z) * 256 >= w.camera.projection.focalDistance)
+                        assert(w.diagnostics.primaryHits + w.diagnostics.secondaryHits);
+                    for (unsigned byte = 0; byte < obj.portal.tileCount() * 64; ++byte)
+                        assert(reinterpret_cast<const uint8_t*>(obj.portal.words)[byte] & 15);
+                    routes |= 1u << obj.portal.view;
+                    walls += obj.wallWordCount;
+                    actors += obj.actorCount;
+                    buildLightingOutput(light, pal);
+                    renderSoftwareFrame(frame, pal, obj, pixels);
+                }
+            }
+        start = profile::ends[i];
+    }
+    printf("%d rooms, portal mask %x, %u wall words, %u actor entries\n", profile::rooms, routes, walls,
+           actors);
+    fflush(stdout);
+    assert(walls && actors);
+    if (profile::hasTerminal) assert(routes & (1u << PortalFrame::Terminal));
+    if (profile::nested) assert(routes & (1u << PortalFrame::Full));
+    if (profile::reduced.tiles()) assert(routes & (1u << PortalFrame::Reduced));
+}

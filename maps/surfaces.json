@@ -1,0 +1,25 @@
+{
+  "lighting": {"backdropRGB555": 2114, "nearBoost": 9, "farSixteenths": 10, "horizontalBoost": 3, "fadeDistance": 16, "wallLevels": [6, 9, 12, 15, 18, 23, 29], "accentIndices": [10, 11, 13, 14], "accentMinimum": 11, "shadowWeight": 10},
+  "faces": [
+    {"id": "a-gate", "kind": "gate", "sheet": "walls.png", "rect": [0, 0, 64, 64], "atlas": [0, 0]},
+    {"id": "a-floor", "kind": "floor", "sheet": "flats.png", "rect": [0, 0, 64, 64], "atlas": [0, 64]},
+    {"id": "a-ceiling", "kind": "ceiling", "sheet": "flats.png", "rect": [128, 0, 64, 64], "atlas": [64, 64]},
+    {"id": "a-left", "kind": "side", "sheet": "walls.png", "rect": [128, 0, 64, 64]},
+    {"id": "a-right", "kind": "side", "sheet": "walls.png", "rect": [192, 0, 64, 64]},
+    {"id": "b-gate", "kind": "gate", "sheet": "walls.png", "rect": [0, 64, 128, 64], "atlas": [256, 0]},
+    {"id": "b-floor", "kind": "floor", "sheet": "flats.png", "rect": [0, 64, 128, 64], "atlas": [128, 64]},
+    {"id": "b-ceiling", "kind": "ceiling", "sheet": "flats.png", "rect": [128, 64, 128, 64], "atlas": [256, 64]},
+    {"id": "b-left", "kind": "side", "sheet": "walls.png", "rect": [128, 64, 64, 64]},
+    {"id": "b-right", "kind": "side", "sheet": "walls.png", "rect": [192, 64, 64, 64]},
+    {"id": "c-gate", "kind": "gate", "sheet": "walls.png", "rect": [0, 128, 64, 64], "atlas": [128, 0]},
+    {"id": "c-floor", "kind": "floor", "sheet": "flats.png", "rect": [0, 128, 64, 64], "atlas": [0, 128]},
+    {"id": "c-ceiling", "kind": "ceiling", "sheet": "flats.png", "rect": [128, 128, 64, 64], "atlas": [64, 128]},
+    {"id": "c-left", "kind": "side", "sheet": "walls.png", "rect": [128, 128, 64, 64]},
+    {"id": "c-right", "kind": "side", "sheet": "walls.png", "rect": [192, 128, 64, 64]},
+    {"id": "d-gate", "kind": "gate", "sheet": "walls.png", "rect": [0, 192, 128, 64], "atlas": [384, 0]},
+    {"id": "d-floor", "kind": "floor", "sheet": "flats.png", "rect": [0, 192, 128, 64], "atlas": [128, 128]},
+    {"id": "d-ceiling", "kind": "ceiling", "sheet": "flats.png", "rect": [128, 192, 128, 64], "atlas": [256, 128]},
+    {"id": "d-left", "kind": "side", "sheet": "walls.png", "rect": [128, 192, 64, 64]},
+    {"id": "d-right", "kind": "side", "sheet": "walls.png", "rect": [192, 192, 64, 64]}
+  ]
+}

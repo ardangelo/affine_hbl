@@ -1,0 +1,224 @@
+"""Specialize the two live affine layers and at most two software depths."""
+
+Q = 256
+INVALID = 65535
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def compile_profile(world, assets, authored):
+    sectors, vertices = world["sectors"], world["vertices"]
+    lines, sides = world["linedefs"], world["sidedefs"]
+    materials, openings = world["materials"], world["openings"]
+    profile = assets["profile"]
+    kinds = profile["kinds"]
+    n = len(sectors)
+    require(1 <= n <= 4, "profile needs one to four sectors (two live and two software)")
+    require(len(openings) == n - 1, "each nonterminal sector needs one rectangular exit")
+    require(not world["portal_views"], "software views are derived from forward depth")
+    require(
+        set(profile["kinds"].get(m["id"]) for m in materials) <= {"gate", "floor", "ceiling"},
+        "missing affine face definitions",
+    )
+    owners = {}
+    rooms, trims, holes = [], {}, []
+    density = world["layers"][world["layer_stacks"][0]]["texels_per_unit"]
+    require(density in (2 * Q, 4 * Q, 8 * Q), "density must be 2, 4 or 8 texels per unit")
+    # Convert a Q8 world distance to a horizontal texel count with one shift.
+    texel_shift = 8 - ((density // Q).bit_length() - 1)
+    used = set()
+    floor_max, ceiling_min = -(2**31), 2**31
+    for i, sector in enumerate(sectors):
+        name = sector["id"]
+        start = sector["polygon_offset"]
+        edges = world["visibility_chains"][start : start + sector["polygon_count"]]
+        layer = world["layers"][world["layer_stacks"][sector["stack_offset"]]]
+        half = -layer["x_offset"]
+        require(2 * half == layer["x_width"], f"{name}: side planes must be centered")
+        require(layer["texels_per_unit"] == density, f"{name}: density must be uniform")
+        points = [vertices[j] for j in world["sector_polygon_vertices"][start : start + len(edges)]]
+        lo, hi = min(p["z"] for p in points), max(p["z"] for p in points)
+        low, high = min(p["y"] for p in points), max(p["y"] for p in points)
+        require(not i or lo == rooms[-1]["end"], f"{name}: sectors must be contiguous in Z")
+        require(
+            sum(max(0, e["dz"]) for e in edges) == hi - lo
+            and sum(min(0, e["dz"]) for e in edges) == lo - hi,
+            f"{name}: floor and ceiling must be monotone in Z",
+        )
+        walls = [authored[i].get(k) for k in ("left_wall", "right_wall")]
+        require(all(kinds.get(w) == "side" for w in walls), f"{name}: missing side elevation")
+        room = dict(
+            sideUV=[[64 * (2 * i + j), 512] for j in range(2)],
+            start=lo,
+            end=hi,
+            low=low,
+            high=high,
+            half=half,
+            walls=walls,
+        )
+        rooms.append(room)
+        connections = []
+        for e in edges:
+            line = lines[e["linedef"]]
+            a, b = vertices[line["v0"]], vertices[line["v1"]]
+            if e["destination"] != INVALID:
+                connections.append(e["destination"])
+            require(e["surface"] != INVALID, f"{name}: missing primary surface")
+            used.add(e["surface"])
+            side = sides[e["surface"]]
+            require(side["texture_v1"] > side["texture_v0"], f"{name}: expected increasing V")
+            mid = side["material"]
+            mat = materials[mid]
+            require(
+                owners.setdefault(mid, i) == i,
+                f"{name}: shared material needs a distinct atlas copy for each room palette",
+            )
+            kind = kinds[mat["id"]]
+            require((kind == "gate") == (e["dz"] == 0), f"{name}: wall/flat assignment")
+            if e["dz"]:
+                require(
+                    kind == ("floor" if e["dz"] > 0 else "ceiling"),
+                    f"{name}: flat orientation disagrees with sidedef",
+                )
+                if kind == "floor":
+                    floor_max = max(floor_max, a["y"], b["y"])
+                else:
+                    ceiling_min = min(ceiling_min, a["y"], b["y"])
+                if i >= 2:
+                    require(
+                        (side["texture_v0"], side["texture_v1"]) == (0, 64 * Q),
+                        f"{name}: software flats must span the full face",
+                    )
+                    room[kind] = mid
+            elif a["z"] == hi:
+                require(
+                    "endLine" not in room
+                    and a["y"] < b["y"]
+                    and side["side"] == 0
+                    and (side["texture_v0"], side["texture_v1"]) == (0, 64 * Q),
+                    f"{name}: need one upright forward wall mapped bottom to top",
+                )
+                room.update(
+                    endLine=e["linedef"],
+                    bottom=line["v0"],
+                    top=line["v1"],
+                    gate=mid,
+                    surface=e["surface"],
+                )
+            elif e["destination"] == INVALID:
+                if side["texture_v1"] - side["texture_v0"] < 64 * Q:
+                    first = side["texture_v0"] // (8 * Q)
+                    trims[mid] = min(first, trims.get(mid, 8))
+                else:
+                    require(mat["id"] not in profile["holes"], f"{name}: opaque wall needed")
+        require("endLine" in room, f"{name}: missing far wall")
+        require(
+            sorted(connections) == [j for j in (i - 1, i + 1) if 0 <= j < n],
+            f"{name}: only a linear chain is supported",
+        )
+        a, b = vertices[room["bottom"]], vertices[room["top"]]
+        require(
+            all(a["y"] - (hi - p["z"]) <= p["y"] <= b["y"] + hi - p["z"] for p in points),
+            f"{name}: pitched depth exceeds far edge bound",
+        )
+        if i >= 2:
+            require(
+                len(edges) == 4 and "floor" in room and "ceiling" in room,
+                f"{name}: software depth requires straight floor and ceiling",
+            )
+        if i + 1 < n:
+            gate = openings[i]
+            require(
+                sector["opening"] == i
+                and gate["next"] == i + 1
+                and gate["linedef"] == room["endLine"]
+                and gate["left"] == -gate["right"],
+                f"{name}: need a centered opening into the next sector",
+            )
+            require(gate["bottom"] == a["y"], f"{name}: opening must start at floor")
+            mat = materials[room["gate"]]
+            require(gate["top"] > gate["bottom"], f"{name}: degenerate opening")
+            hole = profile["holes"].get(mat["id"])
+            require(
+                hole
+                and hole[0] + hole[1] == mat["u0"] + mat["u1"]
+                and hole[2] == mat["v0"]
+                and (hole[1] - hole[0]) << texel_shift == 2 * gate["right"]
+                and abs((gate["top"] - a["y"]) * 64 - (hole[3] - hole[2]) * (b["y"] - a["y"])) <= 32,
+                f"{name}: opening and indexed mask disagree",
+            )
+            holes.append(hole)
+        else:
+            require(
+                materials[room["gate"]]["id"] not in profile["holes"],
+                f"{name}: terminal wall must be opaque",
+            )
+
+    require(len(used) == len(sides), "profile accepts primary-layer sidedefs only")
+    for i, gate in enumerate(openings):
+        require(gate["right"] <= rooms[i + 1]["half"], "opening wider than destination")
+    for mid in trims:
+        mat = materials[mid]
+        hole = profile["holes"].get(mat["id"])
+        for side in sides:
+            if side["material"] == mid and side["texture_v1"] - side["texture_v0"] != 64 * Q:
+                require(
+                    not hole or side["texture_v0"] >= (hole[3] - mat["v0"]) * Q,
+                    "trim crosses transparent aperture",
+                )
+    require(len(owners) == len(materials), "unbound material in profile")
+    for side, surface in zip(sides, world["render_surfaces"]):
+        surface["kind"] = kinds[materials[side["material"]]["id"]]
+    # Allocate 16-color banks by role. Keep the dynamic gate banks contiguous.
+    # Zero is transparent. Bank 1 and any space after the distant flats
+    # can hold trim. Only rooms after the first need distant wall shades.
+    gate_base = n + 1
+    far_flat = 3 * n + 1
+    free = [1] + list(range(15, far_flat + max(0, n - 2) - 1, -1))
+    require(len(trims) <= len(free), "insufficient BG palette banks for trim")
+    palette = [0] * 16
+    light = profile["lighting"]
+    tints = []
+    for i, room in enumerate(rooms):
+        level = sectors[i]["light_level"]
+        peak = min(31, level + light["nearBoost"])
+        far = (level * light["farSixteenths"] + 8) // 16
+        boost = light["horizontalBoost"]
+        palette[gate_base + i] = peak
+        palette[gate_base + n + i] = min(31, peak + boost)
+        if i:
+            palette[1 + i] = far
+            room["wallTint"] = (1 + i) * 16
+        if i >= 2:
+            palette[far_flat + i - 2] = min(31, far + boost)
+            room["flatTint"] = (far_flat + i - 2) * 16
+    for mid in range(len(materials)):
+        tints.append((gate_base + owners[mid] + (0 if materials[mid]["lighting_group"] else n)) * 16)
+    for mid, bank in zip(trims, free):
+        palette[bank] = palette[gate_base + owners[mid]]
+    first_v = max(m["v1"] for m in materials)
+    for i in range(1, n - 1):
+        surface = rooms[i]["surface"]
+        world["render_surfaces"][surface]["vista_v"] = first_v
+        world["portal_views"].append(dict(surface=surface, destination=i + 1, v=first_v))
+        first_v += 64
+    require(first_v + 64 <= 512, "no space for trim in affine map")
+    # Movers can cross an exit in either direction. Keep one safe corridor.
+    patrol = min([room["half"] for room in rooms] + [g["right"] for g in openings])
+    return dict(
+        rooms=rooms,
+        holes=holes,
+        palette=palette,
+        lighting=light,
+        tints=tints,
+        gateBase=gate_base,
+        trimV=first_v,
+        texelShift=texel_shift,
+        patrol=patrol,
+        trims=[dict(material=m, first=trims[m], tint=b * 16) for m, b in zip(trims, free)],
+        bandLow=floor_max,
+        bandHigh=ceiling_min,
+    )

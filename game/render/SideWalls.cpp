@@ -3,7 +3,7 @@
 #include "Lighting.hpp"
 #include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"
-#include "game/generated/doorway_map.gen.hpp"
+#include "game/level/Level.hpp"
 #include "math/division.hpp"
 #ifdef SYS_GBA
 #include "system/System.hpp"
@@ -17,46 +17,10 @@ namespace {
 // (eyeY,eyeZ) + distance * (rayY,rayZ) / abs(u). Sample a 2x2 pixel
 // footprint at its center. Both sides use the same absolute offsets.
 
-// Doorway is symmetric about X=0. Verify the compiled edge used for
-// the pitched depth bound and opening symmetry on map changes.
-constexpr bool supportsWallProjection() {
-    const auto& map = generated::doorway::runtime;
-    for (unsigned i = 0; i < map.sectors.count; ++i) {
-        const auto& sector = map.sectors[i];
-        const auto& layer = map.layers[map.layerStacks[sector.stackOffset]];
-        if (2 * layer.xOffset + layer.xWidth != 0)
-            return false;
-        if (sector.opening != bsp::InvalidId) {
-            const auto& opening = map.openings[sector.opening];
-            if (opening.left != -opening.right)
-                return false;
-        }
-        const auto& chain = map.visibilityChains[sector.polygonOffset];
-        const auto& line = map.linedefs[map.visibilityChains[sector.polygonOffset + 1].linedef];
-        const auto& a = map.vertices[line.v0];
-        const auto& b = map.vertices[line.v1];
-        if (a.z != chain.farZ || b.z != chain.farZ)
-            return false;
-        // |tan(pitch)| < 1. Neither end of the depth interval can
-        // exceed the far edge even where the floor is stepped.
-        for (unsigned j = 0; j < sector.polygonCount; ++j) {
-            const auto& pt = map.vertices[map.sectorPolygonVertices[sector.polygonOffset + j]];
-            int dz = chain.farZ - pt.z;
-            if (pt.y > (a.y > b.y ? a.y : b.y) + dz || pt.y < (a.y < b.y ? a.y : b.y) - dz)
-                return false;
-        }
-    }
-    return true;
-}
-static_assert(supportsWallProjection());
-// The shared bank matches the B gate palette and C at
-// long range. Refit it if the runtime falloff changes.
-static_assert(generated::assets::joinedLevels[0] ==
-              lighting::level(generated::doorway::sectors[1].lightLevel, 0));
-static_assert(generated::assets::joinedLevels[1] ==
-              lighting::level(generated::doorway::sectors[1].lightLevel, lighting::farDepthQ8));
-static_assert(generated::assets::joinedLevels[2] ==
-              lighting::level(generated::doorway::sectors[2].lightLevel, lighting::farDepthQ8));
+// The compiler proves the end wall bounds every pitched side ray.
+constexpr auto& jambTop = level::vertices[profile::nearTop];
+constexpr auto& jambBottom = level::vertices[profile::nearBottom];
+constexpr unsigned jambScale = (1u << 28) / (jambTop.y - jambBottom.y);
 
 struct Reciprocals {
     unsigned factors[121]{};
@@ -189,8 +153,8 @@ __attribute__((noinline)) void trim(uint32_t* dst, const Strip& strip, const Vie
         }
     }
 }
-// One continuous OAM strip spans the body of C, the jamb at the B/C
-// boundary and the visible side of B. The two side planes use their
+// One continuous OAM strip spans the inner wall, the connecting jamb
+// and the visible outer wall. The two side planes use their
 // own depth and share an OBJ palette. Project the jamb once per 16-row tile word.
 struct Seam {
     int first, last, wallStart, width, room;
@@ -207,9 +171,9 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         return n < strip.left ? strip.left : n > strip.end ? strip.end : n;
     };
     const int scale = s.scale;
-    const auto* texture = textures::pixels() + textures::jamb;
+    const auto* texture = textures::pixels() + profile::jambOffset;
     const int dy = (scale * v.cos + 1024) >> 11;
-    const unsigned step = dy * ((1u << 20) * 2 / 27);
+    const unsigned step = dy * jambScale;
     for (int k = first; k <= last; ++k, r += s.step) {
         const int jamb = int((int64_t(inner) * r) >> 24);
         const int start = clamp((jamb + 1) & ~1);
@@ -218,17 +182,17 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         const int gap = strip.stride - 32;
         const int off = strip.small ? k * 8 + (k / 2) * 16
                                     : 8 + k * 8 + (k >= 3 ? gap : 0) + (k >= 7 ? gap : 0);
-        // B's gate runs from -6.5 to 7. The jamb occupies the
-        // outer quarter of each side, spanning 32 texels.
-        const int y = 7 * 4096 + v.y - ((scale * (v.by - k * v.cos) + 128) >> 8);
-        const unsigned t = unsigned(y - ((dy * 7) >> 1)) * ((1u << 20) * 2 / 27);
+        // Jamb V spans the authored height. U starts at the edge of the cut.
+        const int y = jambTop.y * 16 + v.y - ((scale * (v.by - k * v.cos) + 128) >> 8);
+        const unsigned t = unsigned(y - ((dy * 7) >> 1)) * jambScale;
         unsigned phase = unsigned((start - jamb) * scale + scale / 2);
         unsigned i = (start - strip.left) / 2 + skip;
         const unsigned n = i + (stop - start) / 2;
         for (; i < n; ++i) {
             const int idx = strip.small ? (i / 8) * 16 + i % 8 : (i / 8) * 32 + i % 8;
-            const unsigned u = phase >> 10 < 32 ? phase >> 10 : 31;
-            const auto* src = texture + (strip.side ? 96 + u : 31 - u) * 64;
+            constexpr unsigned margin = profile::jambMargin;
+            const unsigned u = phase >> (profile::texelShift + 4) < margin ? phase >> (profile::texelShift + 4) : margin - 1;
+            const auto* src = texture + (strip.side ? profile::jambWidth - margin + u : margin - 1 - u) * 64;
             unsigned word = 0;
 #pragma GCC unroll 8
             for (unsigned j = 0; j < 8; ++j)
@@ -249,7 +213,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     int r = s.ratio + s.step * first;
     int end = s.ratio + s.step * last;
     const int near = clamp((int((int64_t(inner) * (r > end ? r : end)) >> 24) + 1) & ~1);
-    // B's sidewall can also show beside the lintel. Cover its
+    // The outer sidewall can also show beside the lintel. Cover its
     // entire span plus one block of rounding slack.
     const int outer = v.sin > 0 ? (s.wallStart >> 4) - 1 : last + 1;
     const int far = clamp((int((int64_t(d) * (s.ratio + s.step * outer)) >> 24) - 2) & ~1);
@@ -258,7 +222,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     if (strip.left < near) {
         View c = v;
         c.room = s.room;
-        // C is occluded outside the cut. Leave a whole word of
+        // The inner wall is occluded outside the cut. Leave a whole word of
         // coverage at each endpoint for the two-pixel sample footprint.
         c.first = first;
         c.end = last + 1;
@@ -341,7 +305,7 @@ struct Plan {
             const unsigned mid = (strip.left + strip.end) / 2;
             const unsigned scale = (strip.distance * reciprocals.factors[mid] + 32768) >> 16;
             const unsigned depth = unsigned((uint64_t(scale) * v.focal + 2048) >> 12);
-            const auto light = generated::doorway::sectors[strip.room].lightLevel;
+            const auto light = level::sectors[strip.room].lightLevel;
             const int level = int(lighting::level(light, depth));
             const bool shared = seam.last && j >= frontCount;
             const unsigned bank = shared ? 0 : generated::assets::wallBanks[level];
@@ -379,7 +343,7 @@ struct Plan {
 int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >> 24); }
 } // namespace
 bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const PortalSpan& span) {
-    const auto& map = generated::doorway::runtime;
+    const auto& map = level::runtime;
     const auto& p = camera.projection;
     const int x = camera.x.raw(), y = camera.y.raw(), z = camera.z.raw();
     const int sine = (p.forwardY + 32) >> 6, cosine = (p.forwardZ + 32) >> 6;
@@ -410,9 +374,9 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             ratio = fixedRatioQ16(ray - tilt, depth);
             if (sine) {
                 // Extreme camera depth on the far wall. Only vertices at the
-                // far Z can win for the slopes and pitch range of Doorway.
+                // far Z can win for the slopes and pitch range of the compiled profile.
                 const auto& edge =
-                    map.linedefs[map.visibilityChains[room.polygonOffset + 1].linedef];
+                    map.linedefs[profile::endLines[id]];
                 const int a = map.vertices[edge.v0].y, b = map.vertices[edge.v1].y;
                 const int farY = ((a > b) == (sine > 0)) ? a : b;
                 const int maxD = (depth * cosine + (farY - y) * sine + 4095) >> 12;
@@ -429,7 +393,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             const int inv = fixedRatioQ16(4096, depth);
             const int mid = v.bz + (((span.seamStart + span.seamEnd - 16) * sine) >> 5);
             plan.seam = {span.seamStart,     span.seamEnd,
-                         span.wallStart,     gate.right,
+                         span.wallStart,     -l.xOffset - gate.right,
                          gate.next,          int((int64_t(v.bz) * inv) >> 12),
                          (sine * inv) >> 12, fixedRatioQ16(depth, mid) >> 4};
         }
@@ -445,7 +409,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             // can occur on different rows. A ray reaching this wall must
             // still pass the preceding jamb in XZ. Allow a texel of slack
             // for the affine doorway edge, and keep testing deeper rooms.
-            if (entryZ && !plan.seam.last && d * entryZ > (entryWidth[side] + 64) * depth) continue;
+            if (entryZ && !plan.seam.last && d * entryZ > (entryWidth[side] + (1 << profile::texelShift)) * depth) continue;
             plan.add(side, d, id, lo, end[side]);
         }
         if (k == 0) plan.frontCount = plan.count;

@@ -12,7 +12,7 @@ Maintain the freestanding C++17 GBA engine and its SDL and browser mirrors. Fix 
 
 ## Content
 
-Author `maps/doorway.json`, `maps/actors.json` and the indexed sheets under `gfx/lava-castle/`. Preserve transparent index zero, material bounds, texel density and layer widths. Keep Python validation strict and retain the generated `bsp::validateMap` assertion.
+Author `maps/doorway.json`, `maps/surfaces.json`, `maps/actors.json` and the indexed sheets under `gfx/lava-castle/`. Preserve transparent index zero, material bounds, texel density and layer widths. Keep Python validation strict and retain the generated `bsp::validateMap` assertion.
 
 Run `make generate` after authoring or generator changes. Never hand-edit `game/generated/`. Commit all regenerated maps, atlas, sheets, palette, analysis, headers and viewer definitions together. See [maps](docs/maps.md).
 
@@ -22,6 +22,7 @@ The Makefile is authoritative. Validate the narrow path first. Test observable c
 
 ```sh
 make check
+python3 -m tools.test_profiles --render
 make main.gba check-gba-link
 make main-sdl.exe
 make viewer-test viewer
