@@ -1,5 +1,6 @@
 #include "encounter.hpp"
 #include "station.hpp"
+#include "game/play/PlayerAnimation.hpp"
 
 namespace {
 using namespace station;
@@ -9,10 +10,16 @@ bool passage(int x,int z) {
            (x-radius>=gate.left && x+radius<=gate.right));
 }
 
-enum Pose { Idle=2, StepL, PassL, StepR, PassR, RunL, RunR, StrafeL, StrafeR,
-            Cover, Rise, Plant, Tuck, Raise, Sight, Kick, Swap };
-static_assert(level::mapThings[playerSlot].type==1 && level::thingTypes[1].spawnState==Cover &&
-              level::thingTypes[2].spawnState==Sight && level::runtime.spriteStates.count==Swap+1);
+using play::stateNamed;
+constexpr play::Character art{
+    play::findNamed(level::runtime.thingTypes,"runner"), stateNamed("idle"),
+    {stateNamed("stepL"),stateNamed("passL"),stateNamed("stepR"),stateNamed("passR")},
+    {stateNamed("runL"),stateNamed("runR")}, {stateNamed("left"),stateNamed("right")},
+    stateNamed("cover"),stateNamed("rise"),stateNamed("plant"),stateNamed("tuck"),stateNamed("raise"),
+    play::findNamed(level::runtime.thingTypes,"shoulder"),
+    stateNamed("sight"),stateNamed("recoil"),stateNamed("magazine"),512
+};
+static_assert(art.valid() && art.shoulder!=bsp::InvalidId && level::mapThings[playerSlot].type==art.full);
 }
 
 void Status::move(World& w,unsigned keys) {
@@ -35,21 +42,8 @@ void Status::animate(World& w) {
     const bool preview=p.x.raw()>=gate.left+radius && p.x.raw()<=gate.right-radius;
     for (int i=1;i<3;++i)
         w.actor(i).active=enemies[i].health && (phase!=Intake || preview);
-    const int distance=p.z.raw()-w.camera.z.raw();
-    close=runner.motion!=Vault && runner.zoom>=(close ? 6 : 7) && distance<=(close ? 1100 : 1010);
-    int pose=Idle;
-    if (close) pose=reload ? Swap : recoil>=3 ? Kick : Sight;
-    else if (runner.motion==Vault) pose=runner.travel>=7 && runner.travel<=16 ? Tuck : Plant;
-    else if (runner.crouch>=5) pose=Cover;
-    else if (runner.crouch>=2) pose=Rise;
-    else if (runner.aiming || reload || recoil) pose=Raise;
-    else if (runner.motion!=play::Stand) {
-        if (runner.side && (runner.stride&256)) pose=runner.side<0 ? StrafeL : StrafeR;
-        else if (runner.motion==Run) pose=(runner.stride&512) ? RunL : RunR;
-        else pose=StepL+(runner.stride>>8);
-    }
-    p.type=close ? 2 : 1;
-    play::SetMobjState(level::runtime,p,pose);
-    w.spritePlan={playerSlot,lock<0 ? InvalidMobjId : MobjId(lock),hudEntries,hudCycles,
-                  int16_t(close ? 512 : 0)};
+    w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
+    w.spritePlan.overlayEntries=hudEntries;
+    w.spritePlan.overlayCycles=hudCycles;
+    play::animate(w,runner,movement,art,reload,recoil);
 }

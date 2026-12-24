@@ -159,7 +159,7 @@ int main() {
     playFor(Aim,3);
     sample("raise");
     playFor(Aim,4);
-    assert(status.runner.zoom==zoomTicks && status.close && status.lock==0 && visible(0)>100);
+    assert(status.runner.zoom==zoomTicks && status.runner.close && status.lock==0 && visible(0)>100);
     sample("aligned");
     playFor(Aim|Action,1);
     sample("fire");

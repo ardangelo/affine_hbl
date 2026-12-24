@@ -1,6 +1,7 @@
 // Linked against temporary generated headers by tools.test_profiles.
 #include "game/World.hpp"
 #include "game/play/Follow.hpp"
+#include "game/play/PlayerAnimation.hpp"
 #include "game/level/SpatialQuery.hpp"
 #include "game/level/Level.hpp"
 #include "game/assets/SurfaceTextures.hpp"
@@ -42,6 +43,12 @@ int main() {
         lens.normal.shoulder = -128;
         assert(follow.update(world,player,cfg,lens,true));
         assert(world.camera.x.raw() == -128 && world.camera.z < actor.z);
+        // A single held pose also works without a separate shoulder type.
+        constexpr play::Character simple{0,0,{},{},{},0,0,0,0,0};
+        static_assert(simple.valid());
+        player.zoom = cfg.zoomTicks;
+        play::animate(world,player,cfg,simple,false,0);
+        assert(!player.close && actor.active && actor.state == 0 && world.spritePlan.subject == 0);
         actor.velocityX = WorldX::fromRaw(32);
         auto before = actor.y;
         for (int i = 0; i < 4; ++i) world.Tick(player,cfg,{0,1});

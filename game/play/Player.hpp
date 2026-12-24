@@ -35,7 +35,7 @@ struct Player {
     int launch{}, landing{}, ground{}, lift{}, side{};
     bool held{};
     MobjId slot{};
-    bool bound{};
+    bool bound{}, close{};
 
     bool bind(World&, uint16_t slot, const Movement&);
     void move(Mobj&, const Movement&, PlayerCommand);

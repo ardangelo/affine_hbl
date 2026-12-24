@@ -23,7 +23,6 @@ struct Status {
     Guard enemies[3];
     int cooldown;
     play::Player runner;
-    int close;
     play::Follow camera;
 
     bool engaged(int i) const;

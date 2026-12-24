@@ -1,6 +1,6 @@
 #include "encounter.hpp"
 #include "station.hpp"
-#include "game/level/SpatialQuery.hpp"
+#include "game/play/PlayerAnimation.hpp"
 #include <initializer_list>
 
 namespace {
@@ -10,6 +10,8 @@ static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId=
               level::mapThings[1].stableId==nameId("Mechanic") && level::mapThings[2].stableId==nameId("Chief") &&
               level::mapThings[playerSlot].stableId==nameId("Runner"));
 
+constexpr auto watch=play::stateNamed("watch"), swap=play::stateNamed("reload");
+static_assert(watch!=bsp::InvalidId && swap!=bsp::InvalidId);
 constexpr int targetHeight=768;
 constexpr int muzzleOffset=56;
 
@@ -116,8 +118,8 @@ void Status::advance(World& world,unsigned keys) {
                 hurt=10;
                 if (!--health) { phase=Lost; break; }
             }
-            play::SetMobjState(level::runtime,actor,1);
-        } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,0);
+            play::SetMobjState(level::runtime,actor,swap);
+        } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,watch);
     }
     camera.update(world,runner,movement,viewConfig,false);
     animate(world);
