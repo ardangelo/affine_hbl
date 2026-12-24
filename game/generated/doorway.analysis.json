@@ -12,7 +12,7 @@
   "possible_paths": 6,
   "sector_boundary_edges": 39,
   "sector_transitions": 3,
-  "software_texture_bytes": 73728,
+  "software_texture_bytes": 65536,
   "splits": 0,
   "strict": true,
   "writable_tiles": 48

@@ -74,6 +74,7 @@ def compile_profile(world, assets, authored, graph):
             high=high,
             half=half,
             walls=walls,
+            sideKeys=[profile["sideKeys"][name][s] for s, name in enumerate(walls)],
         )
         rooms.append(room)
         ends = []

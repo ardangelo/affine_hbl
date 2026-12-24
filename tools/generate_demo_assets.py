@@ -156,7 +156,18 @@ def profile_data(manifest, surfaces):
         digest.update(name.encode())
         digest.update(bytes(image.getpalette()[:48]))
         digest.update(image.tobytes())
+    # Compare actual texels in sampling orientation, even for different
+    # names and opposite sides of a room. Only the small IDs enter the map.
+    keys, sides = {}, {}
+    for spec in manifest["faces"]:
+        if spec["kind"] == "side":
+            face = surfaces[spec["id"]]
+            sides[spec["id"]] = [
+                keys.setdefault(view.tobytes(), len(keys))
+                for view in (face, face.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+            ]
     return dict(
+        sideKeys=sides,
         artwork=digest.hexdigest(),
         kinds={s["id"]: s["kind"] for s in manifest["faces"]},
         holes=holes,
@@ -405,7 +416,7 @@ def software_textures(surfaces, world, remap):
     # The OBJ rasterizer traverses an elevation vertically. Store columns
     # consecutively, with the right-hand U axis reversed at build time.
     plan = world["render_plan"]
-    pixels, bounds = [], []
+    pixels, bounds = bytearray(plan["sideBytes"]), []
     for i, room in enumerate(plan["rooms"]):
         z, y = (room["start"], room["end"]), (room["low"],room["high"])
         # Q8 authored coordinates become Q12. Normalize the full
@@ -413,21 +424,18 @@ def software_textures(surfaces, world, remap):
         dz, dy = max(z) - min(z), max(y) - min(y)
         bounds += [min(z) * 16, max(y) * 16, (2**28 + dz//2) // dz,
                    (2**28 + dy//2) // dy, dy * 16]
-        if plan["sideOffsets"][i] < len(pixels):
-            continue
         for side, name in enumerate(room["walls"]):
             face = surfaces[name]
             if side:
                 face = face.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             column_data = face.transpose(Image.Transpose.TRANSPOSE).tobytes()
+            slot = plan["elevations"][i][side]
+            start, shift = (slot // 2) * 4096, 4 * (slot % 2)
             if i in plan["joined"]:
-                # The high nibble selects the joined palette. Preserve
-                # the source index for ordinary strips and the portal.
                 base = 16 * plan["joined"].index(i)
-                pixels.extend(c | (remap[base + c] << 4) for c in column_data)
-            else:
-                pixels.extend(column_data)
-    pixels.extend([0] * (plan["sideBytes"] - len(pixels)))
+                column_data = bytes(c | (remap[base + c] << 4) for c in column_data)
+            for j, color in enumerate(column_data, start):
+                pixels[j] |= color << shift
     return pixels, bounds
 
 
@@ -560,8 +568,9 @@ def profile_header(world):
         lines.append(f"inline constexpr Layout {name}{rect(bounds)};")
     for key, value in plan["portal"].items():
         emit(key, value)
-    lines += emit_array("elevations", "uint32_t", plan["sideOffsets"])
-    emit("denseSides", int(all(v == i * 8192 for i, v in enumerate(plan["sideOffsets"]))))
+    lines.append("inline constexpr uint8_t elevations[][2] = {")
+    lines += ["    " + rect(pair) + "," for pair in plan["elevations"]]
+    lines.append("};")
     lines += route_header(world)
     lines += graph_header(world)
     lines.append("} // namespace generated::profile")

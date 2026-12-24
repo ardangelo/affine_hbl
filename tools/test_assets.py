@@ -333,12 +333,13 @@ class AssetTests(unittest.TestCase):
         pixels, _ = software_textures(faces, world, remap)
         for i, room in enumerate("abcd"):
             for side, name in enumerate(("left", "right")):
-                offset = (2*i + side) * 4096
+                slot = world["render_plan"]["elevations"][i][side]
+                offset = (slot // 2) * 4096
                 for x in range(64):
                     col = 63-x if side else x
                     expected = faces[room+"-"+name].crop((col, 0, col+1, 64)).tobytes()
                     actual = pixels[offset+x*64:offset+(x+1)*64]
-                    self.assertEqual(bytes(c & 15 for c in actual), expected)
+                    self.assertEqual(bytes((c >> (4 * (slot % 2))) & 15 for c in actual), expected)
                     if room in ("b", "c"):
                         base = 16 if room == "c" else 0
                         self.assertEqual([c >> 4 for c in actual], [remap[base+c] for c in expected])

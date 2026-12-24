@@ -17391,6 +17391,40 @@
     }
   ],
   "render_profile": {
+    "sideKeys": {
+      "a-left": [
+        0,
+        1
+      ],
+      "a-right": [
+        2,
+        3
+      ],
+      "b-left": [
+        4,
+        5
+      ],
+      "b-right": [
+        6,
+        7
+      ],
+      "c-left": [
+        8,
+        9
+      ],
+      "c-right": [
+        10,
+        11
+      ],
+      "d-left": [
+        12,
+        13
+      ],
+      "d-right": [
+        14,
+        15
+      ]
+    },
     "artwork": "ac03203984d42e50805ff796425e5051fbfc5b604736e90f439d71a9eaa3dd0e",
     "kinds": {
       "a-gate": "gate",

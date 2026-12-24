@@ -25,15 +25,36 @@ def portal_geometry(world):
 
 
 def elevation_store(plan, scratch):
-    # Joined strips have a different high nibble for each member.
-    # Identical ordinary elevation pairs share a single transposed copy.
-    pairs = {}
-    offsets = []
+    # Each 4 KiB block holds two independent nibble planes. Joined
+    # elevations need both planes for the regular and remapped colors.
+    # Allocate from the far end to keep compact portal hits in low nibbles.
+    ordinary, joined = {}, {}
+    for i in reversed(range(len(plan["rooms"]))):
+        for key in plan["rooms"][i]["sideKeys"]:
+            if i in plan["joined"]:
+                joined.setdefault((i, key), len(joined))
+            else:
+                ordinary.setdefault(key, len(ordinary))
+    blocks = (len(ordinary) + 1) // 2
+    if scratch and plan["compact"]:
+        # Up to two software rooms. The unshifted sampler can use one
+        # low nibble per distinct side, including repeated artwork.
+        low = {k for i, room in enumerate(plan["rooms"]) if i >= 2 and i not in plan["joined"]
+               for k in room["sideKeys"]}
+        blocks = max(blocks, len(low))
+    slots = []
     for i, room in enumerate(plan["rooms"]):
-        key = (*room["walls"], i if i in plan["joined"] else None)
-        offsets.append(pairs.setdefault(key, len(pairs) * 8192))
-    plan["sideOffsets"] = offsets
-    plan["sideBytes"] = max(len(pairs) * 8192, 20480 if scratch else 0)
+        pair = []
+        for key in room.pop("sideKeys"):
+            if i in plan["joined"]:
+                slot = 2 * (blocks + joined[i, key])
+            else:
+                index = ordinary[key]
+                slot = 2 * (index % blocks) + index // blocks
+            pair.append(slot)
+        slots.append(pair)
+    plan["elevations"] = slots
+    plan["sideBytes"] = max((blocks + len(joined)) * 4096, 20480 if scratch else 0)
     return plan["sideBytes"]
 
 
@@ -152,7 +173,6 @@ def specialize(world):
         )
     tail = rooms[-1]
     params.update(
-        lastSideOffset=plan["sideOffsets"][-1],
         lastTop=tail["high"],
         lastExtent=tail["high"] - tail["low"],
     )
@@ -163,9 +183,9 @@ def specialize(world):
         extent = mid["high"] - mid["low"]
         if any(d % 64 for d in (a, b, extent)) or extent // 64 > 128:
             raise ValueError("nested wall projection needs quarter-unit heights up to 32 units")
-        params.update(sideHeight=extent // 64, sideTop=mid["high"], sideOffset=plan["sideOffsets"][-2])
+        params.update(sideHeight=extent // 64, sideTop=mid["high"])
     else:
-        params.update(sideHeight=1, sideTop=0, sideOffset=0)
+        params.update(sideHeight=1, sideTop=0)
 
 
 def allocate_portal_tiles(world, banks, tilemap):

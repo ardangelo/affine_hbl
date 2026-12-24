@@ -41,23 +41,30 @@ struct View {
 struct alignas(4) Offsets {
     uint16_t word[10];
 };
+struct ColumnSource {
+    Offsets offsets;
+    const uint8_t* pixels;
+    const int32_t* bounds;
+    unsigned shift;
+};
 
 // Keep the fractional parts in the low 26 bits of each coordinate.
 // Every elevation spans its own room bounds once. At level pitch all
 // eight samples in a word come from one column of the source.
 template<bool tilted>
 IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline))
-void column(uint32_t* dst, const View& v, int scale, const Offsets& offsets) {
+void column(uint32_t* dst, const View& v, int scale, const ColumnSource& source) {
     const int dy = (scale * v.cos + 1024) >> 11;
     const int dz = (scale * v.sin + 1024) >> 11;
     const int y = v.y - ((scale * v.by + 128) >> 8) - ((dy * 7) >> 1);
     const int z = v.z + ((scale * v.bz + 128) >> 8) - ((dz * 7) >> 1);
-    const auto* bounds = generated::assets::wallBounds + v.room * 5;
+    const auto* bounds = source.bounds;
     unsigned u = unsigned(z - bounds[0]) * bounds[2];
     unsigned t = unsigned(y + bounds[1]) * bounds[3];
     const unsigned du = unsigned(dz) * bounds[2], dt = unsigned(dy) * bounds[3];
-    const auto* src = profile::denseSides ? textures::pixels() + (v.room * 2 + v.side) * 4096
-                                          : textures::pixels() + profile::elevations[v.room] + v.side * 4096;
+    const auto* src = source.pixels;
+    const auto& offsets = source.offsets;
+    const unsigned shift = source.shift;
     if constexpr (!tilted) src += (u >> 26) * 64;
     const int first = v.first;
     t += dt * (first * 8);
@@ -86,7 +93,7 @@ void column(uint32_t* dst, const View& v, int scale, const Offsets& offsets) {
         // Shift and mask the two groups once per word instead of
         // selecting a palette nibble at each texture fetch.
         constexpr unsigned mask = 0x0f0f0f0f;
-        dst[offsets.word[k]] = ((even >> v.shift) & mask) | (((odd >> v.shift) & mask) << 4);
+        dst[offsets.word[k]] = ((even >> shift) & mask) | (((odd >> shift) & mask) << 4);
     }
 }
 IWRAM_CODE GBA_OPTIMIZE("Os")
@@ -102,15 +109,18 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         {0, 8, 16, 120, 128, 136, 144, 248, 256, 264},
     };
     // Cache one layout on the stack for the whole strip.
-    const Offsets offsets = layouts[stride < 0 ? 0 : 1 + (stride >> 5)];
+    const ColumnSource source{layouts[stride < 0 ? 0 : 1 + (stride >> 5)],
+                              textures::elevation(v.room, v.side),
+                              generated::assets::wallBounds + v.room * 5,
+                              v.shift | textures::shift(v.room, v.side)};
     for (int u = offset; u < end; u += 2) {
         const unsigned i = (u - offset) / 2 + first;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = stride < 0 ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
         if (v.sin)
-            column<true>(out, v, scale > 4096 ? 4096 : scale, offsets);
+            column<true>(out, v, scale > 4096 ? 4096 : scale, source);
         else
-            column<false>(out, v, scale > 4096 ? 4096 : scale, offsets);
+            column<false>(out, v, scale > 4096 ? 4096 : scale, source);
     }
 }
 

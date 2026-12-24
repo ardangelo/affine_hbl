@@ -543,7 +543,7 @@ class Profiles(unittest.TestCase):
                 if field["name"] in ("left_wall", "right_wall"):
                     field["value"] = "vault0east"
         plan = build(self.root, doc, manifest)["render_plan"]
-        self.assertEqual(plan["sideOffsets"], [0] * 4)
+        self.assertEqual(plan["elevations"], [plan["elevations"][0]] * 4)
         self.assertEqual(plan["sideBytes"], 20480)
         self.assertEqual(min(c["offset"] for c in plan["copies"]), 20480)
 

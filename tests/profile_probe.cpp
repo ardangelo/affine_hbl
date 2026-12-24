@@ -212,7 +212,7 @@ int main() {
     // Each fixture uses a unique color per room and a reversed face list.
     // Inspect the unpacked cache, independent of its physical block order.
     for (int rank = 0; rank < profile::rooms; ++rank) {
-        assert((textures::pixels()[rank * 8192] & 15) == 10 - rank);
+        assert(((textures::elevation(rank, 0)[0] >> textures::shift(rank, 0)) & 15) == 10 - rank);
         if (rank >= 2) {
             const auto offset =
                 rank == profile::rooms - 1 ? profile::lastOffset : profile::middleOffset;

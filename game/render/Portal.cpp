@@ -100,7 +100,7 @@ void middleSides(Side* sides, const Aperture& entry, const Aperture& c) {
         const int dy = entry.dv * entryHeight;
         const int hit = y + int((int64_t(c.v * exitHeight - y) * t) >> 16);
         const int step = dy + int((int64_t(c.dv * exitHeight - dy) * t) >> 16);
-        sides[i] = {textures::pixels() + planes::sideOffset + right * 4096 +
+        sides[i] = {textures::elevation(planes::nested ? planes::rooms - 2 : 0, right) +
                         (t >= 65536 ? 63 : t >> 10) * 64,
                     (planes::sideTop - gate.y) * unit - hit, -step};
     }
@@ -110,7 +110,7 @@ void middleSides(Side* sides, const Aperture& entry, const Aperture& c) {
 // before reaching the side still uses trace's ordinary in-bounds sample.
 inline __attribute__((always_inline)) void
 sideColumns(Side* columns, const Aperture& entry, const Aperture& wall, int width, int apertureWidth,
-            int offset, int topY, bsp::Vertex a, bsp::Vertex b, int h0, int h1, int inv) {
+            int sector, int topY, bsp::Vertex a, bsp::Vertex b, int h0, int h1, int inv) {
     const int half = width * unit / 2;
     auto normalize = [inv](int64_t v) { return int(((v >> 6) * inv) >> 18); };
     for (int i = 0; i < wall.columns; ++i) {
@@ -131,19 +131,19 @@ sideColumns(Side* columns, const Aperture& entry, const Aperture& wall, int widt
             const int64_t q = int64_t(y1) * (64 * unit) - int64_t(v1) * h1;
             return normalize(p + (((q - p) * t) >> 16));
         };
-        columns[i] = {textures::pixels() + offset + right * 4096 + (t >= 65536 ? 63 : t >> 10) * 64,
+        columns[i] = {textures::elevation(sector, right) + (t >= 65536 ? 63 : t >> 10) * 64,
                       at(entry.v, wall.v, topY - a.y, topY - b.y), at(entry.dv, wall.dv, 0, 0)};
     }
 }
 
 void rearSides(Side* columns, const Aperture& entry, const Aperture& wall) {
-    sideColumns(columns, entry, wall, lastWidth, apertureWidth, planes::lastSideOffset, planes::lastTop,
+    sideColumns(columns, entry, wall, lastWidth, apertureWidth, planes::rooms - 1, planes::lastTop,
                 gate, far, lintel.y - gate.y, high.y - far.y, (1 << 24) / planes::lastExtent);
 }
 
-inline unsigned sampleSide(const Side& s, int y, unsigned tint) {
+inline unsigned sampleSide(const Side& s, int y, unsigned tint, unsigned shift = 0) {
     int v = (s.v + y * s.dv) >> 12;
-    return tint | (s.texels[v < 0 ? 0 : v > 63 ? 63 : v] & 15);
+    return tint | ((s.texels[v < 0 ? 0 : v > 63 ? 63 : v] >> shift) & 15);
 }
 
 // Most rays through the last opening stay within the side planes for the full
@@ -271,14 +271,15 @@ namespace {
 struct Remote {
     const planes::Chamber* room;
     Aperture entry, wall;
-    int h0, h1, openingHeight;
+    int h0, h1, openingHeight, sector;
     Side* columns;
 
     void prepare(const Camera& eye, unsigned edge, const bsp::Vertex& origin, const bsp::Vertex& upper,
                  Aperture start, Side* side) {
         const auto& opening = level::openings[edge];
         const auto& line = level::linedefs[opening.linedef];
-        room = &planes::chambers[opening.next];
+        sector = opening.next;
+        room = &planes::chambers[sector];
         const auto a = level::vertices[room->rearBottom];
         const auto b = level::vertices[room->bottom];
         h0 = level::vertices[room->rearTop].y - a.y;
@@ -294,7 +295,7 @@ struct Remote {
         const int half = room->width * unit / 2;
         if (wall.u >= -half + 64 && wall.u + (wall.columns - 1) * wall.du < half - 64) return;
         sideColumns(side, entry, wall, room->width, planes::apertures[edge].width(),
-                    planes::elevations[opening.next], room->high, a, b, h0, h1, room->invHeight);
+                    sector, room->high, a, b, h0, h1, room->invHeight);
     }
 
     __attribute__((always_inline)) Row at(int y) const {
@@ -307,7 +308,8 @@ struct Remote {
 
     __attribute__((always_inline)) unsigned sample(const Row& row, int x, int y) const {
         int u = row.u + x * row.du;
-        if (unsigned(u) >= unsigned(room->width * unit)) return sampleSide(columns[x], y, room->wall);
+        if (unsigned(u) >= unsigned(room->width * unit))
+            return sampleSide(columns[x], y, room->wall, textures::shift(sector, u >= 0));
         const unsigned value = row.pixels[u >> 12];
         return value ? row.tint | value : 0;
     }
