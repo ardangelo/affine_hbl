@@ -1,5 +1,5 @@
 #pragma once
-#include "game/BSP.hpp"
+#include "game/level/MapValidation.hpp"
 
 namespace generated::doorway {
 inline constexpr uint8_t lightingGroupHorizontal = 0;

@@ -1,0 +1,117 @@
+#include "game/World.hpp"
+#include "system/RenderCode.hpp"
+#include "system/Optimize.hpp"
+
+#include "game/generated/doorway_map.gen.hpp"
+
+namespace {
+int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
+
+} // namespace
+
+
+GBA_OPTIMIZE("Os")
+void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
+                   ObjFrame* objects, GeometryReuse* reuse, bool shadowsEnabled) {
+    initializeFrameConstants(frame);
+    ++diagnostics.frame;
+    diagnostics.currentSector = currentSector_;
+    diagnostics.reserved = 0;
+    diagnostics.verticalFov = camera.projection.verticalFov.raw();
+    diagnostics.pitch = camera.projection.pitch.raw();
+    const int32_t probeY = camera.y.raw() + directionStep(camera.projection.forwardY);
+    const int32_t probeZ = camera.z.raw() + directionStep(camera.projection.forwardZ);
+    if (!renderSectorCacheValid_ || probeY != renderProbeY_ || probeZ != renderProbeZ_ ||
+        currentSector_ != renderProbeCurrentSector_) {
+        const bsp::SectorId viewSector = locateSector(
+            generated::doorway::map, MapCoord::fromRaw(probeY), MapCoord::fromRaw(probeZ));
+        renderSectorCache_ = viewSector != bsp::InvalidId && viewSector != currentSector_
+                                 ? viewSector
+                                 : currentSector_;
+        renderProbeY_ = probeY;
+        renderProbeZ_ = probeZ;
+        renderProbeCurrentSector_ = currentSector_;
+        renderSectorCacheValid_ = true;
+    }
+    const bsp::SectorId renderSector = renderSectorCache_;
+    if (reuse && objects && reuse->valid && reuse->sector == renderSector &&
+        reuse->x == camera.x.raw() && reuse->y == camera.y.raw() && reuse->z == camera.z.raw() &&
+        reuse->stats.verticalFov == diagnostics.verticalFov &&
+        reuse->stats.pitch == diagnostics.pitch) {
+        diagnostics.primaryHits = reuse->stats.primaryHits;
+        diagnostics.secondaryHits = reuse->stats.secondaryHits;
+        diagnostics.emptyRows = reuse->stats.emptyRows;
+        diagnostics.rejectedHits = reuse->stats.rejectedHits;
+        diagnostics.compositionConflicts = reuse->stats.compositionConflicts;
+        objects->matrixCount = reuse->wallMatrices;
+    } else {
+        renderCode::geometry();
+        diagnostics.rejectedHits = rasterizeView(generated::doorway::map, camera, renderSector,
+                                                 frame, lighting, depth, objects);
+
+        uint16_t primaryHits = 0;
+        uint16_t secondaryHits = 0;
+        uint16_t emptyRows = 0;
+        uint16_t compositionConflicts = 0;
+        for (uint16_t row = 0; row < 160; ++row) {
+            auto& window = frame.window[row];
+            const uint8_t visible = frame.flags[row];
+            if (visible == 3) {
+                const uint16_t front = window.win1H;
+                const uint16_t back = window.win0H;
+                const int32_t leftDelta =
+                    int32_t(uint8_t(back >> 8)) - int32_t(uint8_t(front >> 8));
+                const int32_t rightDelta = int32_t(uint8_t(front)) - int32_t(uint8_t(back));
+                const bool contained = (leftDelta | rightDelta) >= 0;
+                if (contained) {
+                    window.winIn = 0x343c;
+                    ++primaryHits;
+                    ++secondaryHits;
+                } else {
+                    window.winIn = 0x3400;
+                    frame.flags[row] = 1;
+                    lighting.rows[row].back = {InvalidLightingGroup, 0, 0, 0};
+                    depth.rows[row].backQ16 = 0;
+                    ++primaryHits;
+                    ++compositionConflicts;
+                }
+            } else if (visible == 1) {
+                window.winIn = 0x3400;
+                window.win0H = 0;
+                lighting.rows[row].back = {InvalidLightingGroup, 0, 0, 0};
+                depth.rows[row].backQ16 = 0;
+                ++primaryHits;
+            } else if (visible == 2) {
+                window.winIn = 0x0038;
+                window.win1H = 0;
+                lighting.rows[row].front = {InvalidLightingGroup, 0, 0, 0};
+                depth.rows[row].frontQ16 = 0;
+                ++secondaryHits;
+            } else {
+                window.winIn = 0x0010;
+                window.win0H = 0;
+                window.win1H = 0;
+                lighting.rows[row] = {{InvalidLightingGroup, 0, 0, 0},
+                                      {InvalidLightingGroup, 0, 0, 0}};
+                depth.rows[row] = {0, 0};
+                ++emptyRows;
+            }
+        }
+        diagnostics.primaryHits = primaryHits;
+        diagnostics.secondaryHits = secondaryHits;
+        diagnostics.emptyRows = emptyRows;
+        diagnostics.compositionConflicts = compositionConflicts;
+        if (reuse) {
+            if (objects)
+                *reuse = {true,           objects->matrixCount, renderSector, camera.x.raw(),
+                          camera.y.raw(), camera.z.raw(),       diagnostics};
+            else
+                reuse->valid = false;
+        }
+    }
+    if (objects) {
+        renderCode::actors();
+        emitActors(generated::doorway::map, camera, mobjs_, frame, lighting, depth, *objects,
+                   spriteDiagnostics, shadowsEnabled);
+    }
+}

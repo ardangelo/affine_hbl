@@ -2,7 +2,7 @@
 BUILD := ../build/tests
 CXXFLAGS := -g -O2 -std=c++17 -Wall -Wextra -fsanitize=address -I.. -DSYS_SDL \
 	$(shell sdl2-config --cflags)
-CORE := $(shell cat ../game/core.sources) game/SoftwareRenderer.cpp
+CORE := $(shell cat ../game/core.sources) game/render/SoftwareRenderer.cpp
 PROGRAMS := math_tests.exe register_tests.exe renderer_tests.exe
 
 check: $(PROGRAMS)

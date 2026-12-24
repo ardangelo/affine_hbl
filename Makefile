@@ -32,7 +32,7 @@ GBA_CXXFLAGS += -fstack-usage
 endif
 
 CORE := $(shell cat game/core.sources)
-COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp $(CORE) \
+COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
 	math/division_benchmark.iwram.cpp math/division_self_test.cpp math/trig_self_test.cpp
 ifneq (,$(UNCAPPED))
 GBA_CXXFLAGS += -DUNCAPPED
@@ -40,7 +40,7 @@ endif
 CONFIG := gba$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
-SDL_OBJS := $(COMMON_SOURCES:%.cpp=build/sdl/%.o) build/sdl/game/SoftwareRenderer.o build/sdl/system/SDL.o
+SDL_OBJS := $(COMMON_SOURCES:%.cpp=build/sdl/%.o) build/sdl/game/render/SoftwareRenderer.o build/sdl/system/SDL.o
 GBA_LDFLAGS := $(GBA_SPECS) -Wl,-Map,$(GB)/main.map -L$(DEVKITPRO)/libgba/lib -lgba
 
 .PHONY: all check clean check-gba-link generate viewer viewer-test
@@ -52,8 +52,8 @@ $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	g++ $^ $(SDL_LDFLAGS) -o $@
 
 # Only local text belongs in the two overlays. Keep COMDAT helpers resident.
-$(GB)/game/BSP.iwram.gba.o: OVERLAY = 0
-$(GB)/game/Sprites.gba.o: OVERLAY = 1
+$(GB)/game/render/Geometry.iwram.gba.o: OVERLAY = 0
+$(GB)/game/render/Sprites.gba.o: OVERLAY = 1
 $(GB)/math/%_self_test.gba.o: CXXFLAGS += -Os
 ifneq (,$(DIVISION_BENCHMARK))
 $(GB)/math/division_benchmark.iwram.gba.o: CXXFLAGS += -Os
@@ -61,7 +61,7 @@ $(GB)/math/division_benchmark.iwram.gba.o: COLD = 1
 endif
 $(GB)/%.gba.o: ARCH = $(GBA_RARCH)
 $(GB)/%.iwram.gba.o: ARCH = $(GBA_IARCH)
-$(GB)/game/Sprites.gba.o $(GB)/game/SideWalls.gba.o $(GB)/game/Portal.gba.o: ARCH = $(GBA_IARCH)
+$(GB)/game/level/Sector.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/game/render/SideWalls.gba.o $(GB)/game/render/Portal.gba.o: ARCH = $(GBA_IARCH)
 $(GB)/%.gba.o: %.cpp Makefile game/core.sources
 	@mkdir -p $(@D)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(ARCH) -MMD -MP -c $< -o $@
@@ -113,7 +113,7 @@ clean:
 
 .PHONY: sprite-probe pixel-probe
 sprite-probe: PROBE = tools/probe_portal_coverage.cpp
-pixel-probe: PROBE = tools/probe_pixels.cpp game/SoftwareRenderer.cpp
+pixel-probe: PROBE = tools/probe_pixels.cpp game/render/SoftwareRenderer.cpp
 sprite-probe pixel-probe:
 	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK $(PROBE_FLAGS) \
 		$(PROBE) $(CORE) -o tests/$@.exe

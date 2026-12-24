@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <thread>
 
-#include "game/SoftwareRenderer.hpp"
+#include "game/render/SoftwareRenderer.hpp"
 #include "game/World.hpp"
 
 namespace {

@@ -1,5 +1,5 @@
 #include "game/World.hpp"
-#include "game/SoftwareRenderer.hpp"
+#include "game/render/SoftwareRenderer.hpp"
 #include <cstdio>
 #include <random>
 void beginRasterBenchmark() {}

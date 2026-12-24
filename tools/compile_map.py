@@ -796,7 +796,7 @@ def cpp_array(name: str, type_name: str, rows: list[str]) -> str:
     return f"inline constexpr {type_name} {name}[] = {{\n" + "".join(f"    {row},\n" for row in rows) + "};\n"
 
 def emit_header(data: dict[str, Any], namespace: str) -> str:
-    p: list[str] = ["#pragma once\n#include \"game/BSP.hpp\"\n\n", f"namespace generated::{namespace} {{\n"]
+    p: list[str] = ["#pragma once\n#include \"game/level/MapValidation.hpp\"\n\n", f"namespace generated::{namespace} {{\n"]
     p.append(f"inline constexpr uint8_t lightingGroupHorizontal = {LIGHTING_GROUPS['horizontal']};\n")
     p.append(f"inline constexpr uint8_t lightingGroupAmbient = {LIGHTING_GROUPS['ambient']};\n")
     p.append("static_assert(lightingGroupHorizontal == uint8_t(bsp::LightingGroup::Horizontal));\n")

@@ -11,7 +11,7 @@ compiler = os.environ.get("EMCC", "emcc")
 command = [compiler, "-std=c++17", "-O3", "-I", str(root),
            str(viewer / "viewer_core.cpp"), *(str(root / path) for path in
                (root / "game/core.sources").read_text().splitlines()),
-           str(root / "game/SoftwareRenderer.cpp"), "-sSTANDALONE_WASM", "--no-entry",
+           str(root / "game/render/SoftwareRenderer.cpp"), "-sSTANDALONE_WASM", "--no-entry",
            "-Wl,--export=renderPreview", "-Wl,--export=previewFrameAddress",
            "-Wl,--export=previewDiagnosticsAddress",
            "-Wl,--export=previewSpriteDiagnosticsAddress", "-Wl,--export-memory",

@@ -1,9 +1,9 @@
-#include "BSP.hpp"
+#include "game/level/Map.hpp"
 #include "Lighting.hpp"
-#include "World.hpp"
-#include "Benchmark.hpp"
-#include "generated/doorway_map.gen.hpp"
-#include "generated/demo_assets.gen.hpp"
+#include "Renderer.hpp"
+#include "game/Benchmark.hpp"
+#include "game/generated/doorway_map.gen.hpp"
+#include "game/generated/demo_assets.gen.hpp"
 
 #include <climits>
 #include <array>
@@ -54,6 +54,7 @@ unsigned bitLength(uint64_t value) {
 // Up to 16 steps. Rounding the step away from zero in Q8 introduces
 // strictly less than 1/16 of a unit through the endpoint, so integral
 // truncation gives the same sequence as quotient/remainder interpolation.
+// Fixed-point interpolation and exact comparison for grazing edges.
 struct ParameterStepper {
     uint32_t value;
     int32_t step;
@@ -216,6 +217,7 @@ bool prepareSurface(const bsp::RenderSurface& surface, const Camera& camera,
     return true;
 }
 
+// Project a YZ boundary onto an inclusive interval of screen rows.
 struct ViewProjection {
     int32_t rayY, rayZ;
     int32_t rayStepY, rayStepZ;
@@ -565,6 +567,7 @@ GBA_COLD_CODE bool projectedDepthBefore(const ProjectedEdge& candidate,
 }
 // Work a contiguous interval in short passes. Only the window calculation
 // needs the two wide rational accumulators. Keep them out of texture setup.
+// Horizontal visibility windows for the two affine backgrounds.
 struct Windows {
     uint8_t left[160], right[160];
 };
@@ -713,6 +716,7 @@ bool projectedWindowInterval(const ProjectedEdge& segment,
     return false;
 }
 
+// Sample and emit a visible surface into its assigned background.
 struct Span {
     const bsp::RenderSurface* surface;
     SurfaceBuildContext context;
@@ -963,6 +967,7 @@ struct DoorRows {
 };
 constexpr DoorRows doorRows;
 
+// Traverse compiled sector edges and record entrances for actor clipping.
 struct PortalRun {
     PortalSpan span;
     bsp::SectorId wallRoot;
@@ -1275,102 +1280,6 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     }
 }
 }
-// The compiled chain starts with the farthest edge. Interior vaults
-// and steps change vertex numbering without moving the end of the map.
-constexpr int doorwayEndZ() {
-    using namespace generated::doorway;
-    return visibilityChains[sectors[map.sectors.count - 1].polygonOffset].farZ;
-}
-
-// Verify that only the two end walls of each sector can intersect the
-// fast lookup band, and that each end is the next sector's start.
-constexpr bool hasCentralBand() {
-    using namespace generated::doorway;
-    if (map.sectors.count != 4) return false;
-    for (int i = 0; i < 4; ++i) {
-        const int start = i ? openings[i-1].z : vertices[0].z;
-        const int end = i == 3 ? doorwayEndZ() : openings[i].z;
-        const auto& room = sectors[i];
-        int walls = 0;
-        for (int j = 0; j < room.polygonCount; ++j) {
-            const auto& a = vertices[polygonVertices[room.polygonOffset + j]];
-            const auto& b = vertices[polygonVertices[room.polygonOffset + (j+1) % room.polygonCount]];
-            if (a.z < start || a.z > end) return false;
-            if ((a.y <= -4*256 && b.y <= -4*256) || (a.y >= 7*256 && b.y >= 7*256))
-                continue;
-            if (a.z != b.z || (a.z != start && a.z != end)) return false;
-            walls |= a.z == start ? 1 : 2;
-        }
-        if (walls != 3) return false;
-    }
-    return true;
-}
-
-// Doorway's sectors have disjoint Z interiors. Within the shared vertical
-// band every slice is solid, including the stair steps. Keep the general
-// polygon test for points near the floor, ceiling, or in another map.
-GBA_COLD_CODE bsp::SectorId locateSector(const bsp::MapData& map, MapCoord y, MapCoord z) {
-    constexpr bool fast = hasCentralBand();
-    if (fast && &map == &generated::doorway::map && y.raw() > -4 * 256 && y.raw() < 7 * 256) {
-        using namespace generated::doorway;
-        if (z.raw() < vertices[0].z || z.raw() > doorwayEndZ()) return bsp::InvalidId;
-        return (z.raw() > openings[0].z) + (z.raw() > openings[1].z) + (z.raw() > openings[2].z);
-    }
-    // Outside the central band, skip polygons whose far edge is behind
-    // the point. Keep equality so shared edges retain authored ownership.
-    for (uint16_t sectorId = 0; sectorId < map.sectors.count; ++sectorId) {
-        const auto& sector = map.sectors[sectorId];
-        if (fast && &map == &generated::doorway::map &&
-            z.raw() > map.visibilityChains[sector.polygonOffset].farZ)
-            continue;
-        bool inside = false;
-        for (uint16_t i = 0, j = uint16_t(sector.polygonCount - 1);
-             i < sector.polygonCount; j = i++) {
-            const auto& a = map.vertices[
-                map.sectorPolygonVertices[sector.polygonOffset + i]];
-            const auto& b = map.vertices[
-                map.sectorPolygonVertices[sector.polygonOffset + j]];
-            const int64_t onLine = cross(
-                z.raw() - a.z, y.raw() - a.y,
-                b.z - a.z, b.y - a.y);
-            if (onLine == 0 &&
-                y.raw() >= (a.y < b.y ? a.y : b.y) &&
-                y.raw() <= (a.y > b.y ? a.y : b.y) &&
-                z.raw() >= (a.z < b.z ? a.z : b.z) &&
-                z.raw() <= (a.z > b.z ? a.z : b.z)) {
-                inside = true;
-                break;
-            }
-            const bool crosses =
-                (a.z > z.raw()) != (b.z > z.raw());
-            if (crosses) {
-                int64_t numerator = int64_t(b.y - a.y) *
-                    (z.raw() - a.z);
-                int32_t denominator = b.z - a.z;
-                if (denominator < 0) {
-                    numerator = -numerator;
-                    denominator = -denominator;
-                }
-                const int64_t delta = int64_t(y.raw()) - a.y;
-                bool beforeIntersection = delta < -32768;
-                if (delta >= -32768 && delta < 32767) {
-                    const int32_t whole = int32_t(delta);
-                    beforeIntersection = numerator >= 0
-                        ? compareScaled64(
-                            numerator, whole + 1,
-                            uint32_t(denominator)) >= 0
-                        : compareScaled64(
-                            numerator, whole,
-                            uint32_t(denominator)) > 0;
-                }
-                if (beforeIntersection) inside = !inside;
-            }
-        }
-        if (inside) return sectorId;
-    }
-    return bsp::InvalidId;
-}
-
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame,

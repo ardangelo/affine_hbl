@@ -1,0 +1,150 @@
+#include "Video.hpp"
+#include "System.hpp"
+#include "game/render/Buffers.hpp"
+#include "game/render/VistaPalette.hpp"
+#include "system/Optimize.hpp"
+#ifdef SYS_GBA
+#undef IWRAM_DATA
+#undef EWRAM_DATA
+#include <gba_interrupt.h>
+#endif
+
+#ifdef SYS_GBA
+namespace {
+volatile uint32_t refreshCount;
+bool displayReady;
+uint8_t programmedObjIndex = 0xff;
+uint8_t previousCount;
+
+IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& palette,
+                                  const EffectFrame& effects) {
+    const auto& affine = frame.affine[0];
+    sys.bg2Pa.writeRaw(uint16_t(affine.bg2Pa));
+    sys.bg2Pb.writeRaw(uint16_t(affine.bg2Pb));
+    sys.bg2Pc.writeRaw(uint16_t(affine.bg2Pc));
+    sys.bg2Pd.writeRaw(uint16_t(affine.bg2Pd));
+    sys.bg2X.writeRaw(uint32_t(affine.bg2X));
+    sys.bg2Y.writeRaw(uint32_t(affine.bg2Y));
+    sys.bg3Pa.writeRaw(uint16_t(affine.bg3Pa));
+    sys.bg3Pb.writeRaw(uint16_t(affine.bg3Pb));
+    sys.bg3Pc.writeRaw(uint16_t(affine.bg3Pc));
+    sys.bg3Pd.writeRaw(uint16_t(affine.bg3Pd));
+    sys.bg3X.writeRaw(uint32_t(affine.bg3X));
+    sys.bg3Y.writeRaw(uint32_t(affine.bg3Y));
+    const auto& window = frame.window[0];
+    sys.win0H.writeRaw(window.win0H);
+    sys.win1H.writeRaw(window.win1H);
+    sys.win0V.writeRaw(window.win0V);
+    sys.win1V.writeRaw(window.win1V);
+    sys.winIn.writeRaw(window.winIn);
+    sys.bg2Control.writeRaw(palette.controls[0].front);
+    sys.bg3Control.writeRaw(palette.controls[0].back);
+    const auto& effect = effects.rows[0];
+    sys.blendControl.writeRaw(effect.blendControl);
+    sys.blendAlpha.writeRaw(effect.blendAlpha);
+    sys.blendY.writeRaw(effect.blendY);
+}
+
+IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
+    if (!displayReady) return;
+    const uint8_t displayIndex = frames::displayIndex;
+    if (programmedObjIndex != displayIndex) {
+        const auto& objects = frames::objBuffers[displayIndex];
+        uploadOam(GBA::oam(), objects, previousCount);
+        // DMA3 is idle during VBlank. Upload the completed page before
+        // rearming the window stream. A repeated frame needs no copy.
+        const unsigned words = objects.wallWordCount + objects.fragmentWords;
+        if (words) {
+            sys.dma3Control.writeRaw(0);
+            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(objects.words)));
+            sys.dma3Destination.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(GBA::objVram())) +
+                                         sizeof(generated::assets::objTiles));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (words * 2));
+        }
+        const auto& portal = objects.portal;
+        if (portal.tileCount) {
+            sys.dma3Control.writeRaw(0);
+            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(portal.words)));
+            sys.dma3Destination.writeRaw(
+                uint32_t(reinterpret_cast<uintptr_t>(GBA::charBase0() + portal.firstTile * 32)));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount * 32));
+        }
+        const auto& shades = frames::paletteBuffers[frames::paletteDisplayIndex];
+        for (unsigned i = 0; i < 3; ++i) {
+            auto* dst = GBA::palette() + (5 + i) * 16;
+            const auto* src = gateShades.colors[shades.gateLevels[i]];
+            for (unsigned j = 0; j < 16; ++j)
+                dst[j] = src[j];
+        }
+        previousCount = objects.entryCount;
+        programmedObjIndex = displayIndex;
+    }
+    sys.dma0Control.writeRaw(0);
+    sys.dma3Control.writeRaw(0);
+    sys.dma1Control.writeRaw(0);
+    sys.dma2Control.writeRaw(0);
+    const auto& display = frames::buffers[displayIndex];
+    const uint8_t paletteIndex = frames::paletteDisplayIndex;
+    const auto& palette = frames::paletteBuffers[paletteIndex];
+    const auto& effects = frames::effectBuffers[paletteIndex];
+    programFrameStart(display, palette, effects);
+    sys.dma0Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&display.affine[1])));
+    sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
+    sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
+    sys.dma1Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&palette.controls[1])));
+    sys.dma1Destination.writeRaw(uint32_t(tonc::Bg2Control::address));
+    sys.dma1Control.writeRaw(tonc::DMA_HBLANK_STREAM | 2u);
+    sys.dma2Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&effects.rows[1])));
+    sys.dma2Destination.writeRaw(uint32_t(tonc::BlendControl::address));
+    sys.dma2Control.writeRaw(tonc::DMA_HBLANK_STREAM | 3u);
+    sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&display.window[1])));
+    sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
+    sys.dma3Control.writeRaw(tonc::DMA_HBLANK_STREAM | 5u);
+}
+
+IWRAM_CODE void onVBlank() {
+    ++refreshCount;
+    programDisplayedFrame();
+}
+} // namespace
+#endif
+
+namespace isr {
+// Only registration runs from EWRAM. The VBlank handler stays in IWRAM.
+GBA_COLD_CODE void install() {
+#ifdef SYS_GBA
+    irqInit();
+    irqSet(IRQ_VBLANK, onVBlank);
+    irqEnable(IRQ_VBLANK);
+#endif
+}
+} // namespace isr
+
+IWRAM_CODE uint32_t video::waitForPublication(unsigned period) {
+#ifdef SYS_GBA
+    static uint32_t previous;
+    do {
+        sys.VBlankIntrWait();
+    } while (refreshCount - previous < period);
+    const uint32_t now = refreshCount;
+    const uint32_t elapsed = displayReady ? now - previous : period;
+    previous = now;
+    return elapsed;
+#else
+    for (unsigned i = 0; i < period; ++i)
+        sys.VBlankIntrWait();
+    return period;
+#endif
+}
+
+IWRAM_CODE void video::publish() {
+#ifdef SYS_GBA
+    displayReady = true;
+    programDisplayedFrame();
+#else
+    const uint8_t displayIndex = frames::displayIndex;
+    sys.PublishFrame(
+        frames::buffers[displayIndex], frames::paletteBuffers[frames::paletteDisplayIndex],
+        frames::effectBuffers[frames::paletteDisplayIndex], frames::objBuffers[displayIndex]);
+#endif
+}

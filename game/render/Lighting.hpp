@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include "generated/demo_assets.gen.hpp"
+#include "game/generated/demo_assets.gen.hpp"
 
 namespace lighting {
 // All receivers use forward camera depth in world units. The far floor is

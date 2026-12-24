@@ -1,0 +1,83 @@
+#include "Frame.hpp"
+#include "Lighting.hpp"
+#include "game/generated/doorway_map.gen.hpp"
+#include "register.hpp"
+#include "system/Optimize.hpp"
+
+namespace {
+inline uint32_t lightKey(const LightingLine& line) {
+    // LightingLine is exactly one aligned word with no padding.
+    return __builtin_bit_cast(uint32_t, line);
+}
+
+// Each bank starts at the near light of its own room. Only the remaining
+// distance attenuation needs the shared hardware darkening coefficient.
+struct Falloff {
+    uint8_t values[4][2][32]{};
+    constexpr Falloff() {
+        for (unsigned room = 0; room < 4; ++room)
+            for (unsigned group = 0; group < 2; ++group) {
+                const auto peak =
+                    lighting::level(generated::doorway::sectors[room].lightLevel, 0, !group);
+                for (unsigned level = 0; level < peak; ++level)
+                    values[room][group][level] = ((peak - level) * 16 + peak / 2) / peak;
+            }
+    }
+    unsigned operator()(LayerLighting row) const {
+        return row.group < 2 ? values[row.room][row.group][row.lightLevel] : 0;
+    }
+};
+constexpr Falloff falloff;
+} // namespace
+__attribute__((noinline))
+GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputImpl(
+    const LightingFrame& lighting, const LightingFrame* previousLighting, PaletteFrame& palette,
+    EffectFrame& effects) {
+    // A rear lintel still uses the near palette with row attenuation.
+    // A foreground gate replaces its own bank for this frame only.
+    for (unsigned i = 0; i < 3; ++i)
+        palette.gateLevels[i] = lighting::peak(generated::doorway::sectors[i].lightLevel);
+    for (unsigned row = 0; row < 161; ++row) {
+        const auto& line = lighting.rows[row];
+        const uint32_t key = lightKey(line);
+        // A-C gates are the only front ambient faces in block zero.
+        // A gate has one shade for the frame, leaving BLDY to BG3.
+        // Include clean rows since a gate can move without changing shade.
+        const bool gate = line.front.group == uint8_t(bsp::LightingGroup::Ambient) &&
+                          line.front.bank == 0 && line.front.room < 3;
+        if (gate) palette.gateLevels[line.front.room] = line.front.lightLevel;
+        if (previousLighting && key == lightKey(previousLighting->rows[row])) continue;
+        // Resolve a run of identical dirty rows once. Stop at clean
+        // rows so a moving boundary never rewrites an entire flat wall.
+        const unsigned start = row;
+        while (row < 160 && key == lightKey(lighting.rows[row + 1]) &&
+               (!previousLighting || key != lightKey(previousLighting->rows[row + 1])))
+            ++row;
+        const auto a = line.front, b = line.back;
+        constexpr auto base = tonc::BG_AFF_64x64 | tonc::BG_8BPP | tonc::BG_SBB30;
+        const BackgroundControls control{uint16_t(base | (a.bank << 2) | 1),
+                                         uint16_t(base | (b.bank << 2) | 2)};
+        const unsigned front = gate ? 0 : falloff(a), back = falloff(b);
+        const unsigned amount = front > back ? front : back;
+        const unsigned targets = (2 * front > amount ? 4 : 0) | (2 * back > amount ? 8 : 0);
+        // Semi-transparent OBJ overrides brightness on the receiving
+        // pixel. Fold the row's falloff into its background coefficient.
+        const unsigned shadow = (10 * (16 - amount) + 8) >> 4;
+        const EffectLine effect{uint16_t(0xc00 | (amount ? 0xc0 | targets : 0)),
+                                uint16_t(shadow << 8), uint16_t(amount)};
+        for (unsigned i = start; i <= row; ++i) {
+            palette.controls[i] = control;
+            effects.rows[i] = effect;
+        }
+    }
+}
+
+void buildLightingOutput(const LightingFrame& lighting, PaletteFrame& palette,
+                         EffectFrame& effects) {
+    buildLightingOutputImpl(lighting, nullptr, palette, effects);
+}
+
+void updateLightingOutput(const LightingFrame& lighting, const LightingFrame& previousLighting,
+                          PaletteFrame& palette, EffectFrame& effects) {
+    buildLightingOutputImpl(lighting, &previousLighting, palette, effects);
+}

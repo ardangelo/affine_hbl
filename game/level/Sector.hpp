@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game/BSP.hpp"
+#include "game/level/Map.hpp"
 
 bsp::SectorId locateSector(const bsp::MapData&, MapCoord y, MapCoord z);
 

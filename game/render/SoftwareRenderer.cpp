@@ -2,7 +2,7 @@
 #include "VistaPalette.hpp"
 
 #include "Sprites.hpp"
-#include "World.hpp"
+#include "Renderer.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 
 namespace {

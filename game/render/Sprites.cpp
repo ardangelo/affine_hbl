@@ -2,7 +2,7 @@
 
 #include <climits>
 
-#include "World.hpp"
+#include "Renderer.hpp"
 #include "Lighting.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/generated/doorway_map.gen.hpp"

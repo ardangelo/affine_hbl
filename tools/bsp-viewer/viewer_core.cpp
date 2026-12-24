@@ -1,7 +1,7 @@
 #include <cstdint>
 #include <new>
 
-#include "game/SoftwareRenderer.hpp"
+#include "game/render/SoftwareRenderer.hpp"
 #include "game/World.hpp"
 
 #if defined(__EMSCRIPTEN__)

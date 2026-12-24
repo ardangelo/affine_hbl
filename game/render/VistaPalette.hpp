@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Lighting.hpp"
-#include "generated/demo_assets.gen.hpp"
-#include "generated/doorway_map.gen.hpp"
+#include "game/generated/demo_assets.gen.hpp"
+#include "game/generated/doorway_map.gen.hpp"
 
 // All four rooms share one 15-color ramp. The same table supplies
 // the three live gate banks on GBA and in the software compositor.

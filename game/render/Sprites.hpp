@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "BSP.hpp"
+#include "game/level/Map.hpp"
+#include "game/play/Mobj.hpp"
 #include "math/Angle.hpp"
 #include "math/Fp.hpp"
 
@@ -11,7 +12,6 @@ struct Camera;
 struct RenderFrame;
 struct LightingFrame;
 
-#include "play/Mobj.hpp"
 
 inline constexpr uint8_t MaxObjEntries = 128;
 inline constexpr uint8_t MaxObjAffineMatrices = 32;

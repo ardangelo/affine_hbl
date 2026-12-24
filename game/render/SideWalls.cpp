@@ -1,5 +1,5 @@
-#include "SurfaceTextures.hpp"
-#include "World.hpp"
+#include "game/assets/SurfaceTextures.hpp"
+#include "Renderer.hpp"
 #include "Lighting.hpp"
 #include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"

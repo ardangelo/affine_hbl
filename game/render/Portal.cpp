@@ -1,7 +1,7 @@
-#include "World.hpp"
-#include "SurfaceTextures.hpp"
-#include "generated/demo_assets.gen.hpp"
-#include "generated/doorway_map.gen.hpp"
+#include "Renderer.hpp"
+#include "game/assets/SurfaceTextures.hpp"
+#include "game/generated/demo_assets.gen.hpp"
+#include "game/generated/doorway_map.gen.hpp"
 #include "math/division.hpp"
 #include "system/Optimize.hpp"
 #ifdef SYS_GBA

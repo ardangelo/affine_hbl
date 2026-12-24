@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game/BSP.hpp"
+#include "game/level/Map.hpp"
 #include "math/Angle.hpp"
 
 using MobjId = uint8_t;

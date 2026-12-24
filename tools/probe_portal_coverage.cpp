@@ -1,7 +1,7 @@
 // Host diagnostic. Count reachable fallback texels before OBJ occlusion.
 // Build with the benchmark pose API and the normal shared World sources.
 #include "game/World.hpp"
-#include "game/Lighting.hpp"
+#include "game/render/Lighting.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include <algorithm>

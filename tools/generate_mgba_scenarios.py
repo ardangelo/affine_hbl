@@ -100,7 +100,7 @@ def main():
             {"op": "screenshot", "file": "screenshots/c.png"},
             hold(32, 8), idle(14), hold(64, 4), idle(14), hold(2, 6), idle(14),
             {"op": "screenshot", "file": "screenshots/chain.png"},
-            idle(2), hold(1, 6), idle(12), hold(32, 16), idle(14), hold(64, 76), idle(14),
+            idle(4), hold(1, 6), idle(10), hold(32, 16), idle(14), hold(64, 76), idle(15),
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [

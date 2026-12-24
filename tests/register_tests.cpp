@@ -5,7 +5,7 @@
 
 #include "register.hpp"
 #include "game/World.hpp"
-#include "game/Sprites.hpp"
+#include "game/render/Sprites.hpp"
 #include "system/GBA.hpp"
 
 namespace {

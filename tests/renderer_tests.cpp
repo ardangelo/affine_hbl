@@ -7,10 +7,10 @@
 #include <initializer_list>
 
 #include "game/Game.hpp"
-#include "game/VistaPalette.hpp"
-#include "game/TileStream.hpp"
-#include "game/SurfaceTextures.hpp"
-#include "game/SoftwareRenderer.hpp"
+#include "game/render/VistaPalette.hpp"
+#include "game/assets/TileStream.hpp"
+#include "game/assets/SurfaceTextures.hpp"
+#include "game/render/SoftwareRenderer.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
