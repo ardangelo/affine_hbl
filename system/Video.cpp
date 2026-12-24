@@ -1,4 +1,6 @@
 #include "Video.hpp"
+#include "game/render/Buffers.hpp"
+#include <new>
 #include "System.hpp"
 #include "game/assets/TileStream.hpp"
 #include "game/render/VistaPalette.hpp"
@@ -36,12 +38,15 @@ void video::initialize() {
     // Palette index zero still punches through each BG. This is the
     // backdrop seen only when no layer or OBJ covers a pixel.
     GBA::palette()[0] = WallShadowColor;
-    unpackTiles(GBA::charBase0() + 0 * 8192, generated::assets::packedBG0);
-    unpackTiles(GBA::charBase0() + 1 * 8192, generated::assets::packedBG1);
-    unpackTiles(GBA::charBase0() + 2 * 8192, generated::assets::packedBG2);
-    unpackTiles(GBA::charBase0() + 3 * 8192, generated::assets::packedBG3);
-    unpackTiles(GBA::screenBase30(), generated::assets::packedMap);
-    unpackTiles(GBA::objVram(), generated::assets::packedObj);
+    unpackTiles(GBA::charBase0() + 0 * 8192, frames::storage.boot.packedBG0);
+    unpackTiles(GBA::charBase0() + 1 * 8192, frames::storage.boot.packedBG1);
+    unpackTiles(GBA::charBase0() + 2 * 8192, frames::storage.boot.packedBG2);
+    unpackTiles(GBA::charBase0() + 3 * 8192, frames::storage.boot.packedBG3);
+    unpackTiles(GBA::screenBase30(), frames::storage.boot.packedMap);
+    unpackTiles(GBA::objVram(), frames::storage.boot.packedObj);
+    // No IRQ can observe a partial page. Resetting the level later only
+    // resets simulation and does not require the original tile streams.
+    ::new (&frames::storage.live) frames::Pages{};
     for (uint16_t i = 0; i < 256; ++i)
         GBA::objPalette()[i] = generated::assets::objPalette[i];
     for (uint16_t entry = 0; entry < MaxObjEntries; ++entry) {

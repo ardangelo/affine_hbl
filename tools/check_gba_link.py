@@ -93,6 +93,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                    for _, section, name in sym):
             errors.append(f"{function} missing from {target}")
     for _, section, name in sym:
+        if name == "frames::storage" and section != ".ewram":
+            errors.append("startup art must be in initialized multiboot storage")
+        if name.startswith(("generated::assets::packed", "generated::assets::boot")):
+            errors.append(f"duplicated startup stream: {name}")
         if name in ("generated::doorway::" + field for field in
                     ("nodes", "segs", "authored", "probes", "materials", "sidedefs")):
             errors.append(f"validation-only table linked: {name}")
@@ -111,7 +115,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             errors.append(f"required symbol outside IWRAM: {pattern}")
 
     for pattern in (r"frames::buffers", r"frames::lightingBuffers",
-                    r"frames::paletteBuffers", r"workspace::storage", r"frames::objBuffers",
+                    r"frames::paletteBuffers", r"workspace::storage", r"frames::storage",
                     r"frames::buildIndex", r"frames::displayIndex", r"gameStorage",
                     r"rendererDiagnostics"):
         matches = [(address, section) for address, section, name in sym if re.search(pattern, name)]

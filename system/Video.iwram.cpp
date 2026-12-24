@@ -48,7 +48,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (!displayReady) return;
     const uint8_t displayIndex = frames::displayIndex;
     if (programmedObjIndex != displayIndex) {
-        const auto& objects = frames::objBuffers[displayIndex];
+        const auto& objects = frames::storage.live.objects[displayIndex];
         uploadOam(GBA::oam(), objects, previousCount);
         // DMA3 is idle during VBlank. Upload the completed page before
         // rearming the window stream. A repeated frame needs no copy.
@@ -144,6 +144,6 @@ IWRAM_CODE void video::publish() {
     const uint8_t displayIndex = frames::displayIndex;
     sys.PublishFrame(
         frames::buffers[displayIndex], frames::paletteBuffers[frames::paletteDisplayIndex],
-        frames::objBuffers[displayIndex]);
+        frames::storage.live.objects[displayIndex]);
 #endif
 }

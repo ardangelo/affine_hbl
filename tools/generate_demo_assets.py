@@ -669,16 +669,29 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     obj_palette[:16] = joined
     lines += emit_array("joinedLevels", "uint8_t", levels)
     lines += emit_array("jambIndices", "uint8_t", remap[:16])
+    # A single initialized aggregate can share its storage with runtime
+    # pages on multiboot without retaining copies of individual streams.
+    lines.append("struct BootGraphics {")
+    def stream(name, data):
+        words = pack_vram(data)
+        array = emit_array(name, "uint16_t", words)
+        array[0] = f"    uint16_t {name}[{len(words)}] = {{"
+        lines.extend(array)
+
     # Pack each character block independently for boot extraction.
     for i in range(4):
         block = tile_bytes[16384 * i : 16384 * (i + 1)]
-        lines += emit_array(f"packedBG{i}", "uint16_t", pack_vram(halfwords(block)))
+        stream(f"packedBG{i}", halfwords(block))
     for name, data in (
         ("packedMap", halfwords(tilemap)),
         ("packedObj", obj_tiles),
         ("packedSoftware", halfwords(software)),
     ):
-        lines += emit_array(name, "uint16_t", pack_vram(data))
+        stream(name, data)
+    lines.append("};")
+    lines.append("#ifndef SYS_GBA")
+    lines.append("inline constexpr BootGraphics boot{};")
+    lines.append("#endif")
     lines += emit_array("objPalette", "uint16_t", obj_palette)
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
     lines.append("static_assert(sizeof(objPalette) == 256 * sizeof(uint16_t));")

@@ -3,10 +3,21 @@
 #include "game/generated/demo_assets.gen.hpp"
 #include "system/Optimize.hpp"
 #include <cstddef>
+#ifdef SYS_GBA
+#include "game/render/Buffers.hpp"
+#endif
 
 EWRAM_BSS uint16_t textures::storage[textures::bytes / 2];
 
 namespace {
+const generated::assets::BootGraphics& source() {
+#ifdef SYS_GBA
+    return frames::storage.boot;
+#else
+    return generated::assets::boot;
+#endif
+}
+
 // Emit a straight-line unpack sequence. No copy descriptors need to be
 // read from EWRAM, and each used character block is decompressed once.
 template <int I = 0, class Extract>
@@ -16,9 +27,9 @@ inline __attribute__((always_inline)) void loadCopies(Extract extract) {
     if constexpr (I < p::copyCount) {
         constexpr auto c = p::copies[I];
         if constexpr (!I || c.block != p::copies[I - 1].block) {
-            if constexpr (c.block == 0) unpackTiles(textures::storage, packedBG0);
-            if constexpr (c.block == 1) unpackTiles(textures::storage, packedBG1);
-            if constexpr (c.block == 2) unpackTiles(textures::storage, packedBG2);
+            if constexpr (c.block == 0) unpackTiles(textures::storage, source().packedBG0);
+            if constexpr (c.block == 1) unpackTiles(textures::storage, source().packedBG1);
+            if constexpr (c.block == 2) unpackTiles(textures::storage, source().packedBG2);
         }
         extract(c.offset, c.u, c.v, c.width, c.transpose, c.reverse);
         loadCopies<I + 1>(extract);
@@ -39,7 +50,7 @@ void textures::load() {
     if constexpr (p::copyCount > 0) {
         auto* data = reinterpret_cast<uint8_t*>(storage);
         const auto* map = data + 16384;
-        unpackTiles(storage + 8192, packedMap);
+        unpackTiles(storage + 8192, source().packedMap);
         const auto extract = [&](unsigned dst, unsigned u, unsigned v, unsigned width, bool transpose,
                                  bool reverse) {
             for (unsigned y = 0; y < 64; ++y) {
@@ -54,5 +65,5 @@ void textures::load() {
         };
         loadCopies(extract);
     }
-    unpackTiles(storage, packedSoftware);
+    unpackTiles(storage, source().packedSoftware);
 }

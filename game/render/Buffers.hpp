@@ -4,8 +4,23 @@
 namespace frames {
 extern RenderFrame buffers[2];
 extern LightingFrame lightingBuffers[2];
-extern ObjFrame objBuffers[2];
-extern MapDepthFrame depthBuffers[2];
+struct Pages {
+    ObjFrame objects[2];
+    MapDepthFrame depth[2];
+};
+#ifdef SYS_GBA
+// World construction extracts the CPU textures first. Video initialization
+// consumes the remaining streams before beginning the lifetime of live.
+union Storage {
+    generated::assets::BootGraphics boot;
+    Pages live;
+};
+#else
+struct Storage {
+    Pages live;
+};
+#endif
+extern Storage storage;
 extern uint8_t paletteLightingReadyMask;
 extern PaletteFrame paletteBuffers[2];
 extern uint8_t buildIndex;

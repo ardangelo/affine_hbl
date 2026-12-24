@@ -1031,12 +1031,12 @@ void assertTileBytes(const uint8_t (&bytes)[N], const uint16_t (&packed)[P]) {
 void assertTileStreams() {
     using namespace generated::assets;
     uint16_t blocks[sizeof(tiles) / 2]{};
-    unpackTiles(blocks, packedBG0);
-    unpackTiles(blocks + 8192, packedBG1);
-    unpackTiles(blocks + 16384, packedBG2);
-    unpackTiles(blocks + 24576, packedBG3);
+    unpackTiles(blocks, boot.packedBG0);
+    unpackTiles(blocks + 8192, boot.packedBG1);
+    unpackTiles(blocks + 16384, boot.packedBG2);
+    unpackTiles(blocks + 24576, boot.packedBG3);
     assert(std::memcmp(tiles, blocks, sizeof(tiles)) == 0);
-    assertTileBytes(tilemap, packedMap);
+    assertTileBytes(tilemap, boot.packedMap);
     // The software page must sample the same texels as the live
     // backgrounds on both sides of a handoff, including ceiling V.
     World world;
@@ -1064,7 +1064,7 @@ void assertTileStreams() {
         checkFace(generated::profile::lastOffset + face * 8192, 3, face, false);
     }
     uint16_t output[sizeof(objTiles) / 2]{};
-    unpackTiles(output, packedObj);
+    unpackTiles(output, boot.packedObj);
     assert(std::memcmp(output, objTiles, sizeof(objTiles)) == 0);
 }
 

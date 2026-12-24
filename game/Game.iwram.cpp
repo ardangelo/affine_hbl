@@ -49,8 +49,8 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
 #endif
     const uint8_t buildIndex = frames::buildIndex;
     auto& lighting = frames::lightingBuffers[buildIndex];
-    world.Render(frames::buffers[buildIndex], lighting, frames::depthBuffers[buildIndex],
-                 &frames::objBuffers[buildIndex], &geometry_[buildIndex], input_.shadows);
+    world.Render(frames::buffers[buildIndex], lighting, frames::storage.live.depth[buildIndex],
+                 &frames::storage.live.objects[buildIndex], &geometry_[buildIndex], input_.shadows);
     spriteDiagnostics = world.spriteDiagnostics;
     if (paletteDisplayReady_ &&
         lightingFramesEqual(lighting, frames::lightingBuffers[frames::displayIndex])) {

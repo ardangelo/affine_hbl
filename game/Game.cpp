@@ -4,8 +4,11 @@
 
 EWRAM_BSS RenderFrame frames::buffers[2]{};
 EWRAM_BSS LightingFrame frames::lightingBuffers[2]{};
-EWRAM_BSS ObjFrame frames::objBuffers[2]{};
-EWRAM_BSS MapDepthFrame frames::depthBuffers[2]{};
+#ifdef SYS_GBA
+EWRAM_DATA frames::Storage frames::storage{{}};
+#else
+frames::Storage frames::storage{};
+#endif
 EWRAM_BSS uint8_t frames::paletteLightingReadyMask = 0;
 EWRAM_BSS PaletteFrame frames::paletteBuffers[2]{};
 EWRAM_BSS uint8_t frames::buildIndex = 0;
