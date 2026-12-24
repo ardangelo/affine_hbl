@@ -8,6 +8,42 @@
 #include <initializer_list>
 
 int main() {
+    if constexpr (profile::forks) {
+        World w;
+        RenderFrame frame{};
+        LightingFrame light{};
+        MapDepthFrame depth{};
+        ObjFrame obj{};
+        PaletteFrame pal{};
+        static uint32_t pixels[240 * 160];
+        unsigned simultaneous = 0;
+        for (int x : {-640, 0, 640})
+            for (int pitch : {-2600, 0, 2600})
+                for (int y : {-6, -2, 2}) {
+                    w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y * 256), MapCoord::fromRaw(6 * 256),
+                              SignedAngle{int16_t(pitch)}, angle60);
+                    w.Render(frame, light, depth, &obj);
+                    assert(w.diagnostics.currentSector == 0);
+                    buildLightingOutput(light, pal);
+                    renderSoftwareFrame(frame, pal, obj, pixels);
+                    if (!obj.entrances[2].end || !obj.entrances[3].end) continue;
+                    assert(obj.portal.tileCount() == 24);
+                    for (unsigned g : {2, 3}) {
+                        const auto& a = obj.entrances[g];
+                        assert(a.first < a.end);
+                        assert(obj.portal.words[profile::pages[g].base * 16] != 0);
+                        for (int j = a.first; j < a.end; ++j)
+                            assert(light.rows[j].back.room == level::linedefs[level::openings[g].linedef].frontSector);
+                    }
+                    ++simultaneous;
+                }
+        assert(simultaneous);
+        for (auto& probe : level::probes)
+            assert(locateSector(level::runtime, MapCoord::fromRaw(probe.y), MapCoord::fromRaw(probe.z))
+                   == probe.expectSector);
+        printf("fork and merge, %u simultaneous views\n", simultaneous);
+        return 0;
+    }
 #if EXPECTED > 4
     static_assert(!profile::linear);
     World w;
@@ -94,7 +130,7 @@ int main() {
     puts("full-height riser and local patrol passed");
 #else
     static_assert(profile::rooms == EXPECTED);
-    static_assert(profile::routeCount == EXPECTED * (EXPECTED - 1) / 2);
+    static_assert(profile::forks || profile::routeCount == EXPECTED * (EXPECTED - 1) / 2);
     static_assert(profile::firstZ == 3 * 256);
     World w;
     // Each fixture uses a unique color per room and a reversed face list.

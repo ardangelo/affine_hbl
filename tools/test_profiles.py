@@ -180,6 +180,81 @@ def fixture(root, count, joined=False, density=4, long=False):
     return doc, dict(lighting=lighting, faces=faces[::-1])
 
 
+def fork(root):
+    """Two vertically stacked arms of equal length and a common exit room."""
+    doc, spec = fixture(root, 4, long=True)
+    layers, zones, lines, sides, spawn, things, probes = [g["objects"] for g in doc["layers"]]
+    zones.clear()
+    lines.clear()
+    sides.clear()
+    things.clear()
+    probes.clear()
+    sheet = Image.open(root / "source.png")
+    for i in range(3):
+        sheet.paste(0, (8, 64 * i + 16, 24, 64 * i + 64))
+    sheet.paste(11, (128, 64, 256, 128))
+    sheet.paste(13, (128, 128, 256, 192))
+    sheet.save(root / "source.png", transparency=0)
+    extra = next(f for f in spec["faces"] if f["id"] == "vault0gate")
+    spec["faces"].append(dict(extra, id="upper", atlas=[128, 0]))
+
+    def point(z, y):
+        return dict(x=z, y=-y)
+
+    for i, (z0, z1, low, high, material_layer) in enumerate([
+        (3, 19, -10, 10, 0), (19, 35, -10, 0, 1),
+        (19, 35, 0, 10, 1), (35, 51, -10, 10, 0)
+    ]):
+        name = f"vault{i}"
+        layer = f"x{material_layer}"
+        p = props(layer0=layer, layer1=f"x{1 - material_layer}", light_level=12,
+                  left_wall=name + "east", right_wall=name + "west")
+        polygon = [point(z0, low)]
+        if i == 3:
+            polygon.append(point(z0, 0))
+        polygon.extend([point(z0, high), point(z1, high)])
+        if not i:
+            polygon.append(point(z1, 0))
+        polygon.append(point(z1, low))
+        zones.append(dict(name=name, x=0, y=0, polygon=polygon, properties=p))
+        things.append(dict(name=name + "prop", x=z1 - 6, y=-low - 1,
+                           properties=props(type="urn", x=0, angle_deg=0)))
+
+        def side(label, material, back=False, first=0):
+            sides.append(dict(properties=props(linedef=label, side="back" if back else "front",
+                                               layer=layer, material=material, texture_v0=first,
+                                               texture_v1=64)))
+
+        def edge(label, a, b, material, child=None, first=0):
+            extra = {} if child is None else dict(back_sector=f"vault{child}")
+            lines.append(dict(name=label, x=0, y=0, polyline=[a, b],
+                              properties=props(front_sector=name, **extra)))
+            side(label, material, first=first)
+            if child is not None:
+                for j, who in enumerate((i, child)):
+                    probes.append(dict(name=f"{label}-{j}", x=z1 + 2 * j - 1, y=a["y"] - 1,
+                                       properties=props(x=0, expect_sector=f"vault{who}",
+                                                        connection_linedef=label,
+                                                        connection_side=("front", "back")[j])))
+
+        gate = name + "gate"
+        edge(name + "floor", point(z0, low), point(z1, low), name + "floor")
+        edge(name + "ceil", point(z1, high), point(z0, high), name + "ceiling")
+        if not i:
+            edge("rear", point(z0, high), point(z0, low), gate, first=56)
+            edge("a", point(z1, low), point(z1, 0), gate, 1)
+            edge("b", point(z1, 0), point(z1, high), "upper", 2)
+        elif i != 3:
+            side("ab"[i - 1], gate, True)
+            edge("cd"[i - 1], point(z1, low), point(z1, high), gate, 3)
+        else:
+            side("c", gate, True)
+            side("d", gate, True)
+            edge("end", point(z1, low), point(z1, high), gate)
+    zones.reverse()
+    return doc, spec
+
+
 def wide(root, count):
     doc, spec = fixture(root, count, count == 3)
     img = Image.open(root / "source.png")
@@ -284,6 +359,21 @@ class Profiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "advance"):
             sightline([(1, 1, 2), (1, 2, 3)])
 
+    def test_split_and_merge(self):
+        world = build(self.root, *fork(self.root))
+        plan = world["render_plan"]
+        paths = [r["path"] for r in plan["visibility"]["routes"]
+                 if r["root"] == 0 and r["destination"] == 3]
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(plan["pageTiles"], 24)
+        self.assertEqual([v["base"] for v in world["portal_views"]], [0, 12])
+        doc, manifest = fork(self.root)
+        for p in doc["layers"][1]["objects"][1]["properties"]:
+            if p["name"] == "light_level":
+                p["value"] = 20
+        with self.assertRaisesRegex(MapError, "sibling walls"):
+            build(self.root, doc, manifest)
+
     def test_long_routes(self):
         for count in (5, 8):
             world = build(self.root, *fixture(self.root, count, long=True))
@@ -378,13 +468,19 @@ CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4
 
 if __name__ == "__main__":
     if "--render" in sys.argv:
-        extended = [(8, False, 4)]
+        extended = [(8, False, 4), (4, False, -1)]
         cases = CASES + [(0, False, 4), (3, False, 0), (4, False, 0)]
         for count, joined, density in ([] if "--graph" in sys.argv else cases) + extended:
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                source = fixture(root, count, joined, density, long=count > 4) if count and density else (
-                    wide(root, count) if count else riser(root))
+                if density < 0:
+                    source = fork(root)
+                elif not count:
+                    source = riser(root)
+                elif not density:
+                    source = wide(root, count)
+                else:
+                    source = fixture(root, count, joined, density, long=count > 4)
                 build(root, *source)
                 sources = Path("game/core.sources").read_text().split()
                 subprocess.run(

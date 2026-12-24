@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 10;
 inline constexpr int horizontalBoost = 3;
 inline constexpr int fadeDistance = 16;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 2371644550u;
+inline constexpr uint32_t hash = 915459932u;
 inline constexpr int actorBase = 8;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 5;
@@ -18,6 +18,7 @@ inline constexpr int bandHigh = 1792;
 inline constexpr int rooms = 4;
 inline constexpr int gates = 3;
 inline constexpr int linear = 1;
+inline constexpr int forks = 0;
 inline constexpr int dynamicBanks = 3;
 inline constexpr uint8_t gateSlots[] = {
     0, 1, 2, 255,
@@ -122,7 +123,7 @@ inline constexpr Page pages[gates ? gates : 1] = {
     {},
     {},
 };
-struct Chamber { int bottom, top, width, cache, high, invHeight, wall, flat, ratio; };
+struct Chamber { int bottom, top, width, cache, high, invHeight, wall, flat, ratio, rearBottom, rearTop, rearRatio; };
 inline constexpr Chamber chambers[rooms] = {
     {},
     {},

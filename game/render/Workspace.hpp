@@ -48,6 +48,7 @@ struct PortalColumns {
     SideColumn front[64], rear[64];
 };
 union Storage {
+    uint32_t strip[384];
     PortalColumns portal;
     Geometry geometry;
     Actors actors;

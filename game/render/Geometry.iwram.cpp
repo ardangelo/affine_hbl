@@ -1090,6 +1090,8 @@ const ProjectedSector& projectedSector(const View& view, Portal range) {
         const auto& edge = map.visibilityChains[sector.polygonOffset + i];
         if (edge.farZ <= camera.z.raw()) break;
         if (edge.linedef == range.line) continue;
+        if constexpr (profile::forks)
+            if (edge.destination < range.id) continue; // Other entrance of a merge.
         auto& e = edges[count];
         if (!projectLinedef(map, camera, view.projection, edge, e) || e.lastRow < range.first ||
             e.firstRow > range.last)

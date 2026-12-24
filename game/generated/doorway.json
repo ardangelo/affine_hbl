@@ -1334,7 +1334,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 2371644550,
+  "profile_hash": 915459932,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1597,6 +1597,8 @@
         "half": 2048,
         "high": 2304,
         "low": -1664,
+        "rearBottom": 22,
+        "rearTop": 21,
         "sideUV": [
           [
             256,
@@ -1628,6 +1630,8 @@
         "half": 4096,
         "high": 2304,
         "low": -1536,
+        "rearBottom": 30,
+        "rearTop": 29,
         "sideUV": [
           [
             384,

@@ -516,6 +516,7 @@ def profile_header(world):
     emit("rooms", len(rooms))
     emit("gates", len(plan["holes"]))
     emit("linear", int(plan["linear"]))
+    emit("forks", int(any(len(e) > 1 for e in plan["visibility"]["exits"])))
     emit("dynamicBanks", plan["dynamicBanks"])
     lines += emit_array("gateSlots", "uint8_t", plan["gateSlots"])
     lines += [
@@ -581,14 +582,17 @@ def graph_header(world):
         else:
             lines.append("    {},")
     lines += ["};",
-              "struct Chamber { int bottom, top, width, cache, high, invHeight, wall, flat, ratio; };",
+              "struct Chamber { int bottom, top, width, cache, high, invHeight, wall, flat, ratio, rearBottom, rearTop, rearRatio; };",
               "inline constexpr Chamber chambers[rooms] = {"]
     for room in plan["rooms"]:
         if views and "cache" in room:
             data = [room["bottom"], room["top"], room["width"], room["cache"], room["high"],
                     (1 << 24) // (room["high"] - room["low"]), room["wallTint"], room["flatTint"],
                     (64 << 16) // (world["vertices"][room["top"]]["y"] -
-                                   world["vertices"][room["bottom"]]["y"])]
+                                   world["vertices"][room["bottom"]]["y"]),
+                    room["rearBottom"], room["rearTop"],
+                    (64 << 16) // (world["vertices"][room["rearTop"]]["y"] -
+                                   world["vertices"][room["rearBottom"]]["y"])]
             lines.append("    {" + ", ".join(map(str, data)) + "},")
         else:
             lines.append("    {},")

@@ -1,5 +1,6 @@
 #include "game/assets/SurfaceTextures.hpp"
 #include "Renderer.hpp"
+#include "Workspace.hpp"
 #include "Lighting.hpp"
 #include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"
@@ -236,6 +237,36 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     overlay(dst, v, strip, s);
 }
 
+// Siblings occupy disjoint rows of the same second affine layer.
+// Their matching X bounds and lighting let them share an OAM strip.
+// Replace only the texels selected by the other opening's actual cut.
+GBA_COLD_CODE void sibling(uint32_t* dst, const Strip& strip, View v, const ObjFrame& frame) {
+    const auto& root = level::sectors[frame.root];
+    if (profile::exitCounts[frame.root] != 2) return;
+    const unsigned other = root.opening + 1;
+    const auto& gate = frame.entrances[other];
+    if (!gate.end) return;
+    v.room = level::openings[other].next;
+    auto* src = workspace::storage.strip;
+    const int stride = strip.small ? -16 : strip.stride - 32;
+    const int first = strip.slim() ? 4 : 0;
+    draw(src, v, strip.distance, strip.left, stride, strip.end, first);
+    for (int k = gate.first / 16; k * 16 < gate.end; ++k) {
+        unsigned mask = 0;
+        for (int j = 0; j < 8; ++j) {
+            const int row = k * 16 + 2 * j + 1;
+            if (row >= gate.first && row < gate.end) mask |= 15u << (4 * j);
+        }
+        const int off = strip.small ? k * 8 + (k / 2) * 16
+                                    : 8 + k * 8 + (k >= 3 ? stride : 0) + (k >= 7 ? stride : 0);
+        for (int u = strip.left; u < strip.end; u += 2) {
+            const int col = first + (u - strip.left) / 2;
+            const int at = off + (col / 8) * (strip.small ? 16 : 32) + col % 8;
+            dst[at] = (dst[at] & ~mask) | (src[at] & mask);
+        }
+    }
+}
+
 struct Plan {
     Seam seam{};
     // Two strip groups, two sides, up to two strips on each side.
@@ -335,6 +366,8 @@ struct Plan {
             else
                 draw(dst, v, strip.distance, strip.left, strip.small ? -16 : stride - 32,
                      strip.end, slim ? 4 : 0);
+            if constexpr (profile::forks)
+                if (j >= frontCount) sibling(dst, strip, v, frame);
             if (strip.clipEnd)
                 trim(dst, strip, v);
         }
@@ -379,7 +412,15 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
                 const auto& edge =
                     map.linedefs[profile::endLines[id]];
                 const int a = map.vertices[edge.v0].y, b = map.vertices[edge.v1].y;
-                const int farY = ((a > b) == (sine > 0)) ? a : b;
+                int farY = ((a > b) == (sine > 0)) ? a : b;
+                if constexpr (profile::forks) {
+                    if (profile::exitCounts[id] == 2 || (k && profile::exitCounts[frame.root] == 2)) {
+                        const auto& peer = map.openings[map.sectors[frame.root].opening + 1];
+                        const auto& other = map.linedefs[k ? profile::endLines[peer.next] : peer.linedef];
+                        const int y2 = map.vertices[sine > 0 ? other.v1 : other.v0].y;
+                        if ((y2 > farY) == (sine > 0)) farY = y2;
+                    }
+                }
                 const int maxD = (depth * cosine + (farY - y) * sine + 4095) >> 12;
                 if (maxD <= 0) break;
                 int reach = fixedRatioQ16(p.focalDistance, maxD);
@@ -423,6 +464,13 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         int gateScale = fixedRatioQ16(ray + tilt, gateZ);
         if (sine) {
             int nearY = sine < 0 ? gate.top : gate.bottom;
+            if constexpr (profile::forks) {
+                if (profile::exitCounts[id] == 2) {
+                    const auto& peer = map.openings[room.opening + 1];
+                    if (sine < 0 && peer.top > nearY) nearY = peer.top;
+                    if (sine > 0 && peer.bottom < nearY) nearY = peer.bottom;
+                }
+            }
             int distance = (gateZ * cosine + (nearY - y) * sine) >> 12;
             if (distance > 0) {
                 int r = fixedRatioQ16(p.focalDistance, distance);

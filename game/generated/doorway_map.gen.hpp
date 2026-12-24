@@ -511,7 +511,7 @@ inline constexpr bsp::Probe probes[] = {
     {0, 0, 12288, 2, 32, 0, 0},
     {0, 0, 13312, 3, 32, 1, 0},
 };
-inline constexpr uint32_t profileHash = 2371644550u;
+inline constexpr uint32_t profileHash = 915459932u;
 inline constexpr bsp::MapData map = {{vertices, 33}, {materials, 12}, {layers, 2}, {authored, 36}, {linedefs, 36}, {sidedefs, 39}, {renderSurfaces, 39}, {segs, 36}, {nodes, 34}, {sectors, 4}, {polygonVertices, 39}, {boundaryLinedefs, 39}, {visibilityChains, 39}, {openings, 3}, {stacks, 8}, {spawns, 1}, {spritePatches, 24}, {spriteFrames, 8}, {spriteStates, 8}, {thingTypes, 5}, {mapThings, 8}, {probes, 6}, 0, 0x9b04b176u};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

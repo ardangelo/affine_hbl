@@ -279,12 +279,15 @@ struct Remote {
                  const bsp::Vertex& upper, Aperture start, Side* side) {
         const auto& opening = level::openings[edge];
         const auto& line = level::linedefs[opening.linedef];
-        const auto a = level::vertices[line.v0];
         room = &planes::chambers[opening.next];
+        const auto a = level::vertices[room->rearBottom];
         const auto b = level::vertices[room->bottom];
-        h0 = level::vertices[line.v1].y - a.y;
+        h0 = level::vertices[room->rearTop].y - a.y;
         h1 = level::vertices[room->top].y - b.y;
-        entry = start;
+        // A merge has one full rear cross-section and two smaller
+        // entrances. Express the incoming rays in the full cross-section.
+        entry = (room->rearBottom == line.v0 && room->rearTop == line.v1)
+                    ? start : project(eye, start.columns, origin, upper, a, room->rearRatio);
         wall = project(eye, start.columns, origin, upper, b, room->ratio);
         columns = side;
         sideColumns(side, entry, wall, room->width, planes::apertures[edge].width(),

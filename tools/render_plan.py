@@ -23,7 +23,15 @@ def compile_profile(world, assets, authored, graph):
     kinds = profile["kinds"]
     n = len(sectors)
     require(1 <= n <= 16, "sector ID exceeds four-bit lighting field")
-    require(len(openings) == n - 1, "each nonterminal sector needs one rectangular exit")
+    exits = graph["exits"]
+    branched = any(len(row) > 1 for row in exits)
+    incoming = [[] for _ in sectors]
+    for gate in openings:
+        incoming[gate["next"]].append(gate)
+    require(all(incoming[1:]), "all sectors must be reachable from the first sector")
+    require(sum(line["back_sector"] != INVALID for line in lines) == len(openings),
+            "every connection needs a rectangular forward opening")
+    software = {r["destination"] for r in graph["routes"] if len(r["path"]) >= 2}
     require(not world["portal_views"], "software views are derived from forward depth")
     require(
         set(profile["kinds"].get(m["id"]) for m in materials) <= {"gate", "floor", "ceiling"},
@@ -49,7 +57,7 @@ def compile_profile(world, assets, authored, graph):
         points = [vertices[j] for j in world["sector_polygon_vertices"][start : start + len(edges)]]
         lo, hi = min(p["z"] for p in points), max(p["z"] for p in points)
         low, high = min(p["y"] for p in points), max(p["y"] for p in points)
-        require(not i or lo == rooms[-1]["end"], f"{name}: sectors must be contiguous in Z")
+        require(all(gate["z"] == lo for gate in incoming[i]), f"{name}: sectors must be contiguous in Z")
         require(
             sum(max(0, e["dz"]) for e in edges) == hi - lo
             and sum(min(0, e["dz"]) for e in edges) == lo - hi,
@@ -58,7 +66,7 @@ def compile_profile(world, assets, authored, graph):
         walls = [authored[i].get(k) for k in ("left_wall", "right_wall")]
         require(all(kinds.get(w) == "side" for w in walls), f"{name}: missing side elevation")
         room = dict(
-            sideUV=[[64 * (2 * i + j), 512] for j in range(2)],
+            sideUV=[[64 * (2 * (i % 8) + j), 512 + 64 * (i // 8)] for j in range(2)],
             start=lo,
             end=hi,
             low=low,
@@ -67,12 +75,10 @@ def compile_profile(world, assets, authored, graph):
             walls=walls,
         )
         rooms.append(room)
-        connections = []
+        ends = []
         for e in edges:
             line = lines[e["linedef"]]
             a, b = vertices[line["v0"]], vertices[line["v1"]]
-            if e["destination"] != INVALID:
-                connections.append(e["destination"])
             require(e["surface"] != INVALID, f"{name}: missing primary surface")
             used.add(e["surface"])
             side = sides[e["surface"]]
@@ -94,7 +100,7 @@ def compile_profile(world, assets, authored, graph):
                     floor_max = max(floor_max, a["y"], b["y"])
                 else:
                     ceiling_min = min(ceiling_min, a["y"], b["y"])
-                if i >= 2:
+                if i in software:
                     require(
                         (side["texture_v0"], side["texture_v1"]) == (0, 64 * Q),
                         f"{name}: software flats must span the full face",
@@ -102,19 +108,18 @@ def compile_profile(world, assets, authored, graph):
                     room[kind] = mid
             elif a["z"] == hi:
                 require(
-                    "endLine" not in room
-                    and a["y"] < b["y"]
+                    a["y"] < b["y"]
                     and side["side"] == 0
                     and (side["texture_v0"], side["texture_v1"]) == (0, 64 * Q),
-                    f"{name}: need one upright forward wall mapped bottom to top",
+                    f"{name}: need an upright forward wall mapped bottom to top",
                 )
-                room.update(
+                ends.append(dict(
                     endLine=e["linedef"],
                     bottom=line["v0"],
                     top=line["v1"],
                     gate=mid,
                     surface=e["surface"],
-                )
+                ))
             elif e["destination"] == INVALID:
                 # A riser stays static even when it spans the full texture.
                 hole = profile["holes"].get(mat["id"])
@@ -125,32 +130,37 @@ def compile_profile(world, assets, authored, graph):
                 first = side["texture_v0"] // (8 * Q)
                 trims[mid] = min(first, trims.get(mid, 8))
                 trim_faces.append(e["surface"])
-        require("endLine" in room, f"{name}: missing far wall")
-        require(
-            sorted(connections) == [j for j in (i - 1, i + 1) if 0 <= j < n],
-            f"{name}: only a linear chain is supported",
-        )
+        require(1 <= len(ends) <= 2 and len(ends) == max(1, len(exits[i])),
+                f"{name}: need a terminal face or one or two upright exits")
+        ends.sort(key=lambda face: vertices[face["bottom"]]["y"])
+        room.update(ends[0])
+        room["top"] = ends[-1]["top"]
+        if len(ends) == 2:
+            require(ends[0]["top"] == ends[1]["bottom"], f"{name}: split exits must meet")
+            require(i not in software, f"{name}: fork must be in a live affine layer")
+            require(ends[0]["gate"] != ends[1]["gate"], f"{name}: each exit needs distinct art placement")
         a, b = vertices[room["bottom"]], vertices[room["top"]]
         require(
             all(a["y"] - (hi - p["z"]) <= p["y"] <= b["y"] + hi - p["z"] for p in points),
             f"{name}: pitched depth exceeds far edge bound",
         )
-        if i >= 2:
+        if i in software:
             require(
-                len(edges) == 4 and "floor" in room and "ceiling" in room,
+                len(edges) == 3 + len(incoming[i]) and "floor" in room and "ceiling" in room,
                 f"{name}: software depth requires straight floor and ceiling",
             )
-        if i + 1 < n:
-            gate = openings[i]
-            require(
-                sector["opening"] == i
-                and gate["next"] == i + 1
-                and gate["linedef"] == room["endLine"]
-                and gate["left"] == -gate["right"],
-                f"{name}: need a centered opening into the next sector",
-            )
+        if i in software:
+            rear = [j for j in world["sector_polygon_vertices"][start:start + len(edges)]
+                    if vertices[j]["z"] == lo]
+            room["rearBottom"] = min(rear, key=lambda v: vertices[v]["y"])
+            room["rearTop"] = max(rear, key=lambda v: vertices[v]["y"])
+        for index in exits[i]:
+            gate = openings[index]
+            face = next((f for f in ends if f["endLine"] == gate["linedef"]), None)
+            require(face and gate["left"] == -gate["right"], f"{name}: need a centered exit")
+            a, b = vertices[face["bottom"]], vertices[face["top"]]
             require(gate["bottom"] == a["y"], f"{name}: opening must start at floor")
-            mat = materials[room["gate"]]
+            mat = materials[face["gate"]]
             require(gate["top"] > gate["bottom"], f"{name}: degenerate opening")
             hole = profile["holes"].get(mat["id"])
             require(
@@ -162,19 +172,21 @@ def compile_profile(world, assets, authored, graph):
                 f"{name}: opening and indexed mask disagree",
             )
             holes.append(hole)
-        else:
+        if not exits[i]:
             require(
                 materials[room["gate"]]["id"] not in profile["holes"],
                 f"{name}: terminal wall must be opaque",
             )
 
     require(len(used) == len(sides), "profile accepts primary-layer sidedefs only")
-    for i, gate in enumerate(openings):
-        require(gate["right"] <= rooms[i + 1]["half"], "opening wider than destination")
+    for gate in openings:
+        require(gate["right"] <= rooms[gate["next"]]["half"], "opening wider than destination")
     require(len(owners) == len(materials), "unbound material in profile")
     for side, surface in zip(sides, world["render_surfaces"]):
         surface["kind"] = kinds[materials[side["material"]]["id"]]
-    if n > 4:
+    if branched:
+        validate_forks(world, rooms, exits)
+    if n > 4 or branched:
         return compile_graph(world, profile, rooms, owners, trims, trim_faces, holes,
                              texel_shift, graph)
     # Allocate 16-color banks by role. Keep the dynamic gate banks contiguous.
@@ -198,7 +210,7 @@ def compile_profile(world, assets, authored, graph):
         if i:
             palette[1 + i] = far
             room["wallTint"] = (1 + i) * 16
-        if i >= 2:
+        if i in software:
             palette[far_flat + i - 2] = min(31, far + boost)
             room["flatTint"] = (far_flat + i - 2) * 16
     for mid in range(len(materials)):
@@ -231,3 +243,23 @@ def compile_profile(world, assets, authored, graph):
         bandLow=floor_max,
         bandHigh=ceiling_min,
     )
+
+def validate_forks(world, rooms, exits):
+    vertices, gates = world["vertices"], world["openings"]
+    for outgoing in exits:
+        if len(outgoing) != 2:
+            continue
+        low, high = sorted((gates[j] for j in outgoing), key=lambda g: g["bottom"])
+        a, b = low["next"], high["next"]
+        lower, upper = rooms[a], rooms[b]
+        require(a != b and lower["end"] == upper["end"] and low["right"] == high["right"],
+                "fork needs separate destinations with equal lengths and aperture widths")
+        require(world["sectors"][a]["light_level"] == world["sectors"][b]["light_level"],
+                "sibling walls share one OBJ light bank")
+        require(all(world["sectors"][j]["polygon_count"] == 4 for j in (a, b)) and
+                vertices[lower["top"]]["y"] <= vertices[upper["bottom"]]["y"],
+                "fork needs two non-overlapping trapezoids")
+        require(not exits[a] and not exits[b] or
+                len(exits[a]) == len(exits[b]) == 1 and
+                gates[exits[a][0]]["next"] == gates[exits[b][0]]["next"],
+                "fork arms must terminate together or rejoin the same sector")
