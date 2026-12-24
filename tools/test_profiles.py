@@ -444,7 +444,11 @@ class Profiles(unittest.TestCase):
                 plan = w["render_plan"]
                 self.assertEqual([s["id"] for s in w["sectors"]], [f"vault{i}" for i in range(n)])
                 self.assertEqual([v["destination"] for v in w["portal_views"]], list(range(2, n)))
-                self.assertEqual(len(plan["copies"]), 3 * max(n - 2, 0) + int(joined))
+                self.assertEqual(len(plan["copies"]), 3 * max(n - 2, 0) + 2 * int(joined))
+                if joined:
+                    margins = [c for c in plan["copies"] if c["transpose"]]
+                    self.assertEqual([c["width"] for c in margins], [16, 16])
+                    self.assertEqual(margins[1]["offset"] - margins[0]["offset"], 16 * 64)
                 self.assertEqual(plan["joined"], [1, 2] if joined else [])
                 self.assertEqual(plan["rooms"][0]["half"], (64 if joined else 96) * 128 // density)
                 self.assertEqual(plan["palette"][plan["gateBase"]], 11)

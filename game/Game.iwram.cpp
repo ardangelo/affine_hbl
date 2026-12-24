@@ -1,4 +1,5 @@
 #include "Game.hpp"
+#include <new>
 #include "Benchmark.hpp"
 #include "system/Optimize.hpp"
 #include "system/Video.hpp"
@@ -58,13 +59,18 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
         pendingPaletteIndex_ = uint8_t(frames::paletteDisplayIndex ^ 1u);
         const uint8_t paletteBit = uint8_t(1u << pendingPaletteIndex_);
         auto& palette = frames::paletteBuffers[pendingPaletteIndex_];
+        static_assert(sizeof(palette.reserved) >= sizeof(LightingFrame) + alignof(LightingFrame) - 1);
+        auto* bytes = palette.reserved;
+        auto* aligned = bytes + (-reinterpret_cast<uintptr_t>(bytes) & (alignof(LightingFrame) - 1));
+        LightingFrame* history;
         if ((frames::paletteLightingReadyMask & paletteBit) != 0) {
-            updateLightingOutput(lighting, frames::paletteLightingBuffers[pendingPaletteIndex_],
-                                 palette);
+            history = std::launder(reinterpret_cast<LightingFrame*>(aligned));
+            updateLightingOutput(lighting, *history, palette);
         } else {
+            history = ::new (aligned) LightingFrame;
             buildLightingOutput(lighting, palette);
         }
-        copyLightingFrame(frames::paletteLightingBuffers[pendingPaletteIndex_], lighting);
+        copyLightingFrame(*history, lighting);
         frames::paletteLightingReadyMask |= paletteBit;
     }
     rendererDiagnostics = world.diagnostics;

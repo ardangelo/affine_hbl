@@ -30,9 +30,32 @@ def write(path: Path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
+def first_publication(rom, table):
+    # Decompression time depends on the asset layout. Anchor input to the
+    # first displayed view so that animations start on the reference tic.
+    if __package__:
+        from .profile_renderer import run
+    else:
+        from profile_renderer import run
+    script = f"""
+for i=1,120 do
+    emu:runFrame()
+    if emu:read8({table["frames::displayIndex"]})==0 and emu:read16({table["rendererDiagnostics"]})>0 then
+        print("PROFILE|FIRST|"..i)
+        break
+    end
+end
+"""
+    for line in run(argparse.Namespace(rom=rom), script):
+        if line.startswith("PROFILE|FIRST|"):
+            return int(line.split("|")[2])
+    raise SystemExit("no frame published during startup")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--elf", type=Path, default=Path("main.elf"))
+    parser.add_argument("--first-publication", type=int, help="measured startup refresh if running offline")
     parser.add_argument("--out", type=Path, default=Path(".omp/scenarios"))
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -58,13 +81,16 @@ def main():
         write_self_tests(args.out, table, common)
         return
 
+    first = args.first_publication or first_publication(args.elf.with_suffix(".gba"), table)
+    print(f"first publication at refresh {first}")
+    # ab1d193 published at refresh 36, with inputs at 149 and 60.
     write(args.out / "doorway.json", {
         **common,
         "name": "doorway",
         "frame_budget": 760,
         "actions": [
             # Walk into B and back to A, looking down over the step.
-            idle(149), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(11),
+            idle(first + 113), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(11),
             *read_fields(diagnostics, RENDERER),
             *read_fields(sprite_diagnostics, SPRITES),
             {"op": "screenshot", "file": "screenshots/doorway.png"},
@@ -99,7 +125,7 @@ def main():
         "name": "portals",
         "frame_budget": 760,
         "actions": [
-            idle(60), hold(4, 6), idle(4), hold(4, 6), idle(4),
+            idle(first + 24), hold(4, 6), idle(4), hold(4, 6), idle(4),
             hold(32, 24), idle(14), hold(64, 68), idle(14),
             {"op": "screenshot", "file": "screenshots/c.png"},
             hold(32, 8), idle(14), hold(64, 4), idle(14), hold(2, 6), idle(14),

@@ -6,7 +6,6 @@ extern RenderFrame buffers[2];
 extern LightingFrame lightingBuffers[2];
 extern ObjFrame objBuffers[2];
 extern MapDepthFrame depthBuffers[2];
-extern LightingFrame paletteLightingBuffers[2];
 extern uint8_t paletteLightingReadyMask;
 extern PaletteFrame paletteBuffers[2];
 extern uint8_t buildIndex;

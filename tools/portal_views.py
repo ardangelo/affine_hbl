@@ -106,14 +106,14 @@ def specialize(world):
     offset = elevation_store(plan, views) if plan["compact"] else 0
     copies = []
 
-    def add(mid, transpose=False, reverse=False):
+    def add(mid, transpose=False, reverse=False, *, start=0, span=None):
         nonlocal offset
         mat = mats[mid]
-        width = mat["u1"] - mat["u0"]
+        width = span if span is not None else mat["u1"] - mat["u0"]
         copies.append(
             dict(
                 offset=offset,
-                u=mat["u0"],
+                u=mat["u0"] + start,
                 v=mat["v0"],
                 width=width,
                 transpose=transpose,
@@ -127,9 +127,12 @@ def specialize(world):
     if joined:
         room = rooms[joined[0]]
         mid = room["gate"]
-        add(mid, True, True)
-        params["jambWidth"] = copies[-1]["width"]
-        params["jambMargin"] = plan["holes"][joined[0]][0] - mats[mid]["u0"]
+        # The joined OBJ strip never reads the aperture or its lintel.
+        # Keep the two margins adjacent in the transposed column store.
+        margin = plan["holes"][joined[0]][0] - mats[mid]["u0"]
+        add(mid, True, True, span=margin)
+        add(mid, True, True, start=mats[mid]["u1"] - mats[mid]["u0"] - margin, span=margin)
+        params.update(jambWidth=2 * margin, jambMargin=margin)
     for view in views:
         room = rooms[view["destination"]]
         room["cache"] = offset

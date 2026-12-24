@@ -1049,7 +1049,10 @@ void assertTileStreams() {
                 const unsigned v = material.v0 + (face == 2 || transpose ? 63 - y : y);
                 const unsigned tile = tilemap[v / 8 * affineMapSize + u / 8] + (v / 64) * 256;
                 const unsigned pixel = tiles[tile * 64 + (v % 8) * 8 + u % 8];
-                const unsigned offset = transpose ? 64 * x + y : width * y + x;
+                constexpr unsigned margin = generated::profile::jambMargin;
+                if (transpose && x >= margin && x < width - margin) continue;
+                const unsigned column = x < margin ? x : x - (width - 2 * margin);
+                const unsigned offset = transpose ? 64 * column + y : width * y + x;
                 const unsigned expected = transpose ? jambIndices[pixel & 15] : pixel & 15;
                 assert(textures::pixels()[base + offset] == expected);
             }

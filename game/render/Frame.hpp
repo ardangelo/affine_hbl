@@ -59,7 +59,9 @@ struct PaletteFrame {
     uint8_t gateLevels[4];
     // The DMA2 stream travels with the same palette index as DMA1.
     EffectFrame effects;
-    uint16_t reserved[161 * (LightingPaletteColors - 5) - 2];
+    // Private history lives beyond all DMA streams. Page stride is only
+    // halfword aligned, so either page can require a two-byte adjustment.
+    alignas(2) unsigned char reserved[2 * (161 * (LightingPaletteColors - 5) - 2)];
 };
 static_assert(sizeof(AffineLayerLine) == 12);
 static_assert(sizeof(AffineRegisters) == 32);

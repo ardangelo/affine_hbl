@@ -13,7 +13,7 @@
     "possible_paths": 6,
     "sector_boundary_edges": 39,
     "sector_transitions": 3,
-    "software_texture_bytes": 77824,
+    "software_texture_bytes": 73728,
     "splits": 0,
     "strict": true,
     "writable_tiles": 48
@@ -1334,7 +1334,7 @@
       "z": 13312
     }
   ],
-  "profile_hash": 3712888580,
+  "profile_hash": 119431101,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -1024,
@@ -1347,11 +1347,20 @@
         "transpose": true,
         "u": 256,
         "v": 0,
-        "width": 128
+        "width": 32
       },
       {
         "block": 0,
-        "offset": 40960,
+        "offset": 34816,
+        "reverse": true,
+        "transpose": true,
+        "u": 352,
+        "v": 0,
+        "width": 32
+      },
+      {
+        "block": 0,
+        "offset": 36864,
         "reverse": false,
         "transpose": false,
         "u": 128,
@@ -1360,7 +1369,7 @@
       },
       {
         "block": 0,
-        "offset": 53248,
+        "offset": 49152,
         "reverse": false,
         "transpose": false,
         "u": 384,
@@ -1369,7 +1378,7 @@
       },
       {
         "block": 2,
-        "offset": 45056,
+        "offset": 40960,
         "reverse": false,
         "transpose": false,
         "u": 0,
@@ -1378,7 +1387,7 @@
       },
       {
         "block": 2,
-        "offset": 49152,
+        "offset": 45056,
         "reverse": true,
         "transpose": false,
         "u": 64,
@@ -1387,7 +1396,7 @@
       },
       {
         "block": 2,
-        "offset": 61440,
+        "offset": 57344,
         "reverse": false,
         "transpose": false,
         "u": 128,
@@ -1396,7 +1405,7 @@
       },
       {
         "block": 2,
-        "offset": 69632,
+        "offset": 65536,
         "reverse": true,
         "transpose": false,
         "u": 256,
@@ -1506,18 +1515,18 @@
       "hasTerminal": 1,
       "jambMargin": 32,
       "jambOffset": 32768,
-      "jambWidth": 128,
+      "jambWidth": 64,
       "joined": 1,
       "lastExtent": 3840,
       "lastFlat": 224,
-      "lastOffset": 53248,
+      "lastOffset": 49152,
       "lastSideOffset": 24576,
       "lastTop": 2304,
       "lastWall": 64,
       "lastWidth": 128,
       "maxLateral": 1536,
       "middleFlat": 208,
-      "middleOffset": 40960,
+      "middleOffset": 36864,
       "middleWall": 48,
       "middleWidth": 64,
       "nearBottom": 22,
@@ -1587,7 +1596,7 @@
       },
       {
         "bottom": 30,
-        "cache": 40960,
+        "cache": 36864,
         "ceiling": 8,
         "end": 12800,
         "endLine": 32,
@@ -1620,7 +1629,7 @@
       },
       {
         "bottom": 32,
-        "cache": 53248,
+        "cache": 49152,
         "ceiling": 11,
         "end": 17408,
         "endLine": 35,
@@ -1660,7 +1669,7 @@
       24576
     ],
     "texelShift": 6,
-    "textureBytes": 77824,
+    "textureBytes": 73728,
     "tints": [
       80,
       144,
