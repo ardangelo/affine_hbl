@@ -186,6 +186,8 @@ struct MapData {
 // Keep the full authoring graph for constexpr validation and tooling.
 // Only the compiled boundaries, chains and gameplay tables need to link.
 constexpr MapData runtimeMap(MapData data) {
+    data.materials = {};
+    data.sidedefs = {};
     data.authoredLinedefs = {};
     data.segs = {};
     data.nodes = {};

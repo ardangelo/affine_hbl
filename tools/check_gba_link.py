@@ -94,7 +94,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             errors.append(f"{function} missing from {target}")
     for _, section, name in sym:
         if name in ("generated::doorway::" + field for field in
-                    ("nodes", "segs", "authored", "probes")):
+                    ("nodes", "segs", "authored", "probes", "materials", "sidedefs")):
             errors.append(f"validation-only table linked: {name}")
         if section in overlays and re.search(r"World::Render|::onVBlank\(|::programDisplayedFrame\(", name):
             errors.append(f"resident code in overlay: {name}")

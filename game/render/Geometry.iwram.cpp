@@ -1052,23 +1052,48 @@ GBA_COLD_CODE bool advanceRows(const View& view, const ProjectedEdge& edge,
 // Projection into the shared YZ profile is invariant under a strafe.
 // Retain up to four clipped lists. Window positions, portal choices,
 // texture U, depth comparisons and OBJ admission still run every frame.
+constexpr unsigned slots = profile::rooms > 4 ? 4 : profile::rooms;
+// Direct-mapped slots share the largest capacity of their possible owners.
+// Only the offsets survive in the binary.
+struct EdgeLayout {
+    unsigned offset[slots + 1]{};
+    constexpr EdgeLayout() {
+        for (unsigned i = 0; i < profile::rooms; ++i) {
+            auto& size = offset[i % slots + 1];
+            if (level::sectors[i].polygonCount > size) size = level::sectors[i].polygonCount;
+        }
+        for (unsigned i = 0; i < slots; ++i) offset[i + 1] += offset[i];
+    }
+};
+constexpr EdgeLayout layout;
 struct ProjectedSector {
-    ProjectedEdge edges[bsp::MaxSectorBoundaryEdges];
     unsigned count;
     ViewProjection projection;
     int y, z;
     unsigned clip;
 };
 
+struct ProjectionList {
+    const ProjectedEdge* edges;
+    unsigned count;
+};
 __attribute__((noinline)) GBA_OPTIMIZE("Os")
-const ProjectedSector& projectedSector(const View& view, Portal range) {
-    constexpr unsigned slots = profile::rooms > 4 ? 4 : profile::rooms;
+ProjectionList projectedSector(const View& view, Portal range) {
+    constexpr auto capacity = layout.offset[slots];
+    EWRAM_BSS static ProjectedEdge pool[capacity < bsp::MaxSectorBoundaryEdges
+                                           ? bsp::MaxSectorBoundaryEdges : capacity];
     EWRAM_BSS static ProjectedSector cache[slots];
     const auto& map = view.map;
     const auto& camera = view.camera;
     const auto& sector = map.sectors[range.id];
     const bool reusable = &map == &level::runtime;
-    auto& saved = cache[reusable ? (profile::rooms > 4 ? range.id % slots : range.id) : 0];
+    // External probes may have different polygons. Lend them the whole
+    // pool until descent and invalidate every key they could overwrite.
+    if (!reusable)
+        for (auto& item : cache) item.clip = 0;
+    const unsigned slot = reusable ? range.id % slots : 0;
+    auto& saved = cache[slot];
+    auto* edges = pool + layout.offset[slot];
     const auto& p = view.projection;
     // Pack the incoming edge and half-open row range. An exclusive
     // end is always positive, leaving zero for invalid entries.
@@ -1079,12 +1104,11 @@ const ProjectedSector& projectedSector(const View& view, Portal range) {
     if (reusable && saved.clip == clip && saved.y == camera.y.raw() && saved.z == camera.z.raw() &&
         saved.projection.rayY == p.rayY && saved.projection.rayZ == p.rayZ &&
         saved.projection.rayStepY == p.rayStepY && saved.projection.rayStepZ == p.rayStepZ)
-        return saved;
+        return {edges, saved.count};
     saved.clip = reusable ? clip : 0;
     saved.y = camera.y.raw();
     saved.z = camera.z.raw();
     saved.projection = p;
-    auto* edges = saved.edges;
     unsigned count = 0;
     for (unsigned i = 0; i < sector.polygonCount; ++i) {
         const auto& edge = map.visibilityChains[sector.polygonOffset + i];
@@ -1099,7 +1123,7 @@ const ProjectedSector& projectedSector(const View& view, Portal range) {
         ++count;
     }
     saved.count = count;
-    return saved;
+    return {edges, count};
 }
 
 // A redirect replaces the normal child traversal for the sector's single
