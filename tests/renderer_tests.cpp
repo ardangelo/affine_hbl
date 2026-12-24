@@ -8,6 +8,7 @@
 #include "game/Game.hpp"
 #include "game/VistaPalette.hpp"
 #include "game/TileStream.hpp"
+#include "game/SurfaceTextures.hpp"
 #include "game/SoftwareRenderer.hpp"
 #include "game/World.hpp"
 #include "game/generated/doorway_map.gen.hpp"
@@ -595,102 +596,44 @@ void assertAffineRowClipping() {
 LightingFrame invalidLightingFrame() {
     LightingFrame lighting{};
     for (auto& row : lighting.rows)
-        row = {{InvalidLightingGroup, 0}, {InvalidLightingGroup, 0}};
+        row = {{InvalidLightingGroup, 0, 0, 0}, {InvalidLightingGroup, 0, 0, 0}};
     return lighting;
 }
 
-uint16_t shadedPaletteColor(uint8_t level, uint8_t paletteIndex) {
-    assert(paletteIndex != 0 && paletteIndex <= LightingPaletteColors);
-    return generated::assets::shadePalette[
-        uint16_t(level) * LightingPaletteColors + paletteIndex - 1];
+uint16_t shadedPaletteColor(unsigned level, unsigned index) {
+    const auto color = generated::assets::palette[index];
+    unsigned out = 0;
+    for (int shift : {0, 5, 10})
+        out |= ((((color >> shift) & 31) * level + 15) / 31) << shift;
+    return out;
 }
 
 void assertLightingBuilderContracts() {
     LightingFrame lighting = invalidLightingFrame();
     PaletteFrame palette{};
     EffectFrame effects{};
-
-    lighting.rows[0].front = {uint8_t(bsp::LightingGroup::Ambient), 10};
-    lighting.rows[1] = {
-        {uint8_t(bsp::LightingGroup::Horizontal), 10},
-        {uint8_t(bsp::LightingGroup::Ambient), 28}
-    };
-    lighting.rows[2] = {
-        {uint8_t(bsp::LightingGroup::Ambient), 14},
-        {uint8_t(bsp::LightingGroup::Ambient), 14}
-    };
-    lighting.rows[3] = {
-        {uint8_t(bsp::LightingGroup::Ambient), 28},
-        {uint8_t(bsp::LightingGroup::Ambient), 10}
-    };
-    lighting.rows[4] = {
-        {uint8_t(bsp::LightingGroup::Ambient), 10},
-        {uint8_t(bsp::LightingGroup::Ambient), 28}
-    };
-    lighting.rows[5] = {
-        {uint8_t(bsp::LightingGroup::Ambient), 10},
-        {InvalidLightingGroup, 0}
-    };
+    lighting.rows[0] = {{1, 0, 0, 21}, {lighting::vistaGroup, 3, 2, 25}};
+    lighting.rows[1] = {{0, 1, 0, 31}, {0, 2, 3, 15}};
+    lighting.rows[2] = {{1, 0, 2, 25}, {1, 0, 3, 12}};
     buildLightingOutput(lighting, palette, effects);
-
-    const uint8_t ambientOffset =
-        generated::assets::lightingGroupOffsets[
-            uint8_t(bsp::LightingGroup::Ambient)];
-    const uint8_t ambientCount =
-        generated::assets::lightingGroupCounts[
-            uint8_t(bsp::LightingGroup::Ambient)];
-    const uint8_t horizontalOffset =
-        generated::assets::lightingGroupOffsets[
-            uint8_t(bsp::LightingGroup::Horizontal)];
-    const uint8_t horizontalCount =
-        generated::assets::lightingGroupCounts[
-            uint8_t(bsp::LightingGroup::Horizontal)];
-    for (uint8_t index = ambientOffset;
-         index < uint8_t(ambientOffset + ambientCount); ++index) {
-        assert(palette.rows[0].colors[index - 1] == shadedPaletteColor(10, index));
-        assert(palette.rows[1].colors[index - 1] == shadedPaletteColor(28, index));
-        assert(palette.rows[2].colors[index - 1] == shadedPaletteColor(14, index));
-        assert(palette.rows[3].colors[index - 1] == shadedPaletteColor(28, index));
-        assert(palette.rows[4].colors[index - 1] == shadedPaletteColor(28, index));
+    assert(palette.controls[0].front == 0x9e81);
+    assert(palette.controls[0].back == 0x9e8e);
+    assert(palette.controls[1].front == 0x9e85);
+    assert(palette.controls[1].back == 0x9e8a);
+    assert(effects.rows[0].blendControl == 0xc4 && effects.rows[0].blendY == 4);
+    assert(effects.rows[1].blendControl == 0xc8 && effects.rows[1].blendY == 5);
+    assert(effects.rows[2].blendControl == 0xc8 && effects.rows[2].blendY == 6);
+    for (unsigned i = 1; i < 16; ++i) {
+        assert(backgroundColor(0x50 + i) == shadedPaletteColor(29, i));
+        assert(backgroundColor(0x90 + i) == shadedPaletteColor(31, i));
+        assert(backgroundColor(0xe0 + i) == shadedPaletteColor(15, i));
+        assert(applyLightingEffect(backgroundColor(0x30 + i), 1, effects.rows[0]) ==
+               shadedPaletteColor(25, i));
     }
-    for (uint8_t index = horizontalOffset;
-         index < uint8_t(horizontalOffset + horizontalCount); ++index)
-        assert(palette.rows[1].colors[index - 1] == shadedPaletteColor(10, index));
-    assert(effects.rows[0].blendControl == 0);
-    assert(effects.rows[1].blendControl == 0);
-    assert(effects.rows[2].blendControl == 0);
-    assert(effects.rows[3].blendControl == 0x00c8);
-    assert(effects.rows[4].blendControl == 0x00c4);
-    assert(effects.rows[5].blendControl == 0);
-    for (uint8_t row = 0; row < 6; ++row)
-        assert(effects.rows[row].blendAlpha == 0);
-    assert(effects.rows[3].blendY <= 16);
-    assert(effects.rows[4].blendY == effects.rows[3].blendY);
-
-    for (uint8_t index = ambientOffset;
-         index < uint8_t(ambientOffset + ambientCount); ++index) {
-        const uint16_t bright = paletteColor(palette.rows[4], index);
-        const uint16_t dark = applyLightingEffect(bright, 0, effects.rows[4]);
-        const uint16_t expected = shadedPaletteColor(10, index);
-        for (uint8_t shift : {uint8_t(0), uint8_t(5), uint8_t(10)}) {
-            const int actualChannel = (dark >> shift) & 31;
-            const int expectedChannel = (expected >> shift) & 31;
-            assert(actualChannel - expectedChannel <= 1);
-            assert(expectedChannel - actualChannel <= 1);
-        }
-        assert(applyLightingEffect(bright, 1, effects.rows[4]) == bright);
-    }
-    assert(paletteColor(palette.rows[4], 0) == 0);
-
     LightingFrame changedLighting = lighting;
-    changedLighting.rows[0] = {
-        {uint8_t(bsp::LightingGroup::Horizontal), 17},
-        {uint8_t(bsp::LightingGroup::Ambient), 9}
-    };
-    changedLighting.rows[4] = {
-        {uint8_t(bsp::LightingGroup::Ambient), 22},
-        {uint8_t(bsp::LightingGroup::Ambient), 11}
-    };
+    changedLighting.rows[0].front.lightLevel = 28;
+    changedLighting.rows[1].front.bank = 2;
+    changedLighting.rows[4] = lighting.rows[0];
     PaletteFrame incrementalPalette = palette;
     EffectFrame incrementalEffects = effects;
     updateLightingOutput(
@@ -726,7 +669,7 @@ void assertPortalLighting(int cameraZ, bsp::SectorId sector,
     for (uint16_t row = 0; row < 160; ++row) {
         if (frame.flags[row] != 3 ||
             lighting.rows[row].front.group != uint8_t(bsp::LightingGroup::Ambient) ||
-            lighting.rows[row].back.group != (expectedBlendControl ? uint8_t(bsp::LightingGroup::Ambient)
+            lighting.rows[row].back.group != (expectedBlendControl & 8 ? uint8_t(bsp::LightingGroup::Ambient)
                                                                   : lighting::vistaGroup))
             continue;
         assert(lighting.rows[row].front.lightLevel == frontLevel);
@@ -1031,7 +974,7 @@ void assertSoftwareObjSemantics() {
         mapFrame.window[row].win1H = 240;
         mapFrame.affine[row].bg2X = 0;
         mapFrame.affine[row].bg2Y = 0;
-        for (auto& color : palette.rows[row].colors) color = 0x03e0;
+        palette.controls[row].front = 0x9e81;
     }
     uint32_t equalPriority[240 * 160]{};
     renderSoftwareFrame(mapFrame, palette, effects, objects, equalPriority);
@@ -1111,8 +1054,35 @@ void assertTileBytes(const uint8_t (&bytes)[N], const uint16_t (&packed)[P]) {
 
 void assertTileStreams() {
     using namespace generated::assets;
-    assertTileBytes(tiles, packedBG);
+    uint16_t blocks[sizeof(tiles) / 2]{};
+    unpackTiles(blocks, packedBG0);
+    unpackTiles(blocks + 8192, packedBG1);
+    unpackTiles(blocks + 16384, packedBG2);
+    unpackTiles(blocks + 24576, packedBG3);
+    assert(std::memcmp(tiles, blocks, sizeof(tiles)) == 0);
     assertTileBytes(tilemap, packedMap);
+    // The software page must sample the same texels as the live
+    // backgrounds on both sides of a handoff, including ceiling V.
+    World world;
+    const auto checkFace = [](unsigned base, unsigned room, unsigned face, bool transpose) {
+        const auto& material = generated::doorway::materials[room * 3 + face];
+        const unsigned width = material.u1 - material.u0;
+        for (unsigned y = 0; y < 64; ++y) {
+            for (unsigned x = 0; x < width; ++x) {
+                const unsigned u = material.u0 + x;
+                const unsigned v = material.v0 + (face == 2 ? 63 - y : y);
+                const unsigned tile = tilemap[v / 8 * affineMapSize + u / 8] + (v / 64) * 256;
+                const unsigned pixel = tiles[tile * 64 + (v % 8) * 8 + u % 8];
+                const unsigned offset = transpose ? 64 * x + y : width * y + x;
+                assert(textures::pixels()[base + offset] == (pixel & 15));
+            }
+        }
+    };
+    checkFace(textures::jamb, 1, 0, true);
+    for (unsigned face = 0; face < 3; ++face) {
+        checkFace(textures::spillway + face * 4096, 2, face, false);
+        checkFace(textures::throne + face * 8192, 3, face, false);
+    }
     uint16_t output[sizeof(objTiles) / 2]{};
     unpackTiles(output, packedObj);
     assert(std::memcmp(output, objTiles, sizeof(objTiles)) == 0);
@@ -1139,18 +1109,10 @@ void assertSideWalls() {
             if (x || pitch) continue;
             buildLightingOutput(lighting, palette, effects);
             renderSoftwareFrame(frame, palette, effects, objects, pixels);
-            // At level pitch both columns cross mortar. Its darkest
-            // shade falls with depth towards the vanishing point.
-            auto mortar = [&](unsigned x) {
-                unsigned shade = 255;
-                for (unsigned y = 40; y < 120; ++y) {
-                    assert(x < renderLeft(frame, y, 0));
-                    unsigned value = pixels[y * 240 + x] & 255;
-                    if (value < shade) shade = value;
-                }
-                return shade;
-            };
-            assert(mortar(62) < mortar(4));
+            // Distinct compositions must be present at both sides, even
+            // with a centered camera. Neither can use an actor palette.
+            for (unsigned i = objects.primitiveCount; i < objects.matrixCount; ++i)
+                assert((objects.oam[i].attr2 >> 12) < 8);
             ObjFrame empty{};
             hideOam(empty);
             uint32_t shadow[240 * 160];
@@ -1166,7 +1128,7 @@ void assertSideWalls() {
             }
         }
     }
-    // Four world units only cover a quarter of the industrial panel.
+    // Four world units only cover a quarter of the gatehouse elevation.
     // Compare the two independently oriented walls outside both windows.
     world.camera.projection.setPitch(SignedAngle{0});
     world.camera.x = WorldX::fromInteger(0);
@@ -1235,6 +1197,8 @@ void assertDoorwaySeams() {
                              frame, lights, depth, &objects) == 0);
         checkObjBudget(objects);
         buildLightingOutput(lights, palette, effects);
+        for (unsigned i = 0; i < objects.matrixCount; ++i)
+            objects.oam[i].attr2 &= 0x0fff;
         // Recolor only present wall texels so dark stone cannot be
         // confused with the similarly colored backdrop.
         for (unsigned i = 0; i < objects.wallWordCount; ++i)
@@ -1258,12 +1222,13 @@ void assertDoorwaySeams() {
     checkObjBudget(objects);
     buildLightingOutput(lights, palette, effects);
     renderSoftwareFrame(frame, palette, effects, objects, pixels);
-    for (int x = 24; x < 38; ++x) {
-        const unsigned red = pixels[80 * 240 + x] & 255;
-        assert(red >= (generated::assets::objPalette[5] & 31) * 255 / 31);
-        assert(red <= (generated::assets::objPalette[8] & 31) * 255 / 31);
-        assert(pixels[80 * 240 + x] == pixels[80 * 240 + 239 - x]);
-    }
+    auto jambs = objects;
+    hideOam(jambs);
+    uint32_t uncovered[240 * 160];
+    renderSoftwareFrame(frame, palette, effects, jambs, uncovered);
+    for (int x = 24; x < 38; ++x)
+        for (int col : {x, 239 - x})
+            assert(pixels[80 * 240 + col] != uncovered[80 * 240 + col]);
     world.camera.projection.setVerticalFov(angle60);
 
     // A small strafe across the former X = -4 cutoff must preserve
@@ -1280,7 +1245,7 @@ void assertDoorwaySeams() {
         assert(lights.rows[80].front.lightLevel == 26);
         assert(lights.rows[80].back.lightLevel == 25);
     }
-    // The same brick in B and C has two sector-specific
+    // The same color in B and C has two sector-specific
     // intensities, independent of either dynamic palette group.
     assert(backgroundColor(0x27) == shadedPaletteColor(9, 7));
     assert(backgroundColor(0x37) == shadedPaletteColor(25, 7));
@@ -1347,7 +1312,7 @@ void assertPitchedFloorContinuity() {
 }
 
 void assertForwardHandoff() {
-    // Preserve the four tones used by the distant brick.
+    // Distant ornament colors retain their palette separation.
     for (unsigned i = 1; i < 4; ++i)
         assert(backgroundColor(0x45 + 2 * i) != backgroundColor(0x43 + 2 * i));
 
@@ -1370,7 +1335,7 @@ void assertForwardHandoff() {
             checkObjBudget(objects);
             assert(objects.portal.tileCount == 24);
             assert(lights.rows[80].back.group == lighting::vistaGroup);
-            assert(frame.affine[80].bg3Y >= 192 * 256 && frame.affine[80].bg3Y < 256 * 256);
+            assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
             assert(lights.rows[80].back.lightLevel == 25);
         }
     }
@@ -1397,8 +1362,8 @@ void assertPortalHandoff() {
     }
     finalizeObjPriorities(frame, depth, objects);
     checkObjBudget(objects);
-    assert(reference.affine[80].bg3Y >= 128 * 256 && reference.affine[80].bg3Y < 192 * 256);
-    assert(frame.affine[80].bg3Y >= 192 * 256 && frame.affine[80].bg3Y < 256 * 256);
+    assert(reference.affine[80].bg3Y >= 192 * 256 && reference.affine[80].bg3Y < 256 * 256);
+    assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
     assert(lighting.rows[80].back.lightLevel == 25);
     assert(frame.window[80].win1H == reference.window[80].win1H);
     assert(frame.window[80].win0H != reference.window[80].win0H);
@@ -1417,7 +1382,7 @@ void assertPortalHandoff() {
         const auto& original = reference.affine[y];
         if (lighting.rows[y].back.group == lighting::vistaGroup) {
             assert(actual.bg3Pa == original.bg3Pa / 2);
-            assert(actual.bg3Y == (original.bg3Y >> 1) + (64 << 8));
+            assert(actual.bg3Y == (original.bg3Y >> 1) + (96 << 8));
             assert(2 * (actual.bg3X + actual.bg3Pa * 120) ==
                    ((original.bg3X + original.bg3Pa * 120) & ~1));
         }
@@ -1452,7 +1417,7 @@ void assertPortalHandoff() {
             assert(!onBackground && objects.portal.tileCount == 24);
             assert((front == 16 || front == 34) && back == 50);
             assert(lighting.rows[80].back.group == lighting::vistaGroup);
-            assert(frame.affine[80].bg3Y >= 192 * 256 && frame.affine[80].bg3Y < 256 * 256);
+            assert(frame.affine[80].bg3Y >= 256 * 256 && frame.affine[80].bg3Y < 320 * 256);
             if (z % (4 * 256) == 0) {
                 const int pa = frame.affine[80].bg3Pa;
                 assert(pa > 0 && (!previous || pa < previous));
@@ -1494,11 +1459,14 @@ void assertSoftwarePortals() {
             for (unsigned i = 0; i < p.tileCount * 16u; ++i) {
                 for (int j = 0; j < 32; j += 8) {
                     uint8_t color = uint8_t(p.words[i] >> j);
-                    assert((color & 15) >= 1 && (color & 15) <= 11);
+                    assert((color & 15) >= 1 && (color & 15) <= 15);
                     banks |= 1u << (color >> 4);
                 }
             }
-            assert(banks == (sector ? 16u : 24u));
+            assert(banks & (1u << 4));
+            assert(banks & (1u << 14));
+            if (!sector) assert((banks & (1u << 3)) && (banks & (1u << 13)));
+            assert(!(banks & ~((1u << 3) | (1u << 4) | (1u << 13) | (1u << 14))));
             return p;
         };
         const auto a = capture(sector ? -1536 : 1024);
@@ -1592,11 +1560,11 @@ int main() {
     static_assert(offsetof(EffectLine, blendY) == 4);
     assertLightingBuilderContracts();
     assert(darkenColor(0x7fffu, 8) == 0x4210u);
-    assertPortalLighting(10, 0, 26, 9, 0);
+    assertPortalLighting(10, 0, 26, 9, 0xc4);
     // The first doorway fills the screen here. The two live slots now
     // contain rooms B and C even though the player is still in A.
-    assertPortalLighting(14, 0, 9, 25, 0);
-    assertPortalLighting(28, 1, 13, 25, 0);
+    assertPortalLighting(14, 0, 9, 25, 0xc4);
+    assertPortalLighting(28, 1, 13, 25, 0xc4);
     assertPortalLighting(32, 1, 25, 12, 0x00c8);
     assertPortalLighting(43, 2, 29, 12, 0x00c8);
     assertHorizontalResponse();

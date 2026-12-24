@@ -124,15 +124,15 @@
   "expect": [
     {
       "artifact": "screenshots/c.png",
-      "sha256": "1bcb8fe1c2b77667ca9247538ad9ad9e84741b5aeeef118ba62c89fc86956973"
+      "sha256": "09f07c5828505cd5fdb658e10d7dd07991fa87a26466804d9418856c4497268f"
     },
     {
       "artifact": "screenshots/chain.png",
-      "sha256": "fdd57330a8c4d851e2742d83526e8e483daaa94835cdd4a49bc61601126ee73e"
+      "sha256": "23005c2483ab29013fd29c9ca29c305bc0b440abfd2f51b34ee01fe98e1afd6f"
     },
     {
       "artifact": "screenshots/d.png",
-      "sha256": "f605a2e67c89349938aa95e82e3c41ba03ce434c13128ccc1f2c43cd4bd79d87"
+      "sha256": "8789cd1e64d03db8f5d914b1671eb8f048feebd992a7c32b21587b3bdd15f914"
     }
   ]
 }

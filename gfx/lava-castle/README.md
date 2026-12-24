@@ -9,7 +9,7 @@
 | C · Spillway | Twin lava falls | Fractured rock and volcano window | Converging lava streams and cracked basalt |
 | D · Throne room | Crowned furnace | Ceremonial sword and fire niche | Fringed carpet and a coffered ceiling |
 
-The Blender proof places these textures on the compiled Doorway profile. It uses nearest sampling and fixed brightness per face for art review. The GBA, SDL and Wasm builds use the new stress geometry with the original runtime materials. The proof has no actors, runtime lighting or portal simplifications.
+The Blender proof places these textures on the compiled Doorway profile. It uses nearest sampling and fixed brightness per face for art review. The GBA, SDL and Wasm builds now sample these same compositions on the Doorway stress geometry. Run `make generate` to import the two sheets. The proof has no actors, runtime lighting or portal simplifications.
 
 ## Source layout
 
@@ -41,4 +41,4 @@ The packer splits all 20 surfaces into 8×8 tiles, shares byte-identical pattern
 | palette.bgr555 | 32 | Little-endian, red in bits 0 through 4 |
 | surfaces.json | separate metadata | Byte offset, tile columns and rows per surface |
 
-The binary payload totals 33,376 bytes. Those 16-bit source IDs require remapping to the renderer's 8-bit affine tile indices. The gate/end, floor and ceiling alone need 137 / 146 / 125 / 250 distinct nonblank tiles per room, 657 across the map. Room D alone exceeds the remaining static budget if the shared 48-tile portal page is always reserved. An importer should measure visible tile working sets before choosing residency, and account for lighting and overlap between rooms. Expanded affine tiles take 64 bytes each. The static source byte count does not estimate VRAM occupancy.
+The standalone export totals 33,376 bytes. The runtime importer reads the two indexed sheets directly and repacks for the affine hardware. See [the runtime layout](../../docs/renderer.md#lava-castle-runtime-layout). Run `python3 tools/renderer_budget.py` to measure packing and per-block headroom.

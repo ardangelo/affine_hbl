@@ -171,11 +171,19 @@ def compile_assets(path: Path) -> tuple[dict[str, Any], str]:
     data = tile.get("data")
     if not isinstance(data, list) or len(data) != 128 * 128:
         raise MapError("affine-map must contain 16384 uncompressed entries")
-    if any(not isinstance(entry, int) or entry < 0 or entry > 256 for entry in data):
-        raise MapError("affine-map tile IDs must be untransformed 8-bit GIDs")
+    if any(not isinstance(entry, int) or entry < 0 or entry > 65535 for entry in data):
+        raise MapError("affine-map tile IDs must be untransformed 16-bit GIDs")
     tilesets = doc.get("tilesets", [])
     if len(tilesets) != 1 or not isinstance(tilesets[0].get("source"), str):
         raise MapError("asset map must use exactly one external tileset")
+
+    # Tiled source GIDs are independent of the local eight-bit IDs
+    # allocated by the hardware packer. Validate the external sheet.
+    sheet = path.parent / tilesets[0]["source"]
+    if sheet.is_file():
+        count = require_integer(load_json(sheet), "tilecount", 1, 65535)
+        if max(data) > count:
+            raise MapError("affine-map references a tile outside the source tileset")
 
     materials: list[dict[str, Any]] = []
     seen: set[str] = set()

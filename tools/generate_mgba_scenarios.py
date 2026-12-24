@@ -41,8 +41,8 @@ def main():
         "frame_budget": 420,
         "actions": [
             # The current multiboot build produces its first frame at
-            # refresh 15. Target game frame 373 after the 256 inputs.
-            {"op": "run_frames", "count": 131},
+            # refresh 33. Keep the same number of idle game frames before input.
+            {"op": "run_frames", "count": 149},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 64, "count": 120}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 256, "count": 40}},
             {"op": "adapter_action", "name": "hold_mask", "args": {"mask": 1, "count": 16}},
@@ -63,7 +63,8 @@ def main():
             {"op": "screenshot", "file": "screenshots/doorway.png"},
         ],
         "expect": [
-            {"observation": "frame", "min": 371, "max": 375},
+            # Nine repeated refreshes on the approach with full artwork.
+            {"observation": "frame", "min": 362, "max": 366},
             {"observation": "sector", "equals": 0},
             {"observation": "primary", "min": 1, "max": 160},
             {"observation": "secondary", "min": 1, "max": 160},
@@ -76,7 +77,7 @@ def main():
             {"observation": "visible_primitives", "equals": 4},
             {"observation": "dropped_objects", "equals": 0},
             {"observation": "clipped_primitives", "equals": 0},
-            {"artifact": "screenshots/doorway.png", "sha256": "42dca44644a974e4f70648196f5624b300a40ef430fb75174a4b2e0b96c02a46"},
+            {"artifact": "screenshots/doorway.png", "sha256": "64663859f62c0ff7e5a575333eea7a953461304a3f9e2361ad33f10d57b76164"},
         ],
     })
     # At 30 degrees check the joined jamb, pitch to put C and D on
@@ -102,9 +103,9 @@ def main():
             {"op": "screenshot", "file": "screenshots/d.png"},
         ],
         "expect": [
-            {"artifact": "screenshots/c.png", "sha256": "1bcb8fe1c2b77667ca9247538ad9ad9e84741b5aeeef118ba62c89fc86956973"},
-            {"artifact": "screenshots/chain.png", "sha256": "fdd57330a8c4d851e2742d83526e8e483daaa94835cdd4a49bc61601126ee73e"},
-            {"artifact": "screenshots/d.png", "sha256": "f605a2e67c89349938aa95e82e3c41ba03ce434c13128ccc1f2c43cd4bd79d87"},
+            {"artifact": "screenshots/c.png", "sha256": "09f07c5828505cd5fdb658e10d7dd07991fa87a26466804d9418856c4497268f"},
+            {"artifact": "screenshots/chain.png", "sha256": "23005c2483ab29013fd29c9ca29c305bc0b440abfd2f51b34ee01fe98e1afd6f"},
+            {"artifact": "screenshots/d.png", "sha256": "8789cd1e64d03db8f5d914b1671eb8f048feebd992a7c32b21587b3bdd15f914"},
         ],
     })
     if "trigSelfTestFailures" in table:

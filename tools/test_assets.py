@@ -8,12 +8,10 @@ from pathlib import Path
 from PIL import Image
 
 from tools.compile_map import compile_assets, compile_map, emit_header
-from tools.side_walls import joint
 from tools.portal_views import allocate_portal_tiles, portal_geometry
 from tools.generate_demo_assets import (
-    allocate_grouped_assets, build_residual_effect, channel_errors, compact_affine_map,
-    darken_color, load_obj_assets, load_source_tiles, material_cells,
-    shade_color,
+    allocate_banks, artwork, compact_affine_map, compose, load_obj_assets,
+    material_cells, software_textures,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,15 +48,12 @@ class AssetTests(unittest.TestCase):
             full[outside] = 3
             self.assertEqual(compact_affine_map(full), (128, full))
 
-    def test_wall_joint_is_symmetric_for_negative_pitch(self):
-        for z in range(128):
-            self.assertEqual(joint(z), joint(6 - z))
-
     def test_indexed_png_and_transparent_tile(self):
         width, height, pixels, palette, alpha = decode_indexed_png(ROOT / "maps/demo.png")
-        self.assertEqual((width, height), (128, 8))
+        self.assertEqual((width, height), (256, 168))
+        self.assertEqual((ROOT / 'maps/demo.pal').read_bytes(), palette)
         self.assertEqual({pixels[y * width + x] for y in range(8) for x in range(8)}, {0})
-        self.assertEqual(palette[:3], b"\0\0\0")
+        self.assertEqual(palette[:48], bytes(Image.open(ROOT / "gfx/lava-castle/walls.png").getpalette()[:48]))
         self.assertEqual(alpha[0], 0)
 
     def test_viewer_atlas_contains_authored_materials(self):
@@ -66,10 +61,10 @@ class AssetTests(unittest.TestCase):
             ROOT / "maps/demo-atlas.png")
         self.assertEqual((width, height), (1024, 1024))
         pixel = lambda x, y: pixels[y * width + x]
-        for x, y in ((4, 4), (68, 4), (132, 68), (260, 68)):
+        for x, y in ((4, 4), (68, 68), (132, 68), (260, 68)):
             self.assertNotEqual(pixel(x, y), 0)
         self.assertEqual(pixel(148, 4), 0)
-        self.assertEqual(pixel(292, 68), 0)
+        self.assertEqual(pixel(292, 4), 0)
         self.assertEqual(alpha[0], 0)
         assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
         properties = {
@@ -110,8 +105,8 @@ class AssetTests(unittest.TestCase):
                              material["v1"] - material["v0"])
             for material in door["materials"]
         }
-        self.assertEqual(material_sizes["doorway"], (64, 64))
-        self.assertEqual(material_sizes["doorway-wide"], (128, 64))
+        self.assertEqual(material_sizes["a-gate"], (64, 64))
+        self.assertEqual(material_sizes["b-gate"], (128, 64))
         assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
         tilemap = next(layer["data"] for layer in assets["layers"]
                        if layer["name"] == "affine-map")
@@ -125,18 +120,18 @@ class AssetTests(unittest.TestCase):
             if not (y < 6 and 18 <= x < 22)
         }
         self.assertEqual(opening, {1})
-        self.assertEqual(frame, {2, 3})
+        self.assertGreater(len(frame), 12)
         wide_opening = {
             tilemap[y * 128 + x]
-            for y in range(8, 14) for x in range(36, 44)
+            for y in range(6) for x in range(36, 44)
         }
         wide_frame = {
             tilemap[y * 128 + x]
-            for y in range(8, 16) for x in range(32, 48)
-            if not (y < 14 and 36 <= x < 44)
+            for y in range(8) for x in range(32, 48)
+            if not (y < 6 and 36 <= x < 44)
         }
         self.assertEqual(wide_opening, {1})
-        self.assertEqual(wide_frame, {2, 3})
+        self.assertGreater(len(wide_frame), 12)
         self.assertEqual(door["analysis"]["sector_transitions"], 3)
         self.assertEqual(door["analysis"]["third_layer_hits"], 0)
         self.assertEqual(door["analysis"]["containment_violations"], 0)
@@ -154,7 +149,7 @@ class AssetTests(unittest.TestCase):
                          [24, 10, 28, 14])
         self.assertEqual(
             [material["lighting_group"] for material in door["materials"]],
-            [1, 0, 1, 1, 0, 1],
+            [1, 0, 0] * 4,
         )
         self.assertEqual(len(door["sprite_patches"]), 22)
         self.assertEqual(len(door["sprite_frames"]), 3)
@@ -184,13 +179,14 @@ class AssetTests(unittest.TestCase):
     def test_distant_portals_only_fill_transparent_texels(self):
         world = compile_map(ROOT / "maps/doorway.json")
         assets, _ = compile_assets(ROOT / "maps/demo-assets.json")
-        src, colors = load_source_tiles()
-        tiles, _, table, _, _ = allocate_grouped_assets(
-            src, colors, assets["tilemap"], assets["materials"])
+        src, data = compose(*artwork()[:2])
+        self.assertEqual(data, assets["tilemap"])
+        banks, table = allocate_banks(src, data, assets["materials"])
         original = table.copy()
-        allocate_portal_tiles(world, tiles, table)
-        self.assertLessEqual(len(tiles), 256)
-        self.assertEqual(table[:16 * 128], original[:16 * 128])
+        allocate_portal_tiles(world, banks, table)
+        tiles = banks[3]
+        self.assertLessEqual(len(tiles) + 48, 192)
+        self.assertEqual(table[:24 * 128], original[:24 * 128])
         self.assertEqual(len(world["portal_views"]), 2)
 
         for view in world["portal_views"]:
@@ -200,15 +196,15 @@ class AssetTests(unittest.TestCase):
             dynamic = []
             for y in range(8):
                 for x in range(mat["u0"] // 8, mat["u1"] // 8):
-                    src = tiles[table[(mat["v0"] // 8 + y) * 128 + x]]
+                    src = banks[0][table[(mat["v0"] // 8 + y) * 128 + x]]
                     tile = table[(view["v"] // 8 + y) * 128 + x]
                     if any(src):
-                        self.assertEqual(tiles[tile], [(bank << 4) | c for c in src])
+                        self.assertEqual(tiles[tile], bytes((bank << 4) | (c & 15) for c in src))
                     else:
                         dynamic.append(tile)
             count = 48 if view["destination"] == 2 else 24
             self.assertEqual(dynamic, list(range(len(tiles), len(tiles) + count)))
-        small = [table[(16 + y) * 128 + 18 + x] for y in range(3) for x in range(4)]
+        small = [table[(24 + y) * 128 + 18 + x] for y in range(3) for x in range(4)]
         self.assertEqual(small, list(range(len(tiles), len(tiles) + 12)))
         self.assertLess(max(table), 256)
 
@@ -309,69 +305,46 @@ class AssetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "indices 0 through 15"):
                 load_obj_assets(asset_data)
 
-    def test_grouped_palette_tiles_and_lighting_tables(self):
-        compiled = compile_map(ROOT / "maps/doorway.json")
-        assets = json.loads((ROOT / "maps/demo-assets.json").read_text())
-        tilemap = next(layer["data"] for layer in assets["layers"]
-                       if layer["name"] == "affine-map")
-        source_tiles, source_palette = load_source_tiles()
-        tiles, palette, output_map, offsets, counts = allocate_grouped_assets(
-            source_tiles, source_palette, tilemap, compiled["materials"])
-        self.assertEqual(offsets, [1, 5])
-        self.assertEqual(counts, [4, 7])
-        self.assertEqual(len(palette), 12)
-        self.assertLessEqual(len(tiles), 256)
-        self.assertEqual(tiles[0], [0] * 64)
-        for material in compiled["materials"]:
-            group = material["lighting_group"]
-            allowed = set(range(offsets[group], offsets[group] + counts[group]))
-            for cell in material_cells(material):
-                tile = tiles[output_map[cell]]
-                self.assertTrue(set(tile) - {0} <= allowed)
-        original_patterns = {bytes(tile) for tile in source_tiles}
-        variants = {
-            (material["lighting_group"],
-             bytes(source_tiles[tilemap[cell] - 1]))
-            for material in compiled["materials"]
-            for cell in material_cells(material)
-            if any(source_tiles[tilemap[cell] - 1])
-        }
-        self.assertEqual(len(tiles), 1 + len(variants))
-        self.assertTrue(all(bytes(tile) in original_patterns or tile == [0] * 64
-                            for tile in source_tiles))
+    def test_castle_banks_reconstruct_every_material(self):
+        world = compile_map(ROOT / "maps/doorway.json")
+        faces, specs, _ = artwork()
+        tiles, data = compose(faces, specs)
+        banks, table = allocate_banks(tiles, data, world["materials"])
+        self.assertEqual(len(banks), 3)
+        for bank in banks:
+            self.assertLessEqual(len(bank), 256)
+            self.assertEqual(bank[0], bytes(64))
+        for mat in world["materials"]:
+            bank = banks[mat["v0"] // 64]
+            img = faces[mat["id"]]
+            for cell in material_cells(mat):
+                x = cell % 128 * 8 - mat["u0"]
+                y = cell // 128 * 8 - mat["v0"]
+                original = img.crop((x, y, x+8, y+8)).tobytes()
+                actual = bank[table[cell]]
+                self.assertEqual(bytes(c & 15 for c in actual), original)
+                self.assertEqual(bytes(bool(c) for c in actual), bytes(bool(c) for c in original))
+        pixels, _ = software_textures(faces, world)
+        for i, room in enumerate("abcd"):
+            for side, name in enumerate(("left", "right")):
+                offset = (2*i + side) * 4096
+                for x in range(64):
+                    col = 63-x if side else x
+                    expected = faces[room+"-"+name].crop((col, 0, col+1, 64)).tobytes()
+                    self.assertEqual(bytes(pixels[offset+x*64:offset+(x+1)*64]), expected)
 
-        base = [0] + [shade_color(
-            (index & 31) | ((index & 31) << 5) | ((index & 31) << 10), 31)
-            for index in range(1, 12)]
-        residual = build_residual_effect(base, offsets, counts)
-        self.assertEqual(len(residual), 2 * 32 * 32)
-        for color in base:
-            self.assertEqual(shade_color(color, 0), 0)
-            self.assertEqual(shade_color(color, 31), color)
-        for group, (offset, count) in enumerate(zip(offsets, counts)):
-            for bright in range(32):
-                for dark in range(bright + 1):
-                    coefficient = residual[group * 1024 + bright * 32 + dark]
-                    for color in base[offset:offset + count]:
-                        errors = channel_errors(
-                            darken_color(shade_color(color, bright), coefficient),
-                            shade_color(color, dark))
-                        self.assertLessEqual(max(errors), 1)
+    def test_whole_flat_has_continuous_v_across_edges(self):
+        world = compile_map(ROOT / "maps/doorway.json")
+        for mat in world["materials"]:
+            if mat["lighting"] != "horizontal":
+                continue
+            intervals = sorted((s["texture_v0"], s["texture_v1"]) for s in world["sidedefs"]
+                               if world["materials"][s["material"]] == mat)
+            self.assertEqual(intervals[0][0], 0)
+            self.assertEqual(intervals[-1][1], 64*256)
+            for prev, cur in zip(intervals, intervals[1:]):
+                self.assertEqual(prev[1], cur[0])
 
-    def test_shared_source_tile_gets_group_variants(self):
-        source_tiles = [[1] * 64]
-        source_palette = [(0, 0, 0), (248, 0, 0)]
-        tilemap = [1] * (128 * 128)
-        materials = [
-            {"u0": 0, "v0": 0, "u1": 8, "v1": 8, "lighting_group": 0},
-            {"u0": 8, "v0": 0, "u1": 16, "v1": 8, "lighting_group": 1},
-        ]
-        tiles, palette, output_map, offsets, counts = allocate_grouped_assets(
-            source_tiles, source_palette, tilemap, materials)
-        self.assertEqual((offsets, counts), ([1, 2], [1, 1]))
-        self.assertEqual(len(palette), 3)
-        self.assertEqual(len(tiles), 3)
-        self.assertNotEqual(output_map[0], output_map[1])
     def test_checked_in_generation_is_deterministic(self):
         compiled = compile_map(ROOT / "maps/doorway.json")
         expected_json = json.loads((ROOT / "game/generated/doorway.json").read_text())

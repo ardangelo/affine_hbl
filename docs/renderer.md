@@ -6,6 +6,25 @@ Doorway has one BSP-authored YZ profile extruded through logical X layers. The c
 
 Each refresh, `Game::Simulate()` processes input, moves the camera, runs any pending 30 Hz object ticks and builds sprites. `Game::Render()` draws the map, resolves OBJ priorities using the live depth rows and prepares lighting. `Game::FlipAffineBuffer()` publishes the completed buffers at VBlank. The 160-row POD layout in `game/World.hpp` is part of the IRQ ABI. HBlank publishes row `vcount + 1`.
 
+## Lava Castle runtime layout
+
+The [art source](../gfx/lava-castle/README.md) provides a complete gate or end wall, two independent side elevations and two flats for each room. `make generate` builds the Tiled source map, viewer atlas and banked GBA streams. Tiled GID 1 represents transparent pixels. The GIDs can exceed 256. Each runtime map byte selects a tile inside its own 16 KiB character block. Both backgrounds share a 64×64 affine map at screen blocks 30 and 31.
+
+| Character block | Atlas V | Static tiles including blank | Other uses | Slots free |
+| --- | --- | ---: | --- | ---: |
+| 0 | 0–63 | 176 | All gates, end wall and trim | 80 |
+| 1 | 64–127 | 236 | A and B floors and ceilings | 20 |
+| 2 | 128–191 | 249 | C and D floors and ceilings | 7 |
+| 3 | 192–319 | 57 | Prelit surrounds, 48 aperture tiles and 64 slots for the map | 87 |
+
+A layer uses one material per scanline. Its lighting record also selects the character block. DMA1 streams BG2CNT and BG3CNT in HBlank. The row's two controls occupy a contiguous array at the start of the original palette frame allocation. SDL and Wasm decode those same control bits. The [lighting notes](lighting.md) cover the resident palette and blend limits.
+
+The software cache occupies 77,824 bytes in external RAM. At startup the empty sidewall area holds one unpacked character block and the map, so the loader can gather B's jamb and the C and D faces without a second copy of those textures in the ROM. The final sidewall stream then overwrites the scratch area. The cache holds texture indices only. Camera projections are computed at runtime.
+
+The multiboot build measured 91,648 bytes with 35,444 bytes of EWRAM left after zero-fill allocations. Packed graphic streams total 30,984 bytes including the map and actors. Run `python3 tools/renderer_budget.py` to remeasure the streams independently of the linker.
+
+In mGBA the 60° walk repeated 9 of 600 refreshes after boot. The 30° portal approach repeated 0 of 591. Across the 96 paths in `tools/wall_stress_inputs.txt` the renderer repeated 8,588 of 41,960 refreshes, compared with 2,152 on the earlier art. The stress test starts each path after 60 idle refreshes and excludes the next 16 refreshes. A repeat means the display buffer index stayed the same. These are emulator results with both demo actors. The wider, pitched views frequently miss the 60 Hz budget.
+
 ## Compiled portal spans
 
 - The compiler resolves each primary edge's sidedef, neighbor, direction and farthest Z. The current camera's pitch and FOV keep all rays moving toward increasing Z. Descending far Z lets the runtime stop at the first edge behind the camera. It still compares overlapping depth ranges at runtime. Changing the allowed camera range requires revisiting this condition.
@@ -17,9 +36,9 @@ Each refresh, `Game::Simulate()` processes input, moves the camera, runs any pen
 
 When the two door frames need both affine backgrounds, the second doorway can still show the rooms beyond. A `software_portal` sidedef reserves a copy of the opaque surround with writable tile IDs in its cutout. The ordinary material remains transparent. BG reassignment takes priority. When B and C can share a sidewall strip, C occupies BG3 below the lintel and the aperture shows D. Otherwise B keeps BG3 and its aperture shows C and D together. A direct C/D background pair needs no software page.
 
-`game/Portal.cpp` traces through the centers of the aperture texels from the current eye. At each far wall the depth ratio is shared across the whole projection. The renderer builds horizontal masks for the jambs and staggered brick joints, then selects a course and combines four indexed pixels at a time. C's opening can reveal D in the same texture. For the large C view it intersects the sloped floor once per row and steps U across the projected span. BG3 applies camera pitch and FOV. Each texel retains its sector's distant light. The procedural brick and simplified side strips can look different at the handoff to live art. The composite shares BG3 depth and has no independent actor occlusion.
+`game/Portal.cpp` traces through the centers of the aperture texels from the current eye. At each far wall the depth ratio is shared across the whole projection. A row intersects a wall or a sloping flat, then the sampler advances U across the source painting. C's side hits share one intersection per column. Transparent texels on C's gate reveal D. BG3 applies pitch and FOV. A ray outside the terminal texture clamps to its edge. The composite shares BG3 depth and has no independent actor occlusion.
 
-Doorway only needs one such view per frame. D uses 32×48 texels. C uses 64×48 at 30° and 32×24 at 60° or 90°. The smaller C surround shares the upper atlas band with the larger one. PA and the UV origin change together to keep the center ray fixed. All three views alias one 48-tile range after eight static tiles. The build page is part of the corresponding `ObjFrame`. VBlank copies only the active tiles via 16-bit DMA3, after the sidewall upload and before rearming HBlank. SDL and Wasm read the same page directly. No change to the 160-row ABI is needed. Geometry-only calls without an object page describe the BG placement without producing pixels.
+Doorway only needs one such view per frame. D uses 32×48 texels. C uses 64×48 at 30° and 32×24 at 60° or 90°. The smaller C surround shares the upper atlas band with the larger one. PA and the UV origin change together to keep the center ray fixed. All three views alias one 48-tile range after the static surrounds in block 3. The build page is part of the corresponding `ObjFrame`. VBlank copies only the active tiles via 16-bit DMA3, after the sidewall upload and before rearming HBlank. SDL and Wasm read the same page directly. No change to the 160-row ABI is needed. Geometry-only calls without an object page describe the BG placement without producing pixels.
 
 See [the software portal measurements](wall-experiments.md#software-portals) for the ROM, timing and image-quality tradeoffs. Run `make generate` after changing the map or materials.
 
@@ -98,25 +117,15 @@ For a wall at lateral distance D, let u be horizontal offset from center, h the 
     Y = eyeY + D * (f * sin(p) + h * cos(p)) / abs(u)
     Z = eyeZ + D * (f * cos(p) - h * sin(p)) / abs(u)
 
-The reciprocal table is shared by all rooms and both sides. Y and Z are linear down each column. A column advances in Q12 and starts each eight-sample run from its own center to limit accumulated error. At zero pitch a single Z lookup covers the entire column. Centered views share the projected tiles between the two sides. With pitch, the doorway can cross a column. The renderer trims the nearer strip in the opaque gap between wall and jamb to reveal the next sector’s lighting.
+The reciprocal table is shared by all rooms and both sides. The compiler normalizes the room's Z and Y extents and reverses U on the right elevation. Each side spans one 64×64 painting. Y and Z are linear down each screen column. The sampler uses Q12 ray intersections and 26 fractional bits per texture coordinate. At zero pitch a single source column covers the screen column. With pitch the sampler can skip whole words beyond the height bounds. Both sides use independent projected pixels even when the camera is centered.
 
-The two 128-byte profiles from `tools/side_walls.py` describe horizontal courses and vertical joints across a four-unit repeat. On first use the renderer expands these profiles into 15,872 bytes in external RAM. Each table has 64 center phases, with 41 Y or 21 Z slope steps. Negative Z steps reflect around phase 3. The material coordinates inside a run are quantized more coarsely than in the old 62,464-byte tables. Projection and the 2×2 sample footprint stay the same. Fine grain can still shimmer. The two profiles support staggered procedural masonry. Arbitrary painted textures would require a different sampler.
+At the B/C handoff one OBJ strip can carry part of B, its jamb and part of C. The jamb projection is evaluated once per 16 screen rows. This approximation can still shift details with pitch. High-frequency artwork can shimmer under the 2×2 sample footprint.
 
 ### Diminished lighting
 
-`game/Lighting.hpp` defines the distance response for the world and actors. For sector light L in 0..31 and forward camera depth d, the current curve is
+See [surface lighting](lighting.md) for the light curve, portal banks and strip-level approximations.
 
-    t = min(d / 16, 1)
-    light = min(31, round((L + 5) * (1 - t) + 0.875 * L * t) + lavaBoost)
-
-`fadeDistance` sets the end of the fade in world units. Use a power of two for the fixed-point division. `farSixteenths` sets the final brightness as a fraction of the authored level, currently 14/16. `nearBoost` adds five steps to the foreground. `lavaBoost` adds three steps to Doorway's horizontal group, which contains only lava. A, B, C and D have authored levels of 24, 10, 28 and 14, reaching 21, 9, 25 and 12 respectively in the distance. Light comes from the sector owning the hit. The depth is measured from the camera through every portal.
-
-- BG2 and BG3 use the row's interpolated ray multiplier times focal length. Level front-facing walls reuse a constant depth. Floors, stairs, ceilings and tilted walls use the same formula. The grouped palette and residual darkening still resolve two live layers sharing a material on one row.
-- The side plane has constant camera depth down a column, even with pitch. The reciprocal used for texture projection also gives depth `f * D / abs(u)`. At compile time the renderer picks four grayscale shades spaced two indices apart per light level with a mean near that of the brick material. Adding the broadcast bias to eight packed 0, 2, 4 or 6 samples yields 4bpp indices in 1..15 without carry. Bank zero reserves index zero for transparency.
-- Actors use banks 2..15 with lighting evaluated at each primitive's center, plus the existing box face offset. Both jambs and sidewalls use the neutral ramp in bank zero.
-- A composite BG3 view is prelit at the distant end of the curve. Its high nibble selects a source sector plus one, and the low nibble selects a material color. This encoding supports the first 15 sector IDs and 15 material colors. It keeps those texels outside the 11 dynamic palette entries. The composite opts out of the blend residual. When D moves onto BG3 it uses its original texture and dynamic lighting group. Increasing the fade range beyond the distant geometry's depth can make transitions visible.
-
-### Forward motion through the first doorway
+### Historical forward motion through the first doorway
 
 At X = −0.125, Y = 0, vertical FOV 60°, the old off-center slot limit could replace C with a baked view as the actor bounds grew, then switch it back. In the static actor replay those changes happened at Z = 4.75 and 6.75. The live wall also mapped D's brick to a near-uniform gray. The new palette retains separate dark tones. The extra slot cap now applies only above 60°. The tile, matrix and scanline limits remain active at every FOV.
 

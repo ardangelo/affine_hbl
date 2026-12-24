@@ -1,10 +1,9 @@
-#include "gfx/panel.hpp"
+#include "SurfaceTextures.hpp"
 #include "World.hpp"
 #include "Lighting.hpp"
 #include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/generated/doorway_map.gen.hpp"
-#include "game/generated/wall_runs.gen.hpp"
 #include "math/division.hpp"
 #ifdef SYS_GBA
 #include "system/System.hpp"
@@ -20,7 +19,7 @@ namespace {
 constexpr int startTile = sizeof(generated::assets::objTiles) / 32;
 static_assert(startTile + sizeof(ObjFrame::wallWords) / 32 <= 1024);
 // Doorway is symmetric about X=0. Verify the compiled edge used for
-// the pitched depth bound and the mirror optimization on map changes.
+// the pitched depth bound and opening symmetry on map changes.
 constexpr bool supportsWallProjection() {
     const auto& map = generated::doorway::map;
     for (unsigned i = 0; i < map.sectors.count; ++i) {
@@ -60,252 +59,55 @@ struct Reciprocals {
     }
 };
 constexpr Reciprocals reciprocals;
-// A level supplies just two 128-byte material profiles. Expand them
-// once, before the first wall request. Each entry covers 16 screen rows.
-namespace masonry {
-constexpr unsigned phases = 64;
-constexpr int stepSize = 2;
-constexpr int ySlopes = 80 / stepSize, zSlopes = 40 / stepSize;
-EWRAM_BSS uint32_t course[phases * (ySlopes + 1)];
-EWRAM_BSS uint32_t joint[phases * (zSlopes + 1)];
-bool ready;
-
-__attribute__((noinline)) void expand(uint32_t* dst, const uint8_t* src, int slopes) {
-    for (int s = 0; s <= slopes; ++s) {
-        // Grain repeats on a 1/4-unit grid. As a sample approaches
-        // that spacing (16 steps of 1/64), drop its two modulation bits
-        // in stages. Keep the brick and mortar codes at every distance.
-        const unsigned mask = s < 12 ? ~0u : s < 16 ? 0x77777777u : 0x33333333u;
-        int offset[8];
-        for (int j = 0; j < 8; ++j)
-            offset[j] = ((2 * j - 7) * s * stepSize + 4) >> 3;
-        for (unsigned phase = 0; phase < phases; ++phase) {
-            unsigned word = 0;
-#pragma GCC unroll 8
-            for (int j = 0; j < 8; ++j) {
-                const unsigned at = (phase * (128 / phases) + offset[j]) & 127;
-                word |= unsigned(src[at]) << (4*j);
-            }
-            *dst++ = word & mask;
-        }
-    }
-}
-}
-// Pick the four stone shades nearest the mean brightness
-// of the BG brick. Store the bias already broadcast to eight nibbles.
-// Indices stay in 1..15, so adding the grain cannot carry or punch holes.
-struct StoneBias {
-    uint32_t words[32]{};
-    constexpr StoneBias() {
-        for (int light = 0; light <= 31; ++light) {
-            int best = 10000;
-            for (int index = 1; index <= 9; ++index) {
-                int sum = 0;
-                for (int i = 0; i < 4; ++i)
-                    sum += generated::assets::objPalette[index + 2 * i] & 31;
-                int error = 31 * sum - 4 * 14 * light;
-                if (error < 0) error = -error;
-                if (error < best) {
-                    best = error;
-                    words[light] = unsigned(index) * 0x11111111u;
-                }
-            }
-        }
-    }
-};
-constexpr StoneBias stoneBias;
-inline uint32_t stoneWord(uint32_t n, unsigned bias) {
-    return bias + (((n ^ (n >> 2)) & 0x33333333u) << 1);
-}
-// Eye position in Q12 (Y increases down the texture), ray at the
-// center of the first 16 screen rows in Q8 and unit basis in Q12.
+// Eye Y (down) and Z in Q12. Ray through the first eight-sample
+// block center in Q8, and vertical basis in Q12.
 struct View {
-    int y, z, by, bz, cos, sin, focal, light;
-    int panel = 0; // -1 on the right, +1 on the left, zero for procedural masonry
+    int y, z, by, bz, cos, sin, focal, room, side;
+    int first = 0, end = 10;
 };
-// On a vertical side plane f * D / |u| is constant down each column,
-// even with pitch. Scale is Q12, focal length is Q8.
-inline unsigned lightBias(const View& v, unsigned scale) {
-    const unsigned depthQ8 = (scale * unsigned(v.focal) + 2048) >> 12;
-    const unsigned level = lighting::level(v.light, depthQ8);
-    return stoneBias.words[level];
-}
-namespace panelRuns {
-// A two-pixel step covers at most 1120/4096 of a texel in the
-// tabulated range. Seven half steps to either side of a word center
-// stay within the adjacent rows. Index runs by the three source shades
-// so that every four-shade elevation can share the same lookup.
-constexpr int slopes = 10;
-constexpr int phases = 16;
-EWRAM_BSS unsigned runs[slopes + 1][64 * phases];
-EWRAM_BSS unsigned masks[13][64];
-struct Elevation {
-    uint8_t triples[17 * 16]{};
-    constexpr Elevation() {
-        for (int z = 0; z <= 16; ++z)
-            for (int y = 0; y < 16; ++y)
-                for (int n = 0; n < 3; ++n)
-                    triples[16 * z + y] |=
-                        (bulkhead::panel[(y + n + 15) & 15][z & 15] - '0') << (2 * n);
-    }
-};
-constexpr Elevation art;
-
-void expand() {
-    for (int s = 0; s <= slopes; ++s) {
-        for (int phase = 0; phase < phases; ++phase) {
-            unsigned prev = 0, mid = 0, next = 0;
-            for (int i = 0; i < 8; ++i) {
-                int y = phase * 256 + (2 * i - 7) * s * 56;
-                (y < 0 ? prev : y < 4096 ? mid : next) |= 2u << (4 * i);
-            }
-            for (unsigned code = 0; code < 64; ++code)
-                runs[s][phase * 64 + code] =
-                    prev * (code & 3) + mid * ((code >> 2) & 3) + next * (code >> 4);
-        }
-    }
-    for (int s = -6; s <= 6; ++s) {
-        for (int z = 0; z < 64; ++z) {
-            unsigned mask = 0;
-            for (int i = 0; i < 8; ++i)
-                if (z * 64 + (2 * i - 7) * s * 56 >= 2048)
-                    mask |= 15u << (4 * i);
-            masks[s + 6][z] = mask;
-        }
-    }
-}
-}
 struct alignas(4) Offsets {
     uint16_t word[10];
 };
-IWRAM_CODE GBA_OPTIMIZE("Os")
-    __attribute__((noinline)) void panelColumn(uint32_t* dst, const View& v, int scale,
-                                              const Offsets& offsets) {
-    const unsigned bias = lightBias(v, scale);
+
+// Keep the fractional parts in the low 26 bits of each coordinate.
+// Every elevation spans its own room bounds once. At level pitch all
+// eight samples in a word come from one column of the source.
+template<bool tilted>
+IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline))
+void column(uint32_t* dst, const View& v, int scale, const Offsets& offsets) {
     const int dy = (scale * v.cos + 1024) >> 11;
-    int dz = (scale * v.sin + 1024) >> 11;
-    int y = v.y + 32768 - ((scale * v.by + 128) >> 8);
-    int z = v.z + ((scale * v.bz + 128) >> 8);
-    if (v.panel < 0) {
-        z = 65535 - z;
-        dz = -dz;
-    }
-    // Round to a step of 112 in Q12. Re-anchor each 16-pixel
-    // word at full precision to bound the effect of quantization.
-    const int sy = (dy * 73 + 4096) >> 13;
-    const auto* table = panelRuns::runs[sy > 10 ? 10 : sy];
-    const auto* off = offsets.word;
-    unsigned a = unsigned(y + 128) << 16;
-    const auto* tex = panelRuns::art.triples;
-    const int sz = (dz * 73 + 4096) >> 13;
-    if (!sz) {
-        // Each eight-sample run uses a single Z column. Retain the
-        // exact column for a ray that never leaves it. Otherwise
-        // round each run's center to the mask grid as below.
-        const int startZ = z - dz * 4, endZ = z + dz * 76;
-        const bool single = (startZ >> 12) == (endZ >> 12);
-        unsigned b = unsigned(single ? z : z + 32) << 16;
-        for (int k = 0; k < 10; ++k) {
-            const auto pos = ((b >> 24) & 240) | (a >> 28);
-            dst[off[k]] = bias + table[((a >> 18) & 960) | tex[pos]];
-            a += unsigned(dy) << 19;
-            b += unsigned(dz) << 19;
+    const int dz = (scale * v.sin + 1024) >> 11;
+    const int y = v.y - ((scale * v.by + 128) >> 8) - ((dy * 7) >> 1);
+    const int z = v.z + ((scale * v.bz + 128) >> 8) - ((dz * 7) >> 1);
+    const auto* bounds = generated::assets::wallBounds + v.room * 5;
+    unsigned u = unsigned(z - bounds[0]) * bounds[2];
+    unsigned t = unsigned(y + bounds[1]) * bounds[3];
+    const unsigned du = unsigned(dz) * bounds[2], dt = unsigned(dy) * bounds[3];
+    auto* src = textures::pixels() + (v.room * 2 + v.side) * 4096;
+    if constexpr (!tilted) src += (u >> 26) * 64;
+    const int first = v.first;
+    t += dt * (first * 8);
+    u += du * (first * 8);
+    // Reject whole 16-row words above the highest ceiling or below
+    // the lowest tread. Allow one sample of coverage at both edges.
+    int bottom = y + bounds[1] + (first + 1) * 8 * dy;
+    const unsigned reach = bounds[4] + 9 * dy;
+    for (int k = first; k < v.end; ++k, bottom += 8 * dy) {
+        if (tilted && unsigned(bottom) > reach) {
+            dst[offsets.word[k]] = 0;
+            t += dt * 8;
+            u += du * 8;
+            continue;
         }
-        return;
-    }
-    const auto* masks = panelRuns::masks[sz > 6 ? 12 : sz < -6 ? 0 : sz + 6];
-    // Test the endpoints in 1/64 texel units. Only read the mask
-    // and adjacent column when the word can cross a Z boundary.
-    // The outermost samples lie 7 half-steps of 56 Q12 units away.
-    const unsigned reach = (__builtin_abs(sz) * (7 * 56) + 63) >> 6;
-    unsigned b = unsigned(z + 32) << 16;
-    for (int k = 0; k < 10; ++k) {
-        const unsigned phase = (b >> 22) & 63;
-        const auto* samples = table + ((a >> 18) & 960);
-        unsigned word;
-        if (((phase + reach) & 63) >= 2 * reach) {
-            const unsigned pos = ((b >> 24) & 240) | (a >> 28);
-            word = samples[tex[pos]];
-        } else {
-            const unsigned pos = (((b - (1u << 27)) >> 24) & 240) | (a >> 28);
-            const unsigned mask = masks[phase ^ 32];
-            word = (samples[tex[pos]] & ~mask) | (samples[tex[pos + 16]] & mask);
+        unsigned word = 0;
+#pragma GCC unroll 8
+        for (unsigned j = 0; j < 8; ++j) {
+            const unsigned pos = (tilted ? ((u >> 20) & 4032) : 0) | (t >> 26);
+            word |= unsigned(src[pos]) << (4 * j);
+            t += dt;
+            u += du;
         }
-        dst[off[k]] = bias + word;
-        a += unsigned(dy) << 19;
-        b += unsigned(dz) << 19;
-    }
-}
-IWRAM_CODE __attribute__((noinline)) void column(uint32_t* dst, const View& v, int scale,
-                                                 int stride) {
-    // Accumulate full Q12 slopes. Only the slope within a single
-    // eight-texel run is quantized for the two material lookups.
-    const auto bias = lightBias(v, scale);
-    const int dy = (scale * v.cos + 1024) >> 11;
-    int dz = (scale * v.sin + 1024) >> 11;
-    int sy = (dy + 32) >> 6;
-    int b = v.z + ((scale * v.bz + 128) >> 8);
-    // Reflect negative steps around the center of the mortar joint.
-    if (dz < 0) {
-        b = 2 * 3 * 128 - b;
-        dz = -dz;
-    }
-    b += 128;
-    int sz = (dz + 32) >> 6;
-    if (sy > masonry::ySlopes)
-        sy = masonry::ySlopes;
-    if (sz > masonry::zSlopes)
-        sz = masonry::zSlopes;
-    const auto* y = masonry::course + sy * masonry::phases;
-    const auto* z = masonry::joint + sz * masonry::phases;
-    const int a = v.y - ((scale * v.by + 128) >> 8) + 128;
-    // Keep the low 14 Q12 bits at the top of the word. Unsigned
-    // addition wraps at four units, and bits 31..26 select the phase.
-    // One word covers eight samples, so its increment has three more bits.
-    unsigned py = unsigned(a) << 18, pz = unsigned(b) << 18;
-    const unsigned stepY = unsigned(dy) << 21, stepZ = unsigned(dz) << 21;
-    if (stride < 0) {
-#pragma GCC unroll 1
-        for (int j = 0; j < 10; ++j) {
-            dst[j * 8 - (j >> 1) * stride] = stoneWord(y[py >> 26] & z[pz >> 26], bias);
-            py += stepY;
-            pz += stepZ;
-        }
-        return;
-    }
-#pragma GCC unroll 1
-    for (int block = 0; block < 10; ++block) {
-        if (block == 3 || block == 7) dst += stride;
-        dst[block * 8] = stoneWord(y[py >> 26] & z[pz >> 26], bias);
-        py += stepY;
-        pz += stepZ;
-    }
-}
-// At zero pitch Z is constant throughout the column. The single
-// joint lookup applies to all ten runs. 145/2 is 80 - 7.5 pixels.
-IWRAM_CODE __attribute__((noinline)) void level(uint32_t* dst, const View& v, int d, int offset,
-                                                int stride, int end) {
-    for (int u = offset; u < end; u += 2) {
-        const int i = (u - offset) / 2;
-        const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
-        auto* out = dst + 8 + (i / 8) * 32 + i % 8;
-        const auto bias = lightBias(v, scale);
-        int sy = (scale + 16) >> 5;
-        if (sy > masonry::ySlopes)
-            sy = masonry::ySlopes;
-        const auto* y = masonry::course + sy * masonry::phases;
-        const int a = v.y - ((145 * scale + 1) >> 1) + 128;
-        const int b = v.z + int((unsigned(scale) * unsigned(v.bz) + 128) >> 8) + 128;
-        const auto mask = masonry::joint[(b >> 8) & 63];
-        unsigned py = unsigned(a) << 18;
-        // At level pitch dy = 2 * scale.
-        const unsigned stepY = unsigned(scale) << 22;
-#pragma GCC unroll 1
-        for (int k = 0; k < 10; ++k) {
-            if (k == 3 || k == 7) out += stride;
-            out[k * 8] = stoneWord(y[py >> 26] & mask, bias);
-            py += stepY;
-        }
+        dst[offsets.word[k]] = word;
     }
 }
 IWRAM_CODE GBA_OPTIMIZE("Os")
@@ -321,22 +123,20 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         {0, 8, 16, 120, 128, 136, 144, 248, 256, 264},
     };
     // Cache one layout on the stack for the whole strip.
-    Offsets offsets;
-    if (v.panel)
-        offsets = layouts[stride < 0 ? 0 : 1 + (stride >> 5)];
+    const Offsets offsets = layouts[stride < 0 ? 0 : 1 + (stride >> 5)];
     for (int u = offset; u < end; u += 2) {
         const int i = (u - offset) / 2 + first;
         const int scale = int((d * reciprocals.factors[u] + 32768u) >> 16);
         auto* out = stride < 0 ? dst + (i / 8) * 16 + i % 8 : dst + 8 + (i / 8) * 32 + i % 8;
-        if (v.panel) {
-            panelColumn(out, v, scale > 4096 ? 4096 : scale, offsets);
-        } else
-            column(out, v, scale > 4096 ? 4096 : scale, stride);
+        if (v.sin)
+            column<true>(out, v, scale > 4096 ? 4096 : scale, offsets);
+        else
+            column<false>(out, v, scale > 4096 ? 4096 : scale, offsets);
     }
 }
 
 struct Strip {
-    int distance, light, left, end;
+    int distance, room, left, end;
     int side, tile, stride;
     bool small;
     int clipEnd, gateDepth, divider;
@@ -378,9 +178,9 @@ __attribute__((noinline)) void trim(uint32_t* dst, const Strip& strip, const Vie
 }
 // One continuous OAM strip spans the body of C, the jamb at the B/C
 // boundary and the visible side of B. The two side planes use their
-// own depth and light. Project the jamb once per 16-row tile word.
+// own depth and share an OBJ palette. Project the jamb once per 16-row tile word.
 struct Seam {
-    int first, last, wallStart, width, light;
+    int first, last, wallStart, width, room;
     int ratio, step, scale;
 };
 IWRAM_CODE GBA_OPTIMIZE("Os")
@@ -394,10 +194,9 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         return n < strip.left ? strip.left : n > strip.end ? strip.end : n;
     };
     const int scale = s.scale;
-    // Doorway B has eight courses across 13.5 units of height.
-    // Scale the two-unit stone profile by 16/13.5 (1214 in Q10).
-    const int sy = scale > 1050 ? 40 : (scale * 1214 + 16384) >> 15;
-    const auto* y = masonry::course + sy * 64;
+    const auto* texture = textures::pixels() + textures::jamb;
+    const int dy = (scale * v.cos + 1024) >> 11;
+    const unsigned step = dy * ((1u << 20) * 2 / 27);
     for (int k = first; k <= last; ++k, r += s.step) {
         const int jamb = int((int64_t(inner) * r) >> 24);
         const int start = clamp((jamb + 1) & ~1);
@@ -406,20 +205,26 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         const int gap = strip.stride - 32;
         const int off = strip.small ? k * 8 + (k / 2) * 16
                                     : 8 + k * 8 + (k >= 3 ? gap : 0) + (k >= 7 ? gap : 0);
-        const int a =
-            (((v.y - 26624 - ((scale * (v.by - k * v.cos) + 128) >> 8)) * 1214) >> 10) + 1152;
-        const unsigned course = y[(a >> 8) & 63];
-        const unsigned mask = course & 0x33333333u;
-        const unsigned fg = 0x55555555u + mask;
-        const unsigned bg = 0x55555555u + (mask & 0x22222222u);
-        const unsigned joint = 0x55555555u + (mask & 0x11111111u);
-        unsigned phase = (unsigned((start - jamb) * scale) << 18) + (1u << 28);
+        // B's gate runs from -6.5 to 7. The jamb occupies the
+        // outer quarter of each side, spanning 32 texels.
+        const int y = 7 * 4096 + v.y - ((scale * (v.by - k * v.cos) + 128) >> 8);
+        const unsigned t = unsigned(y - ((dy * 7) >> 1)) * ((1u << 20) * 2 / 27);
+        unsigned phase = unsigned((start - jamb) * scale + scale / 2);
+        unsigned rows[8];
+        for (unsigned j = 0; j < 8; ++j)
+            rows[j] = 63 - ((t + j * step) >> 26);
         int i = (start - strip.left) / 2 + skip;
         const int n = i + (stop - start) / 2;
         for (; i < n; ++i) {
             const int idx = strip.small ? (i / 8) * 16 + i % 8 : (i / 8) * 32 + i % 8;
-            dst[off + idx] = phase < (1u << 29) ? bg : phase >= 7u << 29 ? joint : fg;
-            phase += unsigned(scale) << 19;
+            const unsigned u = phase >> 10 < 32 ? phase >> 10 : 31;
+            const auto* src = texture + (strip.side ? 96 + u : 31 - u) * 64;
+            unsigned word = 0;
+#pragma GCC unroll 8
+            for (unsigned j = 0; j < 8; ++j)
+                word |= unsigned(src[rows[j]]) << (4 * j);
+            dst[off + idx] = word;
+            phase += unsigned(scale) * 2;
         }
     }
 }
@@ -442,7 +247,11 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
     const int skip = strip.slim() ? 4 : 0;
     if (strip.left < near) {
         View c = v;
-        c.light = s.light;
+        c.room = s.room;
+        // C is occluded outside the cut. Leave a whole word of
+        // coverage at each endpoint for the two-pixel sample footprint.
+        c.first = first;
+        c.end = last + 1;
         draw(dst, c, inner, strip.left, stride, near, skip);
     }
     if (far < strip.end) draw(dst, v, d, far, stride, strip.end, skip + (far - strip.left) / 2);
@@ -457,10 +266,9 @@ struct Plan {
     // Two strip groups, two sides, up to two strips on each side.
     Strip strips[8];
     int count = 0;
-    bool centered, panelRoom;
     int frontCount = 0;
 
-    __attribute__((noinline)) GBA_OPTIMIZE("Os") void add(int side, int distance, int light, int lo,
+    __attribute__((noinline)) GBA_OPTIMIZE("Os") void add(int side, int distance, int room, int lo,
                                                           int end) {
         // Overlap by one sample to account for the half-open edge of a
         // flipped sprite. Every column stays on the same screen grid.
@@ -470,7 +278,7 @@ struct Plan {
             const int limit = end < u + 64 ? end : u + 64;
             int stride = ((limit - u + 15) >> 4) * 32;
             auto& strip = strips[count++];
-            strip = {distance, light, u, limit, side, 0, stride, false, 0, 0, 0};
+            strip = {distance, room, u, limit, side, 0, stride, false, 0, 0, 0};
             if (limit == end)
                 break;
             u += 62;
@@ -489,18 +297,13 @@ struct Plan {
             return false;
         for (int i = 0; i < count; ++i)
             strips[i].small = false;
-        // Match sizes on both sides of centered views so they can share
-        // the identical tile data even when using narrow strips.
         for (int i = count - 1; i >= 0 && cost > budget; --i) {
             auto& strip = strips[i];
-            const int n = centered ? 2 : 1;
-            if (strip.stride > 64 || slots + 2 * n > MaxObjAffineMatrices)
+            if (strip.stride > 64 || slots + 2 > MaxObjAffineMatrices)
                 continue;
-            cost -= (strip.stride == 32 ? 96 : 64) * n;
-            slots += 2 * n;
+            cost -= (strip.stride == 32 ? 96 : 64);
+            slots += 2;
             strip.small = true;
-            if (centered)
-                strips[--i].small = true;
         }
         if (cost > budget)
             return false;
@@ -508,10 +311,6 @@ struct Plan {
         unsigned words = 0;
         for (int i = 0; i < count; ++i) {
             auto& strip = strips[i];
-            if (centered && strip.side && !(panelRoom && i < frontCount)) {
-                strip.tile = strips[i - 1].tile;
-                continue;
-            }
             strip.tile = startTile + words / 8;
             if (strip.slim()) words += 16;
             words += strip.small ? 160 : 3 * strip.stride;
@@ -531,12 +330,20 @@ struct Plan {
             const int x = strip.side ? 120 + strip.left : 120 - width - strip.left;
             const int length = strip.small ? 5 : 3;
             const int stride = strip.small ? 32 : strip.stride;
+            // OAM selects one palette per strip. Evaluate forward depth
+            // at its midpoint rather than using the camera's sector.
+            const unsigned mid = (strip.left + strip.end) / 2;
+            const unsigned scale = (strip.distance * reciprocals.factors[mid] + 32768) >> 16;
+            const unsigned depth = unsigned((uint64_t(scale) * v.focal + 2048) >> 12);
+            const auto light = generated::doorway::sectors[strip.room].lightLevel;
+            const int level = int(lighting::level(light, depth));
+            const unsigned bank = level <= 8 ? 0 : unsigned(level - 7) / 3;
             for (int i = 0; i < length; ++i) {
                 const int index = frame.matrixCount++;
                 auto& obj = frame.oam[index];
                 obj.attr0 = (slim ? 0x8100 : 0x300) | ((i * height - (strip.small ? 0 : 16)) & 255);
                 obj.attr1 = (strip.small && !slim ? 0x4000 : 0x8000) | (index << 9) | (x & 511);
-                obj.attr2 = 0xc00 | (strip.tile + i * (stride / 8));
+                obj.attr2 = ((bank < 8 ? bank : 7) << 12) | 0xc00 | (strip.tile + i * (stride / 8));
                 auto* matrix = &frame.oam[4 * index];
                 matrix[0].affine = 0;
                 matrix[1].affine = 128;
@@ -545,20 +352,16 @@ struct Plan {
                 matrix[2].affine = strip.side ? 128 : (slim ? -127 : -128);
                 matrix[3].affine = 0;
             }
-            if (centered && strip.side && !(panelRoom && j < frontCount)) continue;
             // A single-size 16x32 sprite samples source rows 12..19.
             // Skip one 16-word tile row and start four samples into
             // the next. The doubled 16x16 format starts at row zero.
             if (slim) frame.wallWordCount += 16;
             auto* dst = frame.wallWords + frame.wallWordCount;
             frame.wallWordCount += length * stride;
-            v.light = strip.light;
-            // A's lettering needs distinct data even when centered.
-            v.panel = panelRoom && j < frontCount ? (strip.side ? -1 : 1) : 0;
+            v.room = strip.room;
+            v.side = strip.side;
             if (seam.last && j >= frontCount)
                 joined(dst, v, strip, seam);
-            else if (!v.sin && !strip.small && !v.panel)
-                level(dst, v, strip.distance, strip.left, stride - 32, strip.end);
             else
                 draw(dst, v, strip.distance, strip.left, strip.small ? -16 : stride - 32,
                      strip.end, slim ? 4 : 0);
@@ -569,22 +372,15 @@ struct Plan {
 };
 
 int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >> 24); }
-__attribute__((noinline)) void initializeSideWalls() {
-    masonry::expand(masonry::course, stone::course, masonry::ySlopes);
-    masonry::expand(masonry::joint, stone::joint, masonry::zSlopes);
-    panelRuns::expand();
-    masonry::ready = true;
-}
 } // namespace
 bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const PortalSpan& span) {
     const auto& map = generated::doorway::map;
-    if (!masonry::ready) initializeSideWalls();
     const auto& p = camera.projection;
     const int x = camera.x.raw(), y = camera.y.raw(), z = camera.z.raw();
     const int sine = (p.forwardY + 32) >> 6, cosine = (p.forwardZ + 32) >> 6;
     const int ray = (p.focalDistance * cosine + 2048) >> 12;
     View v{-y * 16, z * 16, (p.focalDistance * sine + 2048) >> 12, ray,
-           cosine, sine, p.focalDistance, 0};
+           cosine, sine, p.focalDistance, 0, 0};
     const int tilt = (80 * (sine < 0 ? -sine : sine) + 15) >> 4;
     v.by += (145 * cosine + 16) >> 5;
     v.bz -= (145 * sine + 16) >> 5;
@@ -593,8 +389,6 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         return false;
     constexpr int layers = 2;
     Plan plan;
-    plan.centered = x == 0;
-    plan.panelRoom = id == 0;
     // The leftmost pixel is 120 pixels from center. Its two-pixel
     // sample extends to the exclusive offset 122.
     int end[2] = {122, 122};
@@ -631,7 +425,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             const int mid = v.bz + (((span.seamStart + span.seamEnd - 16) * sine) >> 5);
             plan.seam = {span.seamStart,     span.seamEnd,
                          span.wallStart,     gate.right,
-                         next.lightLevel,    int((int64_t(v.bz) * inv) >> 12),
+                         gate.next,          int((int64_t(v.bz) * inv) >> 12),
                          (sine * inv) >> 12, fixedRatioQ16(depth, mid) >> 4};
         }
         const int begin = plan.count;
@@ -647,13 +441,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             // still pass the preceding jamb in XZ. Allow a texel of slack
             // for the affine doorway edge, and keep testing deeper rooms.
             if (entryZ && !plan.seam.last && d * entryZ > (entryWidth[side] + 64) * depth) continue;
-            plan.add(side, d, room.lightLevel, lo, end[side]);
-        }
-        // Pair matching strips before allocating the shared tiles.
-        if (plan.centered && plan.count - begin == 4) {
-            const auto temp = plan.strips[begin + 1];
-            plan.strips[begin + 1] = plan.strips[begin + 2];
-            plan.strips[begin + 2] = temp;
+            plan.add(side, d, id, lo, end[side]);
         }
         if (k == 0) plan.frontCount = plan.count;
         if (room.opening == bsp::InvalidId || k + 1 >= layers)
@@ -696,7 +484,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
     }
     while (!plan.fit(frame)) {
         if (span.seamEnd || !plan.count) return false;
-        plan.count -= plan.centered ? 2 : 1;
+        --plan.count;
     }
     plan.emit(frame, v);
     return true;

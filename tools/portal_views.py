@@ -4,14 +4,16 @@ INVALID = 0xffff
 Q = 256
 
 
-def allocate_portal_tiles(world, tiles, tilemap):
+def allocate_portal_tiles(world, banks, tilemap):
     """Build prelit surrounds. Only one aperture is active in a frame."""
-    indices = {bytes(tile): i for i, tile in enumerate(tiles)}
+    tiles = [bytes(64)]
+    banks.append(tiles)
+    indices = {tiles[0]: 0}
     holes = []
     # Full C, D, and the reduced C view. Each cut uses the beginning of
     # the same contiguous tile block. The source materials stay transparent.
     views = world["portal_views"]
-    if len(views) != 2 or [v["v"] for v in views] != [128, 192]:
+    if len(views) != 2 or [v["v"] for v in views] != [192, 256]:
         raise ValueError("expected the two Doorway atlas bands")
     for view, width, u0 in zip(views, (16, 8), (32, 16)):
         side = world["sidedefs"][view["surface"]]
@@ -23,36 +25,45 @@ def allocate_portal_tiles(world, tiles, tilemap):
         hole = []
         for y in range(8):
             for x in range(width):
-                src = tiles[tilemap[(mat["v0"] // 8 + y) * 128 + u0 + x]]
+                src = banks[0][tilemap[(mat["v0"] // 8 + y) * 128 + u0 + x]]
                 dest = (view["v"] // 8 + y) * 128 + u0 + x
                 if not any(src):
                     if not (y < 6 and width // 4 <= x < 3 * width // 4):
                         raise ValueError("unexpected opening in portal surround")
                     hole.append(dest)
                     continue
-                if not all(1 <= c <= 15 for c in src) or bank >= 256:
+                if not all(1 <= (c & 15) <= 15 for c in src) or bank >= 256:
                     raise ValueError("portal surround needs opaque, bankable tiles")
-                tile = bytes(bank | c for c in src)
+                tile = bytes(bank | (c & 15) for c in src)
                 if tile not in indices:
                     indices[tile] = len(tiles)
-                    tiles.append(list(tile))
+                    tiles.append(tile)
                 tilemap[dest] = indices[tile]
         if len(hole) != 3 * width:
             raise ValueError("portal opening must cover the central six tile rows")
         holes.append(hole)
 
     # The reduced B wall occupies the free space to the left of the
-    # full-size one. Its surround repeats the same two masonry tiles.
+    # full-size one. Sample the same artwork at half resolution.
     small = []
     for y in range(4):
         for x in range(8):
-            dest = (16 + y) * 128 + 16 + x
+            dest = (24 + y) * 128 + 16 + x
             if tilemap[dest]:
                 raise ValueError("reduced B wall overlaps another material")
             if y < 3 and 2 <= x < 6:
                 small.append(dest)
             else:
-                tilemap[dest] = tilemap[(16 + y) * 128 + 32 + (x & 1)]
+                pixels = bytearray()
+                for j in range(1, 16, 2):
+                    for i in range(1, 16, 2):
+                        cell = (24 + 2*y + j//8)*128 + 32 + 2*x + i//8
+                        pixels.append(tiles[tilemap[cell]][j%8*8+i%8])
+                tile = bytes(pixels)
+                if tile not in indices:
+                    indices[tile] = len(tiles)
+                    tiles.append(tile)
+                tilemap[dest] = indices[tile]
     holes.append(small)
     capacity = max(map(len, holes))
     if len(tiles) + capacity > 256:

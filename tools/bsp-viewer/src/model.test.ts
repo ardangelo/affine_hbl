@@ -17,7 +17,7 @@ describe("canonical BSP viewer model",()=>{
     expect([narrow.kind,wide.kind,floor.kind]).toEqual(["wall","ceiling","floor"]);
     expect([...narrow.positions].filter((_,index)=>index%3===0)).toEqual([-8,8,8,-8,8,-8]);
     expect([...wide.positions].filter((_,index)=>index%3===0)).toEqual([-16,16,16,-16,16,-16]);
-    expect([...wide.uvs].filter((_,index)=>index%2===0)).toEqual([.125,.25,.25,.125,.25,.125]);
+    expect([...wide.uvs].filter((_,index)=>index%2===0)).toEqual([.25,.375,.375,.25,.375,.25]);
   });
   test("resolves canonical and source picking IDs",()=>{
     const index=map.linedefs.findIndex(line=>line.id==="door-a-b");

@@ -717,11 +717,17 @@ struct Span {
     unsigned group;
     unsigned level;
     unsigned focalQ8;
+    unsigned room;
+    LayerLighting material() const {
+        const unsigned bank = group == lighting::vistaGroup ? 3 : surface->materialV0 >> 6;
+        return {uint8_t(group), uint8_t(bank), uint8_t(room), 0};
+    }
     LayerLighting light(int lambdaQ16) const {
         // Q16 ray multiplier times Q8 focal length gives camera depth.
         const auto depthQ8 = (unsigned(lambdaQ16) * focalQ8 + 32768) >> 16;
-        return {uint8_t(group), uint8_t(lighting::level(level, depthQ8,
-            group == unsigned(bsp::LightingGroup::Horizontal)))};
+        auto result = material();
+        result.lightLevel = lighting::level(level, depthQ8, group == 0);
+        return result;
     }
     RenderFrame* frame;
     LightingFrame* lighting;
@@ -786,11 +792,11 @@ repeatWall(const Span& span, unsigned row, unsigned end, int dist, ParameterStep
     return 0;
 }
 // Clipping bounds mu to [0, 65536]. With a forward 64-texel
-// material starting at V=0 only the exclusive endpoint needs clamping.
+// subrange inside the material only the exclusive end needs clamping.
 constexpr bool compactSurfaceMapping() {
     for (const auto& surface : generated::doorway::renderSurfaces) {
-        if (surface.textureV0Q8 != 0 || surface.textureVDeltaQ8 < 0 ||
-            surface.textureVDeltaQ8 > 64 * 256 ||
+        if (surface.textureV0Q8 < 0 || surface.textureVDeltaQ8 < 0 ||
+            surface.textureV0Q8 + surface.textureVDeltaQ8 > 64 * 256 ||
             surface.materialV1 - surface.materialV0 != 64)
             return false;
     }
@@ -814,7 +820,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
     const int loss = base - span.level * lighting::farSixteenths;
     const unsigned maxDepth = lighting::farDepthQ8;
     const int add = span.group == 0 ? lighting::lavaBoost : 0;
-    const unsigned group = span.group;
+    const unsigned group = __builtin_bit_cast(uint16_t, span.material());
     const unsigned focal = span.focalQ8;
     for (; row < end; ++row, lambda.advance(), mu.advance()) {
         int l = bounds.left[row], r = bounds.right[row];
@@ -823,7 +829,7 @@ emit(const Span& span, unsigned row, unsigned end, ParameterStepper lambda, Para
         const int dist = lambda.current();
         int localV, pa;
         if constexpr (compactSurfaceMapping()) {
-            localV = int((unsigned(t) * unsigned(scale) + 32768u) >> 16);
+            localV = surf.textureV0Q8 + int((unsigned(t) * unsigned(scale) + 32768u) >> 16);
             if (localV > 16383) localV = 16383;
             pa = dist >> 6;
         } else {
@@ -1169,7 +1175,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         if (id != bsp::InvalidId) {
             const auto& surface = map.renderSurfaces[id];
             Span span{&surface,          {},           k,           surface.lightingGroup,
-                      sector.lightLevel, unsigned(camera.projection.focalDistance), &view.frame, &view.lighting,
+                      sector.lightLevel, unsigned(camera.projection.focalDistance), range.id, &view.frame, &view.lighting,
                       &view.depth};
             if (prepareSurface(surface, camera, span.context)) {
                 if (k && !reuse && surface.vistaV != bsp::InvalidId) {
@@ -1318,8 +1324,8 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
 #endif
     if (objects) objects->portal.tileCount = 0;
     lighting.rows[160] = {
-        {InvalidLightingGroup, 0},
-        {InvalidLightingGroup, 0}
+        {InvalidLightingGroup, 0, 0, 0},
+        {InvalidLightingGroup, 0, 0, 0}
     };
     depth.rows[160] = {0, 0};
     uint16_t rejectedHits = 0;

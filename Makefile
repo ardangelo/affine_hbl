@@ -32,10 +32,10 @@ ifneq (,$(STACK_USAGE))
 GBA_CXXFLAGS += -fstack-usage
 endif
 
-HEADERS := gfx/panel.hpp event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
+HEADERS := event.hpp register.hpp system/Optimize.hpp system/System.hpp system/GBA.hpp math/Fp.hpp math/Angle.hpp \
 	math/division.hpp math/trig.hpp game/BSP.hpp game/Sprites.hpp \
-	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
-	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp game/generated/wall_runs.gen.hpp
+	game/SoftwareRenderer.hpp game/Lighting.hpp game/VistaPalette.hpp game/TileStream.hpp game/SurfaceTextures.hpp game/World.hpp game/Game.hpp game/Benchmark.hpp \
+	game/generated/doorway_map.gen.hpp game/generated/demo_assets.gen.hpp
 COMMON_SOURCES := main.cpp game/Game.cpp game/Game.iwram.cpp game/Benchmark.cpp \
 	game/World.cpp game/World.iwram.cpp game/BSP.iwram.cpp game/Sprites.cpp game/SideWalls.cpp game/Portal.cpp \
 	math/division.iwram.cpp math/division_benchmark.iwram.cpp \
@@ -70,7 +70,6 @@ check-gba-link: $(ROMNAME).elf
 	python3 tools/check_gba_link.py --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
 generate:
-	python3 tools/side_walls.py
 	python3 tools/generate_demo_assets.py
 	python3 tools/compile_map.py --map maps/doorway.json --assets maps/demo-assets.json \
 		--json game/generated/doorway.json --header game/generated/doorway_map.gen.hpp \

@@ -11,25 +11,26 @@ def packed(words):
     return 2 * len(assets.pack_vram(words))
 
 
-def bg_cost(tiles, tilemap):
-    _, tilemap = assets.compact_affine_map(tilemap)
-    return (packed(assets.halfwords([v for t in tiles for v in t])),
-            packed(assets.halfwords(tilemap)))
-
-
 def report():
     data, _ = assets.compile_assets(assets.ASSET_MAP)
     world = assets.compile_map(assets.ROOT / "maps/doorway.json", assets.ASSET_MAP)
-    tiles, _, tilemap, *_ = assets.allocate_grouped_assets(
-        *assets.load_source_tiles(), data["tilemap"], data["materials"])
+    faces, specs, _ = assets.artwork()
+    tiles, _ = assets.compose(faces, specs)
+    banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], data["materials"])
     obj, _ = assets.load_obj_assets(data)
-    base = len(tiles)
-    capacity = assets.allocate_portal_tiles(world, tiles, tilemap)
-    tex, indices = bg_cost(tiles, tilemap)
-    print("BG static tiles", len(tiles), "including", len(tiles) - base, "surround tiles")
-    print("BG shared writable tiles", capacity, "resident bytes", (len(tiles) + capacity) * 64)
-    print("Packed BG", tex, "map", indices)
+    capacity = assets.allocate_portal_tiles(world, banks, tilemap)
+    software, _ = assets.software_textures(faces, world)
+    elevations = packed(assets.halfwords(software))
+    tex = 0
+    for i, bank in enumerate(banks):
+        padded = bank if i == 3 else bank + [bytes(64)] * (256 - len(bank))
+        tex += packed(assets.halfwords(b"".join(padded)))
+        print("BG", i, "tiles including blank", len(bank),
+              "free", 256 - len(bank) - (capacity + 64 if i == 3 else 0))
     size, emitted = assets.compact_affine_map(tilemap)
+    indices = packed(assets.halfwords(emitted))
+    print("BG shared writable tiles", capacity, "bytes", capacity * 64)
+    print("Packed BG", tex, "map", indices, "sidewalls", elevations)
     print(f"{size}x{size} physical tilemap uses {len(emitted)} bytes in VRAM")
     print("Packed full-size map for comparison", packed(assets.halfwords(tilemap)), "bytes")
 
@@ -37,8 +38,8 @@ def report():
     cost = packed(obj)
     unique = len(Counter(tuple(obj[i:i + 16]) for i in range(0, len(obj), 16)))
     print("OBJ actors", actors, "tiles", actors * 32, "VRAM bytes", cost, "packed bytes", unique, "unique")
-    print("Total packed graphics incl. map", tex + indices + cost)
-    print("Unassigned BG indices", 256 - len(tiles) - capacity, "OBJ slots before streaming", 1024 - actors)
+    print("Total packed graphics incl. map", tex + indices + elevations + cost)
+    print("OBJ slots before streaming", 1024 - actors)
 
 
 if __name__ == "__main__":

@@ -6,14 +6,14 @@
 #include "game/generated/demo_assets.gen.hpp"
 
 namespace {
-uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX, const PortalFrame& portal) {
+uint8_t sampleBg(const AffineLayerLine& affine, int32_t screenX, uint16_t control, const PortalFrame& portal) {
     const int32_t u = affine.X + int32_t(affine.PA) * screenX;
     const int32_t v = affine.Y;
     const int32_t x = u >> 8;
     const int32_t y = v >> 8;
     constexpr int size = generated::assets::affineMapSize;
     if (x < 0 || x >= size * 8 || y < 0 || y >= size * 8) return 0;
-    const uint8_t tile = generated::assets::tilemap[
+    const unsigned tile = ((control >> 2) & 3) * 256 + generated::assets::tilemap[
         (y >> 3) * size + (x >> 3)];
     const unsigned pixel = (y & 7) * 8 + (x & 7);
     if (tile * 64u < sizeof(generated::assets::tiles))
@@ -116,17 +116,17 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
         const auto back = renderLayer(frame, uint16_t(y), 1);
         const auto front = renderLayer(frame, uint16_t(y), 0);
         const uint8_t flags = frame.flags[y];
-        const auto& paletteLine = palette.rows[y];
+        const auto& paletteLine = palette.controls[y];
         for (int32_t x = 0; x < 240; ++x) {
             uint8_t index = 0;
             uint8_t sampledLayer = 0xff;
             if ((flags & 1u) && x >= front.left && x < front.right) {
-                index = sampleBg(front, x, objects.portal);
+                index = sampleBg(front, x, paletteLine.front, objects.portal);
                 if (index != 0) sampledLayer = 0;
             }
             if (index == 0 && (flags & 2u) &&
                 x >= back.left && x < back.right) {
-                index = sampleBg(back, x, objects.portal);
+                index = sampleBg(back, x, paletteLine.back, objects.portal);
                 if (index != 0) sampledLayer = 1;
             }
             const ObjSample object = sampleObj(objects, x, y);
@@ -137,8 +137,7 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 pixels[y * 240 + x] = rgba(object.color);
                 continue;
             }
-            uint16_t color = index > LightingPaletteColors ? backgroundColor(index)
-                           : index ? paletteColor(paletteLine, index) : WallShadowColor;
+            uint16_t color = index ? backgroundColor(index) : WallShadowColor;
             if (sampledLayer < 2)
                 color = applyLightingEffect(
                     color, sampledLayer, effects.rows[y]);

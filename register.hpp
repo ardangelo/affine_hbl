@@ -190,6 +190,7 @@ using TimerEnable = reg::Field<Timer2Control, 7, 1>;
 inline constexpr uint16_t BG_AFF_64x64 = 2u << 14;
 inline constexpr uint16_t BG_AFF_128x128 = 3u << 14;
 inline constexpr uint16_t BG_CBB0 = 0u << 2;
+inline constexpr uint16_t BG_SBB30 = 30u << 8;
 inline constexpr uint16_t BG_SBB8 = 8u << 8;
 inline constexpr uint16_t BG_8BPP = 1u << 7;
 inline constexpr uint16_t DCNT_MODE2 = 2u;

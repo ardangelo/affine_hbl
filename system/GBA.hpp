@@ -59,7 +59,7 @@ struct GBA {
     static volatile uint16_t* palette() { return reinterpret_cast<volatile uint16_t*>(0x05000000); }
     static volatile uint16_t* objPalette() { return reinterpret_cast<volatile uint16_t*>(0x05000200); }
     static volatile uint16_t* charBase0() { return reinterpret_cast<volatile uint16_t*>(0x06000000); }
-    static volatile uint16_t* screenBase8() { return reinterpret_cast<volatile uint16_t*>(0x06004000); }
+    static volatile uint16_t* screenBase30() { return reinterpret_cast<volatile uint16_t*>(0x0600f000); }
     static volatile uint16_t* objVram() { return reinterpret_cast<volatile uint16_t*>(0x06010000); }
     static volatile uint16_t* oam() { return reinterpret_cast<volatile uint16_t*>(0x07000000); }
 

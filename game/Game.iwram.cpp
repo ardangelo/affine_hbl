@@ -37,8 +37,8 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame,
     sys.win0V.writeRaw(window.win0V);
     sys.win1V.writeRaw(window.win1V);
     sys.winIn.writeRaw(window.winIn);
-    for (uint8_t color = 0; color < LightingPaletteColors; ++color)
-        GBA::palette()[uint16_t(color + 1)] = palette.rows[0].colors[color];
+    sys.bg2Control.writeRaw(palette.controls[0].front);
+    sys.bg3Control.writeRaw(palette.controls[0].back);
     const auto& effect = effects.rows[0];
     sys.blendControl.writeRaw(effect.blendControl);
     sys.blendAlpha.writeRaw(0);
@@ -98,10 +98,10 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     sys.dma0Destination.writeRaw(uint32_t(tonc::Bg2Pa::address));
     sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
     sys.dma1Source.writeRaw(uint32_t(
-        reinterpret_cast<uintptr_t>(&palette.rows[1].colors[0])));
-    sys.dma1Destination.writeRaw(uint32_t(tonc::BgPaletteEntry1::address));
+        reinterpret_cast<uintptr_t>(&palette.controls[1])));
+    sys.dma1Destination.writeRaw(uint32_t(tonc::Bg2Control::address));
     sys.dma1Control.writeRaw(
-        tonc::DMA_HBLANK_STREAM | LightingPaletteColors);
+        tonc::DMA_HBLANK_STREAM | 2u);
     sys.dma2Source.writeRaw(uint32_t(
         reinterpret_cast<uintptr_t>(&effects.rows[1])));
     sys.dma2Destination.writeRaw(uint32_t(tonc::BlendControl::address));

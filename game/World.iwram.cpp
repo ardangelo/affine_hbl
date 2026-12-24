@@ -1,4 +1,6 @@
 #include "World.hpp"
+#include "Lighting.hpp"
+#include "register.hpp"
 #include "system/Optimize.hpp"
 
 #include "game/generated/doorway_map.gen.hpp"
@@ -14,6 +16,24 @@ inline uint32_t lightKey(const LightingLine& line) {
     return __builtin_bit_cast(uint32_t, line);
 }
 
+// Each bank starts at the near light of its own room. Only the remaining
+// distance attenuation needs the shared hardware darkening coefficient.
+struct Falloff {
+    uint8_t values[4][2][32]{};
+    constexpr Falloff() {
+        for (unsigned room = 0; room < 4; ++room)
+            for (unsigned group = 0; group < 2; ++group) {
+                const auto peak = lighting::level(generated::doorway::sectors[room].lightLevel,
+                                                   0, !group);
+                for (unsigned level = 0; level < peak; ++level)
+                    values[room][group][level] = ((peak - level) * 16 + peak / 2) / peak;
+            }
+    }
+    unsigned operator()(LayerLighting row) const {
+        return row.group < 2 ? values[row.room][row.group][row.lightLevel] : 0;
+    }
+};
+constexpr Falloff falloff;
 }
 __attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
 void buildLightingOutputImpl(
@@ -21,9 +41,6 @@ void buildLightingOutputImpl(
         const LightingFrame* previousLighting,
         PaletteFrame& palette,
         EffectFrame& effects) {
-    static_assert(
-        generated::assets::paletteColorCount ==
-        LightingPaletteColors);
     for (unsigned row = 0; row < 161; ++row) {
         const auto& line = lighting.rows[row];
         const uint32_t key = lightKey(line);
@@ -35,41 +52,18 @@ void buildLightingOutputImpl(
         while (row < 160 && key == lightKey(lighting.rows[row + 1]) &&
                (!previousLighting || key != lightKey(previousLighting->rows[row + 1])))
             ++row;
-        EffectLine effect{};
-        using namespace generated::assets;
-        constexpr unsigned split = lightingGroupCounts[0];
-        static_assert(lightingGroupCount == 2 && lightingGroupOffsets[0] == 1 &&
-                      lightingGroupOffsets[1] == 1 + split &&
-                      split + lightingGroupCounts[1] == LightingPaletteColors);
-        // Resolve both groups before writing the palette. Each output
-        // color is written once, even when both layers use the same group.
-        constexpr unsigned full = LightingLevelCount - 1;
-        unsigned levels[lightingGroupCount] = {full, full};
         const auto a = line.front, b = line.back;
-        if (a.group == b.group && a.group < lightingGroupCount) {
-            const bool frontDarker = a.lightLevel < b.lightLevel;
-            const unsigned bright = frontDarker ? b.lightLevel : a.lightLevel;
-            const unsigned dark = frontDarker ? a.lightLevel : b.lightLevel;
-            levels[a.group] = bright;
-            if (bright != dark) {
-                effect.blendControl = frontDarker ? 0x00c4 : 0x00c8;
-                effect.blendY = residualEffect[(a.group * LightingLevelCount + bright) *
-                                               LightingLevelCount + dark];
-            }
-        } else {
-            if (a.group < lightingGroupCount)
-                levels[a.group] = a.lightLevel < full ? a.lightLevel : full;
-            if (b.group < lightingGroupCount)
-                levels[b.group] = b.lightLevel < full ? b.lightLevel : full;
-        }
-        const auto* floor = shadePalette + levels[0] * LightingPaletteColors;
-        const auto* wall = shadePalette + levels[1] * LightingPaletteColors;
-        // Load the two palette ranges before writing any of the rows.
-        static_assert(split == 4 && LightingPaletteColors == 11);
-        const PaletteLine colors{{floor[0], floor[1], floor[2], floor[3],
-                                  wall[4], wall[5], wall[6], wall[7], wall[8], wall[9], wall[10]}};
+        constexpr auto base = tonc::BG_AFF_64x64 | tonc::BG_8BPP | tonc::BG_SBB30;
+        const BackgroundControls control{uint16_t(base | (a.bank << 2) | 1),
+                                         uint16_t(base | (b.bank << 2) | 2)};
+        const unsigned front = falloff(a), back = falloff(b);
+        // Use both targets when their attenuation is close. Otherwise
+        // apply the larger loss only. Never darken prelit portal pixels.
+        const unsigned amount = front > back ? front : back;
+        const unsigned targets = (2 * front > amount ? 4 : 0) | (2 * back > amount ? 8 : 0);
+        const EffectLine effect{uint16_t(amount ? 0xc0 | targets : 0), 0, uint16_t(amount)};
         for (unsigned i = start; i <= row; ++i) {
-            palette.rows[i] = colors;
+            palette.controls[i] = control;
             effects.rows[i] = effect;
         }
     }
@@ -143,7 +137,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
                 window.winIn = 0x3400;
                 frame.flags[row] = 1;
                 lighting.rows[row].back =
-                    {InvalidLightingGroup, 0};
+                    {InvalidLightingGroup, 0, 0, 0};
                 depth.rows[row].backQ16 = 0;
                 ++primaryHits;
                 ++compositionConflicts;
@@ -152,14 +146,14 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
             window.winIn = 0x3400;
             window.win0H = 0;
             lighting.rows[row].back =
-                {InvalidLightingGroup, 0};
+                {InvalidLightingGroup, 0, 0, 0};
             depth.rows[row].backQ16 = 0;
             ++primaryHits;
         } else if (visible == 2) {
             window.winIn = 0x0038;
             window.win1H = 0;
             lighting.rows[row].front =
-                {InvalidLightingGroup, 0};
+                {InvalidLightingGroup, 0, 0, 0};
             depth.rows[row].frontQ16 = 0;
             ++secondaryHits;
         } else {
@@ -167,8 +161,8 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting,
             window.win0H = 0;
             window.win1H = 0;
             lighting.rows[row] = {
-                {InvalidLightingGroup, 0},
-                {InvalidLightingGroup, 0}
+                {InvalidLightingGroup, 0, 0, 0},
+                {InvalidLightingGroup, 0, 0, 0}
             };
             depth.rows[row] = {0, 0};
             ++emptyRows;

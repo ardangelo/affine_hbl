@@ -30,9 +30,11 @@ struct RenderFrame {
 };
 inline constexpr uint8_t LightingLevelCount = 32;
 inline constexpr uint8_t LightingPaletteColors = 11;
-inline constexpr uint8_t InvalidLightingGroup = 0xff;
+inline constexpr uint8_t InvalidLightingGroup = 3;
 struct alignas(2) LayerLighting {
-    uint8_t group;
+    uint8_t group : 2;
+    uint8_t bank : 2;
+    uint8_t room : 4;
     uint8_t lightLevel;
 };
 struct alignas(4) LightingLine {
@@ -45,8 +47,14 @@ struct alignas(4) LightingFrame {
 struct PaletteLine {
     uint16_t colors[LightingPaletteColors];
 };
+struct BackgroundControls {
+    uint16_t front, back;
+};
 struct PaletteFrame {
-    PaletteLine rows[161];
+    // Preserve the published frame size. DMA1 now streams BG2CNT/BG3CNT
+    // from a contiguous prefix. The room palettes are resident.
+    BackgroundControls controls[161];
+    uint16_t reserved[161 * (LightingPaletteColors - 2)];
 };
 struct EffectLine {
     uint16_t blendControl;
@@ -138,10 +146,6 @@ void buildLightingOutput(const LightingFrame&, PaletteFrame&, EffectFrame&);
 void updateLightingOutput(
     const LightingFrame&, const LightingFrame&,
     PaletteFrame&, EffectFrame&);
-constexpr uint16_t paletteColor(const PaletteLine& palette, uint8_t index) {
-    return index != 0 && index <= LightingPaletteColors
-        ? palette.colors[index - 1] : 0;
-}
 
 struct Projection {
     int32_t focalDistance;

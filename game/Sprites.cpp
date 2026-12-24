@@ -412,7 +412,7 @@ void buildObjFrame(const bsp::MapData& map, const Camera& camera,
             const unsigned base = sector < map.sectors.count ? map.sectors[sector].lightLevel : 0;
             const int bank = int(lighting::objBank(lighting::level(base, depth))) +
                              primitives[primitive].lightOffset;
-            primitives[primitive].paletteBank = uint8_t(bank < 2 ? 2 : bank > 15 ? 15 : bank);
+            primitives[primitive].paletteBank = uint8_t(8 + (bank < 0 ? 0 : bank > 15 ? 7 : bank >> 1));
         }
         VisibleMobj candidate{nearest, id, primitiveCount, {0, 0}};
         uint8_t position = visibleCount;

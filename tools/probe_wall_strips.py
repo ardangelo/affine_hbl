@@ -6,7 +6,7 @@ optimistic. Run with NumPy using python3 tools/probe_wall_strips.py.
 """
 from itertools import product
 from pathlib import Path
-import re
+from PIL import Image
 
 import numpy as np
 
@@ -41,21 +41,21 @@ def rays(x, z, pitch, fov, side):
     focal = 80 / np.tan(np.deg2rad(fov / 2))
     y, u = np.indices((160, 120), dtype=float) + .5
     scale = (8 - side * x) / u
-    a = 8 - scale * (focal * s + (80 - y) * c)
+    a = 11 - scale * (focal * s + (80 - y) * c)
     b = z + scale * (focal * c - (80 - y) * s)
-    hit = (a >= 0) & (a < 16) & (b >= 0) & (b < 16)
+    hit = (a >= 0) & (a < 20.5) & (b >= 0) & (b < 16)
     if side > 0:
         b = 16 - b
-    return u[hit], y[hit], np.stack((a[hit], b[hit]), axis=1)
+    return u[hit], y[hit], np.stack((a[hit] * (64/20.5), b[hit] * 4), axis=1)
 
 
 def main():
-    panel = (Path(__file__).resolve().parents[1] / 'gfx/panel.hpp').read_text()
-    image = np.array([list(row) for row in re.findall(r'"([0-3]{16})"', panel)])
+    sheet = Path(__file__).resolve().parents[1] / "gfx/lava-castle/walls.png"
+    images = np.asarray(Image.open(sheet))[:64, 128:]
 
-    def shade(points):
-        row, col = np.floor(points).astype(int).T % 16
-        return image[row, col]
+    def shade(points, side):
+        row, col = np.clip(np.floor(points).astype(int).T, 0, 63)
+        return images[row, col + (64 if side > 0 else 0)]
 
     shapes = [(64, 64), (32, 64), (16, 64), (8, 32)]
     for fov in (60, 90):
@@ -67,12 +67,12 @@ def main():
                 u, y, uv = rays(x, z, angle, fov, side)
                 if not len(u):
                     continue
-                color = shade(uv)
+                color = shade(uv, side)
                 for k, shape in enumerate(shapes):
                     approx, num = fit(u, y, uv, *shape)
                     n[k] += num
                     err = np.linalg.norm(approx - uv, axis=1)
-                    errors[k] += len(err), err.sum(), (err > .5).sum(), (color != shade(approx)).sum()
+                    errors[k] += len(err), err.sum(), (err > .5).sum(), (color != shade(approx, side)).sum()
             slots.append(n)
         print(f"FOV {fov}, 125 poses, {int(errors[0, 0]):,} visible wall pixels")
         print("bounds   mean UV  >0.5 texel  wrong shade  matrices p50/p95/max")

@@ -17,7 +17,7 @@ namespace {
 uint8_t texel(unsigned u, unsigned v) {
     using namespace generated::assets;
     if (u >= 8 * affineMapSize || v >= 8 * affineMapSize) return 0;
-    auto id = tilemap[v / 8 * affineMapSize + u / 8];
+    auto id = (v / 64) * 256 + tilemap[v / 8 * affineMapSize + u / 8];
     assert(id * 64u < sizeof(tiles));
     return tiles[id * 64 + (v & 7) * 8 + (u & 7)];
 }
@@ -71,19 +71,19 @@ int main() {
             using namespace generated::assets;
             const int base = obj.portal.tileCount == 48 ? 256 : 128;
             const int width = obj.portal.tileCount == 48 ? 128 : 64;
-            const int top = obj.portal.tileCount == 24 ? 192 : 128;
+            const int top = obj.portal.tileCount == 24 ? 256 : 192;
             assert(obj.portal.tileCount);
             assert(v >= top && v < top + (obj.portal.tileCount == 12 ? 32 : 64));
             for (int col = b.left; col < b.right; ++col) {
                 const int u = (b.X + b.PA * col) >> 8;
                 assert(u >= base && u < base + width);
-                const unsigned id = tilemap[v / 8 * affineMapSize + u / 8];
+                const unsigned id = 768 + tilemap[v / 8 * affineMapSize + u / 8];
                 if (id * 64 < sizeof(tiles)) continue;
                 const unsigned tile = id - obj.portal.firstTile;
                 assert(tile < obj.portal.tileCount);
                 const unsigned pixel = (v & 7) * 8 + (u & 7);
                 const uint8_t color = obj.portal.words[tile * 16 + pixel / 4] >> (8 * (pixel & 3));
-                assert((color & 15) >= 1 && (color & 15) <= 11);
+                assert((color & 15) >= 1 && (color & 15) <= 15);
                 if ((frame.flags[row] & 1) && col >= a.left && col < a.right &&
                     texel((a.X + a.PA * col) >> 8, a.Y >> 8)) continue;
                 ++visible;
