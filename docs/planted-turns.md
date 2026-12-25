@@ -23,13 +23,13 @@ The production ROM held two refreshes per game frame on mGBA 0.10.5, or 29.86 FP
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 500,928 | 499,072 |
-| Gallery → Stockroom | 454,976 | 444,864 |
-| Stockroom → Gallery | 474,112 | 470,080 |
-| Gallery → Arcade | 457,984 | 458,432 |
+| Arcade → Gallery | 503,808 | 502,080 |
+| Gallery → Stockroom | 456,448 | 446,464 |
+| Stockroom → Gallery | 475,776 | 471,744 |
+| Gallery → Arcade | 460,352 | 460,800 |
 
-The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 2,749 intervals in each camera mode. Across all routes the highest preparation cost was 531,968 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
+The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 2,749 intervals in each camera mode. Across all routes the highest preparation cost was 534,400 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
 
 The [parity replay](../trials/turn-tiled/parity.py) matched all 560 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 18,456 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
 
-The extra wall columns cost 22,528 bytes of EWRAM. The [link audit](gba.md#buffer-ownership) leaves 14,796 bytes of EWRAM and 144 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 40, six refreshes later than the [archway trial](archway-review.md).
+The filtered wall band costs 9,984 bytes of EWRAM including its offsets. The [link audit](gba.md#multiboot-savings-with-the-existing-artwork) leaves 47,868 bytes of EWRAM and 144 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 19. A direct comparison of the old and new multiboot images in mGBA matched all 57,856 decoded wall and counter samples, including both distances.

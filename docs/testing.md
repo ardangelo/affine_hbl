@@ -24,28 +24,28 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 ### Last Copy on mGBA 0.10.5
 
-The release ROM first displayed the shop at refresh 40. Both modes cleared combat in 356 tics with three health points and seven shots. All 2,749 measured intervals per mode took two refreshes, counting combat once across the full clear. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
+The release ROM first displayed the shop at refresh 19. Both modes cleared combat in 356 tics with three health points and seven shots. All 2,749 measured intervals per mode took two refreshes, counting combat once across the full clear. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 478,464 | 502,976 | 531,968 |
-| Steady | Free Run round trip | 470,016 | 499,136 | 528,192 |
-| Handicam | West approach | 466,368 | 511,360 | 527,104 |
-| Steady | West approach | 462,784 | 504,832 | 520,640 |
-| Handicam | East approach | 451,136 | 486,848 | 504,768 |
-| Steady | East approach | 444,736 | 480,576 | 499,584 |
-| Handicam | Shutter offset | 460,544 | 500,800 | 514,496 |
-| Steady | Shutter offset | 451,200 | 491,264 | 501,248 |
-| Handicam | First archway in combat | 455,872 | 488,256 | 488,256 |
-| Steady | First archway in combat | 450,816 | 483,200 | 483,200 |
-| Handicam | All turn interiors | 437,184 | 497,408 | 502,016 |
-| Steady | All turn interiors | 432,000 | 495,488 | 500,288 |
-| Handicam | Full clear | 470,912 | 502,720 | 531,584 |
-| Steady | Full clear | 467,328 | 499,520 | 529,728 |
+| Handicam | Free Run round trip | 479,808 | 504,768 | 534,400 |
+| Steady | Free Run round trip | 471,744 | 501,632 | 530,624 |
+| Handicam | West approach | 468,416 | 513,920 | 529,792 |
+| Steady | West approach | 464,064 | 507,264 | 523,200 |
+| Handicam | East approach | 452,800 | 488,128 | 506,048 |
+| Steady | East approach | 446,976 | 481,920 | 500,992 |
+| Handicam | Shutter offset | 462,464 | 502,208 | 516,992 |
+| Steady | Shutter offset | 452,864 | 493,568 | 503,616 |
+| Handicam | First archway in combat | 457,728 | 490,112 | 490,112 |
+| Steady | First archway in combat | 452,672 | 484,992 | 484,992 |
+| Handicam | All turn interiors | 439,040 | 499,968 | 504,768 |
+| Steady | All turn interiors | 433,728 | 498,176 | 502,976 |
+| Handicam | Full clear | 472,576 | 505,152 | 534,144 |
+| Steady | Full clear | 469,888 | 501,952 | 532,288 |
 
 The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks and the native-to-ROM pixel comparison see [the shop report](planted-turns.md#verification).
 
-Across all gameplay routes, preparation peaked at 531,968 cycles with Handicam and 529,728 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 534,400 cycles with Handicam and 532,288 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
@@ -131,6 +131,6 @@ The trace counts divisions. The division benchmark measures 32 cases. The self-t
 
 ## Memory regression checks
 
-See the [memory and performance report](memory-results.md) for the measured results. Use release Doorway at `ab1d193` as the comparison for memory work. Keep the older acceptance manifest and its images unchanged. The release used 255,344 bytes of EWRAM and peaked at 28,424 bytes of IWRAM. The padded multiboot image was 112,352 bytes. The 504-pose median, p95 and maximum were 252,888, 612,880 and 1,094,869 render cycles. There were 43 renders above 561,792 cycles. The 96-path stress histogram was 19,884 / 626 / 14 / 6 for intervals of two through five refreshes.
+For the current shop see [multiboot savings](gba.md#multiboot-savings-with-the-existing-artwork). For the historical castle fixture see the [memory and performance report](memory-results.md) for the measured results. Use release Doorway at `ab1d193` as the comparison for memory work. Keep the older acceptance manifest and its images unchanged. The release used 255,344 bytes of EWRAM and peaked at 28,424 bytes of IWRAM. The padded multiboot image was 112,352 bytes. The 504-pose median, p95 and maximum were 252,888, 612,880 and 1,094,869 render cycles. There were 43 renders above 561,792 cycles. The 96-path stress histogram was 19,884 / 626 / 14 / 6 for intervals of two through five refreshes.
 
 `make main.gba check-gba-link` checks the aligned file against the linker's payload extent. Count the unpadded payload and zero-fill once each in EWRAM. Count resident IWRAM, its data, and the larger overlay for the peak. Audit the benchmark and division trace configurations as well since their margin is smaller. Check artwork capacity separately with `python3 tools/renderer_budget.py`.

@@ -745,6 +745,66 @@ def shop_planes(banks, tilemap, colors, world):
         banks[b].extend(group[b] for group in slots)
 
 
+def shop_columns(banks, tilemap, palette, software, world):
+    """Bake the same vertical samples used by the Q26 stripe loop."""
+    plan = world["render_plan"]
+    surfaces = world["render_surfaces"]
+
+    def sample(u, v):
+        block = min(v // 64, 3)
+        tile = tilemap[(v // 8) * 64 + u // 8]
+        return (banks[block][tile][(v & 7) * 8 + (u & 7)] & 15) or 1
+
+    def panel(surface):
+        u, v = surface["material_u0"], surface["material_v0"]
+        if surface["material_v1"] - v != 64 or u + 96 > 512:
+            raise ValueError("shop panel requires a 96 by 64 gate")
+        return [bytes(sample(u+x, v+63-y) for y in range(64)) for x in range(96)]
+
+    arch, door = [panel(surfaces[world["linedefs"][o["linedef"]]["sidedef_offset"]])
+                  for o in world["openings"]]
+    terminal = panel(surfaces[plan["portal"]["surface"]])
+    sides = []
+    for pair in plan["elevations"][:2]:
+        for slot in pair:
+            start, shift = (slot // 2) * 4096, (slot & 1) * 4
+            for x in range(start, start + 4096, 64):
+                sides.append(bytes((i >> shift) & 15 for i in software[x:x+64]))
+
+    # Match the nearest opaque RGB555 entry to the three-row mean.
+    # Duplicate the edge sample. A transparent input stays transparent.
+    rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
+    cache = {}
+    def mean(a, b, c):
+        if not (a and b and c):
+            return 0
+        key = tuple(map(sum, zip(rgb[a], rgb[b], rgb[c])))
+        if key not in cache:
+            cache[key] = min(range(1, 16), key=lambda i:
+                             sum((3*v-s)**2 for v, s in zip(rgb[i], key)))
+        return cache[key]
+
+    def distant(col):
+        return bytes(mean(a, b, c) for a, b, c in zip(col[:1]+col, col, col[1:]+col[-1:]))
+
+    # Offsets are byte addresses relative to the unpacked pool. Keep
+    # the rail separate because it has a different wrapping period.
+    pool, offsets = {}, {}
+    for name, columns in (("arch", arch), ("door", door), ("terminal", terminal),
+                          ("elevation", sides), ("farTerminal", map(distant, terminal)),
+                          ("farElevation", map(distant, sides))):
+        offsets[name] = []
+        for col in columns:
+            if len(col) != 64 or len(pool) * 64 >= 65536:
+                raise ValueError("shop column exceeds the 64-row, 16-bit offset layout")
+            offsets[name].append(pool.setdefault(col, len(pool)*64))
+    line = next(line for line in world["linedefs"] if line["id"] == "Gallery-front")
+    rail = surfaces[line["sidedef_offset"]]
+    counter = bytes(sample(rail["material_u0"]+x, rail["material_v1"]-1-min(y, 7))
+                    for x in range(32) for y in range(16))
+    return offsets, b"".join(pool) + counter
+
+
 def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER):
     plan = world["render_plan"]
     cfg = plan["lighting"]
@@ -768,6 +828,18 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         f"inline constexpr unsigned affineMapSize = {map_size};",
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
+    if shop:
+        offsets, columns = shop_columns(banks, tilemap, palette, software, world)
+        lines.append("namespace walls {")
+        lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
+        for name, values in offsets.items():
+            lines += emit_array(name, "uint16_t", values)
+        lines.append("}")
+        count = sum(map(len, offsets.values()))
+        near = len({i for name, row in offsets.items() if not name.startswith("far") for i in row})
+        print(f"Wall columns logical={count} unique={(len(columns)-512)//64} "
+              f"near={near*64} far={len(columns)-512-near*64} rail=512 "
+              f"offsets={count*2} resident={len(columns)+count*2}")
     cycle = cfg.get("cycle")
     colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
     lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")
@@ -826,14 +898,17 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         ("packedSoftware", halfwords(software)),
     ):
         stream(name, data)
+    if shop:
+        stream("packedColumns", halfwords(columns))
     lines.append("};")
     if shop:
         total = sum(packed.values())
         lines.append(f"static_assert(sizeof(BootGraphics) == {total});")
         print("Boot streams (bytes)", " ".join(f"{k}={v}" for k,v in packed.items()))
+        charged = max((total+3) & ~3, SHOP_PAGE_BYTES)
         print(f"Shared EWRAM boot={total} live={SHOP_PAGE_BYTES} "
-              f"charged={max(total, SHOP_PAGE_BYTES)} bootSpare={max(0, SHOP_PAGE_BYTES-total)} "
-              f"spill={max(0, total-SHOP_PAGE_BYTES)}")
+              f"charged={charged} bootSpare={max(0, SHOP_PAGE_BYTES-total)} "
+              f"spill={charged-SHOP_PAGE_BYTES}")
         print(f"OBJ tiles static={len(obj_tiles)//16} streams={STREAM_TILES} "
               f"HUD={SHOP_HUD_TILES} free={free_tiles}")
         print(f"BG common IDs authored={first_plane} planes={len(banks[0])-first_plane} "
@@ -845,6 +920,8 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
     lines.append("static_assert(sizeof(objPalette) == 256 * sizeof(uint16_t));")
     lines.append("}")
+    if output is None:  # Read-only budget report
+        return
     output.with_name("profile.gen.hpp").write_text(profile_header(world))
     output.write_text("\n".join(lines) + "\n")
 

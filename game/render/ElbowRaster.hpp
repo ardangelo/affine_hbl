@@ -10,49 +10,14 @@ namespace turns::elbow {
 namespace {
 constexpr int floorY=gate.bottom, ceilingY=floorY+10*256;
 constexpr int northRail=shop::firstRail, eastRail=wall+shop::secondExit-gate.z-192;
-constexpr auto& jamb=level::renderSurfaces[level::linedefs[gate.linedef].sidedefOffset];
-constexpr auto& surround=level::renderSurfaces[level::linedefs[shutter.linedef].sidedefOffset];
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
 static_assert(nearJamb>northRail+192 && farJamb<endWall);
 
-// Both openings use the compiled portal rectangles. Unpack their panels
-// into columns once so the inner stripe loop reads sequential bytes.
-EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][16], elevation[2][2][64][64];
-EWRAM_BSS uint8_t farTerminal[96][64], farElevation[2][2][64][64];
-
-// A far wall texel covers several source rows. Pre-filter the indexed
-// columns once, retaining all 64 addresses and the same texture phase.
-struct WallFilter {
-    uint8_t index[16][16][16]{};
-    constexpr WallFilter() {
-        int rgb[16][3]{};
-        for(int i=1;i<16;++i) for(int j=0;j<3;++j)
-            rgb[i][j]=(generated::assets::palette[i]>>(j*5))&31;
-        // Only evaluate each unordered triplet once, also keeping
-        // compile-time evaluation within the Wasm compiler's limit.
-        for (int a=1;a<16;++a) for (int b=a;b<16;++b) for (int c=b;c<16;++c) {
-            const int r=rgb[a][0]+rgb[b][0]+rgb[c][0];
-            const int g=rgb[a][1]+rgb[b][1]+rgb[c][1];
-            const int blue=rgb[a][2]+rgb[b][2]+rgb[c][2];
-            int best=30000, match=1;
-            for (int k=1;k<16;++k) {
-                const int x=r-3*rgb[k][0], y=g-3*rgb[k][1], z=blue-3*rgb[k][2];
-                const int score=x*x+y*y+z*z;
-                if (score<best) {
-                    match=k;
-                    best=score;
-                }
-            }
-            index[a][b][c]=index[a][c][b]=index[b][a][c]=match;
-            index[b][c][a]=index[c][a][b]=index[c][b][a]=match;
-        }
-    }
-    void filter(uint8_t* dst,const uint8_t* src) const {
-        for (int i=0;i<64;++i)
-            dst[i]=index[src[i ? i-1 : 0]][src[i]][src[i<63 ? i+1 : 63]];
-    }
-};
-constexpr WallFilter wallFilter{};
+// Compare logical column addresses in the editor even when two panels
+// share their texels. Only resolve a byte offset when drawing a stripe.
+using namespace generated::assets::walls;
+static_assert(sizeof(elevation) == 4*64*sizeof(uint16_t));
+static_assert(sizeof(farElevation) == sizeof(elevation));
 struct Sight { uint8_t top,bottom; uint8_t rooms, lookout; };
 EWRAM_BSS Sight sight[120];
 struct Tables {
@@ -129,7 +94,7 @@ struct Column {
         const int bottom=limit(cut,projectY(floorY,frontScale));
         int a=limit(cut,projectY(floorY+512,scale(back)));
         // Reuse the indexed counter face, with its turquoise top edge.
-        const uint8_t* texture=rail[(u>>6)&31];
+        const uint8_t* texture=textures::column(bytes-512+((u>>6)&31)*16);
         for (int i=a;i<top;++i) data()[i]=3;
         const unsigned step=(d*recip*5)>>10;
         if (top<bottom) stripe(data()+top,texture,0,step<<14,bottom-top);
@@ -209,7 +174,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         if (through && unsigned(eye.z+ray.zAt(crossing)-nearJamb)<unsigned(farJamb-nearJamb)) {
             if (lintel) {
                 const int u=clamp((center+half-eye.z-ray.zAt(crossing))>>6,96);
-                col.face(arch[u],crossing,0,lintel);
+                col.face(textures::column(arch[u]),crossing,0,lintel);
 #ifdef STAGE_CAMERA
                 trace::mark(i,0,lintel,trace::Arch,crossing);
 #endif
@@ -309,15 +274,15 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
             const auto& shelves=distant ? farTerminal : terminal;
-            const uint8_t* panel;
+            const uint16_t* panel;
             int next=-1;
             if (alongX && xEnd==wall) {
                 const int u=clamp((center+half-coord)>>6,96);
-                panel=arch[u];
+                panel=&arch[u];
                 if (coord>=nearJamb && coord<farJamb) next=1-room;
             } else if (!alongX && zEnd==north && coord>=shutterCenter-half) {
                 const int u=clamp((coord-shutterCenter+half)>>6,96);
-                panel=door[u];
+                panel=&door[u];
                 if (coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
                     next=3-room;
             } else if ((!room && !alongX && zEnd==endWall) ||
@@ -325,20 +290,21 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 // End caps have a fixed normal. A strafe must never select
                 // a different elevation on the far side of the centre ray.
                 const int u=room ? center-coord : coord;
-                panel=shelves[clamp((half+u)>>6,96)];
+                panel=&shelves[clamp((half+u)>>6,96)];
             } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
                 const int u=zEnd ? coord-shutterCenter : -coord;
-                panel=shelves[clamp((half+u)>>6,96)];
+                panel=&shelves[clamp((half+u)>>6,96)];
             } else {
                 const int side=room==1 ? dz<0 : dx>0;
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
-                panel=(distant ? farElevation : elevation)[room==1][side][((along*(room==1 ? 683 : 780))>>16)&63];
+                const int u=((along*(room==1 ? 683 : 780))>>16)&63;
+                panel=&(distant ? farElevation : elevation)[(room==1)*128+side*64+u];
             }
 #ifdef STAGE_CAMERA
             // A terminal must not switch panels with the ray tangent.
             if ((!room && !alongX && dz>0) || (room==1 && alongX && dx>0)) {
                 int faceU=room ? center-coord : coord;
-                trace::wrongPanel |= panel!=shelves[clamp((half+faceU)>>6,96)];
+                trace::wrongPanel |= panel!=&shelves[clamp((half+faceU)>>6,96)];
             }
             const int surface=alongX && xEnd==wall ? int(trace::Arch) :
                               !alongX && zEnd==north ? int(trace::Door) : trace::ArcadeWall+room;
@@ -346,11 +312,11 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                         surface,depth);
 #endif
             if (next<0) {
-                col.face(panel,depth,first,limit(bottom,gap));
+                col.face(textures::column(*panel),depth,first,limit(bottom,gap));
                 break;
             }
             const int lintel=col.projectY(gate.top,scale);
-            col.face(panel,depth,first,limit(lintel,gap));
+            col.face(textures::column(*panel),depth,first,limit(lintel,gap));
             start=lintel;
             room=next;
         }
@@ -383,35 +349,6 @@ TURN_CODE SpritePlan::Cut opening(int x,bool gallery) {
     while (hi<120 && (sight[hi].rooms&mask)) ++hi;
     auto screen=[](int n){ return uint8_t(n*2); };
     return {screen(lo),screen(hi),screen(sight[i].top),screen(gallery ? sight[i].bottom : sight[i].lookout)};
-}
-
-GBA_COLD_CODE void prepare() {
-    for (int room=0;room<2;++room)
-        for (int side=0;side<2;++side)
-            for (int i=0;i<4096;++i)
-                elevation[room][side][i/64][i%64]=(textures::elevation(room,side)[i]>>textures::shift(room,side))&15;
-    const auto* tiles=cellData();
-
-    auto texel=[&](int u,int v) {
-        int i=tiles[(v/8)*generated::assets::affineMapSize+u/8];
-        const int block=v>=256 ? 3 : v>>6;
-        int n=blockPixels(block)[i*64+(v&7)*8+(u&7)]&15;
-        return n ? n : 1;
-    };
-    for (int u=0;u<96;++u)
-        for (int v=0;v<64;++v) {
-            arch[u][v]=texel(jamb.materialU0+u,jamb.materialV0+63-v);
-            door[u][v]=texel(surround.materialU0+u,surround.materialV0+63-v);
-            terminal[u][v]=texel(level::renderSurfaces[profile::surface].materialU0+u,63-v);
-        }
-    for (int u=0;u<96;++u) wallFilter.filter(farTerminal[u],terminal[u]);
-    for (int room=0;room<2;++room)
-        for (int side=0;side<2;++side)
-            for (int u=0;u<64;++u)
-                wallFilter.filter(farElevation[room][side][u],elevation[room][side][u]);
-    constexpr auto& counter=level::renderSurfaces[level::linedefs[play::findNamed(level::runtime.linedefs,"Gallery-front")].sidedefOffset];
-    for (int u=0;u<32;++u)
-        for (int v=0;v<16;++v) rail[u][v]=texel(counter.materialU0+u,counter.materialV1-1-limit(v,7));
 }
 
 // Transparent wall samples reveal a full-resolution affine floor or

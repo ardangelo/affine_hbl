@@ -107,7 +107,7 @@ main.gba: main.elf $(GB)/main.gba
 
 -include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
-EWRAM_RESERVE ?= 0
+EWRAM_RESERVE ?= $(if $(PROFILE_DIR),0,$(if $(SHOP_GAME),24576,0))
 check-gba-link: $(ROMNAME).gba
 	python3 tools/check_gba_link.py --reserve $(EWRAM_RESERVE) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 

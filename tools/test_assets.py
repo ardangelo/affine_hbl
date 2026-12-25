@@ -12,7 +12,7 @@ from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
     allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
-    gba_color, joined_palette, material_cells, obj_budget, shop_planes, software_textures,
+    gba_color, joined_palette, material_cells, obj_budget, shop_columns, shop_planes, software_textures,
 )
 
 from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
@@ -446,6 +446,34 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(obj_budget(572*32, False), 68)
         with self.assertRaisesRegex(ValueError, "overflow by 32 bytes"):
             obj_budget(573*32, True)
+
+    def test_shop_column_pool(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        faces, specs, colors = read_artwork()
+        banks, table = allocate_banks(*compose(faces, specs), world)
+        _, table = compact_affine_map(table)
+        palette = list(map(gba_color, colors))
+        pixels, _ = software_textures(faces, world, joined_palette(palette, faces, world)[1])
+        offsets, data = shop_columns(banks, table, palette, pixels, world)
+        indices = [i for row in offsets.values() for i in row]
+        self.assertEqual(len(indices), 896)
+        self.assertEqual(set(indices), set(range(0, len(data)-512, 64)))
+        self.assertLess(len(set(indices)), len(indices))
+        self.assertEqual(len(set(data[i:i+64] for i in indices)), len(set(indices)))
+        # Check the authored orientation independently of nibble packing.
+        for room, spec in enumerate(world["render_plan"]["rooms"][:2]):
+            for side, name in enumerate(spec["walls"]):
+                for x in range(64):
+                    i = offsets["elevation"][128*room+64*side+x]
+                    self.assertEqual(data[i:i+64], bytes(faces[name].getpixel(
+                        (63-x if side else x, y)) for y in range(64)))
+        # A synthetic red ramp makes the edge clamp and transparent taps exact.
+        slot = world["render_plan"]["elevations"][0][0]
+        start, shift = (slot // 2)*4096, (slot & 1)*4
+        pixels[start:start+64] = bytes(i << shift for i in [3, 6, 0, 9]+[6]*59+[9])
+        offsets, data = shop_columns(banks, table, list(range(16)), pixels, world)
+        i = offsets["farElevation"][0]
+        self.assertEqual(data[i:i+64], bytes([4, 0, 0, 0, 7]+[6]*57+[7, 8]))
 
     def test_shop_planes(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

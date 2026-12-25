@@ -4,11 +4,18 @@
 #include "game/generated/demo_assets.gen.hpp"
 #include "system/Optimize.hpp"
 #include <cstddef>
+#ifdef SHOP_GAME
+#include "game/level/Level.hpp"
+#endif
 #ifdef SYS_GBA
 #include "game/render/Buffers.hpp"
 #endif
 
 EWRAM_BSS uint16_t textures::storage[textures::bytes / 2];
+
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+EWRAM_BSS uint16_t textures::columns[generated::assets::walls::bytes / 2];
+#endif
 
 namespace {
 const generated::assets::BootGraphics& source() {
@@ -74,6 +81,10 @@ void textures::load() {
         loadCopies(extract);
     }
     unpackTiles(storage, source().packedSoftware);
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    // Decode before video initialization reuses the transmitted pages.
+    unpackTiles(columns, source().packedColumns);
+#endif
 }
 
 // A cache slot has one owner and 192 possible source rows. Changing owner

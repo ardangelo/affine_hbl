@@ -91,14 +91,11 @@ Pool& reversedActors(World& w) {
 }
 #endif
 
-// Prepare the shop's transposed panels or the private profiles' source
-// images once, independently of follow state and direction.
+// Prepare turn state and any cached profile images once.
 void prepareCorner() {
     if (prepared) return;
     turns::initialize();
-#ifdef SHOP_ELBOW
-    turns::elbow::prepare();
-#else
+#ifndef SHOP_ELBOW
     reference = new (storage) Camera{};
     reference->y = MapCoord::fromRaw(384);
     reference->projection.setVerticalFov(Angle{13653}); // 75 degrees

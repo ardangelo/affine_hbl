@@ -93,7 +93,6 @@ constexpr Point position(int leg,int x,int z) {
 }
 
 SpritePlan::Cut opening(int x,bool gallery);
-void prepare();
 void draw(const View&, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

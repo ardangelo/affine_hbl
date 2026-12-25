@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 247,348 bytes in total, including a 159,504-byte payload. The padded file occupies 159,504 bytes and 14,796 bytes of EWRAM remain free. The link audit measured 28,528 bytes of peak IWRAM, leaving 144 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 214,276 bytes in total, including a 155,940-byte payload. The padded file occupies 155,952 bytes and 47,868 bytes of EWRAM remain free. The link audit measured 28,528 bytes of peak IWRAM, leaving 144 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -14,7 +14,8 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 247,34
 | `frames::storage` | 36,412 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| Shop columns | 57,856 | Arch, shutter, counter, terminal wall and four elevations. Filtered copies of the last two groups take 22,528 bytes. |
+| Shop columns | 28,352 | 435 unique 64-byte columns plus a 512-byte counter. Includes 145 additional filtered columns. |
+| Column offsets | 1,792 | 896 halfword offsets in the payload. The stage checker retains logical panel identity even when the samples match. |
 | Visibility | 480 | Lintel, separate counter limits and room mask for each of 120 rays. |
 | Projected sectors | 1,056 | Compiled edge pool and three cache records. Each slot reserves the longest boundary that can occupy it. |
 | `workspace::storage` | 1,616 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
@@ -58,6 +59,22 @@ Use freestanding C++17. Keep allocation static, construct into existing storage 
 
 ## Asset budgets
 
-Run `make generate` to see each packed stream, boot and live page overlap, common BG tile IDs, static OBJ tiles, both streams and the HUD. Only the boot bytes exceeding the live pages increase the union size, rounded to its alignment. Boot spare space expires at video initialization. The generator rejects OBJ overflow before linking. The GBA build checks the reported page size, HUD count and stream capacity against the engine.
+Run `python3 tools/renderer_budget.py` for a read-only report or `make generate` to rebuild and see each packed stream, boot and live page overlap, common BG tile IDs, static OBJ tiles, both streams and the HUD. Only the boot bytes exceeding the live pages increase the union size, rounded to its alignment. Boot spare space expires at video initialization. The generator rejects OBJ overflow before linking. The GBA build checks the reported page size, HUD count and stream capacity against the engine.
 
-Use `make check-gba-link EWRAM_RESERVE=24576` to test the proposed 24 KiB audio allowance against the complete linked image. This budget leaves bytes free without allocating a placeholder buffer. The audit also checks the padded image and the peak IWRAM overlay independently.
+The product target `make check-gba-link` requires 24 KiB free for future audio. Set `EWRAM_RESERVE` in bytes to test another allowance. Private profiles default to zero. This budget leaves bytes free without allocating a placeholder buffer. The audit also checks the padded image and the peak IWRAM overlay independently.
+
+### Multiboot savings with the existing artwork
+
+| Release build | Before (50691bc) | Shared columns | Bytes saved |
+| --- | ---: | ---: | ---: |
+| Padded file | 159,504 | 155,952 | 3,552 |
+| Payload before alignment | 159,504 | 155,940 | 3,564 |
+| Zero-fill | 87,844 | 58,336 | 29,508 |
+| Total EWRAM | 247,348 | 214,276 | 33,072 |
+| Peak IWRAM | 28,528 | 28,528 | 0 |
+
+The compiler filters the terminal and side elevations vertically, then shares identical columns across all faces and distances. It preserves all 64 sample positions. Each extra distinct column costs 64 live bytes. Each logical column costs two bytes for its offset. The far band now adds 9,280 bytes of samples and 704 bytes of offsets. Previously it required 22,528 sample bytes and a 4,096-byte filter table. The floor and ceiling still use 10 common IDs, leaving 51 available.
+
+The boot decoder unpacks the columns and counter directly into their final storage. Their 6,372-byte stream brings packed graphics to 23,702 bytes. Another 12,710 bytes of startup data fit before the union grows. Only assets consumed before video initialization can use that space. The compressed size depends on the art.
+
+After the audio allowance, 23,292 bytes of persistent EWRAM remain. The 32 KiB OBJ area has only two spare tiles after 570 static tiles, 384 stream tiles and 68 HUD tiles. Higher-resolution player animation will need to reuse existing slots. The reserve covers memory only. Recheck timing when adding a mixer or new uploads.
