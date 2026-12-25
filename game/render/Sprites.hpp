@@ -27,8 +27,7 @@ struct SpritePlan {
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
 #ifdef SHOP_GAME
-    struct Cut { uint8_t left, right, top, bottom; };
-    const Cut* cuts = nullptr;
+    const uint8_t* counterEdges = nullptr;
     uint8_t zoom = 0;
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
@@ -55,6 +54,10 @@ void emitActors(const bsp::MapData&, const Camera&, const Mobj (&)[MaxMobjs], co
                 bool shadows = true, SpritePlan plan = {});
 
 #ifdef SHOP_GAME
+// Health, ammo and full-width prompts retain their complete row
+// allowance. Up to five middle-row HUD slots may repair split texels.
+constexpr int HudStart=16, HudEnd=132, EdgeAllowance=5*8;
+void chargeHudEdges(uint8_t* rows);
 // After admission, keep the row budget live for split player texels.
 // Edge tiles are ordinary 8x8 screen-space OBJ fragments.
 bool reserveRunnerEdge(ObjFrame&, int x, int y, unsigned reserved);

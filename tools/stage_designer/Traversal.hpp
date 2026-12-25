@@ -40,21 +40,22 @@ inline void reference() {
             if (u<a || u>b) return;
             const bool hole=(id==Arch && u>=nearJamb && u<farJamb) ||
                 (id==Door && u>=shutterCenter+shutter.left && u<shutterCenter+shutter.right);
-            span(d,gate.bottom+2560,hole ? gate.top : gate.bottom,id);
+            span(d,ceilingY,hole ? gate.top : gate.bottom,id);
         };
-        face(true,-half,0,endWall,ArcadeWall);
-        face(false,0,-half,wall,ArcadeWall);
-        face(false,endWall,-half,wall,ArcadeWall);
-        face(true,wall,std::min(0,aisle),std::max(north,endWall),Arch);
-        face(false,aisle,wall,recess,GalleryWall);
-        face(true,recess,southWall,aisle,GalleryWall);
-        face(false,southWall,recess,east,GalleryWall);
-        face(true,east,southWall,north,GalleryWall);
-        face(false,north,wall,shutterCenter+half,Door);
-        for (int x:{shutterCenter-half,shutterCenter+half}) face(true,x,north,stockEnd,StockWall);
-        // The terminal wall is one-sided. At contact an about-face
-        // keeps the drawing eye behind it and looks back into the shop.
-        if (v.cosine>0) face(false,stockEnd,shutterCenter-half,shutterCenter+half,StockWall);
+        for (const auto& panel:walls) {
+            // Cast a whole partition once. The hole test above checks
+            // the lintel separately from the panels on either side.
+            if (panel.x0==wall && panel.x1==wall) {
+                if (panel.y0==gate.top) face(true,wall,westEnd,westTop,Arch);
+            } else if (panel.z0==north && panel.z1==north) {
+                if (panel.y0==shutter.top) face(false,north,wall,east,Door);
+            } else {
+                if (panel.z0==stockEnd && v.cosine<=0) continue;
+                const int id=panel.x1<=wall ? ArcadeWall : panel.z0>=north ? StockWall : GalleryWall;
+                if (panel.x0==panel.x1) face(true,panel.x0,panel.z0,panel.z1,id);
+                else face(false,panel.z0,panel.x0,panel.x1,id);
+            }
+        }
         auto rail=[&](int x0,int x1,int z0,int z1,int id) {
             double first=0,last=1e9;
             auto slab=[&](int a,int b,int pos,double dir) {
@@ -66,7 +67,7 @@ inline void reference() {
                 return last>first;
             };
             if (!slab(x0,x1,v.x,dx) || !slab(z0,z1,v.z,dz)) return;
-            const int top=gate.bottom+512;
+            const int top=railY;
             span(first,top,gate.bottom,id);
             for (int j=0;j<80;++j) {
                 const int dy=2*j+1-v.horizon;
@@ -76,11 +77,8 @@ inline void reference() {
                 if (first<d && d<last && d<hit.depth) hit={d,id};
             }
         };
-        rail(recess,east,southWall,south,HighRail);
-        rail(eastCounter,east,southWall,north,HighRail);
-        rail(-half,counterX,counterZ,endWall,LowRail);
-        rail(-half,wall,shop::firstRail,shop::firstRail+192,LowRail);
-        rail(recess-192,recess,aisle,north,HighRail);
+        for (const auto& box:counters)
+            rail(box.x0,box.x1,box.z0,box.z1,box.x1<=wall ? LowRail : HighRail);
     }
 }
 
@@ -128,7 +126,7 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
         const int source=eye.doubled ? y&~1 : y;
         const int dy=source-eye.horizon;
         const bool roof=dy<0;
-        const int height=roof ? gate.bottom+2560-eye.y : eye.y-gate.bottom;
+        const int height=roof ? ceilingY-eye.y : eye.y-gate.bottom;
         const double step=double(height)/std::max(1,std::abs(dy));
         const auto& a=frame.affine[y];
         const auto& line=lights.rows[y];

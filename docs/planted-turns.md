@@ -12,12 +12,12 @@ Watch the floor grid behind the Gallery guards and through the shutter. The rows
 
 ## Why the old view broke
 
-* The second turn mixed forward travel, a changing heading and lateral compression. The camera and the runner appeared to disagree about the path. The [new mapping](../game/render/Elbow.hpp) exchanges axes with a sign change at the endpoint. Starting the left turn at X −2.5 now puts the player 2.5 units farther along the exit aisle than a center approach. The position in the folded room is unchanged.
+* The second turn mixed forward travel, a changing heading and lateral compression. The camera and the runner appeared to disagree about the path. The [new mapping](../game/shop/Folded.hpp) exchanges axes with a sign change at the endpoint. Starting the left turn at X −2.5 now puts the player 2.5 units farther along the exit aisle than a center approach. The position in the folded room is unchanged.
 * The old plane step stopped growing at 40/256 world units per pixel. At a focal length of 135, every row beyond about 21.1 units sampled the same depth. That produced the flat strip in the Gallery and through the shutter. The [renderer](../game/render/ElbowRaster.hpp) keeps perspective through the visible spans and bounds the singularity behind the walls.
 * As the floor recedes, a pixel can cover multiple source texels. The [generator](../tools/generate_demo_assets.py) builds three versions of the same pattern. At 23/256 units per pixel the renderer selects a filtered patch. At 32/256 it selects a half-size filtered patch with the same world period. Distant shelving uses a vertical three-texel filter. The indexed art near the camera keeps its original detail.
-* A cheaper silhouette for the distant displays made their faces appear suddenly after the vault. The final version draws the textured faces throughout. It saves time when looking east by skipping the Arcade pass for rays inside the arch if the west counter is behind the eye or entirely below the screen.
+* A cheaper silhouette for the distant displays made their faces appear suddenly after the vault. The final version draws the textured faces throughout. When the eye is above a display, the far edge still bounds its visible top. The east-facing shortcut through the arch projects the west return once and carries its top across the affected rays.
 
-The two [authored intervals](maps.md#camera-path) locate the pivots. Neither interval is an animation path for the body. Keep a clear aisle to each pivot, a legible end surface ahead and a visible opening to the side. Check both extreme lanes, the reverse approach and the first free step. [Stage Designer](stage-designer.md#check-the-whole-approach-and-exit) shows the folded geometry and flags violations before publishing.
+The two [authored intervals](maps.md#camera-path) locate the pivots. Neither interval is an animation path for the body. Keep a clear aisle to each pivot, a legible end surface ahead and a visible opening to the side. Check both extreme lanes, the reverse approach and the first free step. Allow a clear shot on landing. The first exposure line starts enemy reaction if the player has held fire. [Stage Designer](stage-designer.md#check-the-whole-approach-and-exit) shows the folded geometry and flags violations before publishing.
 
 ## Verification
 
@@ -25,13 +25,13 @@ The production ROM held two refreshes per game frame on mGBA 0.10.5, or 29.86 FP
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 480,640 | 478,912 |
-| Gallery → Stockroom | 425,984 | 418,944 |
-| Stockroom → Gallery | 429,056 | 423,936 |
-| Gallery → Arcade | 402,944 | 399,168 |
+| Arcade → Gallery | 488,896 | 487,104 |
+| Gallery → Stockroom | 426,688 | 419,648 |
+| Stockroom → Gallery | 426,496 | 421,376 |
+| Gallery → Arcade | 400,384 | 396,800 |
 
-The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,391 intervals in each camera mode. Across all routes the highest preparation cost was 541,120 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
+The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,697 intervals in each camera mode. Across all routes the highest preparation cost was 531,904 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
 
 The [parity replay](../trials/turn-tiled/parity.py) matched all 1,106 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 19,850 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
 
-The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 30,000 bytes of EWRAM and 88 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.
+The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 28,288 bytes of EWRAM and 60 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.

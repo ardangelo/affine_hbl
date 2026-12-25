@@ -1,6 +1,7 @@
 #pragma once
 #include "game/World.hpp"
 #include "game/render/Turn.hpp"
+#include "Folded.hpp"
 
 namespace shop {
 constexpr int targetHeight = 768;
@@ -13,6 +14,9 @@ bool targetVisible(World&, int slot);
 bool curveView(const Camera&, int runnerZ, turns::CurveView&, unsigned branch=0, int floor=0);
 bool curveView(World&, turns::CurveView&);
 bool renderCorner(World&, RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame&);
+#ifdef SHOP_ELBOW
+bool projectContact(turns::elbow::Contact point,int& x,int& y);
+#endif
 bool guardPoint(World&, int slot, int& x, int& y);
 }
 

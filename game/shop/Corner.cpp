@@ -261,17 +261,24 @@ bool targetVisible(World& w, int slot) {
 #endif
 }
 
+#ifdef SHOP_ELBOW
+bool projectContact(turns::elbow::Contact point,int& x,int& y) {
+    const auto p=displayed.relative({point.x,point.z});
+    if (p.z<=ObjNearDepthQ8) return false;
+    x=120+sdiv(p.x*displayed.focal,p.z);
+    y=displayed.horizon+sdiv((displayed.y-point.y)*displayed.focal,p.z);
+    return true;
+}
+#endif
+
 bool guardPoint(World& w, int slot, int& x, int& y) {
     const auto& actor = w.actor(slot);
     if (!actor.active) return false;
 #ifdef SHOP_FOLDED
     if (w.heading.elapsed) return false;
 #ifdef SHOP_ELBOW
-    const auto& m=foreground[slot];
-    if (!m.active || m.z.raw()<=ObjNearDepthQ8) return false;
-    x=120+sdiv(m.x.raw()*displayed.focal,m.z.raw());
-    y=displayed.horizon+sdiv((displayed.y-m.y.raw()-targetHeight)*displayed.focal,m.z.raw());
-    return true;
+    return projectContact(turns::elbow::contact(slot!=0,actor.x.raw(),
+                          actor.y.raw()+targetHeight,actor.z.raw()),x,y);
 #else
     const auto eye = w.heading.backward ? reversed(w.camera) : w.camera;
     const auto target = w.heading.backward ? reversed(actor) : actor;
@@ -368,7 +375,7 @@ bend::View localEye(World& w, bool turning) {
     view.doubled=turning;
     return view;
 }
-void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* cuts) {
+void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges) {
     eye.x=WorldX{};
     eye.z=MapCoord{};
     eye.reverse=false;
@@ -381,9 +388,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* c
         auto& m=foreground[i];
         m=w.actor(i);
         if (!m.active) continue;
-        const auto pt=i==playerSlot ? bend::position(w.heading.leg,m.x.raw(),m.z.raw()) :
-                      i==0 ? bend::Point{m.x.raw(),m.z.raw()} :
-                      bend::Point{bend::wall+m.z.raw()-gate.z,bend::center-m.x.raw()};
+        const auto pt=bend::position(i==playerSlot ? w.heading.leg : int(i!=0),m.x.raw(),m.z.raw());
         const auto a=v.relative(pt);
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);
@@ -391,9 +396,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* c
         if (i==playerSlot) {
             m.facing=Angle{};
         } else if (a.z>0) {
-            const int sx=120+sdiv(a.x*v.focal,a.z);
-            cuts[i]=bend::opening(sx,i!=0);
-            if (cuts[i].left>=cuts[i].right) m.active=false;
+            edges[i]=bend::counterEdge(v,a.z);
         }
     }
 }
@@ -453,9 +456,9 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (int i=0;i<3;++i) foreground[i].active = false;
     auto eye = w.camera;
 #ifdef SHOP_ELBOW
-    SpritePlan::Cut cuts[playerSlot]{};
-    transformActors(w,view,eye,cuts);
-    plan.cuts=cuts;
+    uint8_t edges[playerSlot]{};
+    transformActors(w,view,eye,edges);
+    plan.counterEdges=edges;
     plan.overlayCycles=elbowHudCycles;
 #else
     if (w.heading.backward) {

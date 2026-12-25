@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 232,144 bytes in total, including a 181,048-byte payload. The file pads to 181,056 bytes and 30,000 bytes of EWRAM remain free. The link audit measured 28,584 bytes of peak IWRAM, leaving 88 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 233,856 bytes in total, including an 182,188-byte payload. The file pads to 182,192 bytes and 28,288 bytes of EWRAM remain free. The link audit measured 28,612 bytes of peak IWRAM, leaving 60 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -16,7 +16,7 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 232,14
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
 | Shop columns | 20,608 | Packed facing panels, filtered sides and a 512-byte counter. |
 | Column offsets | 6,080 | 3,040 halfword offsets in the payload. The stage checker retains logical panel identity even when the samples match. |
-| Visibility | 720 | Guard limits and room mask (480), plus a pair of player row limits per ray (240). |
+| Visibility | 1,200 | Two lintel depths and edges per ray (960), plus a pair of player row limits per ray (240). |
 | Runner cache | 260 | Two banks of 64 tile IDs and the bank selector. |
 | Projected sectors | 1,056 | Compiled edge pool and three cache records. Each slot reserves the longest boundary that can occupy it. |
 | `workspace::storage` | 1,616 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
@@ -52,7 +52,7 @@ For visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminate
 
 There are 128 entries, 32 affine matrices and 1,210 OBJ cycles per row. Each affine entry costs 10 plus twice its width, and a plain entry costs its width. Matrix parameters occupy every fourth halfword of four consecutive entries.
 
-Doorway reserves 570 boot tiles (18,240 bytes) for the guards, player poses and shadow shapes. Wall and actor streams reserve 192 tiles each. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. A four-strip backdrop limits HUD use to 104 cycles per row, allowing four doubled actor boxes. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
+Doorway reserves 570 boot tiles (18,240 bytes) for the guards, player poses and shadow shapes. Wall and actor streams reserve 192 tiles each. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. A four-strip backdrop limits HUD use to 104 cycles per row, allowing four doubled actor boxes. The folded view can borrow up to five 8-cycle slots on rows 16–131. Before drawing the HUD, the renderer charges back only the slots actually needed on each row. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
 
 ## Link contract
 
@@ -72,23 +72,25 @@ Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128
 
 The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Another 11,536 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 10 common tile IDs, leaving 51 available.
 
-| Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) | Current with cover clipping |
+| Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) | Current with guard clipping |
 | --- | ---: | ---: | ---: |
-| Multiboot file | 172,640 | 179,056 | 181,056 |
-| Payload before alignment | 172,628 | 179,056 | 181,048 |
-| Zero-fill | 58,336 | 50,596 | 51,096 |
-| Total EWRAM | 230,964 | 229,652 | 232,144 |
-| Free after 24 KiB audio allowance | 6,604 | 7,916 | 5,424 |
-| Peak IWRAM | 28,592 | 28,608 | 28,584 |
+| Multiboot file | 172,640 | 179,056 | 182,192 |
+| Payload before alignment | 172,628 | 179,056 | 182,188 |
+| Zero-fill | 58,336 | 50,596 | 51,668 |
+| Total EWRAM | 230,964 | 229,652 | 233,856 |
+| Free after 24 KiB audio allowance | 6,604 | 7,916 | 3,712 |
+| Peak IWRAM | 28,592 | 28,608 | 28,612 |
 
-Clipping adds 2,492 bytes of live EWRAM compared with the adopted walls. Of that, 1,176 bytes pay for split-texel repair. The instrumented build leaves 4,584 bytes above the audio allowance and 36 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
+Guard clipping, folded shot tracing and the tread fix together add 1,712 bytes of live EWRAM over the previous 232,144-byte build. The instrumented build leaves 2,856 bytes above the audio allowance and eight bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
 
 ### Gameplay player
 
 The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 
+Before actor admission, the folded renderer borrows 2,880 bytes of the build page’s portal tile storage. Each of 120 rays stores a wall stop with counts and up to five counter hits. Guards evaluate these hits and the two lintels at their own depths before the player tile stream reuses the storage.
+
 Each of the 120 scenery rays records the visible vertical interval at the player's depth. A nearer wall closes the interval, a lintel lowers its upper edge and a counter raises its lower edge. If the counter extends behind the player, only the tread up to the player plane can mask it. The method supports floor-connected cover and overhead lintels with a single unobstructed interval per ray.
 
 After actor sorting and mosaic alignment, the renderer reloads the turn overlay and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. The affine object omits any texel shared with a hidden pixel. The repair pass walks inward from each boundary until it meets an intact sample. It emits only the visible ink as 8×8 screen tiles, pairing pixels during a pan. [Sprite admission](../game/render/Sprites.cpp) charges the same row, OAM and tile budgets as the other actors and inserts these fragments next to the parent without shifting matrix coefficients. If a budget fills, any remaining edge pixels stay transparent. The overlay remains loaded for the next scenery pass. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
 
-The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary ID. Partially masked tiles must be rewritten. The maximum for this bank remains 2,048 bytes per frame. The regular replay including the cover route recorded uploads on 977 frames totaling 772,640 bytes with Handicam and 980 frames totaling 772,448 bytes with Steady. The bank upload peaked at 1,664 bytes in both modes and took up to 21,760 cycles with Handicam and 21,888 with Steady. These totals exclude the separate direct combat run and the edge tiles, which use the existing fragment DMA stream. Each nonempty repair tile adds 32 bytes, one OAM entry and eight row cycles. A separate 2,248-frame native probe used at most 15 such tiles (480 bytes) in a frame.
+The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary ID. Partially masked tiles must be rewritten. The maximum for this bank remains 2,048 bytes per frame. The regular replay including the overhead and early-shot routes recorded uploads on 1,098 frames totaling 872,384 bytes with Handicam and 1,101 frames totaling 871,936 bytes with Steady. The bank upload peaked at 1,664 bytes in both modes and took up to 21,696 cycles with Handicam and 21,824 with Steady. These totals exclude the separate direct combat run and the edge tiles, which use the existing fragment DMA stream. Each nonempty repair tile adds 32 bytes, one OAM entry and eight row cycles. A separate 2,248-frame native probe used at most 15 such tiles (480 bytes) in a frame.

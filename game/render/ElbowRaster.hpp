@@ -10,19 +10,17 @@
 #include "system/RunnerTiles.hpp"
 namespace turns::elbow {
 EWRAM_BSS Span runner[120];
+EWRAM_BSS Sight sight[120];
 namespace {
-constexpr int floorY=gate.bottom, ceilingY=floorY+10*256;
-constexpr int northRail=shop::firstRail, eastRail=recess-192;
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
-static_assert(nearJamb>northRail+192 && farJamb<endWall);
+static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
 
 // Compare logical column addresses in the editor even when two panels
 // share their texels. Only resolve a byte offset when drawing a stripe.
 using namespace generated::assets::walls;
 static_assert(sizeof(elevation) == 4*64*sizeof(uint16_t));
 static_assert(sizeof(farElevation) == sizeof(elevation));
-struct Sight { uint8_t top,bottom; uint8_t rooms, lookout; };
-EWRAM_BSS Sight sight[120];
+
 struct Tables {
     int inverse[513]{};
     uint16_t scale[1537]{};
@@ -122,7 +120,9 @@ struct Column {
     const View& eye;
     int recip;
     uint32_t samples[20];
-    int subjectDepth, subjectEdge, visible;
+    int subjectDepth,subjectEdge,visible;
+    uint32_t* hits;
+    int count;
     uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
     // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
     int projectY(int y,int scale) const {
@@ -136,14 +136,13 @@ struct Column {
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
     }
     __attribute__((always_inline)) int counter(int d,int back,int u,int cut) {
+        const int edge=projectY(railY,scale(back));
+        if (edge==80) return cut;
         const int frontScale=scale(d);
-        const int top=limit(cut,projectY(floorY+512,frontScale));
+        const int top=limit(cut,projectY(railY,frontScale));
         const int bottom=limit(cut,projectY(floorY,frontScale));
-        const int edge=projectY(floorY+512,scale(back));
-        // Only the portion in front of the billboard can mask it.
-        // A tread extending behind it intersects at the subject plane.
-        if (d<subjectDepth)
-            visible=limit(visible,back<=subjectDepth ? edge : subjectEdge);
+        if (d<subjectDepth) visible=limit(visible,back<=subjectDepth ? edge : subjectEdge);
+        hits[++count]=unsigned(d)|(unsigned(edge)<<16);
         int a=limit(cut,edge);
         const auto* texture=textures::column(railDetail[(u>>4)&127]);
         constexpr int shift=16;
@@ -163,12 +162,12 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
     const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
     // The boom can pass above one display while looking
     // across the aisle at the other. Draw both intervals.
-    const int edge=eastRail+192;
+    const int edge=recess;
     const int begin=eye.x>=edge ? 0 : dx>0 ? tx(edge) : depth;
     const int end=dx<0 ? limit(depth,tx(edge)) : depth;
     if (begin<end) {
         int cut=dx<0 ? roomCut : gap;
-        auto display=[&](int a,int b,int u) TURN_CODE {
+        auto display=[&](int a,int b,int u) TURN_CODE __attribute__((noinline)) {
             if (a>=b) return;
             const int line=col.counter(a,b,u,cut);
 #ifdef STAGE_CAMERA
@@ -190,24 +189,24 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
     return gap;
 }
 
-GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,uint32_t* out) {
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page) {
 #ifdef STAGE_CAMERA
     trace::eye=eye;
     trace::subject={};
     trace::wrongPanel=false;
 #endif
     const int inv=fixedRatioQ16(1,eye.focal);
-    Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80};
-    col.subjectEdge=col.projectY(floorY+512,col.scale(subjectDepth));
+    Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
+    auto* out=page.words;
+    col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
-    // Looking down the Gallery, rays inside the arch need no Arcade
-    // traversal. Draw any visible lintel directly. The Arcade counters
-    // are outside this triangle or below the bottom scanline. When
-    // looking east the far edge of the west return has constant depth.
+    // Eastbound rays through the arch cannot cross the Arcade rail.
+    // Above the west return only its cap is visible. Its far plane
+    // has constant depth except where the ray exits at the short end.
     const int crossing=wall-eye.x;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
-        eye.z>=nearJamb && eye.z<farJamb &&
-        (eye.x>=counterX || col.projectY(floorY+512,col.scale(counterX-eye.x))==80);
+        eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
+    const int cap=through && eye.x<counterX ? col.projectY(railY,col.scale(counterX-eye.x)) : 80;
     const int lintel=through ? col.projectY(gate.top,col.scale(crossing)) : 0;
     for (int i=0;i<120;++i) {
         const int q=((2*i-119)*inv)>>8;
@@ -221,12 +220,25 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #ifdef STAGE_CAMERA
         trace::mark(i,0,80,trace::Plane,0);
 #endif
+        col.hits=page.portal.words+i*stride;
+        col.count=0;
         col.visible=80;
         int above=0;
+        unsigned arches=0;
         int room=origin, start=0, gap=80;
-        int lookout=80, guards=80;
-        unsigned seen=0;
+
         if (through && unsigned(eye.z+ray.zAt(crossing)-nearJamb)<unsigned(farJamb-nearJamb)) {
+            if (cap<80) {
+                gap=cap;
+                if (dz<0 && eye.z+ray.zAt(counterX-eye.x)<counterZ)
+                    gap=col.projectY(railY,col.scale(tz(counterZ)));
+                col.hits[++col.count]=unsigned(gap)<<16;
+                col.visible=gap<col.subjectEdge ? col.subjectEdge : gap;
+                for (int j=gap;j<80;++j) col.data()[j]=3;
+#ifdef STAGE_CAMERA
+                trace::mark(i,gap,80,trace::LowRail,0);
+#endif
+            }
             if (lintel) {
                 const int u=panelIndex(center+half-eye.z-ray.zAt(crossing),crossing,eye.focal);
                 col.face(arch[u],crossing,0,lintel);
@@ -234,15 +246,14 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 trace::mark(i,0,lintel,trace::Arch,crossing);
 #endif
                 if (crossing<subjectDepth) above=lintel;
+                sight[i].lintel[arches++]=crossing|(lintel<<16);
                 start=lintel;
             }
             room=1;
-            seen=1;
         }
         // Walk strictly forward through the two possible partitions.
         // The same face and texture coordinate are used from either side.
         for (;;) {
-            seen|=1u<<room;
             int xEnd=room==0 ? (dx>0 ? wall : -half) :
                            room==1 ? (dx>0 ? east : wall) :
                            shutterCenter+(dx>0 ? half : -half);
@@ -272,14 +283,19 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 const int rail=room ? eastRail : northRail;
                 const int sign=room ? dx : dz;
                 const int from=room ? eye.x : eye.z;
-                if (sign>0 ? from<rail : from>rail+192) {
-                    const int front=rail+(sign<0 ? 192 : 0);
-                    const int back=rail+(sign>0 ? 192 : 0);
-                    const int d=room ? tx(front) : tz(front);
-                    if (d<depth) {
+                const int width=room ? eastWidth : northWidth;
+                const bool inside=unsigned(from-rail)<=unsigned(width);
+                if (inside || (sign>0 ? from<rail : from>rail+width)) {
+                    const int front=rail+(sign<0 ? width : 0);
+                    const int back=rail+(sign>0 ? width : 0);
+                    // From above the tread there is no front face. The
+                    // remaining top still runs to the exit or room wall,
+                    // even for a ray exactly parallel to the long edge.
+                    const int d=inside ? 0 : room ? tx(front) : tz(front);
+                    const int end=limit(depth,room ? tx(back) : tz(back));
+                    if (d<end) {
                         const int cut=gap;
-                        gap=col.counter(d,limit(depth,room ? tx(back) : tz(back)),
-                                        room ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),cut);
+                        gap=col.counter(d,end,room ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),cut);
 #ifdef STAGE_CAMERA
                         trace::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),
                                     trace::LowRail+room,d);
@@ -287,14 +303,11 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     }
                 }
             }
-            // The Gallery guards stand between the rail and the end
-            // displays. Distant countertops cannot mask their feet.
-            if (room==1) guards=gap;
             // Both low displays run from the back of the vault rail
             // to the outer wall. West of the rail there is only one
             // interval, clipped by the vault in front of it.
-            if (room==1 && eye.x<eastRail+192 && eye.z>=south && dx>0) {
-                const int entry=tx(eastRail+192);
+            if (room==1 && eye.x<recess && eye.z>=south && dx>0) {
+                const int entry=tx(recess);
                 if (entry<depth) {
                     const int eastD=tx(eastCounter);
                     int d=dz<0 ? limit(eastD,tz(south)) : eastD;
@@ -314,9 +327,6 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 // reaching their side cannot see any part of them.
                 gap=displays(col,ray,depth,roomCut,gap,i);
             }
-            // The lookout stands in front of the west return. Only
-            // nearer counters can mask his billboard.
-            if (!room && dz>0) lookout=gap;
             // The low return on the west side leaves space above it for
             // the trailing camera. Its footprint also blocks the body.
             if (!room && (eye.x<counterX || dx<0) && (eye.z>counterZ || dz>0)) {
@@ -380,17 +390,18 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #endif
             if (next<0) {
                 if (depth<subjectDepth) col.visible=0;
+                col.hits[0]=depth|(col.count<<16)|(arches<<24);
                 col.face(*panel,depth,first,limit(bottom,gap));
                 break;
             }
             const int lintel=col.projectY(gate.top,scale);
             col.face(*panel,depth,first,limit(lintel,gap));
             if (depth<subjectDepth) above=lintel;
+            sight[i].lintel[arches++]=depth|(lintel<<16);
             start=lintel;
             room=next;
         }
         runner[i]={uint8_t(above),uint8_t(col.visible)};
-        sight[i]={uint8_t(start),uint8_t(guards),uint8_t(seen),uint8_t(dz>0 ? lookout : gap)};
         const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
 #pragma GCC unroll 10
         for (int j=0;j<10;++j) {
@@ -408,17 +419,9 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 }
 }
 
-// Clip the actor against the projected jamb and the counter at its feet.
-// X bounds follow the actual rays. Sample the vertical limits at the pivot.
-TURN_CODE SpritePlan::Cut opening(int x,bool gallery) {
-    int i=clamp(x>>1,120);
-    int lo=i, hi=i;
-    const int mask=gallery ? 2 : 1;
-    if (!(sight[i].rooms&mask)) return {};
-    while (lo>0 && (sight[lo-1].rooms&mask)) --lo;
-    while (hi<120 && (sight[hi].rooms&mask)) ++hi;
-    auto screen=[](int n){ return uint8_t(n*2); };
-    return {screen(lo),screen(hi),screen(sight[i].top),screen(gallery ? sight[i].bottom : sight[i].lookout)};
+TURN_CODE int counterEdge(const View& v,int depth) {
+    Column col{v,0,{},0,0,80,nullptr,0};
+    return col.projectY(railY,col.scale(depth));
 }
 
 // Transparent wall samples reveal a full-resolution affine floor or
@@ -512,7 +515,7 @@ GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFr
                         LightingFrame& lights,MapDepthFrame& depth) {
     loadTurn();
     planes(eye,frame,lights,depth);
-    rasterElbow(eye,subjectDepth,page.words);
+    rasterElbow(eye,subjectDepth,page);
 }
 }
 #endif

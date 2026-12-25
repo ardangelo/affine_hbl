@@ -89,6 +89,7 @@ function draw(){
   const [aim,motion,,,cover,vault,duck]=s.slice(29);
   const turn=api.readTurn(),bearing='NESW'[api.readBearing()];
   phase=mode;
+  const contacts=new Int32Array(api.memory.buffer,api.readContacts(),11);
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
   const alive=guards.filter(g=>g[2]).length;
   const engaged=guards.filter((g,i)=>g[2]&&(i?mode===3||mode===2:mode===0));
@@ -104,7 +105,9 @@ function draw(){
       if(!freeRun)rect(20+i*9,8,7,5,i<hp?red:dim);
       rect(212+i*7,7,4,7,i<ammo?gold:dim);
     }
-    if(!freeRun)for(const [x,y,h,t] of engaged){
+    if(!freeRun)for(const guard of engaged){
+      const [x,y,h,t]=guard;
+      if(x===-256)continue;
       const c=t<=26?red:t>68?ice:gold;
       rect(x-7,y-23,15,6,ink);
       for(let j=0;j<h;j++)rect(x+2+j*5-h*5/2,y-21,3,2,c);
@@ -113,12 +116,16 @@ function draw(){
         text('!',x-1,y-35,cream);
       }
       if(t>102){
-        ctx.strokeStyle=block?ice:gold; ctx.beginPath();ctx.moveTo(x,y+11);ctx.lineTo(120,block?69:157);ctx.stroke();
+        const offset=2+3*guards.indexOf(guard);
+        const [endX,endY,deflected]=contacts.subarray(offset,offset+3);
+        if(endX===-256)continue;
+        ctx.strokeStyle=deflected?ice:gold;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(endX,endY);ctx.stroke();
       }
     }
     if(aim){
       const c=hit?red:lock>=0?ice:cream;
-      const x=lock>=0?guards[lock][0]:120, y=lock>=0?guards[lock][1]:80;
+      const [x,y]=contacts;
       const r=kick?14:10;
       for(const dx of [-1,1])for(const dy of [-1,1]){
         for(const w of [3,1]){
@@ -132,7 +139,7 @@ function draw(){
       else if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
       else if(motion===1)tag('VAULT',140);
       else if(block)tag('BLOCKED',140);
-      else if(blocked)tag('MUZZLE LOW',140,red);
+      else if(blocked)tag('SHOT BLOCKED',140,red);
       else if(!freeRun&&vault)tag(cover?'COVER / Z VAULT':'Z VAULT BACK',140);
       else if(danger)tag('INCOMING !',140,red);
       else if(motion===3)tag('SPRINT',140);

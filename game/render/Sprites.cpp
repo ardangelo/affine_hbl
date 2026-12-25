@@ -17,7 +17,7 @@
 #endif
 
 #include "system/ActorTiles.hpp"
-#ifdef STAGE_CAMERA
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "Elbow.hpp"
 #endif
 
@@ -398,29 +398,65 @@ uint32_t range(const Candidate& c, int y, int l, int r) {
 }
 
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-// A local turn already has the visibility interval for this billboard.
-// Use the existing masked affine and tile paths for the clipped silhouette.
-GBA_COLD_CODE bool cutGuard(Candidate& c,const SpritePlan::Cut& cut,bool& masked) {
-    int l=max(c.left,cut.left), r=min(c.right,cut.right);
-    int t=max(c.top,cut.top), b=min(c.bottom,cut.bottom);
-    if (l>=r || t>=b) return false;
-    if (l==c.left && r==c.right && t==c.top && b==c.bottom && !masked) return true;
+// Intersect the silhouette at its own camera depth. Group adjacent rays
+// before projecting the hidden rows back onto the affine source. A texel
+// seen on both sides of an edge goes through the normal OBJ repair pass.
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     const auto& art=*c.patch;
-    masked=true;
-    scratch.repair=false;
-    for (int v=0;v<art.size;++v) scratch.hidden[v]=~0u;
-    // Upright local billboards have one horizontal source interval.
-    const unsigned visible=range(c,t,l,r);
-    for (int j=t;j<b;++j) {
-        const auto v=c.v(j);
-        scratch.rows[j]={uint8_t(l),uint8_t(r)};
-        scratch.hidden[v]=~visible;
-        scratch.visible[v]=art.rows[v]&~scratch.hidden[v];
+    int l=c.right,r=c.left,t=c.bottom,b=c.top;
+    int first=c.left;
+    while (first<c.right) {
+        auto span=turns::elbow::opening(page,first/2,c.z,edge);
+        int end=(first|1)+1;
+        while (end<c.right) {
+            auto next=turns::elbow::opening(page,end/2,c.z,edge);
+            if (next.top!=span.top || next.bottom!=span.bottom) break;
+            end+=2;
+        }
+        end=min(end,c.right);
+        const int lo=max(c.top,2*span.top), hi=min(c.bottom,2*span.bottom);
+        if (first==c.left && end==c.right) {
+            if (lo>=hi) return false;
+            if (lo==c.top && hi==c.bottom) return true;
+        }
+        if (first==c.left) {
+            for (int v=0;v<art.size;++v) scratch.hidden[v]=scratch.visible[v]=0;
+            for (int y=c.top;y<c.bottom;++y) scratch.rows[y]={240,0};
+        }
+        const unsigned columns=range(c,0,first,end);
+        if (lo<hi) {
+            l=min(l,first); r=end;
+            t=min(t,lo); b=max(b,hi);
+            for (int j=lo;j<hi;++j) {
+                auto& row=scratch.rows[j];
+                if (row.left==240) row.left=first;
+                row.right=end;
+            }
+            for (int v=c.v(lo);v<=c.v(hi-1);++v)
+                scratch.visible[v]|=columns&art.rows[v];
+        }
+        if (lo>=hi || lo>c.top) {
+            const int last=lo>=hi ? c.v(c.bottom-1) : c.v(lo-1);
+            for (int v=c.v(c.top);v<=last;++v) scratch.hidden[v]|=columns;
+        }
+        if (hi>lo && hi<c.bottom)
+            for (int v=c.v(hi);v<=c.v(c.bottom-1);++v) scratch.hidden[v]|=columns;
+        first=end;
     }
-    c.left=l; c.right=r;
-    c.top=t;
-    c.bottom=b;
-    return true;
+    if (l>=r) return false;
+    unsigned any=0, mixed=0;
+    for (int v=art.top;v<art.bottom;++v) {
+        any|=scratch.visible[v];
+        mixed|=scratch.visible[v]&scratch.hidden[v];
+    }
+    masked=true;
+    scratch.repair=mixed!=0;
+    c.left=l; c.right=r; c.top=t; c.bottom=b;
+    return any!=0;
 }
 #endif
 
@@ -877,17 +913,19 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
     return Result::Ok;
 }
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-// Center the tile grid on the visible span. A shoulder straddling
-// a grid line need not consume three boxes per row.
+// Keep vertical boxes an integral source displacement from the mask
+// origin. Starting at the clipped top changes the affine phase. Retain
+// the original horizontal pivot whenever the silhouette fits one box.
 GBA_COLD_CODE Result centeredPieces(Writer& w,const Candidate& c,bool masked) {
     const int cols=(c.right-c.left+63)>>6;
-    const int first=(c.right+c.left)/2-(cols-1)*32;
-    for (int y=c.top+32;y<c.bottom+32;y+=64)
+    const int first=c.left>=c.cx-32 && c.right<=c.cx+32 ? c.cx : (c.right+c.left)/2-(cols-1)*32;
+    const int start=c.cy+64*((c.top-c.cy+32)>>6);
+    for (int y=start;y<c.bottom+32;y+=64)
         for (int x=first;x<c.right+32;x+=64) {
             auto result=piece(w,c,x,y,masked);
             if (result!=Result::Ok) return result;
         }
-    return Result::Ok;
+    return masked && scratch.repair ? boundary(w,c,false) : Result::Ok;
 }
 #endif
 
@@ -1154,6 +1192,9 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     scratch.runs[0] = {0, uint16_t(out.wallCycles + plan.overlayCycles)};
     scratch.runs[1] = {160, 0};
     scratch.count = 1;
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+    if (plan.counterEdges) charge(HudStart,HudEnd-HudStart,-EdgeAllowance);
+#endif
     const Geometry g{map, camera, bg, light, depth, out};
 #ifdef TURN_CROWD
     bool pathsReady = false;
@@ -1265,12 +1306,12 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         const bool subject=scratch.ids[i]==plan.subject;
         int boxes=0;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (plan.cuts) boxes=subject ? 2 : 1;
+        if (plan.counterEdges) boxes=subject ? 2 : 1;
 #endif
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
                      subject ? plan.subjectLiftQ8 : 0, boxes)) continue;
 #if defined(STAGE_CAMERA) && defined(SHOP_ELBOW)
-        if (subject && plan.cuts) {
+        if (subject && plan.counterEdges) {
             const auto& patch=*c.patch;
             const int y=c.cy+((patch.pivotY-patch.size/2)*256+c.transform.pd/2)/c.transform.pd;
             turns::elbow::trace::subject={c.cx,y,c.transform.pb,true};
@@ -1301,8 +1342,8 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 #endif
         bool masked = false;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (plan.cuts && scratch.ids[i]!=plan.subject &&
-            !cutGuard(c,plan.cuts[scratch.ids[i]],masked)) continue;
+        if (plan.counterEdges && scratch.ids[i]!=plan.subject &&
+            !cutGuard(c,out,plan.counterEdges[scratch.ids[i]],masked)) continue;
 #endif
 #ifdef SHOP_GAME
         if (!plan.foreground)
@@ -1312,8 +1353,8 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = subject && plan.cuts && !masked ? emitRunner(w,c) :
-                      emit(w,c,masked,plan.cuts);
+        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c) :
+                      emit(w,c,masked,plan.counterEdges);
 #else
         auto result = emit(w,c,masked,false);
 #endif
@@ -1438,6 +1479,16 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 }
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+// Restore spare HUD slots everywhere except the rows that actually
+// needed extra edge fragments. The actor scratch survives until HUD draw.
+GBA_COLD_CODE void chargeHudEdges(uint8_t* rows) {
+    for (int i=0;i<scratch.count;++i) {
+        const int excess=scratch.runs[i].cost+EdgeAllowance-ObjScanlineCycles;
+        if (excess<=0) continue;
+        for (int y=max(HudStart,scratch.runs[i].first);y<min(HudEnd,scratch.runs[i+1].first);++y)
+            rows[y]=(excess+7)/8;
+    }
+}
 GBA_COLD_CODE bool reserveRunnerEdge(ObjFrame& page, int x, int y, unsigned reserved) {
     if (page.entryCount + reserved >= MaxObjEntries ||
         page.fragmentWords + 8u > FragmentWords || !charge(y, 8, objCycles(8, false)))

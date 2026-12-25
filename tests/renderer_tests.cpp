@@ -391,6 +391,141 @@ void plantedLanes() {
         }
     }
 }
+void sceneClipping() {
+    namespace e=turns::elbow;
+    restart(1);
+    // Look down the long axis of each rail from above its footprint.
+    // The last screen row is on the cap even when neither face is visible.
+    for (int offset:{-64,0,64}) {
+        for (auto eye:{e::View{-608,e::northRail+e::northWidth/2+offset,0,4096,384,135,29},
+                       e::View{e::eastRail+e::eastWidth/2+offset,e::center,4096,0,384,135,29}}) {
+            turns::beginBackdrop(objects);
+            e::draw(eye,1600,objects,frame,lights,depth);
+            for (int i:{59,60}) {
+                const int tile=(i/32)*16+(i%32/8)*4+1;
+                const auto word=objects.words[(128+tile)*8+i%8];
+                assert((word>>28)==3 && e::runner[i].bottom<80);
+            }
+        }
+    }
+    // Compare a full billboard with the composed result at its depth.
+    // Offset the jamb past the pivot to expose only one shoulder.
+    for (bool jamb:{false,true}) for (int d:{1952,2304,3040,3920}) {
+        e::View eye=jamb ? e::View{0,e::nearJamb-18,0,4096,384,148,54} :
+                           e::View{0,e::northRail-1280,4096,0,0,148,54};
+        Camera camera{};
+        camera.y=MapCoord::fromRaw(eye.y);
+        camera.projection.forwardY=0;
+        camera.projection.forwardZ=1<<18;
+        camera.projection.focalDistance=eye.focal*256;
+        camera.projection.horizon=eye.horizon;
+        Mobj actors[MaxMobjs]{};
+        auto& guard=actors[0];
+        guard=world->actor(0);
+        guard.x=WorldX{};
+        guard.z=MapCoord::fromRaw(d);
+        guard.active=true;
+        SpritePlan plan{};
+        plan.foreground=true;
+        const uint8_t edges[]={uint8_t(e::counterEdge(eye,d))};
+        plan.counterEdges=edges;
+        turns::beginBackdrop(objects);
+        objects.root=0;
+        e::draw(eye,d,objects,frame,lights,depth);
+        buildLightingOutput(lights,palette);
+        uint32_t empty[240*160], full[240*160];
+        renderSoftwareFrame(frame,palette,objects,empty);
+        ObjFrame uncut=objects;
+        for (int i=0;i<120;++i) {
+            const auto span=e::opening(objects,i,d,edges[0]);
+            assert(span.bottom==e::runner[i].bottom && (!span.bottom || span.top==e::runner[i].top));
+            uncut.portal.words[i*e::stride]=65535;
+        }
+        if (jamb) assert(!e::runner[60].bottom);
+        SpriteDiagnostics diag{};
+        for (auto page:{&uncut,&objects}) {
+            emitActors(level::runtime,camera,actors,frame,lights,depth,*page,diag,false,plan);
+            assert(!diag.droppedObjects);
+            renderSoftwareFrame(frame,palette,*page,page==&objects ? pixels : full);
+        }
+        int kept=0, hidden=0;
+        for (int i=0;i<240*160;++i) {
+            const auto span=e::runner[i%240/2];
+            const bool show=i/240>=2*span.top && i/240<2*span.bottom;
+            assert(pixels[i]==(show ? full[i] : empty[i]));
+            if (full[i]!=empty[i]) ++(show ? kept : hidden);
+        }
+        assert(kept && hidden);
+    }
+}
+
+void combatGeometry() {
+    namespace e=turns::elbow;
+    e::Contact impact;
+    // Every authored counter blocks shots at its side and top. The
+    // return and both side displays are absent from the unfolded BSP.
+    for (const auto& box:e::counters) {
+        const int x=(box.x0+box.x1)/2,z=(box.z0+box.z1)/2;
+        assert(e::blocked({x,e::railY+64,z},{x,e::railY-64,z},impact));
+        assert(impact.y==e::railY);
+        assert(!e::blocked({x,e::railY+64,z},{x,e::railY+1,z},impact));
+    }
+    const int low=e::railY-32;
+    assert(e::blocked({0,0,e::center},{0,e::ceilingY+64,e::center},impact) && impact.y==e::ceilingY);
+    assert(e::blocked({0,0,e::center},{0,e::floorY-64,e::center},impact) && impact.y==e::floorY);
+    assert(e::blocked({0,low,e::center},{-e::half,low,e::center},impact) && impact.x==e::counterX);
+    assert(e::blocked({e::shutterCenter,low,e::center},{e::east,low,e::center},impact) &&
+           impact.x==e::eastCounter);
+    assert(e::blocked({e::shutterCenter,low,e::center},{e::shutterCenter,low,e::southWall},impact)
+           && impact.z==e::south);
+    for (int sign:{-1,1}) {
+        const int a=e::wall-sign*256,b=e::wall+sign*256;
+        assert(!e::blocked({a,0,e::center},{b,0,e::center},impact));
+        assert(e::blocked({a,0,e::nearJamb-32},{b,0,e::nearJamb-32},impact) && impact.x==e::wall);
+        assert(e::blocked({a,gate.top+1,e::center},{b,gate.top+1,e::center},impact));
+        const int c=e::north-sign*256,d=e::north+sign*256;
+        assert(!e::blocked({e::shutterCenter,0,c},{e::shutterCenter,0,d},impact));
+        assert(e::blocked({e::doorL-20,0,c},{e::doorL-20,0,d},impact) && impact.z==e::north);
+    }
+    for (unsigned mode:{0u,unsigned(HandCam)}) {
+        cameraMode=mode;
+        restart();
+        playFor(Left,12);
+        playFor(0,44);
+        const auto& stop=status.incoming[0];
+        assert(status.block && stop.blocked && stop.point.z==e::northRail+e::northWidth);
+        int x,y;
+        assert(projectContact(stop.point,x,y) && x==stop.x && y==stop.y);
+        playFor(Aim|Action,1);
+        assert(status.obstructed && status.ammo==magazine && status.aim.z==e::northRail);
+        playFor(Aim,7);
+        playFor(Aim|Action,11);
+        playFor(Action,4);
+        playFor(Aim|Reload,1);
+        playFor(Aim,9);
+        playFor(Right,25);
+        playFor(0,3);
+        playFor(Action,10);
+        playFor(0,10);
+        playFor(Push,4);
+        playFor(Push|Sprint,21);
+        assert(!world->heading.elapsed && !status.alerted);
+        playFor(Right,12);
+        playFor(Aim,8);
+        assert(player().z.raw()<gate.z && status.lock==1 && !status.engaged(1));
+        assert(status.enemies[1].untilShot==68 && status.aimX==status.enemies[1].x &&
+               status.aimY==status.enemies[1].y);
+        playFor(Aim|Action,1);
+        assert(status.ticks==183 && status.alerted && status.engaged(1) &&
+               status.enemies[1].health==1 && status.enemies[1].untilShot==67);
+        playFor(Aim|Push,19);
+        assert(player().z.raw()>=gate.z && status.lock==1);
+        playFor(Aim|Action,1);
+        assert(!status.enemies[1].health && status.health==3);
+    }
+    cameraMode=0;
+}
+
 void deepPlanes() {
     namespace e=turns::elbow;
     restart(1);
@@ -480,7 +615,13 @@ void cameraCurve() {
     namespace elbow = turns::elbow;
     while (player().z.raw()<elbow::center && status.ticks<50) playFor(Push|Sprint,1);
     assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::center);
-    assert(elbow::opening(208,true).right>0 && !elbow::opening(120,true).right);
+    // Rebuild the scenery in isolation before the runner upload
+    // reclaims portal scratch. Only the side rays enter the Gallery.
+    auto approachView=elbow::View{world->camera.x.raw(),world->camera.z.raw(),4096,0,
+        world->camera.y.raw(),(world->camera.projection.focalDistance+128)>>8,world->camera.projection.horizon};
+    ObjFrame scene{};
+    elbow::draw(approachView,1280,scene,frame,lights,depth);
+    assert((scene.portal.words[104*elbow::stride]>>24) && !(scene.portal.words[60*elbow::stride]>>24));
     capture("approach");
     auto feet=[] {return elbow::position(world->heading.leg,player().x.raw(),player().z.raw());};
     auto prev=feet();
@@ -596,7 +737,7 @@ void vaultClipping() {
         assert(status.runner.travel);
         playFor(0,play::VaultTicks+8,true);
         assert(p.z.raw()==(back ? rail-192 : rail+384));
-        const int edge=turns::elbow::opening(120,leg!=0).bottom;
+        const int edge=2*turns::elbow::runner[60].bottom;
         assert(edge>80 && edge<130);
         assert(visible(playerSlot,&last)>50 && last<edge && last>=edge-4);
         playFor(Push,13,true);
@@ -785,6 +926,8 @@ int main(int argc,char** argv) {
     galleryZoom();
     plantedLanes();
     deepPlanes();
+    sceneClipping();
+    combatGeometry();
     shutterLanes();
     cameraCurve();
     operatorMotion();

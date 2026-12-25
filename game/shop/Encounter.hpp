@@ -1,6 +1,7 @@
 #pragma once
 #include "game/World.hpp"
 #include "Handheld.hpp"
+#include "Folded.hpp"
 #include "game/level/Level.hpp"
 
 namespace shop {
@@ -50,6 +51,17 @@ struct Status {
     // About-face prompt, heading in quarter turns, and input edge latches.
     int turnHint{}, bearing{};
     bool bHeld{}, chord{}, flipped{};
+#ifdef SHOP_ELBOW
+    // Keep the replay prefix stable. World contacts survive camera motion.
+    struct Impact {
+        turns::elbow::Contact point;
+        int x,y;
+        bool blocked;
+    } incoming[3];
+    turns::elbow::Contact aim;
+    int aimX,aimY;
+    bool alerted;
+#endif
     unsigned controls(World&,unsigned keys);
 
     bool engaged(int i) const;

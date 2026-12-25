@@ -12,9 +12,9 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 Forward movement triggers both quarter turns automatically. Choose a lane on approach. There is no automatic sidestep. Movement pauses for the ten-tic planted turn, then resumes under the new heading if still held. B alone reloads on release. B + Down can reverse facing even during a vault. The vault completes its original swept trajectory. During a quarter turn the reversal waits for completion.
 
-R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and muzzle clearance. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
+R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
 
-`Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. See the [controls](../README.md#run-it).
+`Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#run-it).
 
 ## Free inspection
 
@@ -63,6 +63,6 @@ Use the [shop encounter](../game/shop/Encounter.cpp) as a working example. The c
 2. Map held controls to `play::PlayerCommand`. Supply signed unit axes, sprint, aim, action and a busy flag to inhibit vaults. Set an optional forward limit and position predicate for encounter restrictions.
 3. Call `world.Tick(player, movement, command)` once per due tic. This overload skips ordinary velocity and state timers for the controlled slot. Other active actors advance once. Aim overrides sprint. Diagonal intent uses 181/256 speed per axis. Backpedaling reverses the gait. Holding action through aim release cannot start a vault.
 4. Resolve combat using [world-space traces](collision.md). Update the [follow camera](camera.md) with `follow.update(world, player, movement, view, snap)`. Use `snap=true` for the initial view.
-5. Set the target and overlay reservations in `world.spritePlan`. Call `play::animate` with the bound character, reload flag and recoil timer. The selected pose and optional crop affect only presentation. Render, then project HUD markers while the actor overlay is resident.
+5. Set the target and overlay reservations in `world.spritePlan`. Call `play::animate` with the bound character, reload flag and recoil timer. The selected pose and optional crop affect only presentation. Render, then project HUD markers using the final drawing eye.
 
 The two Tick overloads are alternative drivers for the same world. The free-camera call remains the default. Use one driver per tic.

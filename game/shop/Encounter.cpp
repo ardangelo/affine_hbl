@@ -1,6 +1,7 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
 #include "Layout.hpp"
+#include "system/Optimize.hpp"
 #include "game/render/Elbow.hpp"
 #include "Corner.hpp"
 #include "game/play/PlayerAnimation.hpp"
@@ -20,24 +21,56 @@ constexpr auto watch=play::stateNamed("watch"), swap=play::stateNamed("reload");
 static_assert(watch!=bsp::InvalidId && swap!=bsp::InvalidId);
 constexpr int muzzleOffset=56;
 
+#ifdef SHOP_ELBOW
+// Test the chest first, then the head and both shoulders. Use the
+// target's local lateral axis even when firing on the return trip.
+GBA_OPTIMIZE("Os") bool exposed(bend::Contact from,const Mobj& target,int leg,int height,
+                                int lift,bend::Contact& point) {
+    constexpr int shoulder=movement.body.radius;
+    const int offsets[]={0,0,-shoulder,shoulder};
+    for (int sample=0;sample<4;++sample) {
+        const auto to=bend::contact(leg,target.x.raw()+offsets[sample],
+                        target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw());
+        bend::Contact obstruction;
+        if (!bend::blocked(from,to,obstruction)) {
+            point=to;
+            return true;
+        }
+        if (!sample) point=obstruction;
+    }
+    return false;
+}
+#else
 bool clearPath(const Mobj& p,int dx,int height,const Mobj& guard) {
     return spatial::clearSegment(
         {p.x.raw()+dx,p.y.raw()+height,p.z.raw(),p.sector},
         {guard.x.raw(),guard.y.raw()+targetHeight,guard.z.raw(),guard.sector});
 }
+#endif
 }
 
 bool Status::engaged(int i) const {
     return enemies[i].health>0 && (i ? phase==Gallery || phase==Crossing : phase==Arcade);
 }
 
-void Status::project(World& world) {
-    // Run after rendering while the actor overlay is resident. HUD pixels
+GBA_OPTIMIZE("Os") void Status::project(World& world) {
+    // Project against the final drawing eye after rendering. HUD pixels
     // are output only and cannot feed back into selection or damage.
+#ifdef SHOP_ELBOW
+    aimX=120; aimY=80;
+    if (lock>=0 || obstructed || hit) projectContact(aim,aimX,aimY);
+#endif
     for (int i=0;i<3;++i) {
         auto& g=enemies[i];
         g.x=g.y=-256;
-        if (!engaged(i)) continue;
+        if (!engaged(i) && lock!=i) continue;
+#ifdef SHOP_ELBOW
+        if (g.untilShot>cycle-6) {
+            auto& end=incoming[i];
+            end.x=end.y=-256;
+            projectContact(end.point,end.x,end.y);
+        }
+#endif
         int x, y;
         if (guardPoint(world,i,x,y)) { g.x=x; g.y=y; }
     }
@@ -136,7 +169,7 @@ unsigned Status::controls(World& w,unsigned keys) {
     return keys;
 }
 
-void Status::advance(World& world,unsigned keys) {
+GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase>=Won) return;
     ++ticks;
 #ifdef SHOP_FOLDED
@@ -195,9 +228,16 @@ void Status::advance(World& world,unsigned keys) {
     bearing = h.backward ? 2 : 0;
     for (int i=0;i<h.leg;++i) bearing += track::paths[i].mirror ? -1 : 1;
     bearing &= 3;
-    // The wall protects the pad, including a stationary or aimed approach.
+    // A completed pan unlocks aiming immediately. Only enemy reaction
+    // waits for exposure or a shot. The planted pan suspends both.
+#ifdef SHOP_ELBOW
+    if (!freeRun && h.leg==1 && !h.elapsed && p.z.raw()>=level::cameraPath::pads[0].exposure)
+        alerted=true;
+    if (!freeRun && !enemies[0].health && (h.leg!=1 || h.elapsed || !alerted)) phase=Clear;
+#else
     if (!freeRun && !enemies[0].health && (!h.leg || h.elapsed ||
         p.z.raw()<level::cameraPath::pads[0].exposure)) phase=Clear;
+#endif
     const int sign = h.backward ? -1 : 1;
 #else
     constexpr int sign = 1;
@@ -208,20 +248,40 @@ void Status::advance(World& world,unsigned keys) {
     int score=32767;
     const int muzzle=800-runner.crouch*84;
     for (int i=0;runner.aiming && i<3;++i) {
+#ifdef SHOP_ELBOW
+        if (!enemies[i].health || !targetVisible(world,i)) continue;
+#else
         if (!engaged(i)) continue;
+#endif
         const auto& a=world.actor(i);
         const int range=sign*(a.z.raw()-p.z.raw());
         const int offset=__builtin_abs(a.x.raw()-p.x.raw()-sign*muzzleOffset);
         const int error=offset-(i==last ? 64 : 0);
         if (range<=0 || error>224+range/20 || error>=score) continue;
+#ifdef SHOP_ELBOW
+        const auto from=bend::contact(h.leg,p.x.raw()+sign*muzzleOffset,p.y.raw()+muzzle,p.z.raw());
+        bend::Contact point;
+        if (!exposed(from,a,i!=0,targetHeight,160,point)) {
+            if (lock<0) { obstructed=1; aim=point; }
+            continue;
+        }
+        aim=point;
+#else
         if (!clearPath(p,sign*muzzleOffset,muzzle,a)) { obstructed=1; continue; }
         if (!targetVisible(world,i)) continue;
+#endif
         lock=i;
         score=error;
     }
     if (lock>=0) obstructed=0;
     // Holding R+A on entry waits for the muzzle to rise above the rail.
     if (runner.aiming && (keys&Action) && !obstructed && runner.crouch<4 && !reload && !cooldown && ammo) {
+#ifdef SHOP_ELBOW
+        if (!freeRun && h.leg==1 && !alerted) {
+            alerted=true;
+            phase=Crossing;
+        }
+#endif
         --ammo;
         ++shots;
         cooldown=10;
@@ -244,7 +304,14 @@ void Status::advance(World& world,unsigned keys) {
         auto& actor=world.actor(i);
         if (!--g.untilShot) {
             g.untilShot=cycle;
+#ifdef SHOP_ELBOW
+            const auto from=bend::contact(i!=0,actor.x.raw(),actor.y.raw()+targetHeight,actor.z.raw());
+            auto& end=incoming[i];
+            end.blocked=!exposed(from,p,h.leg,832-runner.crouch*92,128-runner.crouch*12,end.point);
+            if (end.blocked) block=9;
+#else
             if (!clearPath(p,0,832-runner.crouch*92,actor)) block=9;
+#endif
             else {
                 hurt=10;
                 handicam.hitSide=actor.x<p.x ? -1 : 1;
@@ -490,8 +557,8 @@ void Status::animate(World& w) {
     // Restore it on the return trip without changing its combat state.
     for (int i=0;i<3;++i) {
         auto& guard=w.actor(i);
-        // Stop drawing the lookout before the close-up crosses the
-        // counter. Clipping that sprite against the rail is too costly.
+        // In Free Run, retire a passed guard before the close-up
+        // obscures the runner. Combat keeps a larger stand-off.
         const int clearance = i==0 ? 2*256 : 0;
 #ifdef SHOP_FOLDED
         const int distance = (guard.z.raw()-p.z.raw())*(w.heading.backward ? -1 : 1);

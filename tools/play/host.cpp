@@ -39,3 +39,29 @@ extern "C" uintptr_t readStatus() { return reinterpret_cast<uintptr_t>(&status);
 extern "C" unsigned readRoom() { return world->actor(shop::playerSlot).sector; }
 extern "C" int readTurn() { return status.turnHint; }
 extern "C" int readBearing() { return status.bearing; }
+
+// Keep browser presentation independent of Status padding and replay offsets.
+#ifdef __wasm__
+extern "C" __attribute__((export_name("readContacts"))) uintptr_t readContacts() {
+    static int32_t values[11];
+#ifdef SHOP_ELBOW
+    values[0]=status.aimX;
+    values[1]=status.aimY;
+    for (int i=0;i<3;++i) {
+        const auto& end=status.incoming[i];
+        values[2+3*i]=end.x;
+        values[3+3*i]=end.y;
+        values[4+3*i]=end.blocked;
+    }
+#else
+    values[0]=status.lock<0 ? 120 : status.enemies[status.lock].x;
+    values[1]=status.lock<0 ? 80 : status.enemies[status.lock].y;
+    for (int i=0;i<3;++i) {
+        values[2+3*i]=120;
+        values[3+3*i]=status.block ? 69 : 157;
+        values[4+3*i]=status.block;
+    }
+#endif
+    return reinterpret_cast<uintptr_t>(values);
+}
+#endif

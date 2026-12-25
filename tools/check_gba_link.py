@@ -115,11 +115,15 @@ def audit(args: argparse.Namespace) -> list[str]:
         if shop:
             kernels.append("clearBackdrop")
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
-                kernels = ["elbow::opening", "elbow::planes", "elbow::(anonymous namespace)::stripe",
+                kernels = ["elbow::counterEdge", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
                 for fn in ("projectClip(", "repairRunner(", "streamRunner("):
                     if not any(section == ".iwram2" and name.startswith(fn) for _, section, name in sym):
                         errors.append(f"expected {fn} in .iwram2")
+                for fn in ("chargeHudEdges(", "reserveRunnerEdge(", "publishRunnerEdges("):
+                    if not any(section == ".ewram.slow" and name.startswith(fn)
+                               for _, section, name in sym):
+                        errors.append(f"expected {fn} outside the actor overlay in .ewram.slow")
                 fine = "elbow::(anonymous namespace)::fineStripe"
                 if any(name.startswith("turns::" + fine + "(") for _, _, name in sym):
                     kernels.append(fine)

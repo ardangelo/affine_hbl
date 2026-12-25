@@ -24,39 +24,26 @@ The [controller](../game/play/Movement.cpp) tries X then Z in increments of at m
 
 A vault requires a fresh action press while free to move. It keeps X fixed, rises in place, crosses above the tread and descends in place over 20 tics. Validation checks equal landing support, maximum lift, arena limits and a conservative bound on the entire swept footprint. The lowest ceiling along the path must clear the apex, even if it occurs near an endpoint. A vault stays inside one sector. An accepted trajectory runs to completion.
 
-Fire uses the endpoints of the shot. For each room, the trace compares linear heights at the ends of each overlapping edge and checks the ray against side walls and the actual aperture. Touching floor or ceiling blocks a shot. Gate X uses a left-inclusive, right-exclusive interval. Sump supplies a different body height for incoming fire and muzzle height for outgoing fire. Neither the reticle nor a cover flag decides whether a shot hits.
+The [profile segment query](../game/level/SpatialQuery.cpp) tests the height at each end of an overlapping profile edge, the side walls and each crossed aperture. Gate X uses a left-inclusive, right-exclusive interval. The folded shop also needs the walls and displays beside the corridor.
 
 ## Guard visibility and combat
 
-The shop answers three different questions. The camera determines what the player sees. The muzzle determines what a round can reach. Encounter rules determine who can fight. The first two can legitimately differ with an offset camera. The last one can override a clear shot.
+The [folded layout](../game/shop/Folded.hpp) puts the Arcade, Gallery and Stockroom in one physical coordinate system. The two doorways, their lintels, both vault rails, the west return and the two recessed displays use the same dimensions for the game and [Stage Designer](../tools/stage_designer/Traversal.hpp). Only the marked rails grant automatic crouch and vault actions.
 
-| Decision | Current implementation | Consequence |
-| --- | --- | --- |
-| Enemy pixels | [Opening](../game/render/ElbowRaster.hpp) finds the contiguous aperture containing the guard pivot. [cutGuard](../game/render/Sprites.cpp) clips to this rectangle using one top and bottom at the pivot. | A covered pivot can hide an exposed shoulder. A sloping counter can cross the sprite differently on the two sides. A magnified guard texel can extend beyond the rectangle. |
-| Player pixels | [RunnerClip](../game/render/RunnerClip.hpp) uses the visible interval of every ray at the runner's depth, then restores the visible portions of split texels. | The runner can be partly or entirely hidden by a jamb or low display. |
-| Player shots | [Encounter](../game/shop/Encounter.cpp) filters by engagement, forward range, lateral alignment, previous lock and muzzle clearance. The folded [targetVisible](../game/shop/Corner.cpp) checks the current leg and turn state. | A shot damages only the locked guard. Alignment and a clear muzzle can still spend a round without damage if the encounter has excluded the target. |
-| Enemy shots | Each engaged guard counts down to a shot and checks a segment from the guard target point to the player's current body height. | A blocked shot can trigger a warning. A guard behind the camera can hit the player. The [HUD](../system/Hud.cpp) draws a stylized trail toward the center rather than projecting the traced impact. |
-
-The [segment query](../game/level/SpatialQuery.cpp) checks compiled side bounds, tread heights, floors, ceilings and the aperture when crossing a sector boundary. It does not intersect the extra folded side displays or west return. Their visibility and movement checks live in the folded scene. Only the authored transverse rails supply automatic crouch and vault behavior. A nearby display between the eye and the runner need not lie between a guard and the runner. The current layout does not establish that a round passes through a solid display.
+* **Visibility.** The [raster](../game/render/ElbowRaster.hpp) records wall stops, lintels and counter intersections for each of 120 rays. [Guard clipping](../game/render/Sprites.cpp) evaluates those rays at each guard’s own depth. An exposed shoulder can remain visible when the pivot is hidden. The runner and guards share the row and tile limits for restoring partially covered texels. Looking down onto a low wall still shows the tread even when the near face has passed below the screen.
+* **Fire.** The [shot trace](../game/shop/Folded.cpp) clips a finite segment against closed wall panels and counter boxes, including contact at an edge. The floor and ceiling also block shots. [Combat](../game/shop/Encounter.cpp) tries the chest, head and both shoulders in order. The player fires from the raised or lowered muzzle. Guards fire from their target height toward the runner’s current posture. If all samples are blocked, the first obstruction on the chest ray supplies the impact. A blocked lock attempt holds fire. Firing with no aligned target still spends a round.
+* **Timing.** A planted pan suppresses fire. Once it ends, a living guard on the current leg can be targeted immediately if forward, aligned and reachable. Crossing the Gallery exposure line or firing on that leg alerts the guards. Their existing reaction timers start counting down. Backing up does not reset awareness. A new run does.
+* **Feedback.** The final camera projects the selected aim point and the saved endpoints of incoming shots. Camera shake and sprite masking have no effect on damage. A shoulder camera can see past a jamb that blocks the muzzle. A guard behind the camera can still hit the runner, and a rail behind both actors provides no protection.
 
 ### Reproducing the threshold
 
-Use Steady combat and the [native clear](../tests/renderer_tests.cpp) inputs through tic 141. Sprint forward for 21 tics to finish the first rotation, walk right for 12, aim for eight and fire once. Keep aiming while walking forward for 19 tics, then fire once more. Tics count completed simulation steps. The probe compared composed pixels with each guard switched off in turn, leaving the player and other guards in place.
+Use the [combat replay](../tools/shop_replay.lua) through tic 141. Sprint for 21 tics to finish the first rotation, walk right for 12, aim for eight and fire once. Keep aiming while walking forward for 19 tics, then fire again.
 
-| Tic | Player Z in Q8 | Mechanic pixels | Clear muzzle segment | Lock and damage |
-| ---: | ---: | ---: | --- | --- |
-| 183 | 4,308 | 481 | Yes | One round spent, no lock, two health remaining |
-| 200 | 4,852 | 699 | Yes | No lock |
-| 201 | 4,884 | 699 | Yes | Lock acquired |
-| 203 | 4,916 | 699 | Yes | One round spent, one health remaining |
+| Completed tic | Expected result |
+| ---: | --- |
+| 162 | Pan complete, three player health, Mechanic timer still at 68 |
+| 182 | Lock at Z 4,308 in Q8, before exposure at 4,864. Timer still at 68 |
+| 183 | Mechanic health falls from two to one. Timer reaches 67 |
+| 203 | Second hit defeats the Mechanic. The player retains all three health points |
 
-The authored exposure line is at 4,864. It protects the planted turn but also gates both sides after the turn. During the regular Steady clear, both guards were already visible with clear segments on tics 162–166. The first engagement was tic 167. Comparing the Lookout's composed pixels against scenery intervals evaluated at his depth also found 40 pixels beyond the rail limit on tic 60. The comparison used the shared scenery rays, so it diagnoses differences in sprite masking and does not independently validate the map.
-
-On the regular route, stop at tic 176 and walk right for 46 tics. The runner disappears behind the near jamb. Both guards are in the same room as the runner and their shots still connect on tics 234 and 266. In a separate run, turn around at tic 177 and stand still. Both guards leave the screen and the same shots still connect. At the second rail the crouching player blocks the frontward shot on the approach. Vaulting it puts both guards on the player's side of the rail, where crouching alone no longer protects the player.
-
-### Recommended changes
-
-1. Give each billboard its own depth when intersecting scenery spans. Share the edge repair and row admission budget. Avoid assuming a guard always stands between a particular pair of counters.
-2. Derive bounded walls, apertures and counter boxes from the same authored geometry for simulation, drawing and editor checks. Trace from the actual muzzle or guard to a small set of exposed body points. Keep the simulation independent of frame publication and camera shake.
-3. Preserve protection during the planted pan. Once controls resume, allow a clear aligned shot through the doorway. Track enemy awareness and reaction delay separately from player eligibility. Use the selected hit point for the reticle and the first obstructing surface for impact feedback.
-4. Replay approach and reverse lanes with an exposed shoulder, blocked muzzle, crouch, rise and vault. Check target selection, damage and projected impact independently, then remeasure both cameras on mGBA before adopting the extra per-guard work.
+The [renderer tests](../tests/renderer_tests.cpp) compare isolated guard pixels to unobstructed artwork and scenery, test contact points in both directions and check the overhead tread. The four body samples approximate exposure. A visible sliver of clothing alone need not be a valid target.

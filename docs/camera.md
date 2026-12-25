@@ -33,7 +33,7 @@ The shop follows a north, east, north route. The route is drawn folded in Stage 
 | Right toward the Gallery | 14.421875 outbound, 13.578125 returning | 19 | Left |
 | Left toward the Stockroom | 36.796875 outbound, 35.953125 returning | 42 | Right |
 
-Forward input at either pivot commits a ten-tic pan. Feet stay planted through the last tic even if you release Up or change direction. The next movement uses the new heading. A lateral offset becomes distance along the next aisle. The Gallery guards only start their countdown when the runner reaches the archway.
+Forward input at either pivot commits a ten-tic pan. Feet stay planted through the last tic even if you release Up or change direction. The next movement uses the new heading. A lateral offset becomes distance along the next aisle. Once facing the Gallery, you can [fire through the archway](collision.md#guard-visibility-and-combat). The guards start their countdown when you cross the exposure line or fire, whichever comes first.
 
 B + Down reverses the local axes and snaps the trailing camera to the opposite side of the runner. The player stays at the same coordinates. A press during a quarter turn queues the reversal for the end. A second press cancels it.
 

@@ -1,0 +1,119 @@
+#pragma once
+#include "game/level/Level.hpp"
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+#include "game/render/TurnTrack.hpp"
+#include "Layout.hpp"
+
+namespace turns::elbow {
+// The authored Z remains distance along the route for simulation. In the
+// local XZ chart the Arcade runs north, the Gallery runs east and the
+// Stockroom runs north. Each jamb has one position from either side.
+inline constexpr auto& path = level::cameraPath::paths[0];
+inline constexpr auto& gate = level::openings[0];
+constexpr int center = path.start + reach;
+constexpr int wall = gate.z - path.end + reach;
+constexpr int endWall = level::cameraPath::endWall;
+constexpr int nearJamb = center - gate.right, farJamb = center - gate.left;
+constexpr int half = -level::layers[0].xOffset;
+inline constexpr auto& left = level::cameraPath::paths[1];
+inline constexpr auto& shutter = level::openings[1];
+constexpr int shutterCenter = wall + left.start - gate.z + reach;
+constexpr int north = center + reach + shutter.z - left.end;
+constexpr int east = shutterCenter + half;
+constexpr int eastCounter = shutterCenter + level::cameraPath::eastPocket;
+constexpr int south = center - level::cameraPath::southPocket;
+// The open aisle ends at the collision layer. Behind the vault the
+// display fills a deeper recess that also clears the turning camera.
+constexpr int aisle = center-half;
+constexpr int recess = wall+shop::secondExit-gate.z;
+constexpr int southWall = south-6*256;
+constexpr int stockEnd = north + profile::lastZ - shutter.z;
+static_assert(north >= farJamb && shutterCenter+shutter.right < east);
+// The two orthogonal coordinates describe the same floor in the
+// connector. Changing chart is a rigid quarter turn about this point.
+constexpr int pivot = gate.z-wall;
+constexpr int counterX = level::cameraPath::counterX, counterZ = level::cameraPath::counterZ;
+// The two vaultable treads come from the same sector profiles as
+// movement. Side displays and the return continue to the outer walls.
+constexpr int floorY=gate.bottom;
+constexpr int northRail=shop::firstRail, northWidth=shop::tread("Arcade-bed1",true)-northRail;
+constexpr int eastWidth=shop::secondExit-shop::tread("Gallery-bed1",false), eastRail=recess-eastWidth;
+constexpr int surfaceY(const char* name) {
+    return level::vertices[level::linedefs[play::findNamed(level::runtime.linedefs,name)].v0].y;
+}
+constexpr int ceilingY=surfaceY("Arcade-lid");
+constexpr int railY=surfaceY("Arcade-bed1");
+static_assert(railY==surfaceY("Gallery-bed1") && northWidth>0 && eastWidth>0);
+struct Point { int x,z; };
+// Entry and exit planes through the same pivot in adjacent charts.
+constexpr int approach(int index) { return (index ? left : path).start+reach; }
+constexpr int departure(int index) { return (index ? left : path).end-reach; }
+constexpr int trigger(int index,bool returning) {
+    return returning ? departure(index) : approach(index);
+}
+constexpr Point rebase(int index,int x,int z,bool returning) {
+    const int sign=level::cameraPath::paths[index].mirror ? -1 : 1;
+    const int axis=returning ? -sign : sign;
+    return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
+}
+constexpr bool inLane(int leg,int x,int z,int radius) {
+    if (!leg) return x<=wall-radius && z<=farJamb-radius &&
+        (z<=counterZ-radius || x>=counterX+radius);
+    if (leg==1) {
+        if (z<gate.z) return z>=pivot+counterX+radius && x>=gate.left+radius && x<=gate.right-radius;
+        return x>=center-north+radius && (z<shop::secondExit || x<=center-south-radius) &&
+               z<=approach(1)+eastCounter-shutterCenter-radius;
+    }
+    if (leg==2 && z<shutter.z) {
+        // The Gallery rail and end wall bound the return landing.
+        return x>=shop::secondExit+radius-approach(1) && x<=eastCounter-shutterCenter-radius &&
+               z>=departure(1)+south-center+radius;
+    }
+    return true;
+}
+constexpr Point position(int leg,int x,int z) {
+    if (!leg) return {x,z};
+    if (leg==1) return {z-pivot,center-x};
+    return {shutterCenter+x,north+z-shutter.z};
+}
+
+// Shared bounds in the physical XZ chart. The raster walks rooms, the
+// editor intersects individual panels and combat clips a finite segment.
+struct Box { int16_t x0,x1,z0,z1,y0,y1; };
+inline constexpr Box counters[] = {
+    {-half,wall,northRail,northRail+northWidth,floorY,railY},
+    {-half,counterX,counterZ,endWall,floorY,railY},
+    {eastRail,recess,aisle,north,floorY,railY},
+    {recess,east,southWall,south,floorY,railY},
+    {eastCounter,east,southWall,north,floorY,railY},
+};
+constexpr int doorL=shutterCenter+shutter.left, doorR=shutterCenter+shutter.right;
+constexpr int westEnd=aisle<0 ? aisle : 0, westTop=north>endWall ? north : endWall;
+inline constexpr Box walls[] = {
+    {-half,-half,0,endWall,floorY,ceilingY},
+    {-half,wall,0,0,floorY,ceilingY},
+    {-half,wall,endWall,endWall,floorY,ceilingY},
+    {wall,wall,westEnd,nearJamb,floorY,ceilingY},
+    {wall,wall,farJamb,westTop,floorY,ceilingY},
+    {wall,wall,nearJamb,farJamb,gate.top,ceilingY},
+    {wall,recess,aisle,aisle,floorY,ceilingY},
+    {recess,recess,southWall,aisle,floorY,ceilingY},
+    {recess,east,southWall,southWall,floorY,ceilingY},
+    {east,east,southWall,north,floorY,ceilingY},
+    {wall,doorL,north,north,floorY,ceilingY},
+    {doorR,east,north,north,floorY,ceilingY},
+    {doorL,doorR,north,north,shutter.top,ceilingY},
+    {shutterCenter-half,shutterCenter-half,north,stockEnd,floorY,ceilingY},
+    {east,east,north,stockEnd,floorY,ceilingY},
+    {shutterCenter-half,east,stockEnd,stockEnd,floorY,ceilingY},
+};
+static_assert(shutter.bottom==floorY && shutter.top==gate.top);
+struct Contact { int x,y,z; };
+constexpr Contact contact(int leg,int x,int y,int z) {
+    const auto pt=position(leg,x,z);
+    return {pt.x,y,pt.z};
+}
+// Return the nearest obstruction, including a muzzle starting in cover.
+bool blocked(Contact from,Contact to,Contact& impact);
+}
+#endif

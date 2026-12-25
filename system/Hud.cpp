@@ -164,8 +164,12 @@ static void labels(Overlay& h, const Session& session) {
         for (int i=0;i<3;++i)
             if (s.engaged(i) && s.enemies[i].untilShot<=26) danger=true;
         if (s.runner.aiming) {
+#ifdef SHOP_ELBOW
+            const int x=s.aimX, y=s.aimY;
+#else
             const int x = s.lock<0 ? 120 : s.enemies[s.lock].x;
             const int y = s.lock<0 ? 80 : s.enemies[s.lock].y;
+#endif
             const int radius = s.recoil ? 14 : 10;
             for (int i=0; i<4; ++i)
                 h.put(x+(i&1 ? radius-6 : -radius-1), y+(i&2 ? radius-6 : -radius-1),
@@ -181,7 +185,7 @@ static void labels(Overlay& h, const Session& session) {
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
         } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
         else if (s.block) h.tag(140,"BLOCKED");
-        else if (s.obstructed) h.tag(140,"MUZZLE LOW",true);
+        else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
         else if (!s.freeRun && s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
         else if (danger) h.tag(140,"INCOMING",true);
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
@@ -197,9 +201,17 @@ static void labels(Overlay& h, const Session& session) {
                 h.bar(g.x-12,g.y-31,Timer,(24*t+25)/26,3);
             }
             if (t>cycle-6) {
+#ifdef SHOP_ELBOW
+                const auto& end=s.incoming[i];
+                if (g.x==-256 || end.x==-256) continue;
+                for (int k=1;k<=8;++k)
+                    h.put(g.x-4+(end.x-g.x)*k/8,g.y-4+(end.y-g.y)*k/8,
+                          end.blocked ? Deflect : Trail);
+#else
                 for (int k=1; k<=8; ++k)
                     h.put(g.x-4+((120-g.x)*k)/8,g.y+7+(((s.block ? 69 : 157)-g.y-11)*k)/8,
                           s.block ? Deflect : Trail);
+#endif
             }
         }
     }
@@ -211,6 +223,9 @@ void draw(ObjFrame& page, const Session& session) {
     h.size = 0;
     h.rowLimit = page.wallCycles==4*objCycles(64) ? elbowHudCycles/8 : hudCycles/8;
     for (auto& cost : h.rows) cost=0;
+#ifdef SHOP_ELBOW
+    if (page.wallCycles==4*objCycles(64)) chargeHudEdges(h.rows);
+#endif
     labels(h,session);
     h.publish(page);
 }
