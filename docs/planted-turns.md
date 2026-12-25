@@ -25,13 +25,13 @@ The production ROM held two refreshes per game frame on mGBA 0.10.5, or 29.86 FP
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 479,616 | 477,760 |
-| Gallery → Stockroom | 422,464 | 415,552 |
-| Stockroom → Gallery | 427,840 | 422,720 |
-| Gallery → Arcade | 399,744 | 395,648 |
+| Arcade → Gallery | 480,640 | 478,912 |
+| Gallery → Stockroom | 425,984 | 418,944 |
+| Stockroom → Gallery | 429,056 | 423,936 |
+| Gallery → Arcade | 402,944 | 399,168 |
 
-The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,391 intervals in each camera mode. Across all routes the highest preparation cost was 496,832 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
+The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,391 intervals in each camera mode. Across all routes the highest preparation cost was 541,120 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
 
 The [parity replay](../trials/turn-tiled/parity.py) matched all 1,106 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 19,850 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
 
-The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 31,176 bytes of EWRAM and 88 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.
+The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 30,000 bytes of EWRAM and 88 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.

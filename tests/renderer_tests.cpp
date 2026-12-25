@@ -1,6 +1,7 @@
 #include "tools/play/host.cpp"
 #include "game/shop/Layout.hpp"
 #include "game/render/Elbow.hpp"
+#include "game/generated/runner_art.gen.hpp"
 #include "system/Hud.hpp"
 #include <cassert>
 #include <cstdio>
@@ -79,10 +80,36 @@ void checkFrame() {
     assert(spatial::fits({player().x.raw(),player().y.raw(),player().z.raw(),player().sector},
                          movement.body));
 }
-void playFor(unsigned keys,int n) {
+// Compare every unoccluded pixel against the same affine object with
+// the complete pose restored. A leakage-only test misses over-clipping.
+void checkVisibleTexels() {
+    if (objects.portal.view!=PortalFrame::Runner) return;
+    const auto& map=level::runtime;
+    const auto& art=map.spriteFrames[map.spriteStates[player().state].frame];
+    unsigned pose=(map.spritePatches[art.patches[0]].tileIndex-RunnerTile)/16;
+    ObjFrame uncut=objects;
+    for (int i=0;i<objects.actorCount;++i) {
+        const auto& o=objects.oam[i];
+        if ((o.attr2&1023)!=objects.portal.firstTile) continue;
+        const int d=objects.oam[4*((o.attr1>>9)&31)+3].affine;
+        if (pose==13) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
+        break;
+    }
+    for (unsigned i=0;i<64;++i)
+        std::memcpy(uncut.portal.words+8*i,runner64::tiles[runner64::ids[pose][i]],32);
+    uint32_t full[240*160];
+    renderSoftwareFrame(frame,palette,uncut,full);
+    for (int x=0;x<240;++x) {
+        const auto span=turns::elbow::runner[x/2];
+        for (int y=2*span.top;y<2*span.bottom;++y)
+            assert(pixels[y*240+x]==full[y*240+x]);
+    }
+}
+void playFor(unsigned keys,int n,bool checkEdges=false) {
     for (int i=0;i<n;++i) {
         advance(keys|cameraMode);
         checkFrame();
+        if (checkEdges) checkVisibleTexels();
         if (!trace) continue;
         const auto& c=world->camera;
         const auto& p=player();
@@ -562,18 +589,18 @@ void vaultClipping() {
         world->heading.backward=back;
         status.controls(*world,0);
         assert(status.follow(*world,0,true));
-        playFor(0,8);
+        playFor(0,8,true);
         int last=-1;
         assert(visible(playerSlot,&last)>50 && last>140);
-        playFor(Action,1);
+        playFor(Action,1,true);
         assert(status.runner.travel);
-        playFor(0,play::VaultTicks+8);
+        playFor(0,play::VaultTicks+8,true);
         assert(p.z.raw()==(back ? rail-192 : rail+384));
         const int edge=turns::elbow::opening(120,leg!=0).bottom;
         assert(edge>80 && edge<130);
         assert(visible(playerSlot,&last)>50 && last<edge && last>=edge-4);
-        playFor(Push,13);
-        playFor(0,8);
+        playFor(Push,13,true);
+        playFor(0,8,true);
         assert(visible(playerSlot,&last)>50 && last>140);
     }
 }
@@ -583,39 +610,39 @@ void doorwayClipping() {
     // Walk a real input path through the arch. Stop inside the old
     // three-unit camera exclusion zone and slide all the way to the wall.
     restart(1);
-    playFor(Push|Sprint,58);
+    playFor(Push|Sprint,58,true);
     auto& p=player();
     const int z=p.z.raw();
     assert(p.sector==1 && z>=gate.z+movement.body.radius && z<gate.z+viewConfig.minimum);
     const int clear=visible(playerSlot,nullptr,true);
     assert(clear>2000);
-    playFor(Right,24);
+    playFor(Right,24,true);
     const int partial=visible(playerSlot,nullptr,true);
     assert(partial>0 && partial<clear && p.x.raw()==gate.right);
-    playFor(Right,6);
+    playFor(Right,6,true);
     assert(!visible(playerSlot,nullptr,true) && behindJamb());
-    playFor(Right,20);
+    playFor(Right,20,true);
     assert(p.x.raw()==spatial::bounds(p.sector).right-movement.body.radius && p.z.raw()==z);
-    playFor(Back,14);
+    playFor(Back,14,true);
     assert(p.z.raw()>=gate.z+movement.body.radius && p.z.raw()<gate.z+movement.body.radius+32);
     assert(!visible(playerSlot,nullptr,true));
-    playFor(Left,46);
+    playFor(Left,46,true);
     assert(!p.x.raw() && visible(playerSlot,nullptr,true)>2000);
-    playFor(Back,6);
+    playFor(Back,6,true);
     assert(p.sector==0);
 
     // The lengthwise display hides only the side of the runner that
     // reaches over it. Pixels above its top and beside it stay visible.
     restart(1);
-    playFor(Push|Sprint,93);
-    playFor(Right,40);
-    playFor(0,8);
+    playFor(Push|Sprint,93,true);
+    playFor(Right,40,true);
+    playFor(0,8,true);
     assert(p.x.raw()==e::center-e::south-movement.body.radius);
     int last=0;
     const int near=visible(playerSlot,&last,true);
     assert(last>140 && near>0);
-    playFor(Left,16);
-    playFor(0,8);
+    playFor(Left,16,true);
+    playFor(0,8,true);
     // The same settled pose in the open must recover substantial area.
     assert(visible(playerSlot,nullptr,true)*4>near*5);
 }

@@ -79,7 +79,7 @@ static unsigned streamRunner(ObjFrame& frame, unsigned pose, const RunnerClip& c
             written+=32;
 #endif
             if (!partial) {
-#pragma GCC unroll 16
+#pragma GCC unroll 4
                 for (int j=0;j<16;++j) dst[i*16+j]=src[j];
                 continue;
             }

@@ -28,34 +28,34 @@ The release ROM first displayed the shop at refresh 18. Both modes cleared comba
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 426,048 | 449,216 | 481,280 |
-| Steady | Free Run round trip | 420,928 | 444,544 | 478,720 |
-| Handicam | West approach | 423,040 | 470,656 | 496,832 |
-| Steady | West approach | 420,544 | 462,784 | 491,648 |
-| Handicam | East approach | 407,552 | 450,048 | 473,280 |
-| Steady | East approach | 397,632 | 443,392 | 470,016 |
-| Handicam | Shutter offset | 414,912 | 458,048 | 479,744 |
-| Steady | Shutter offset | 408,128 | 453,248 | 477,888 |
-| Handicam | Doorway and display | 421,888 | 449,856 | 479,744 |
-| Steady | Doorway and display | 416,960 | 442,752 | 477,888 |
-| Handicam | First archway in combat | 410,240 | 466,496 | 466,496 |
-| Steady | First archway in combat | 408,384 | 461,248 | 461,248 |
-| Handicam | All turn interiors | 407,808 | 479,040 | 485,248 |
-| Steady | All turn interiors | 402,112 | 477,184 | 480,000 |
-| Handicam | Full clear | 435,328 | 461,440 | 492,800 |
-| Steady | Full clear | 433,024 | 458,176 | 491,072 |
-| Handicam | Combat from boot | 435,200 | 461,312 | 491,776 |
-| Steady | Combat from boot | 433,472 | 458,112 | 489,984 |
+| Handicam | Free Run round trip | 437,632 | 460,416 | 537,536 |
+| Steady | Free Run round trip | 430,656 | 456,704 | 516,672 |
+| Handicam | West approach | 433,728 | 497,856 | 541,120 |
+| Steady | West approach | 428,224 | 484,608 | 536,000 |
+| Handicam | East approach | 417,600 | 470,720 | 501,760 |
+| Steady | East approach | 408,704 | 464,896 | 487,360 |
+| Handicam | Shutter offset | 425,024 | 478,912 | 501,952 |
+| Steady | Shutter offset | 417,792 | 470,400 | 487,360 |
+| Handicam | Doorway and display | 428,352 | 480,832 | 504,128 |
+| Steady | Doorway and display | 424,192 | 475,712 | 487,360 |
+| Handicam | First archway in combat | 411,456 | 467,712 | 467,712 |
+| Steady | First archway in combat | 409,600 | 462,464 | 462,464 |
+| Handicam | All turn interiors | 409,088 | 480,640 | 506,688 |
+| Steady | All turn interiors | 403,840 | 478,912 | 501,184 |
+| Handicam | Full clear | 436,800 | 464,768 | 495,552 |
+| Steady | Full clear | 434,752 | 461,888 | 493,824 |
+| Handicam | Combat from boot | 436,544 | 463,936 | 494,592 |
+| Steady | Combat from boot | 434,752 | 460,800 | 492,736 |
 
 The cover route checks 287 intervals. Inspect `jamb.png`, `hidden.png` and `display.png` in each camera directory for the near wall, the fully hidden player and the oblique display edge. The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks and the native-to-ROM pixel comparison see [the shop report](planted-turns.md#verification).
 
-Across all gameplay routes, preparation peaked at 496,832 cycles with Handicam and 491,648 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 52 of 128 entries and 1,150 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 541,120 cycles with Handicam and 536,000 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,150 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
 The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 443,712 cycles at p95 and peaked at 460,608. The upper arm reached 442,624 at p95 and peaked at 462,592. This ROM used 237,192 bytes of EWRAM and 27,680 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
 
-The native replay checks 6,660 frames, including release on each intermediate tic in both directions at both corners, clipping and recovery after vaulting both rails in each direction, the west counter stop, partial and complete occlusion behind a jamb, a strafe along a low display, a rear-wall strafe and eased Stockroom approaches and retreats at both speeds. The host sweep checked 39,717 follow views including lanes hidden by walls. A second sweep checked 11,142 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
+The native replay checks 6,660 frames, including release on each intermediate tic in both directions at both corners, clipping and recovery after vaulting both rails in each direction, the west counter stop, partial and complete occlusion behind a jamb, a strafe along a low display, a rear-wall strafe and eased Stockroom approaches and retreats at both speeds. The vault and doorway replays restore every unmasked player tile in a reference page and compare all pixels inside the visible spans. Separate player-off passes check for leaks into blocked spans. The host sweep checked 39,717 follow views including lanes hidden by walls. A second sweep checked 11,142 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
 ## Blender Stage Designer
 

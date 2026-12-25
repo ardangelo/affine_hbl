@@ -53,3 +53,10 @@ uint8_t billboardRotation(const Camera&, const Mobj&);
 void emitActors(const bsp::MapData&, const Camera&, const Mobj (&)[MaxMobjs], const RenderFrame&,
                 const LightingFrame&, const MapDepthFrame&, ObjFrame&, SpriteDiagnostics&,
                 bool shadows = true, SpritePlan plan = {});
+
+#ifdef SHOP_GAME
+// After admission, keep the row budget live for split player texels.
+// Edge tiles are ordinary 8x8 screen-space OBJ fragments.
+bool reserveRunnerEdge(ObjFrame&, int x, int y, unsigned reserved);
+void publishRunnerEdges(ObjFrame&, SpriteDiagnostics&, unsigned runner, unsigned previous);
+#endif

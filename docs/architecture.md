@@ -50,7 +50,7 @@ The [shop renderer](../game/render/ElbowRaster.hpp) follows 120 rays through up 
 
 Twelve affine objects display 120 × 80 samples at double size. Transparent samples expose the BG2 floor or ceiling. During a pan, actors use double-size samples and the affine plane pairs rows. Per-row PA and PC follow camera angle. BG2 selects native, prefiltered or half-size patches by character bank. Each 32 × 32 patch repeats in its own half of the unused map rows. All bands keep the same world period. The depth page keeps the actual distance even when texture coordinates use half scale.
 
-The runner has a separate tile stream. Close-ups use one double-size 64×64 object for the player. The renderer diagnostics’ reserved halfword reports the intermediate tic and returns to zero on completion. On entering free inspection each display page restores the vertical window ranges and zeroes BG2 PC before drawing the unfolded profile.
+The runner has a separate tile stream. One double-size 64×64 object carries the player. At an occluding edge, 8×8 fragments restore the visible part of any split texel at the same depth. See [guard visibility and combat](collision.md#guard-visibility-and-combat) for the separate guard path. The renderer diagnostics’ reserved halfword reports the intermediate tic and returns to zero on completion. On entering free inspection each display page restores the vertical window ranges and zeroes BG2 PC before drawing the unfolded profile.
 
 The private continuous-path and fork fixtures still use distance-driven curves, guard stamps and Q8 travel diagnostics. They exercise the general graph compiler separately from the protected shop turns.
 

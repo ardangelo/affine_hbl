@@ -6,6 +6,7 @@
 #include "game/shop/Layout.hpp"
 
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+#include "register.hpp"
 #include "system/RunnerTiles.hpp"
 namespace turns::elbow {
 EWRAM_BSS Span runner[120];
@@ -481,18 +482,25 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
 // Actor sorting and mosaic alignment are complete. Use the hardware
 // origin and matrix so the mask follows even a shifted or magnified pose.
 // Leave the turn overlay loaded for the following scenery pass.
-GBA_COLD_CODE void finishRunner(ObjFrame& page) {
+GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,unsigned reserved) {
     for (unsigned i=0;i<page.actorCount;++i) {
         auto& o=page.oam[i];
         const unsigned pose=(o.attr2&1023)-RunnerTile;
         if (pose>=sizeof(runner64::ids)/sizeof(runner64::ids[0]) || (o.attr1>>14)!=3) continue;
-        const int x=o.attr1&511, y=o.attr0&255;
+        const int left=o.attr1&511, top=o.attr0&255;
         const auto* matrix=page.oam+4*((o.attr1>>9)&31);
         RunnerClip clip;
         loadTurn();
-        projectClip(clip,x+64-(x>=256 ? 512 : 0),y+64-(y>=160 ? 256 : 0),
-                    matrix[0].affine,matrix[3].affine);
+        const int x=left+64-(left>=256 ? 512 : 0), y=top+64-(top>128 ? 256 : 0);
+        const int a=matrix[0].affine, d=matrix[3].affine;
+        projectClip(clip,x,y,a,d);
         o.attr2=(o.attr2&~1023u)|streamRunner(page,pose,clip);
+        if (!clip.clear) {
+            const int step=(o.attr0&tonc::ObjMosaic::mask) ? 2 : 1;
+            const unsigned previous=page.entryCount;
+            repairRunner(page,pose,clip,x,y,a,d,step,reserved);
+            if (page.entryCount!=previous) publishRunnerEdges(page,diag,i,previous);
+        }
         return;
     }
 #if defined(SYS_GBA) && defined(RENDER_BENCHMARK)

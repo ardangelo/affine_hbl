@@ -1436,3 +1436,46 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     for (int i = 0; i < scratch.count; ++i)
         diag.peakCycles = max(diag.peakCycles, scratch.runs[i].cost);
 }
+
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+GBA_COLD_CODE bool reserveRunnerEdge(ObjFrame& page, int x, int y, unsigned reserved) {
+    if (page.entryCount + reserved >= MaxObjEntries ||
+        page.fragmentWords + 8u > FragmentWords || !charge(y, 8, objCycles(8, false)))
+        return false;
+    // The two-byte silhouette rows are now free to hold tile (x,y)
+    // positions until the whole block can be inserted in one move.
+    static_assert(sizeof(scratch.rows) / sizeof(scratch.rows[0]) >= MaxObjEntries);
+    scratch.rows[page.entryCount++] = {uint8_t(x), uint8_t(y)};
+    page.fragmentWords += 8;
+    return true;
+}
+
+GBA_COLD_CODE void publishRunnerEdges(ObjFrame& page, SpriteDiagnostics& diag, unsigned runner,
+                                      unsigned previous) {
+    const unsigned count = page.entryCount - previous;
+    // Keep the fragments beside their parent in depth order. Affine
+    // coefficients have independent indices and must stay in place.
+    const unsigned first = runner + 1;
+    for (unsigned i = previous; i > first; --i) {
+        auto& dst = page.oam[i - 1 + count];
+        const auto& src = page.oam[i - 1];
+        dst.attr0 = src.attr0;
+        dst.attr1 = src.attr1;
+        dst.attr2 = src.attr2;
+    }
+    const unsigned tile = FirstStreamTile + (page.wallWordCount + page.fragmentWords) / 8 - count;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto [x,y] = scratch.rows[previous + i];
+        auto& dst = page.oam[first + i];
+        dst.attr0 = y;
+        dst.attr1 = x;
+        dst.attr2 = (page.oam[runner].attr2 & ~1023u) | (tile + i);
+    }
+    page.actorCount += count;
+    diag.visiblePrimitives = page.actorCount;
+    diag.entries = page.entryCount;
+    diag.fragmentBytes = page.fragmentWords * 4;
+    for (int i = 0; i < scratch.count; ++i)
+        diag.peakCycles = max(diag.peakCycles, scratch.runs[i].cost);
+}
+#endif

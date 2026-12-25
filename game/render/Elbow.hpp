@@ -100,7 +100,7 @@ SpritePlan::Cut opening(int x,bool gallery);
 // Visible, half-open range of doubled rows at the billboard plane.
 struct Span { uint8_t top,bottom; };
 extern Span runner[120];
-void finishRunner(ObjFrame&);
+void finishRunner(ObjFrame&, SpriteDiagnostics&, unsigned reserved);
 void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

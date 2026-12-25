@@ -215,139 +215,139 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33736552,
+      "address": 33737724,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33736554,
+      "address": 33737726,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33736556,
+      "address": 33737728,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33736558,
+      "address": 33737730,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33736560,
+      "address": 33737732,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33736562,
+      "address": 33737734,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33736564,
+      "address": 33737736,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33736566,
+      "address": 33737738,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33736520,
+      "address": 33737692,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33736522,
+      "address": 33737694,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33736524,
+      "address": 33737696,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33736526,
+      "address": 33737698,
       "width": 16
     },
     {
       "op": "read",
       "id": "masked_objects",
-      "address": 33736528,
+      "address": 33737700,
       "width": 16
     },
     {
       "op": "read",
       "id": "admitted",
-      "address": 33736530,
+      "address": 33737702,
       "width": 16
     },
     {
       "op": "read",
       "id": "fragment_bytes",
-      "address": 33736532,
+      "address": 33737704,
       "width": 16
     },
     {
       "op": "read",
       "id": "peak_cycles",
-      "address": 33736534,
+      "address": 33737706,
       "width": 16
     },
     {
       "op": "read",
       "id": "line_drops",
-      "address": 33736536,
+      "address": 33737708,
       "width": 16
     },
     {
       "op": "read",
       "id": "tile_drops",
-      "address": 33736538,
+      "address": 33737710,
       "width": 16
     },
     {
       "op": "read",
       "id": "entry_drops",
-      "address": 33736540,
+      "address": 33737712,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrix_drops",
-      "address": 33736542,
+      "address": 33737714,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrices",
-      "address": 33736544,
+      "address": 33737716,
       "width": 16
     },
     {
       "op": "read",
       "id": "entries",
-      "address": 33736546,
+      "address": 33737718,
       "width": 16
     },
     {
       "op": "read",
       "id": "shadows",
-      "address": 33736548,
+      "address": 33737720,
       "width": 16
     }
   ],

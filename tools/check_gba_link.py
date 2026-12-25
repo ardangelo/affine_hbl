@@ -117,7 +117,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
                 kernels = ["elbow::opening", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
-                for fn in ("projectClip(", "streamRunner("):
+                for fn in ("projectClip(", "repairRunner(", "streamRunner("):
                     if not any(section == ".iwram2" and name.startswith(fn) for _, section, name in sym):
                         errors.append(f"expected {fn} in .iwram2")
                 fine = "elbow::(anonymous namespace)::fineStripe"

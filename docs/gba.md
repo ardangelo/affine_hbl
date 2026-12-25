@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,968 bytes in total, including a 179,876-byte payload. The file pads to 179,888 bytes and 31,176 bytes of EWRAM remain free. The link audit measured 28,584 bytes of peak IWRAM, leaving 88 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 232,144 bytes in total, including a 181,048-byte payload. The file pads to 181,056 bytes and 30,000 bytes of EWRAM remain free. The link audit measured 28,584 bytes of peak IWRAM, leaving 88 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -74,14 +74,14 @@ The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Anothe
 
 | Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) | Current with cover clipping |
 | --- | ---: | ---: | ---: |
-| Multiboot file | 172,640 | 179,056 | 179,888 |
-| Payload before alignment | 172,628 | 179,056 | 179,876 |
-| Zero-fill | 58,336 | 50,596 | 51,092 |
-| Total EWRAM | 230,964 | 229,652 | 230,968 |
-| Free after 24 KiB audio allowance | 6,604 | 7,916 | 6,600 |
+| Multiboot file | 172,640 | 179,056 | 181,056 |
+| Payload before alignment | 172,628 | 179,056 | 181,048 |
+| Zero-fill | 58,336 | 50,596 | 51,096 |
+| Total EWRAM | 230,964 | 229,652 | 232,144 |
+| Free after 24 KiB audio allowance | 6,604 | 7,916 | 5,424 |
 | Peak IWRAM | 28,592 | 28,608 | 28,584 |
 
-The general clipping pass adds 1,316 bytes of live EWRAM compared with the adopted walls. The instrumented build leaves 5,720 bytes above the audio allowance and 36 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
+Clipping adds 2,492 bytes of live EWRAM compared with the adopted walls. Of that, 1,176 bytes pay for split-texel repair. The instrumented build leaves 4,584 bytes above the audio allowance and 36 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
 
 ### Gameplay player
 
@@ -89,6 +89,6 @@ The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linke
 
 Each of the 120 scenery rays records the visible vertical interval at the player's depth. A nearer wall closes the interval, a lintel lowers its upper edge and a counter raises its lower edge. If the counter extends behind the player, only the tread up to the player plane can mask it. The method supports floor-connected cover and overhead lintels with a single unobstructed interval per ray.
 
-After actor sorting and mosaic alignment, the renderer reloads the turn overlay and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. A magnified source texel touching an occluded pixel is hidden. This conservative rounding can trim an extra texel along an edge. The overlay remains loaded for the next scenery pass. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
+After actor sorting and mosaic alignment, the renderer reloads the turn overlay and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. The affine object omits any texel shared with a hidden pixel. The repair pass walks inward from each boundary until it meets an intact sample. It emits only the visible ink as 8×8 screen tiles, pairing pixels during a pan. [Sprite admission](../game/render/Sprites.cpp) charges the same row, OAM and tile budgets as the other actors and inserts these fragments next to the parent without shifting matrix coefficients. If a budget fills, any remaining edge pixels stay transparent. The overlay remains loaded for the next scenery pass. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
 
-The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary ID. Partially masked tiles must be rewritten. The maximum remains 2,048 bytes per frame. The regular replay including the cover route recorded uploads on 977 frames totaling 772,640 bytes with Handicam and 980 frames totaling 772,448 bytes with Steady. Both modes peaked at 1,664 bytes and 21,952 cycles for the tile stream. These totals exclude the separate direct combat run.
+The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary ID. Partially masked tiles must be rewritten. The maximum for this bank remains 2,048 bytes per frame. The regular replay including the cover route recorded uploads on 977 frames totaling 772,640 bytes with Handicam and 980 frames totaling 772,448 bytes with Steady. The bank upload peaked at 1,664 bytes in both modes and took up to 21,760 cycles with Handicam and 21,888 with Steady. These totals exclude the separate direct combat run and the edge tiles, which use the existing fragment DMA stream. Each nonempty repair tile adds 32 bytes, one OAM entry and eight row cycles. A separate 2,248-frame native probe used at most 15 such tiles (480 bytes) in a frame.
