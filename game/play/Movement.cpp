@@ -56,6 +56,11 @@ void approach(Player& p, spatial::Point feet, const Movement& cfg, PlayerCommand
 
 void sweep(spatial::Point& p, spatial::Body body, int dx, int dz, PlayerCommand cmd) {
     auto next = p;
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+    // A diagonal or sprint can leave less than a substep to the bend.
+    if (dz>0 && p.z<cmd.forwardLimit && p.z+dz>cmd.forwardLimit) dz=cmd.forwardLimit-p.z;
+    if (dz<0 && p.z>cmd.rearLimit && p.z+dz<cmd.rearLimit) dz=cmd.rearLimit-p.z;
+#endif
     if (!allowed(cmd,p.x+dx,p.z+dz)) return;
 #ifdef SHOP_GAME
     if constexpr (profile::forks) {

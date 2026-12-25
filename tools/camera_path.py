@@ -46,6 +46,8 @@ def compile_path(path, world):
     timed = isinstance(path, dict) and "duration" in path
     if timed:
         fields |= {"duration", "exposure"}
+    if timed and "side_opening" in path:
+        fields.add("side_opening")
     if isinstance(path, dict) and "room" in path:
         fields = fields - {"gate"} | {"room"}
     if not isinstance(path, dict) or set(path) != fields or path["direction"] not in ("left", "right"):
@@ -145,6 +147,31 @@ def compile_path(path, world):
                          round(math.sin(angle)*4096)])
         return rows
     extra = dict(duration=ticks, exposure=exposure) if timed else {}
+    if "side_opening" in path:
+        side = path["side_opening"]
+        if (not isinstance(side, dict) or set(side) != {"end_wall"} or first != 0 or
+                path["direction"] != "right" or ticks != 16 or end-start != 4*256):
+            raise ValueError("side opening requires the first right bend and a four-unit KL2 track")
+        # KL2 reaches 620 Q8 on each axis. The unfolded gate is the same
+        # aperture seen broadside on entry and head-on on exit.
+        if (len(rooms) != 3 or before["start"] != 0 or before["half"] != 12*256 or
+                before["high"]-before["low"] != 10*256 or gate["bottom"] != before["low"] or
+                gate["top"]-gate["bottom"] != 1600):
+            raise ValueError("side opening requires the three-room shop and a floor-level arch")
+        lines = {line["id"]: line for line in world["linedefs"]}
+        for key in ("Arcade-bed1", "Gallery-bed1"):
+            if key not in lines:
+                raise ValueError("missing shop counter for side opening")
+            a, b = (world["vertices"][lines[key][v]] for v in ("v0", "v1"))
+            if a["y"] != b["y"] or a["y"]-gate["bottom"] != 512 or b["z"]-a["z"] != 192:
+                raise ValueError("side opening requires level 2 by 0.75 shop counters")
+        center = start+620
+        wall = round(number(side["end_wall"], 0, 64)*256)
+        if not (center+gate["right"]+128 <= wall <= center+before["half"] and
+                center+gate["left"] > world["vertices"][lines["Arcade-bed1"]["v0"]]["z"] and
+                4*256 <= 620+gate["z"]-end < before["half"]):
+            raise ValueError("side opening needs a visible jamb and a clear return")
+        extra["side_opening"] = dict(end_wall=wall)
     return dict(**extra, rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
                 start=start, end=end, lane=lane, limits=limits,
                 left=bake(path["left"]), right=bake(path["right"]))
@@ -283,6 +310,8 @@ def emit_route(route, walks):
         out += ["#define SHOP_FOLDED 1", "struct Pad { int ticks, exposure; };",
                 "inline constexpr Pad pads[] = {" + ", ".join(
                     f'{{{p["duration"]}, {p["exposure"]}}}' for p in route) + "};"]
+    if "side_opening" in route[0]:
+        out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {route[0]["side_opening"]["end_wall"]};']
     images, rails, names = {}, {}, {}
     for i, path in enumerate(route):
         for j, anchor in enumerate(path["anchors"]):

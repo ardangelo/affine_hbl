@@ -51,7 +51,7 @@ def exercise_camera(s):
     c.gait = 'RUN'
     mid = s.validate()
     still = s.comparison
-    assert s.stats["turning"] and s.stats["tic"] == 7 and s.stats["duration"] == 14
+    assert s.stats["turning"] and s.stats["tic"] == 8 and s.stats["duration"] == 16
     assert initial != mid and still != mid
     c.handheld = False
     assert s.validate() == still and s.comparison == mid
@@ -63,7 +63,7 @@ def exercise_camera(s):
         ops.turn(index=index)
         if index:
             c.runner = 3
-            expect_error(s.validate,"Center Runner X")
+            s.validate()
             c.runner = 0
         for gait in ['AIM','WALK','RUN']:
             c.gait = gait
@@ -72,7 +72,7 @@ def exercise_camera(s):
                 for progress in (0,25,50,75,100):
                     c.progress = progress
                     s.validate()
-                    assert s.stats["duration"] == 14 and s.stats["tic"] == (progress*14+50)//100
+                    assert s.stats["duration"] == 16 and s.stats["tic"] == (progress*16+50)//100
                     assert bool(s.stats["turning"]) == (0 < progress < 100)
                     assert s.stats["runner_room"] == index
                     start = (270 if index==0 else 180) if reverse else 90*index
@@ -80,7 +80,7 @@ def exercise_camera(s):
                     assert s.stats["heading"] == (end if progress==100 else start)
                     if s.stats["turning"]:
                         assert s.stats["mirror"] == (reverse != bool(index))
-                    assert not any(s.stats[k] for k in ("rejected","conflicts","dropped"))
+                    assert not any(s.stats[k] for k in ("rejected","conflicts","dropped")), (index,gait,reverse,progress,s.stats)
     c.progress = 50
     c.effect = 'HIT'
     assert s.validate() != mid
@@ -89,7 +89,7 @@ def exercise_camera(s):
     ops.play()
     s.step(s.last_step + 0.035)
     s.validate()
-    assert s.stats["tic"] == 8
+    assert s.stats["tic"] == 9
     ops.play()
     c.progress = 50
     assert s.validate() == mid
@@ -113,8 +113,8 @@ def exercise_camera(s):
     ops.knot()
     assert bpy.context.object["source"] == "left.3"
     ops.knot(remove=True)
-    addon.find("turn","Camera")["mirror"] = True
-    for key, value in [("travel.1",13.25), ("anchors.0",7.5), ("lane.1",4.75),
+    root["end_wall"] = 22.0
+    for key, value in [("anchors.0",7.5), ("lane.1",4.75),
                        ("pitch.0",-17), ("height.0",0.75), ("fov.1",65)]:
         addon.find("range",key).stage_value = value
     root["duration"] = 16
@@ -123,12 +123,12 @@ def exercise_camera(s):
     doc = json.loads(s.draft)
     path, second, *arms = doc.pop("camera_paths")
     assert arms == json.loads(original)["camera_paths"][2:]
-    assert second["travel"] == [35,37] and s.stats["duration"] == 16
+    assert second["travel"] == [35,39] and s.stats["duration"] == 16
     before = json.loads(original)
     del before["camera_paths"]
-    assert doc == before and new != mid and path["direction"] == "left"
+    assert doc == before and new != mid and path["side_opening"]["end_wall"] == 22
     assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
-    assert path["anchors"] == [7.5,17] and path["travel"] == [11,13.25]
+    assert path["anchors"] == [7.5,17] and path["travel"] == [11,15]
     assert path["height"] == [0.75,2.75] and path["lane"] == [-6,4.75]
     assert path["pitch"] == [-17,-5] and path["fov"] == [50,65]
     bpy.ops.ed.undo()
@@ -145,7 +145,7 @@ def exercise_camera(s):
     ops.apply()
     assert s.draft == s.sources.map.read_bytes()
     saved = json.loads((s.sources.root / "game/generated/doorway.json").read_text())
-    assert saved["camera_paths"][0]["mirror"] and saved["profile_hash"] == s.good.hash
+    assert saved["camera_paths"][0]["side_opening"]["end_wall"] == 22*256 and saved["profile_hash"] == s.good.hash
     reopened = addon.open_stage(root=s.sources.root)
     ops.camera()
     reopened.scene.stage_camera.gait = 'RUN'
@@ -153,7 +153,7 @@ def exercise_camera(s):
     assert reopened.validate() == new and reopened.draft == reopened.sources.map.read_bytes()
     ops.camera(active=False)
     assert reopened.validate() == initial and not reopened.comparison
-    print("Passed: knots and ranges, mirrored turn, undo/redo, invalid yaw, Apply + Generate, reopen", flush=True)
+    print("Passed: knots and ranges, side opening, undo/redo, invalid yaw, Apply + Generate, reopen", flush=True)
 
 
 def exercise(root):

@@ -39,18 +39,17 @@ step(32,4);
 compare('walk');
 step(96,8);
 compare('run');
-step(18,1);
-step(0,13);
-step(96,13);
+step(96,21);
+step(0,6);
 compare('portal');
 step(96,12);
-step(0,56);
+step(0,50);
 compare('second');
 step(128,8);
 step(136,11);
 step(1,24);
 step(16,1);
-step(0,39);
+step(0,45);
 step(128,8);
 step(136,21);
 const stats = new Int32Array(game.memory.buffer, game.readStatus(), 36);
@@ -65,20 +64,21 @@ step(128|256,280);
 assert.equal(stats[1],3);
 assert.equal(stats[9],0);
 game.restart(1);
-step(96,32);
-step(17,1);
-step(0,1);
-step(18,1);
+step(96,26);
+compare('approach');
+step(96,8);
 compare('turn');
 game.restart(1);
-for (const [dir, bearing] of [[1,1],[-1,0],[1,3],[-1,2]]) {
-  for (let i=0;i<175 && Math.abs(game.readTurn())!==1;i++) step(96|256,1);
-  assert.equal(game.readTurn(),dir);
-  step(dir===1?18:17,1);
-  step(0,13);
-  assert.equal(game.readBearing(),bearing);
-  if (bearing===0) {
-    step(96,110);
+for (const back of [false,true]) {
+  const sequence=[];
+  let last=game.readBearing();
+  for (let i=0;i<280;i++) {
+    step(96|256,1);
+    assert.ok([0,2].includes(game.readTurn()));
+    if (game.readBearing()!==last) sequence.push(last=game.readBearing());
+  }
+  assert.deepEqual(sequence,back ? [3,2] : [1,0]);
+  if (!back) {
     assert.equal(game.readRoom(),2);
     compare('stockroom');
     step(20,1);
@@ -87,7 +87,6 @@ for (const [dir, bearing] of [[1,1],[-1,0],[1,3],[-1,2]]) {
     step(0,1);
   }
 }
-step(96,85);
 assert.equal(game.readRoom(),0);
 assert.equal(stats[1],3);
 console.log('Matched native world frames, both directions through the shop and a full-health clear');

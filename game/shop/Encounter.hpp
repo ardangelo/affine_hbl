@@ -5,7 +5,9 @@
 
 namespace shop {
 enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128, HandCam=256 };
-enum TurnHint { TurnLeft=-1, TurnRight=1, AboutFace, Center };
+enum TurnHint { AboutFace=2 };
+// Reserve four doubled backdrop strips and up to four simultaneous actor boxes.
+constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
 enum Phase { Arcade, Clear, Crossing, Gallery, Won, Lost };
 inline constexpr play::Movement movement{};
 using play::Vault;
@@ -28,7 +30,7 @@ struct Status {
     play::Follow camera;
     Handheld handicam;
     bool freeRun;
-    // Signed turn hint, heading in quarter turns, and input edge latches.
+    // About-face prompt, heading in quarter turns, and input edge latches.
     int turnHint{}, bearing{};
     bool bHeld{}, chord{}, flipped{};
     unsigned controls(World&,unsigned keys);

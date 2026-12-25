@@ -158,6 +158,17 @@ def draw(session):
                 if j:
                     f = (route[j-1]["exposure"]-stops[j])/(stops[j+1]-stops[j])
                     dot(point((a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f)),AMBER)
+            if "side_opening" in route[0] and session.good:
+                # Project the physical wall into the folded route inset.
+                # One gap, at the compiled portal width, faces the Gallery.
+                gate = session.good.world["openings"][0]
+                z0, z1 = route[0]["travel"]
+                reach = 620/256
+                wall = gate["z"]/256-z1+reach
+                center = z0+reach
+                end = route[0]["side_opening"]["end_wall"]
+                line([point((wall,0)),point((wall,center-gate["right"]/256))],AMBER)
+                line([point((wall,center-gate["left"]/256)),point((wall,end)),point((-12,end))],AMBER)
             label(point(points[0]),"START",BLUE,dx=-32)
             label(point(points[-1]),"END",MINT,dx=25)
             pivot = point(points[index+1])

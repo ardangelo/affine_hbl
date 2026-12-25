@@ -89,7 +89,7 @@ def main():
     def scenario(name, actions, sector, transitions):
         checks = {"sector": sector, "transitions": transitions, "empty": 0, "rejected": 0,
                   "conflicts": 0, "dropped_objects": 0, "primary": 160,
-                  "active_mobjs": 1 if sector else 2, "admitted": 1 if sector else 2,
+                  "active_mobjs": 1 if sector else 4, "admitted": 1 if sector else 2,
                   "masked_objects": 0 if sector else 1, "secondary": 0}
         write(args.out / f"{name}.json", {
             **common, "name": name, "frame_budget": 800,
@@ -105,20 +105,20 @@ def main():
         })
 
     hashes = {
-        "shop": "ec5fa9ac2b4764ccfea74a1bcd26b5af55edc6ea7fb657a7984f060a036f327c",
-        "aim": "5e297bc2596e8ee05a2eebca1d7023e11bbda71297bbb3d8f228ab013bc822ad",
-        "turn": "1b518fb7fe237463fe6338105f001c763d4d31e20b345cf94317da8cc7336814",
-        "gate": "cf0c14388f6443ac8427ef37748e483fce0dcebafeac9db212359ee0fb0f81e4",
-        "clear": "adc2f7836456d177d9a82318104465477b2d2e376eb8f4258739a51cecdd36b4"
+        "shop": "471252771a58b7ffc900657c442b836560531894cd56e1e21212ec83abf66b0a",
+        "aim": "43fcf9f81a6323e9cc9d78948d404a9bd39123c7499f5ace08eff20a2638ae5e",
+        "turn": "0a64a1423d917267dc63e3458df0d9288f35c08c3c5e5f49edbfd4904b697031",
+        "gate": "f1b00abe599acc5bc37b460ec58a547b6d1cc64771bfab689088cf36d3fb18e7",
+        "clear": "818fa6e370d2ed33d55d0208b7f7403ae63d31e922ab8abd445397c46f6315f5"
     }
     # Hold R + Start for one tic to select combat. Each movement and combat tic takes two refreshes.
     approach = [idle(first + 24), shot("shop"), hold(264, 2), hold(32, 24), idle(88), hold(256, 16)]
     scenario("doorway", [*approach, shot("aim")], 0, 0)
     scenario("portals", [
         *approach, hold(257, 22), hold(1, 8), hold(258, 2), hold(256, 18), hold(16, 50), idle(6),
-        hold(1, 20), idle(20), hold(64, 8), hold(576, 16), hold(18, 2), idle(12), shot("turn"),
-        idle(14), hold(576, 26), shot("gate"), hold(576, 24), idle(112), hold(256, 16),
-        hold(257, 22), hold(32, 48), hold(2, 2), idle(78), hold(256, 16), hold(257, 42),
+        hold(1, 20), idle(20), hold(64, 8), hold(576, 24), shot("turn"),
+        hold(576, 34), idle(12), shot("gate"), hold(576, 24), idle(100), hold(256, 16),
+        hold(257, 22), hold(32, 48), hold(2, 2), idle(90), hold(256, 16), hold(257, 42),
         idle(8), shot("clear"),
     ], 1, 1)
 

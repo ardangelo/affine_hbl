@@ -112,6 +112,10 @@ def audit(args: argparse.Namespace) -> list[str]:
         # rolling turns also sample actors during the turn overlay.
         folded = shop and any(name == "reverseView::map" for _, _, name in sym)
         actors = "(anonymous namespace)::objects"
+        if shop:
+            kernels.append("clearBackdrop")
+            if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
+                kernels.extend(("elbow::opening","elbow::(anonymous namespace)::rasterElbow"))
         if not folded or any(name.startswith("turns::" + actors + "(") for _, _, name in sym):
             kernels.append(actors)
         for fn in kernels:

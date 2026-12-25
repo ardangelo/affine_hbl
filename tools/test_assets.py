@@ -378,10 +378,15 @@ class AssetTests(unittest.TestCase):
         baked, other = world["camera_paths"][:2]
         self.assertEqual([r["indices"] for r in world["camera_routes"]], [[0,1]])
         self.assertEqual(compile_route({"camera_paths":[path,second]},world),[baked,other])
-        self.assertEqual(baked["duration"],14)
+        self.assertEqual(baked["duration"],16)
+        self.assertEqual(baked["side_opening"]["end_wall"],21*256)
+        for wall in [18, 30, True]:
+            with self.assertRaises(ValueError):
+                compile_path(dict(path,side_opening={"end_wall":wall}),world)
         self.assertLess(baked["end"],baked["exposure"])
         self.assertEqual(other["image"],baked["image"]+2)
-        for bad in (dict(duration=7),dict(duration=True),dict(exposure=12),
+        for bad in (dict(duration=7),dict(duration=True),dict(duration=14),dict(travel=[11,13]),
+                    dict(direction="left"),dict(exposure=12),
                     dict(anchors=[6,19]),dict(travel=[7,11]),dict(gate="shutter")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compile_route({"camera_paths":[{**path,**bad}, second]}, world)
@@ -395,7 +400,8 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(baked["left"][0], [0, -620, 4096, 0])
         self.assertEqual(baked["right"][-1], [620, 0, 0, 4096])
         self.assertEqual(len(baked["left"]), (baked["end"]-baked["start"])//32+1)
-        mirrored = compile_path(dict(path, direction="left", right=path["left"][::2]), world)
+        plain = {k:v for k,v in path.items() if k!="side_opening"}
+        mirrored = compile_path(dict(plain, direction="left", right=path["left"][::2]), world)
         self.assertTrue(mirrored["mirror"])
         self.assertEqual(len(mirrored["left"]), len(mirrored["right"]))
         for bad in (dict(direction="up"), dict(extra=True), dict(gate="missing"),

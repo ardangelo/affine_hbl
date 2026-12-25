@@ -22,18 +22,18 @@ The boom searches behind the runner through incoming openings, or through the ou
 
 The shop follows a north, east, north route. The route is drawn folded in Stage Designer. The BSP stores distance along it as Z. X is lateral position and Y is elevation. The Arcade, Gallery and Stockroom floors are all at Y −3. The runner changes rooms by crossing a gate on foot.
 
-| Outbound turn | Turn area Z | Door Z | Return input |
+| Outbound turn | Turn area Z | Door Z | Return turn |
 | --- | --- | --- | --- |
-| Right toward the Gallery | 11–13 | 18 | B + Left |
-| Left toward the Stockroom | 35–37 | 42 | B + Right |
+| Right toward the Gallery | 11–15 | 18 | Left |
+| Left toward the Stockroom | 35–39 | 42 | Right |
 
-B + Down reverses the local axes and snaps the trailing camera to the other shoulder in world space. The player stays at the same coordinates. Both jambs reserve room for a turnaround. Forward and strafe input, facing, muzzle offsets, targeting and the HUD use the new orientation. A second press while a quarter turn is in progress toggles the pending reversal.
+Forward input at the near end commits a single 16-tic pan. Holding forward moves the runner four units through the bend. Sprint resumes on the following tic. Aiming halves the stride. The pan finishes even if the player stops or backs up. A reverse crossing requires facing back and moving forward. Each bend ends at least three units before exposure. The Gallery guards only start their countdown when the runner reaches the archway.
 
-[Corner.cpp](../game/shop/Corner.cpp) samples the [map curves](maps.md#camera-path) by elapsed simulation tics. Movement along the aisle stays within the turn area until the final tic. Strafing and firing wait until completion. Aim, pitch and Handicam still affect the view. A stopped player sees the whole turn. Backing up ends at the previous corner until the player faces back and deliberately takes the opposite turn.
+B + Down reverses the local axes and snaps the trailing camera to the opposite side of the runner. The player stays at the same coordinates. A press during a quarter turn queues the reversal for the end. A second press cancels it.
 
-Both approaches leave five units between the outbound stop and the opening. The Gallery guards start counting down only after exposure. Players can study the exit and line up with cover first. On the return journey the player passes the same doorway before taking the inverse turn.
+[Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw and camera offsets](maps.md#camera-path) by elapsed tics. The first bend maps the runner’s actual distance onto the KL2 track. The shoulder and boom rotate with the eye. A side opening in the Arcade leads east. The two jambs, lintel, Gallery counter and live guards are in the same coordinate system throughout the approach and turn.
 
-The scenery uses a 120 × 80 projection of two cached views at a common estimated depth. Nearest surfaces can shift as the full-resolution view resumes. The runner remains a live full-resolution sprite. [Stage → Turn](stage-designer.md#turn-preview) uses the gameplay transition. Free Eye and the BSP viewer inspect the underlying unfolded profile.
+The local scenery uses a 90 × 60 projection and full-resolution sprites. The ordinary renderer takes over on the way through the doorway, so detail changes there. The shutter still uses a 120 × 80 projection from two cached views and can shift at the join. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
 
 ## Optional camera motion
 

@@ -27,6 +27,8 @@ struct SpritePlan {
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
 #ifdef SHOP_GAME
+    struct Cut { uint8_t left, right, top, bottom; };
+    const Cut* cuts = nullptr;
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.

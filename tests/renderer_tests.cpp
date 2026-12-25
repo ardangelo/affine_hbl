@@ -1,5 +1,6 @@
 #include "tools/play/host.cpp"
 #include "game/shop/Layout.hpp"
+#include "game/render/Elbow.hpp"
 #include "system/Hud.hpp"
 #include <cassert>
 #include <cstdio>
@@ -25,9 +26,9 @@ void checkFrame() {
     ++count;
     if (status.drops || status.rejects || status.conflicts) {
         auto& d=world->spriteDiagnostics;
-        std::printf("tic %d (%d,%d) eye %d %d pose %d line %d tile %d row %d rejected %d conflicts %d\n",
+        std::printf("tic %d (%d,%d) eye %d %d pose %d line %d tile %d entries %d matrices %d total %d row %d rejected %d conflicts %d\n",
                     status.ticks,player().x.raw(),player().z.raw(),world->camera.x.raw(),world->camera.z.raw(),
-                    player().state,d.lineDrops,d.tileDrops,d.peakCycles,status.rejects,status.conflicts);
+                    player().state,d.lineDrops,d.tileDrops,d.entryDrops,d.matrixDrops,objects.entryCount,d.peakCycles,status.rejects,status.conflicts);
         std::fflush(stdout);
     }
     assert(!status.drops && !status.rejects && !status.conflicts);
@@ -258,9 +259,8 @@ void movingCamera() {
 }
 void cameraCurve() {
     restart(1);
-    playFor(Reload|Right,3);
+    playFor(0,3);
     assert(!world->heading.elapsed && !status.reload && player().x.raw()==0);
-    playFor(0,1);
     playFor(Reload|Back,1);
     playFor(Right,1);
     assert(player().x.raw()==-movement.walk && world->camera.z>player().z);
@@ -273,29 +273,39 @@ void cameraCurve() {
     playFor(0,20);
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
     restart(1);
-    playFor(Push|Sprint,32);
-    assert(status.turnHint==1);
-    const int z=player().z.raw();
-    playFor(Reload|Left,1);
-    playFor(0,1);
-    assert(!world->heading.elapsed && player().z.raw()==z);
-    playFor(Reload|Right,1);
-    capture("turn");
-    for (int i=1; i<14; ++i) {
-        assert(world->heading.elapsed==i && world->diagnostics.reserved==i);
-        playFor(i<4 ? Back : 0,1);
+    // The same side opening is visible before yaw, not on the terminal wall.
+    playFor(Push|Sprint,26);
+    namespace elbow = turns::elbow;
+    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::path.start);
+    assert(elbow::opening(208,true).right>0 && !elbow::opening(120,true).right);
+    capture("approach");
+    auto prev=elbow::position(0,player().z.raw());
+    for (int i=1;i<=16;++i) {
+        playFor(Push|Sprint,1);
+        const int t=i%16;
+        assert(world->heading.elapsed==t && world->diagnostics.reserved==t);
+        assert(status.runner.motion!=play::Stand && !status.turnHint);
+        const auto point=elbow::position(0,player().z.raw());
+        const int x=point.x-prev.x,z=point.z-prev.z;
+        assert(x>=0 && z>=0 && x*x+z*z>=62*62 && x*x+z*z<=66*66);
+        if (i==8) {
+            capture("turn");
+            assert(visible(1)+visible(2)>0);
+        }
+        prev=point;
     }
-    assert(!world->heading.elapsed && status.bearing==1 && player().z.raw()==z-192);
+    assert(status.bearing==1 && player().z.raw()==elbow::path.end && gate.z-elbow::path.end>=768);
     playFor(Back,12);
     assert(status.bearing==1 && !world->heading.elapsed);
-    playFor(Reload|Back,8);
-    assert(status.bearing==3 && status.turnHint==-1);
-    playFor(0,1);
-    playFor(Reload|Left,1);
-    playFor(0,1);
     playFor(Reload|Back,1);
-    playFor(0,11);
+    assert(status.bearing==3 && !world->heading.elapsed);
+    playFor(Push,1);
+    assert(world->heading.elapsed==1);
+    const int at=player().z.raw();
+    playFor(Reload|Back,1);
+    playFor(0,14);
     assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
+    assert(player().z.raw()==at);
     restart();
     status.ammo=1;
     playFor(Reload,2);
@@ -364,17 +374,46 @@ void freeRunTests() {
     restart(1);
     playFor(Aim|HandCam,280);
     assert(status.health == 3 && !status.hurt && !status.shots && !status.block);
+    // Enter from either outside lane. The same forward input must
+    // bring the body within the opening on both sides of both gates.
+    for (auto side : {Left,Right}) {
+        restart(1);
+        playFor(side|Sprint,30);
+        playFor(Push|Sprint,190);
+        assert(player().sector==2);
+        playFor(side|Sprint,30);
+        playFor(Reload|Back,1);
+        playFor(Push|Sprint,190);
+        assert(player().z.raw()<firstRail);
+    }
+    // The Gallery opening is wider than the Arcade's right-hand lane.
+    // Walk back from that jamb without having to nudge sideways at Z=11.
+    restart(1);
+    playFor(Push,68);
+    playFor(Right,22);
+    assert(player().x.raw()==gate.right-movement.body.radius);
+    playFor(Reload|Back,1);
+    playFor(Push,100);
+    assert(player().z.raw()<firstRail);
     for (unsigned pace : {0u,unsigned(Sprint)}) {
         restart(1);
-        for (int leg : {0,1,2,1}) {
-            for (int i=0;i<175 && __builtin_abs(status.turnHint)!=1;++i) playFor(Push|pace|HandCam,1);
-            assert(world->heading.leg==leg && __builtin_abs(status.turnHint)==1);
-            const auto turn = status.turnHint<0 ? Left : Right;
-            playFor(Reload|turn,1);
-            playFor(0,13);
-            assert(!world->heading.elapsed);
-            if (leg==1 && !world->heading.backward) {
-                playFor(Push|pace,110);
+        for (bool back : {false,true}) {
+            int turns=0, elapsed=0;
+            for (int i=0;i<280;++i) {
+                playFor(Push|pace|HandCam,1);
+                const auto& h=world->heading;
+                if (h.elapsed) {
+                    assert(h.elapsed==elapsed+1 && !status.turnHint);
+                    assert(status.runner.motion!=play::Stand);
+                    ++elapsed;
+                } else if (elapsed) {
+                    assert(elapsed==15);
+                    ++turns;
+                    elapsed=0;
+                }
+            }
+            assert(turns==2);
+            if (!back) {
                 assert(player().sector==2 && player().z.raw()>60*256);
                 if (pace) capture("stockroom");
                 const auto z=player().z;
@@ -384,7 +423,6 @@ void freeRunTests() {
                 playFor(0,1);
             }
         }
-        playFor(Push|pace,85);
         assert(player().z.raw()<shop::firstRail && world->heading.backward && status.health==3);
     }
 }
@@ -493,13 +531,12 @@ int main(int argc,char** argv) {
     sample("walk");
     playFor(Push|Sprint,8);
     sample("run");
-    playFor(Reload|Right,1);
-    playFor(0,13);
-    playFor(Push|Sprint,13);
+    playFor(Push|Sprint,21);
+    playFor(0,6);
     assert(player().sector==1 && world->diagnostics.currentSector==0);
     sample("portal");
     playFor(Push|Sprint,12);
-    playFor(0,56);
+    playFor(0,50);
     assert(status.phase==Gallery && status.block && status.health==3);
     sample("second");
     playFor(Aim,8);
@@ -508,7 +545,7 @@ int main(int argc,char** argv) {
     assert(!status.enemies[1].health);
     playFor(Left,24);
     playFor(Reload,1);
-    playFor(0,39);
+    playFor(0,45);
     assert(status.ammo==3 && status.health==3);
     playFor(Aim,8);
     assert(status.lock==2 && visible(2)>100);
@@ -557,7 +594,7 @@ int main(int argc,char** argv) {
     playFor(Action,20);
     playFor(Push,10);
     playFor(0,44);
-    assert(status.health==3 && !status.hurt && status.turnHint);
+    assert(status.health==3 && !status.hurt && !status.turnHint && status.bearing==1);
     // Walk into the solid part of the gate, slide into the aperture,
     // vault the second rail and return to its protected side.
     restart();
@@ -566,10 +603,9 @@ int main(int argc,char** argv) {
     playFor(0,8);
     playFor(Action,20);
     playFor(Push,10);
-    playFor(Reload|Right,1);
-    playFor(0,13);
+    playFor(0,16);
     playFor(Left|Sprint,18);
-    playFor(Push|Sprint,26);
+    playFor(Left|Push|Sprint,26);
     assert(player().z.raw()<shop::gate.z && player().sector==0);
     playFor(Right|Push|Sprint,30);
     assert(player().sector==1);

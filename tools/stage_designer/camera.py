@@ -133,6 +133,8 @@ def populate(scene, doc, index=0):
     root["rooms"] = json.dumps(rooms)
     root["mirror"] = path["direction"] == "left"
     if "duration" in path:
+        if "side_opening" in path:
+            root["end_wall"] = float(path["side_opening"]["end_wall"])
         root["duration"] = path["duration"]
         root["exposure"] = float(path["exposure"])
         root.id_properties_ui("duration").update(min=8,max=24)
@@ -182,6 +184,8 @@ def export(handles):
               for k in range(2) if endpoint(index,i) == endpoint(j,k)]
     path["direction"] = "left" if root["mirror"] else "right"
     if "duration" in path:
+        if "end_wall" in root and root["end_wall"] != path["side_opening"]["end_wall"]:
+            path["side_opening"]["end_wall"] = round(root["end_wall"],5)
         path["duration"] = root["duration"]
         if root["exposure"] != path["exposure"]:
             path["exposure"] = round(root["exposure"],5)

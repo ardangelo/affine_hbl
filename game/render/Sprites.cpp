@@ -373,6 +373,31 @@ uint32_t range(const Candidate& c, int y, int l, int r) {
     return mask(min(a, b), max(a, b) + 1);
 }
 
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+// A local turn already has the visibility interval for this billboard.
+// Use the existing masked affine and tile paths for the clipped silhouette.
+GBA_COLD_CODE bool cutGuard(Candidate& c,const SpritePlan::Cut& cut,bool& masked) {
+    int l=max(c.left,cut.left), r=min(c.right,cut.right);
+    int t=max(c.top,cut.top), b=min(c.bottom,cut.bottom);
+    if (l>=r || t>=b) return false;
+    if (l==c.left && r==c.right && t==c.top && b==c.bottom && !masked) return true;
+    const auto& art=*c.patch;
+    masked=true;
+    scratch.repair=false;
+    for (int v=0;v<art.size;++v) scratch.hidden[v]=~0u;
+    for (int j=t;j<b;++j) {
+        const auto v=c.v(j);
+        scratch.rows[j]={uint8_t(l),uint8_t(r)};
+        scratch.hidden[v]=~range(c,j,l,r);
+        scratch.visible[v]=art.rows[v]&~scratch.hidden[v];
+    }
+    c.left=l; c.right=r;
+    c.top=t;
+    c.bottom=b;
+    return true;
+}
+#endif
+
 // Only texels visible everywhere they are sampled may survive on an
 // affine object. Outside crowd mode, repair mixed texels in screen space.
 // The crowd pass can share the actor overlay once its infrequent
@@ -808,7 +833,25 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
     }
     return Result::Ok;
 }
-Result emit(Writer& w, const Candidate& c, bool masked) {
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+// Center the tile grid on the visible span. A shoulder straddling
+// a grid line need not consume three boxes per row.
+GBA_COLD_CODE Result centeredPieces(Writer& w,const Candidate& c,bool masked) {
+    const int cols=(c.right-c.left+63)>>6;
+    const int first=(c.right+c.left)/2-(cols-1)*32;
+    for (int y=c.top+32;y<c.bottom+32;y+=64)
+        for (int x=first;x<c.right+32;x+=64) {
+            auto result=piece(w,c,x,y,masked);
+            if (result!=Result::Ok) return result;
+        }
+    return Result::Ok;
+}
+#endif
+
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+GBA_OPTIMIZE("Os")
+#endif
+Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool local) {
     const int size = c.patch->size;
     auto fits = [&](int half) {
         return c.left >= c.cx - half && c.right <= c.cx + half && c.top >= c.cy - half &&
@@ -865,6 +908,11 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
         if (!fits(size)) {
             auto edge = c;
             edge.bottom = c.cy-size;
+            // Align the repair tile above the doubled box. No scanline
+            // should pay for both the transparent tail and the body.
+            if (local && edge.top<edge.bottom && edge.bottom>=8) {
+                while (edge.top>edge.bottom-8) scratch.rows[--edge.top]={};
+            }
             if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
             edge.top = c.cy+size;
             edge.bottom = c.bottom;
@@ -914,6 +962,9 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
 #endif
         return boundary(w, c, true);
     }
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+    if (local) return centeredPieces(w,c,masked);
+#endif
     for (int y = c.cy + 64 * ((c.top - c.cy + 32) >> 6); y - 32 < c.bottom; y += 64) {
         for (int x = c.cx + 64 * ((c.left - c.cx + 32) >> 6); x - 32 < c.right; x += 64) {
             auto result = piece(w, c, x, y, masked);
@@ -1194,6 +1245,15 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             slot != plan.subject && slot != plan.focus) continue;
 #endif
         bool masked = false;
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        // When a close shoulder occupies three boxes on a row, use
+        // screen tiles for the nearer Gallery guard. Leave enough room
+        // for the second guard alongside the 4-strip panorama.
+        const bool tiles=plan.cuts && scratch.ids[i]==1 && out.actorCount>=5;
+        masked=tiles;
+        if (plan.cuts && scratch.ids[i]!=plan.subject &&
+            !cutGuard(c,plan.cuts[scratch.ids[i]],masked)) continue;
+#endif
 #ifdef SHOP_GAME
         if (!plan.foreground)
 #endif
@@ -1201,7 +1261,11 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         Writer w{out, c.bank};
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
-        auto result = emit(w, c, masked);
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        auto result = tiles ? boundary(w,c,true) : emit(w,c,masked,plan.cuts);
+#else
+        auto result = emit(w,c,masked,false);
+#endif
 #ifdef SHOP_FOLDED
         // At a jamb, three wall strips plus a close runner can leave fewer
         // cycles than a double-size guard box. Charge only occupied 8px

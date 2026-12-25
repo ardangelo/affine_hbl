@@ -476,9 +476,14 @@ def draw_turn(ui, context):
             segment = route[i]
             name = segment.get("gate") or segment.get("room")
             row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
-        ui.prop(root,'["mirror"]',text="Mirror turn to left")
+        if "end_wall" in root:
+            ui.label(text="Right side opening · 16 tics")
+            ui.prop(root,'["end_wall"]',text="Arcade end wall Z")
+        else:
+            ui.prop(root,'["mirror"]',text="Mirror turn to left")
+            if "duration" in root:
+                ui.prop(root,'["duration"]',text="Turn tics")
         if "duration" in root:
-            ui.prop(root,'["duration"]',text="Turn tics")
             ui.prop(root,'["exposure"]',text="Exposure Z")
             draft = camera.export(handles)[root["index"]]
             safe = draft["exposure"]-draft["travel"][1]

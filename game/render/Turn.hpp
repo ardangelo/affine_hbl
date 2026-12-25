@@ -57,6 +57,8 @@ bool prepareImage(unsigned image, const Camera&);
 bool capturePose(unsigned image, unsigned slot, const Camera&, const Mobj (&)[MaxMobjs]);
 void showPoses(unsigned image, unsigned nearPose, unsigned farPose);
 bool locate(const CurveView&, bool outgoing, const Camera& reference, const ProjectedPoint&, int& x, int& y);
+void clearBackdrop(RenderFrame&,LightingFrame&,MapDepthFrame&);
+void beginBackdrop(ObjFrame&);
 void backdrop(const CurveView&, const Camera& reference, ObjFrame&);
 #endif
 }

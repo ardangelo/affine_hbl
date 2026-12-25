@@ -1,5 +1,6 @@
 #ifdef SHOP_GAME
 #include "Corner.hpp"
+#include "game/render/Elbow.hpp"
 #include "game/level/Reverse.hpp"
 #include "Encounter.hpp"
 #include "Layout.hpp"
@@ -96,16 +97,26 @@ void prepareCorner() {
     play::SpawnMapThings(level::runtime,foreground);
     for (auto& actor : foreground) actor.active = false;
 #ifdef SHOP_FOLDED
-    // Each protected pad has four views. In either direction the two
+#ifdef SHOP_ELBOW
+    turns::elbow::prepare();
+#endif
+    // Each cached pad has four views. In either direction the two
     // endpoint images share an eye, with a different visible straight.
     for (unsigned i=0; i<route::count; ++i) {
+#ifdef SHOP_ELBOW
+        if (!i) continue;
+#endif
         const auto& p = route::paths[i];
         for (unsigned back=0; back<2; ++back) {
             reference->reverse = back;
             const int z = route::images[back ? p.exitImage : p.image].z;
             reference->z = MapCoord::fromRaw(back ? -z : z);
             for (unsigned side=0; side<2; ++side) {
-                const unsigned image = 4*i+2*back+side;
+                const unsigned image = 4*i+2*back+side
+#ifdef SHOP_ELBOW
+                    -4
+#endif
+                    ;
                 reference->passage = int(i)+(back ? 1-int(side) : int(side))-1;
                 if (reference->passage < 0) reference->passage = profile::gates;
                 if (!turns::prepareImage(image,*reference)) return;
@@ -232,6 +243,9 @@ bool curveView(World& w, turns::CurveView& out) {
     if (!curveView(eye,sample,out)) return false;
     out.left ^= h.backward;
     out.image = 4*i+2*h.backward;
+#ifdef SHOP_ELBOW
+    if (i) out.image-=4;
+#endif
     out.exitImage = out.image+1;
     return true;
 #else
@@ -275,9 +289,106 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
     return true;
 }
 
+#ifdef SHOP_ELBOW
+namespace {
+namespace bend = turns::elbow;
+bool insideBend(World& w) {
+    const auto& h=w.heading;
+    if (h.elapsed) return h.leg==int(h.backward);
+    // Free placement probes can be outside the local corridor.
+    const auto& p=w.actor(playerSlot);
+    if (p.z.raw()<bend::path.start && p.x.raw()>bend::wall-movement.body.radius) return false;
+    if (h.leg==0) return true;
+    if (h.leg!=1) return false;
+    return h.backward ? w.camera.z.raw()<secondExit-192 :
+                        w.camera.z.raw()<gate.z-3*256;
+}
+
+// Follow the feet around the integrated KL2 track. The follow boom and
+// shoulder rotate in the same local chart as the walls and billboards.
+bend::View localEye(World& w, bool turning) {
+    const auto& h=w.heading;
+    const auto& p=w.actor(playerSlot);
+    const auto& c=w.camera;
+    const auto feet=bend::position(p.x.raw(),p.z.raw());
+    int cs=h.leg ? 0 : 4096, sn=4096-cs;
+    if (turning) {
+        cs=h.backward ? current.sine : current.cosine;
+        sn=h.backward ? current.cosine : current.sine;
+    }
+    const int shoulder=turning ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
+    const int side=shoulder-p.x.raw();
+    const int boom=p.z.raw()-c.z.raw();
+    int x=feet.x+((side*cs-boom*sn+2048)>>12);
+    int z=feet.z-((side*sn+boom*cs+2048)>>12);
+    if (turning) {
+        // Authored offset relative to the neutral four-unit operator path.
+        const auto neutral=turns::turnEye(h.elapsed);
+        const int a=current.right-neutral.right, b=current.forward-neutral.forward;
+        x+=h.backward ? -b : a;
+        z+=h.backward ? -a : b;
+    }
+    x=clamp(x,-bend::half+64,bend::wall+12*256);
+    if (x>=bend::wall-64 && (z<bend::nearJamb+64 || z>bend::farJamb-64) &&
+        p.z.raw()<gate.z) x=bend::wall-64;
+    z=clamp(z,64,bend::endWall-64);
+    return {x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
+            turning ? current.height : c.y.raw(),
+            turning ? current.focal : (c.projection.focalDistance+128)>>8,
+            turning ? current.horizon : c.projection.horizon};
+}
+void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* cuts) {
+    eye.x=WorldX{};
+    eye.z=MapCoord{};
+    eye.reverse=false;
+    eye.y=MapCoord::fromRaw(v.y);
+    if (w.heading.elapsed) {
+        auto& lens=eye.projection;
+        const auto& p=path::paths[0];
+        const int pitch=clamp(lens.pitch.raw(),p.pitch[0],p.pitch[1]);
+        const int fov=clamp(lens.verticalFov.raw(),p.fov[0],p.fov[1]);
+        if (pitch!=lens.pitch.raw()) lens.setPitch(SignedAngle{int16_t(pitch)});
+        if (fov!=lens.verticalFov.raw()) lens.setVerticalFov(Angle{uint16_t(fov)});
+    }
+    for (int i=0;i<=playerSlot;++i) {
+        auto& m=foreground[i];
+        m=w.actor(i);
+        if (!m.active) continue;
+        const auto pt=i==playerSlot ? bend::position(m.x.raw(),m.z.raw()) :
+                      i==0 ? bend::Point{m.x.raw(),m.z.raw()} :
+                      bend::Point{bend::wall+m.z.raw()-gate.z,bend::center-m.x.raw()};
+        const auto a=v.relative(pt);
+        m.x=WorldX::fromRaw(a.x);
+        m.z=MapCoord::fromRaw(a.z);
+        m.sector=w.actor(playerSlot).sector;
+        if (i==playerSlot) {
+            m.facing=Angle{};
+        } else if (a.z>0) {
+            const int sx=120+sdiv(a.x*v.focal,a.z);
+            cuts[i]=bend::opening(sx,i!=0);
+            if (cuts[i].left>=cuts[i].right) m.active=false;
+        }
+    }
+}
+}
+#endif
+
 bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthFrame& depth,
                   ObjFrame& page) {
-    if (!prepared || !curveView(w,current)) return false;
+    if (!prepared) return false;
+    const bool turning=curveView(w,current);
+#ifdef SHOP_ELBOW
+    const bool local=insideBend(w);
+    if (!local && !turning) return false;
+    bend::View view{};
+    if (local) {
+        view=localEye(w,turning);
+        turns::beginBackdrop(page);
+        bend::draw(view,page);
+    }
+#else
+    if (!turning) return false;
+#endif
 #ifndef SHOP_FOLDED
     auto pose = [&](int id) -> unsigned {
         const auto& g = w.actor(id);
@@ -292,7 +403,10 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (unsigned side=0; side<2; ++side)
         turns::showPoses(side ? current.exitImage : current.image,poses[side][0],poses[side][1]);
 #endif
-    turns::backdrop(current,*reference,page);
+#ifdef SHOP_ELBOW
+    if (!local)
+#endif
+        turns::backdrop(current,*reference,page);
     page.root = w.actor(playerSlot).sector;
     for (auto& e : page.entrances) e = {};
     auto& d = w.diagnostics;
@@ -306,21 +420,24 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     d.secondaryHits = d.emptyRows = d.rejectedHits = d.compositionConflicts = 0;
     // An opaque OBJ image owns the entire row. Disable both background
     // windows and invalidate the old depth and lighting on this page.
-    for (unsigned y=0; y<160; ++y) {
-        frame.flags[y] = 0;
-        frame.window[y] = {0,0,160,160,0x1010};
-        lights.rows[y] = {{InvalidLightingGroup,0,0,0},{InvalidLightingGroup,0,0,0}};
-        depth.rows[y] = {};
-    }
+    turns::clearBackdrop(frame,lights,depth);
     auto& player = foreground[playerSlot];
     player = w.actor(playerSlot);
     player.sector = page.root;
     auto plan = w.spritePlan;
     plan.foreground = true;
-    renderCode::actors();
 #ifdef SHOP_FOLDED
     for (int i=0;i<3;++i) foreground[i].active = false;
     auto eye = w.camera;
+#ifdef SHOP_ELBOW
+    SpritePlan::Cut cuts[playerSlot]{};
+    if (local) {
+        transformActors(w,view,eye,cuts);
+        plan.cuts=cuts;
+        plan.overlayCycles=elbowHudCycles;
+    }
+    else
+#endif
     if (w.heading.backward) {
         eye = reversed(eye);
         player = reversed(player);
@@ -329,6 +446,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #else
     const auto& eye = w.camera;
 #endif
+    renderCode::actors();
     emitActors(level::runtime,eye,foreground,frame,lights,depth,page,w.spriteDiagnostics,false,plan);
     return true;
 }

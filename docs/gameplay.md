@@ -10,11 +10,11 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 `shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start enters Free Run, which suspends enemy fire and allows automatic vaults in either direction. Nearby guards leave the view before they can obscure the runner. The full route continues through the [two corners](camera.md#turning-into-the-gallery) into the Stockroom.
 
-B with a direction consumes that direction. One held B accepts one command. B alone reloads on release. A wrong turn or a turn outside its area consumes the chord without reloading. B + Down can reverse facing even during a vault. The vault completes its original swept trajectory. During a committed quarter turn, a reversal waits for completion.
+Forward movement automatically triggers both quarter turns. An uninterrupted approach guides the runner toward each opening. Explicit strafing controls the approach outside the turn. B alone reloads on release. B + Down can reverse facing even during a vault. The vault completes its original swept trajectory. During a committed quarter turn, a reversal waits for completion.
 
 R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and muzzle clearance. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
 
-`Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and 128 cycles per row. See the [controls](../README.md#run-it).
+`Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. See the [controls](../README.md#run-it).
 
 ## Free inspection
 

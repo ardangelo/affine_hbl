@@ -85,6 +85,16 @@ def measure(handheld):
         assert count(23,(255,74,99)) == hp, name
         assert count(213,(255,189,90)) == ammo, name
     timing = replay(Path("build/gba-bench/main.gba"), out, handheld)
+    # The combat crossing contains only the first elbow. Include the
+    # exit build, whose elapsed clock already reads zero again.
+    crossing = timing["crossing"]
+    duration = json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"][0]["duration"]
+    start = next(i for i, row in enumerate(crossing) if row[-1] == 1)
+    arch = crossing[start:start+duration]
+    assert [r[-1] for r in arch] == [*range(1, duration), 0]
+    costs = [r[1] for r in arch]
+    print(mode, "archway", len(costs), "tics, median", percentile(costs,1,2),
+          "p95", percentile(costs,95,100), "peak", max(costs))
     report = {}
     for name, rows in frames.items():
         if name == "turn":

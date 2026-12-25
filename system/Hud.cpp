@@ -69,7 +69,7 @@ static_assert(base + Count <= 1024);
 struct Overlay {
     struct Item { uint16_t y, x, tile; };
     Item list[hudEntries];
-    unsigned size;
+    unsigned size, rowLimit;
     uint8_t rows[160];
 
     __attribute__((noinline)) void put(int x, int y, int tile, unsigned flip=0) {
@@ -77,13 +77,13 @@ struct Overlay {
         const int start=y<0 ? 0 : y;
         const int end=y>152 ? 160 : y+8;
         for (int i=start;i<end;++i)
-            if (rows[i]>=hudCycles/8) return;
+            if (rows[i]>=rowLimit) return;
         for (int i=start;i<end;++i) ++rows[i];
         list[size++] = {uint16_t(y&255), uint16_t((x&511)|flip), uint16_t(base + tile)};
     }
     void text(int x, int y, const char* str) {
-        for (; *str; ++str, x+=7)
-            put(x, y, *str==' ' ? int(Blank) : *str>='A' ? *str-'A' : *str-'0'+26);
+        for (; *str; ++str, x+=7) if (*str!=' ')
+            put(x, y, *str>='A' ? *str-'A' : *str-'0'+26);
     }
     void tag(int y, const char* str, bool warning=false) {
         const int left = 120 - int(__builtin_strlen(str)*7)/2;
@@ -137,7 +137,7 @@ uint16_t sample(unsigned word, unsigned shift) {
 static void labels(Overlay& h, const Session& session) {
     const auto& s = session.status;
     const auto mode = session.mode;
-    if (mode!=Ready) h.text(6,5,s.freeRun ? "FREE RUN" : "HP");
+    if (mode!=Ready) h.text(6,5,s.freeRun ? "FREE" : "HP");
     h.text(189,5,"MAG");
     for (int i=0; i<3; ++i) {
         if (!s.freeRun) h.put(20+8*i,5,i<s.health ? Health : Empty);
@@ -171,9 +171,7 @@ static void labels(Overlay& h, const Session& session) {
 #ifdef SHOP_FOLDED
         h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");
 #endif
-        if (s.turnHint==Center) h.tag(140,"CENTER");
-        else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
-        else if (s.turnHint) h.tag(140,s.turnHint<0 ? "B LEFT" : "B RIGHT");
+        if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
         else if (s.reload) {
             h.tag(137,"RELOADING");
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
@@ -182,7 +180,6 @@ static void labels(Overlay& h, const Session& session) {
         else if (s.obstructed) h.tag(140,"MUZZLE LOW",true);
         else if (!s.freeRun && s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
         else if (danger) h.tag(140,"INCOMING",true);
-        else if (s.phase==Clear) h.tag(140,"UP TO RAIL");
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
         else if (!s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
@@ -208,6 +205,7 @@ void draw(ObjFrame& page, const Session& session) {
     if (session.hideHud && session.mode == Running && session.status.phase < Won) return;
     auto& h = overlay;
     h.size = 0;
+    h.rowLimit = page.wallCycles==4*objCycles(64) ? elbowHudCycles/8 : hudCycles/8;
     for (auto& cost : h.rows) cost=0;
     labels(h,session);
     h.publish(page);

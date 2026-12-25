@@ -143,8 +143,7 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
             if (effect == 3) s.reload = reloadTime+1;
         }
 #ifdef SHOP_FOLDED
-        unsigned chord = i==1 ? Reload | ((first.mirror!=bool(reverse)) ? Left : Right) : 0;
-        s.advance(world,keys|chord);
+        s.advance(world,keys);
         if (i==1 && !world.heading.elapsed) return nullptr;
 #else
         const auto before = p.z;

@@ -56,7 +56,11 @@ constexpr unsigned columnByte(unsigned x) { return (x>>3)*4 + (x&3); }
 struct alignas(4) Surface { uint8_t pixels[(height + 2*storedPadding)*pitch]; };
 struct Band { int first, end; };
 #ifdef SHOP_GAME
-EWRAM_BSS Surface view[level::cameraPath::imageCount];
+EWRAM_BSS Surface view[level::cameraPath::imageCount
+#ifdef SHOP_ELBOW
+    - 4
+#endif
+];
 #else
 EWRAM_BSS Surface view[2];
 struct Pose {

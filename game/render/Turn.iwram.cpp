@@ -1,5 +1,6 @@
 #if defined(SHOP_GAME) || __has_include("turn_profile.hpp")
 #include "TurnRaster.hpp"
+#include "ElbowRaster.hpp"
 #include "game/level/Reverse.hpp"
 
 namespace turns {
@@ -339,7 +340,22 @@ GBA_COLD_CODE bool locate(const CurveView& v, bool outgoing, const Camera& refer
 
 #endif
 
-GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjFrame& page) {
+// Called with the turn overlay still resident. Keep the 160-row cleanup
+// out of the slow code section, including on the other display page.
+TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
+void clearBackdrop(RenderFrame& frame,LightingFrame& lights,MapDepthFrame& depth) {
+    for (unsigned y=0; y<160; ++y) {
+        frame.flags[y]=0;
+        auto& w=frame.window[y];
+        w.win0H=w.win1H=0;
+        w.win0V=w.win1V=160;
+        w.winIn=0x1010;
+        lights.rows[y]={{InvalidLightingGroup,0,0,0},{InvalidLightingGroup,0,0,0}};
+        depth.rows[y]={};
+    }
+}
+
+GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
     static_assert(WallWordCapacity == 12*128);
     page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
     page.matrixCount = page.actorCount = page.entryCount = 0;
@@ -349,6 +365,9 @@ GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjF
     page.wallWordCount = page.fragmentWords;
     page.actorCount = page.fragmentWords = 0;
     page.wallCycles = 4 * objCycles(64);
+}
+GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjFrame& page) {
+    beginBackdrop(page);
     const auto& p = reference.projection;
     const int sourceF = (p.focalDistance+128)>>8;
     const int origin = (2*padding+p.horizon)*2048 - (sourceF*(view.height-reference.y.raw()) >> 1);
