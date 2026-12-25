@@ -22,6 +22,7 @@ constexpr int north = center + reach + shutter.z - left.end;
 constexpr int east = shutterCenter + half;
 constexpr int eastCounter = shutterCenter + level::cameraPath::eastPocket;
 constexpr int south = center - level::cameraPath::southPocket;
+constexpr int southWall = south - 6*256;
 constexpr int stockEnd = north + profile::lastZ - shutter.z;
 static_assert(north >= farJamb && shutterCenter+shutter.right < east);
 // The two orthogonal coordinates describe the same floor in the

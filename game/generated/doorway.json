@@ -989,7 +989,7 @@
       ],
       "side_opening": {
         "east_pocket": 1280,
-        "south_pocket": 1536
+        "south_pocket": 2432
       },
       "start": 8800
     }
@@ -1697,7 +1697,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 951323331,
+  "profile_hash": 3535072192,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,

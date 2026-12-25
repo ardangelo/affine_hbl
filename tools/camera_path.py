@@ -153,7 +153,7 @@ def compile_path(path, world):
                 path["direction"] != "left" or ticks > 10 or end-start != 4*256):
             raise ValueError("shutter requires a planted left turn, 8..10 tics and four-unit anchors")
         extra["side_opening"] = dict(east_pocket=round(number(side["east_pocket"],3,5.125)*256),
-                                     south_pocket=round(number(side["south_pocket"],6,6.5)*256))
+                                     south_pocket=round(number(side["south_pocket"],8,10)*256))
     elif "side_opening" in path:
         side = path["side_opening"]
         if (not isinstance(side, dict) or set(side) != {"end_wall","counter_x","counter_z"} or first != 0 or
@@ -248,29 +248,26 @@ def compile_route(doc, world):
         if any((r["half"],r["low"],r["high"]) !=
                (rooms[0]["half"], rooms[0]["low"], rooms[0]["high"]) for r in rooms):
             raise ValueError("two-way turns require matching room cross sections")
-        if "side_opening" in baked[0]:
-            if len(baked) != 2:
-                raise ValueError("side opening needs both shop turns")
-            left = baked[1]
-            shutter = world["openings"][1]
-            clearance = shutter["z"]-left["end"]+620
-            arch = world["openings"][0]
-            run = left["start"]-arch["z"]+620
-            if "side_opening" not in left:
-                raise ValueError("both shop turns must be planted")
-            east = left["side_opening"]["east_pocket"]
-            south = left["side_opening"]["south_pocket"]
-            rail = next(line for line in world["linedefs"] if line["id"]=="Gallery-bed1")
-            back = world["vertices"][rail["v1"]]["z"]
-            if (south < arch["right"] or left["end"]-620-south < back or
-                    left["start"]+620+east > shutter["z"]):
-                raise ValueError("shutter landing would overlap the rail, arch or shutter")
-            if run <= rooms[1]["half"] or shutter["right"] >= east:
-                raise ValueError("Stockroom would intersect the arch or cut off the Gallery return")
-            if (not left["mirror"] or left["end"]-left["start"] != 4*256 or
-                    not world["openings"][0]["right"] <= clearance < rooms[1]["half"] or
-                    shutter["bottom"] != rooms[1]["low"] or shutter["top"]-shutter["bottom"] != 1600):
-                raise ValueError("Gallery needs a four-unit left bend and room for both openings")
+        if len(baked)!=2 or any("side_opening" not in p for p in baked):
+            raise ValueError("both shop turns must be planted")
+        left = baked[1]
+        shutter = world["openings"][1]
+        clearance = shutter["z"]-left["end"]+620
+        arch = world["openings"][0]
+        run = left["start"]-arch["z"]+620
+        east = left["side_opening"]["east_pocket"]
+        south = left["side_opening"]["south_pocket"]
+        rail = next(line for line in world["linedefs"] if line["id"]=="Gallery-bed1")
+        back = world["vertices"][rail["v1"]]["z"]
+        if (south < arch["right"] or left["end"]-620-south < back or
+                left["start"]+620+east > shutter["z"]):
+            raise ValueError("shutter landing would overlap the rail, arch or shutter")
+        if run <= rooms[1]["half"] or shutter["right"] >= east:
+            raise ValueError("Stockroom would intersect the arch or cut off the Gallery return")
+        if (not left["mirror"] or left["end"]-left["start"] != 4*256 or
+                not world["openings"][0]["right"] <= clearance < rooms[1]["half"] or
+                shutter["bottom"] != rooms[1]["low"] or shutter["top"]-shutter["bottom"] != 1600):
+            raise ValueError("Gallery needs a four-unit left bend and room for both openings")
         for p in baked:
             for actor in world.get("map_things", []):
                 if p["start"] <= actor["z_q8"] <= p["exposure"]:

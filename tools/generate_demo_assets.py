@@ -673,6 +673,65 @@ def route_header(world):
     return lines + ["};"]
 
 
+def shop_planes(banks, tilemap, colors, world):
+    """One tile ID selects all three distances through BG2's character block."""
+    # All three blocks already occupy their full 16 KiB in VRAM. Keep
+    # authored tiles in place and only allocate unused slots in common.
+    first = max(map(len, banks[:3]))
+    plan = world["render_plan"]
+    rgb = [gba_color(c) for c in colors]
+    def color(index):
+        level = plan["palette"][index >> 4]
+        return tuple((((rgb[index & 15] >> shift) & 31)*level+15)//31 for shift in (0,5,10))
+    ramp = {16*b+i:color(16*b+i) for b,level in enumerate(plan["palette"])
+            if level and not plan["gateBase"] <= b < plan["gateBase"]+plan["dynamicBanks"]
+            for i in range(1,16)}
+    if not ramp:
+        raise ValueError("no static palette for shop planes")
+    cache = {}
+    def quantize(values):
+        sums = tuple(map(sum,zip(*values)))
+        key = (len(values),sums)
+        if key not in cache:
+            cache[key] = min(ramp,key=lambda i:sum((v*len(values)-s)**2 for v,s in zip(ramp[i],sums)))
+        return cache[key]
+    slots = {}
+    for col,name in enumerate(("Gallery-bed0", "Gallery-lid")):
+        line = next(line for line in world["linedefs"] if line["id"] == name)
+        material = world["render_surfaces"][line["sidedef_offset"]]
+        u = material["material_u0"]//8 + (0 if col else 4)
+        v = material["material_v0"]//8
+        def sample(x,y):
+            tile = tilemap[(v+y//8%4)*64+u+x//8%4]
+            return banks[1+col][tile][(y&7)*8+(x&7)]
+        patch = [[sample(x,y) for x in range(32)] for y in range(32)]
+        if any(i not in ramp for row in patch for i in row):
+            raise ValueError("shop plane needs opaque static tiles")
+        def filtered(x,y,offsets):
+            return quantize([ramp[patch[(y+j)%32][(x+i)%32]] for j in offsets for i in offsets])
+        # Keep the native footprint for the middle band. The half-size
+        # distant patch has the same world period and a wider filter.
+        for ty in range(4):
+            for tx in range(4):
+                points = [(tx*8+x,ty*8+y) for y in range(8) for x in range(8)]
+                group = [None]*3
+                group[1+col] = bytes(patch[y][x] for x,y in points)
+                group[2-col] = bytes(filtered(x,y,(-1,0,0,1)) for x,y in points)
+                group[0] = bytes(filtered(2*x,2*y,range(-1,3)) for x,y in points)
+                index = slots.setdefault(tuple(group),first+len(slots))
+                for y in range(ty,24,4):
+                    for x in range(tx,32,4):
+                        dest = (40+y)*64+col*32+x
+                        if tilemap[dest]:
+                            raise ValueError("shop affine floor overlaps the atlas")
+                        tilemap[dest] = index
+    if first+len(slots)>MAX_TILES:
+        raise ValueError("filtered shop planes exceed common tile slots")
+    for b in range(3):
+        banks[b].extend([bytes(64)]*(first-len(banks[b])))
+        banks[b].extend(group[b] for group in slots)
+
+
 def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER):
     plan = world["render_plan"]
     cfg = plan["lighting"]
@@ -680,18 +739,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     if map_size != 64:
         raise ValueError("physical affine tilemap must fit 64 by 64 cells")
     if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
-        # Two 256x192 wrap pads for the yawed BG2 plane. Repeat cell IDs
-        # only, sharing the original 32x32 patches and character blocks.
-        for col, name in enumerate(("Gallery-bed0", "Gallery-lid")):
-            line = next(line for line in world["linedefs"] if line["id"] == name)
-            material = world["render_surfaces"][line["sidedef_offset"]]
-            u, v = material["material_u0"] // 8, material["material_v0"] // 8
-            for y in range(24):
-                for x in range(32):
-                    dest = (40+y)*64+col*32+x
-                    if tilemap[dest]:
-                        raise ValueError("shop affine floor overlaps the atlas")
-                    tilemap[dest] = tilemap[(v+y%4)*64+u+(4 if not col else 0)+x%4]
+        shop_planes(banks, tilemap, colors, world)
     tiles = [t for bank in banks[:3] for t in bank + [bytes(64)] * (256 - len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
     palette = [gba_color(rgb) for rgb in colors]

@@ -315,7 +315,7 @@ bend::View localEye(World& w, bool turning) {
     int side=c.x.raw()-p.x.raw();
     if (turning) {
         const int inset=current.index ?
-            clamp(side,feet.z-bend::north+64,feet.z-bend::nearJamb-64) :
+            clamp(side,feet.z-bend::north+64,feet.z-bend::southWall-64) :
             clamp(side,-bend::half+256-feet.x,bend::wall-256-feet.x);
         const int exit=current.index ? side :
             clamp(side,feet.z-bend::farJamb+64,feet.z-bend::nearJamb-64);
@@ -343,7 +343,7 @@ bend::View localEye(World& w, bool turning) {
         const bool door=__builtin_abs(x-bend::shutterCenter)<bend::shutter.right;
         const bool arch=z>=bend::nearJamb && z<bend::farJamb;
         x=clamp(x,arch || x<bend::wall ? -bend::half+64 : bend::wall+64,bend::east-64);
-        z=clamp(z,bend::center-bend::half+64,door ? bend::stockEnd-64 : bend::north-64);
+        z=clamp(z,bend::southWall+64,door ? bend::stockEnd-64 : bend::north-64);
     } else {
         x=clamp(x,bend::shutterCenter-bend::half+64,bend::shutterCenter+bend::half-64);
         if ((z<bend::north) != (p.z.raw()<bend::shutter.z))

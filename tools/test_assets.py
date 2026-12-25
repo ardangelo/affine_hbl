@@ -12,7 +12,7 @@ from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
     allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
-    gba_color, joined_palette, material_cells, software_textures,
+    gba_color, joined_palette, material_cells, shop_planes, software_textures,
 )
 
 from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
@@ -380,12 +380,15 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(compile_route({"camera_paths":[path,second]},world),[baked,other])
         self.assertEqual([baked["duration"],other["duration"]],[10,10])
         for bad in (dict(duration=16),dict(side_opening={"south_pocket":6,"east_pocket":7}),
-                    dict(side_opening={"south_pocket":9,"east_pocket":5}),
+                    dict(side_opening={"south_pocket":11,"east_pocket":5}),
                     dict(side_opening={"extra":1})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compile_route({"camera_paths":[path,{**second,**bad}]},world)
         with self.assertRaisesRegex(ValueError, "both shop turns"):
             compile_route({"camera_paths":[path,{k:v for k,v in second.items() if k!="side_opening"}]},world)
+        with self.assertRaisesRegex(ValueError, "both shop turns"):
+            compile_route({"camera_paths":[{k:v for k,v in p.items() if k!="side_opening"}
+                                           for p in (path,second)]},world)
         self.assertEqual(baked["side_opening"]["end_wall"],25.5*256)
         with self.assertRaisesRegex(ValueError, "Arcade-bed1.*0.578125"):
             compile_path(dict(path,travel=[11,15],exposure=18),world)
@@ -436,6 +439,38 @@ class AssetTests(unittest.TestCase):
         tiles, data = compose(faces, specs)
         banks, table = allocate_banks(tiles, data, world)
         self.assertEqual(allocate_portal_tiles(world,banks,table,faces),0)
+
+    def test_shop_planes(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        faces, specs, palette = read_artwork()
+        banks, table = allocate_banks(*compose(faces, specs), world)
+        _, table = compact_affine_map(table)
+        first = max(map(len, banks[:3]))
+        full = [bank + [bytes(64)]*(256-len(bank)) for bank in banks]
+        with self.assertRaisesRegex(ValueError, "common tile slots"):
+            shop_planes(full, table.copy(), palette, world)
+        shop_planes(banks, table, palette, world)
+        self.assertTrue(all(len(bank)<=256 for bank in banks))
+        plan = world["render_plan"]
+        dynamic = range(plan["gateBase"], plan["gateBase"]+plan["dynamicBanks"])
+        for col,name in enumerate(("Gallery-bed0", "Gallery-lid")):
+            line = next(line for line in world["linedefs"] if line["id"]==name)
+            mat = world["render_surfaces"][line["sidedef_offset"]]
+            src = mat["material_v0"]//8*64 + mat["material_u0"]//8 + (0 if col else 4)
+            start = 40*64 + 32*col
+            def patch(bank):
+                return [banks[bank][table[start+y*64+x]] for y in range(4) for x in range(4)]
+            near, middle, far = patch(1+col), patch(2-col), patch(0)
+            self.assertEqual(near,[banks[1+col][table[src+y*64+x]] for y in range(4) for x in range(4)])
+            self.assertNotEqual(near, middle)
+            self.assertEqual(far, [far[y%2*4+x%2] for y in range(4) for x in range(4)])
+            for tile in near+middle+far:
+                self.assertTrue(all(i%16 and i//16 not in dynamic for i in tile))
+            for y in range(24):
+                for x in range(32):
+                    tile = table[start+y*64+x]
+                    self.assertGreaterEqual(tile,first)
+                    self.assertEqual(tile,table[start+y%4*64+x%4])
 
     def test_shop_sign_is_confined_to_the_lintel(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

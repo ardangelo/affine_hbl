@@ -16,7 +16,7 @@
     },
     {
       "gate": "shutter", "direction": "left",
-      "anchors": [31, 41], "travel": [34.375, 38.375], "duration": 10, "side_opening": {"east_pocket": 5, "south_pocket": 6}, "exposure": 42,
+      "anchors": [31, 41], "travel": [34.375, 38.375], "duration": 10, "side_opening": {"east_pocket": 5, "south_pocket": 9.5}, "exposure": 42,
       "lane": [-6, 6], "height": [0.5, 2.75], "pitch": [-18, -5], "fov": [50, 67],
       "left": [[0, -2.421875, 0], [-0.32, -1.26, 12], [-0.18, 0.2, 45], [1.25, 0.39, 78], [2.421875, 0, 90]],
       "right": [[0, -2.421875, 0], [0.08, -1.44, 16], [0.38, -0.33, 45], [1.45, -0.08, 74], [2.421875, 0, 90]]

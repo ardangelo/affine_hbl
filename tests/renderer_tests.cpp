@@ -124,7 +124,7 @@ void sweep() {
             }
         }
     }
-    assert(views==36837);
+    assert(views==37341);
     std::printf("%u camera views with the player admitted\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
@@ -324,6 +324,31 @@ void plantedLanes() {
                 const unsigned matrix=(actor.attr1>>9)&31;
                 assert(objects.oam[4*matrix+1].affine==0);
             }
+        }
+    }
+}
+void deepPlanes() {
+    namespace e=turns::elbow;
+    restart(1);
+    // The three reported views. Test the physical derivative on both
+    // sides of the horizon, before any wall or actor occlusion.
+    for (auto eye : {e::View{2092,1760,0,4096,384,135,29},
+                     e::View{2668,1760,0,4096,384,135,29},
+                     e::View{5911,3039,4096,0,384,135,29}}) {
+        turns::beginBackdrop(objects);
+        e::draw(eye,objects,frame,lights,depth);
+        for (int row=0;row<160;++row) {
+            const int dy=row-eye.horizon;
+            if (__builtin_abs(dy)<16) continue;
+            const int height=dy<0 ? e::gate.bottom+2560-eye.y : eye.y-e::gate.bottom;
+            const int d=height*eye.focal/__builtin_abs(dy);
+            const auto& a=frame.affine[row];
+            const int factor=lights.rows[row].front.bank ? 1 : 2;
+            const int u=(a.bg2X+120*a.bg2Pa)*factor, v=(a.bg2Y+120*a.bg2Pc)*factor;
+            const int x=eye.x+(eye.sine ? d : 0), z=eye.z+(eye.cosine ? d : 0);
+            assert(__builtin_abs(((u-x*4+4096)&8191)-4096)<32);
+            assert(__builtin_abs(((v-z*4+4096)&8191)-4096)<32);
+            assert(__builtin_abs((depth.rows[row].frontQ16>>8)-d)<8);
         }
     }
 }
@@ -574,6 +599,7 @@ int main(int argc,char** argv) {
     freeRunTests();
     galleryZoom();
     plantedLanes();
+    deepPlanes();
     shutterLanes();
     cameraCurve();
     operatorMotion();
