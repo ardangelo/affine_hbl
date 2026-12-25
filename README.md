@@ -57,6 +57,10 @@ Try sprinting sideways, stopping, then moving diagonally toward the camera. The 
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
+## Hear the separate Pearl FM trial
+
+Build with `make -j6 -f trials/radio/Makefile VOX=3` and open `build/audio/sunny/main.gba` in mGBA. Press Start and hold Up to hear the ambient score give way to the Stockroom radio. The [audio guide](docs/audio.md) covers the sampled singer, weapon sounds, bank tools and performance checks. The product builds remain silent.
+
 ## Play the separate Sump 07 trial
 
 Last Copy and Sump 07 share an [actor-controlled player](docs/gameplay.md#grounded-player), [terrain collision and cover](docs/collision.md), and a [third-person follow camera](docs/camera.md). Sump 07 exercises these systems with its own character and encounter.
