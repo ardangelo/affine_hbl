@@ -168,7 +168,13 @@ static void labels(Overlay& h, const Session& session) {
                       s.hit ? Hit : s.lock>=0 ? Lock : Aim, i<<12);
         }
         if (s.hurt) h.tag(19,"HIT",true);
-        if (s.reload) {
+#ifdef SHOP_FOLDED
+        h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");
+#endif
+        if (s.turnHint==Center) h.tag(140,"CENTER");
+        else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
+        else if (s.turnHint) h.tag(140,s.turnHint<0 ? "B LEFT" : "B RIGHT");
+        else if (s.reload) {
             h.tag(137,"RELOADING");
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
         } else if (s.runner.motion==Vault) h.tag(140,"VAULT");

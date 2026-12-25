@@ -88,14 +88,26 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     while (hi+1 < walk.size && curve(hi).end == curve(hi+1).start) ++hi;
     const auto& first = curve(lo);
     const auto& last = curve(hi);
+#ifdef SHOP_FOLDED
+    s.reset(world,true);
+    world.heading.leg = int(selected)+reverse;
+    world.heading.backward = reverse;
+    world.camera.reverse = reverse;
+    world.camera.passage = world.heading.leg ? world.heading.leg-1 : profile::gates;
+#else
     s.reset(world,profile::forks);
+#endif
     world.cameraRoute = branch;
     auto& p = world.actor(playerSlot);
     const int begin = first.start, end = last.end;
     const int start = reverse ? end : begin;
     p.x = WorldX::fromRaw(x);
     p.z = MapCoord::fromRaw(start);
+#ifdef SHOP_FOLDED
+    p.sector = track::images[first.image].room;
+#else
     p.sector = track::images[reverse ? last.exitImage : first.image].room;
+#endif
     p.y = MapCoord::fromRaw(spatial::sample(p.sector,start,start).floor);
     if (!s.runner.bind(world,playerSlot,movement)) return nullptr;
     if constexpr (profile::forks) {
@@ -111,11 +123,16 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     s.phase = p.sector ? Gallery : Crossing;
     // Keep actors in their normal watch pose. Avoid combat interrupting the study.
     s.enemies[1].untilShot = s.enemies[2].untilShot = 1000;
+#ifdef SHOP_FOLDED
+    unsigned keys = Push | (handheld ? HandCam : 0);
+    r.duration = track::pads[selected].ticks;
+#else
     unsigned keys = (reverse ? Back : Push) | (handheld ? HandCam : 0);
-    if (gait == 1) keys |= Sprint;
-    if (gait == 2) keys |= Aim;
     const int speed = gait == 2 ? movement.aim : gait == 1 ? movement.sprint : movement.walk;
     r.duration = (end-begin+speed-1)/speed;
+#endif
+    if (gait == 1) keys |= Sprint;
+    if (gait == 2) keys |= Aim;
     r.tic = (progress*r.duration+5000)/10000;
     if (!s.follow(world,keys,true)) return nullptr;
     s.animate(world);
@@ -125,9 +142,15 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
             if (effect == 2) { s.hurt = 11; s.handicam.hitSide = 1; }
             if (effect == 3) s.reload = reloadTime+1;
         }
+#ifdef SHOP_FOLDED
+        unsigned chord = i==1 ? Reload | ((first.mirror!=bool(reverse)) ? Left : Right) : 0;
+        s.advance(world,keys|chord);
+        if (i==1 && !world.heading.elapsed) return nullptr;
+#else
         const auto before = p.z;
         s.advance(world,keys);
         if (p.z == before) return nullptr;
+#endif
     }
     world.Render(frame,lights,depth,&page);
     buildLightingOutput(lights,palette);
@@ -140,10 +163,16 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     r.eyeY = world.camera.y.raw();
     r.eyeZ = world.camera.z.raw();
     r.horizon = world.camera.projection.horizon;
+#ifdef SHOP_FOLDED
+    r.heading = reverse ? 180 : 0;
+    for (int j=0;j<world.heading.leg;++j)
+        r.heading += curve(j).mirror ? -90 : 90;
+#else
     for (unsigned i=0; i<walk.size; ++i) {
         const auto& segment = path::paths[walk.indices[i]];
         if (r.runnerZ >= segment.end) r.heading += segment.mirror ? -90 : 90;
     }
+#endif
     turns::CurveView view{};
     if (curveView(world,view)) {
         if (!world.diagnostics.reserved) return nullptr;

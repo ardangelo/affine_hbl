@@ -27,10 +27,11 @@ step(136,1);
 compare('fire');
 step(136,10);
 step(8,4);
-step(144,10);
+step(144,1);
+step(128,9);
 compare('reload');
 step(2,25);
-step(0,2);
+step(0,3);
 step(8,10);
 compare('vault');
 step(0,10);
@@ -38,15 +39,18 @@ step(32,4);
 compare('walk');
 step(96,8);
 compare('run');
+step(18,1);
+step(0,13);
 step(96,13);
 compare('portal');
 step(96,12);
-step(0,14);
+step(0,56);
 compare('second');
 step(128,8);
 step(136,11);
 step(1,24);
-step(16,40);
+step(16,1);
+step(0,39);
 step(128,8);
 step(136,21);
 const stats = new Int32Array(game.memory.buffer, game.readStatus(), 36);
@@ -58,28 +62,35 @@ step(68,10);
 compare('rear');
 game.restart(1);
 step(128|256,280);
-step(32|64|256,125);
-assert.equal(stats[0],3);
 assert.equal(stats[1],3);
 assert.equal(stats[9],0);
-step(4|64|256,125);
-assert.equal(stats[0],0);
-assert.equal(stats[10],530);
-for (const upper of [false, true]) {
-  game.restart(1);
-  if (upper) step(2|256,3);
-  step(32|64|256,105);
-  assert.equal(game.readRoom(),upper ? 3 : 2);
-  compare(upper ? 'mezzanine' : 'stockroom');
-  step(32|64|256,30);
-  assert.equal(game.readRoom(),4);
-  compare(upper ? 'upper-merge' : 'lower-merge');
-  step(4|64|256,145);
-  assert.equal(stats[0],0);
-  assert.equal(stats[1],3);
+game.restart(1);
+step(96,32);
+step(17,1);
+step(0,1);
+step(18,1);
+compare('turn');
+game.restart(1);
+for (const [dir, bearing] of [[1,1],[-1,0],[1,3],[-1,2]]) {
+  for (let i=0;i<175 && Math.abs(game.readTurn())!==1;i++) step(96|256,1);
+  assert.equal(game.readTurn(),dir);
+  step(dir===1?18:17,1);
+  step(0,13);
+  assert.equal(game.readBearing(),bearing);
+  if (bearing===0) {
+    step(96,110);
+    assert.equal(game.readRoom(),2);
+    compare('stockroom');
+    step(20,1);
+    assert.equal(game.readBearing(),2);
+    compare('reverse');
+    step(0,1);
+  }
 }
-console.log('Free Run matched both aisles and merges, then returned without combat');
-console.log('Sixteen exact world frames and a full-health clear in the offline build');
+step(96,85);
+assert.equal(game.readRoom(),0);
+assert.equal(stats[1],3);
+console.log('Matched native world frames, both directions through the shop and a full-health clear');
 
 if (process.argv.includes('--study')) {
   const size = 240 * 160 * 4;
@@ -87,7 +98,7 @@ if (process.argv.includes('--study')) {
     game.restart();
     const frames = read('study/' + mode + '.rgba');
     const rows = read('study/' + mode + '.csv').toString().trim().split('\n').slice(1);
-    assert.equal(rows.length, 299);
+    assert.equal(rows.length, 356);
     assert.equal(frames.length, size * rows.length);
     for (const [i, row] of rows.entries()) {
       game.advance(Number(row.split(',')[1]) | flag);
@@ -95,6 +106,6 @@ if (process.argv.includes('--study')) {
       const actual = Buffer.from(game.memory.buffer, start, size);
       assert(actual.equals(frames.subarray(i * size, (i + 1) * size)), mode + ' tic ' + (i + 1));
     }
-    console.log(mode, 'matched all 299 native views');
+    console.log(mode, 'matched all 356 native views');
   }
 }

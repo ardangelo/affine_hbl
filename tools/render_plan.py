@@ -197,8 +197,12 @@ def compile_profile(world, assets, authored, graph):
         surface["kind"] = kinds[materials[side["material"]]["id"]]
     if branched:
         validate_forks(world, rooms, exits)
-    if n > 4 or branched:
-        return compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, texel_shift, graph)
+    if n > 4 or branched or graph.get("folded"):
+        plan = compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, texel_shift, graph)
+        if graph.get("folded"):
+            # Linear sector order permits the same clear-band lookup as compact maps.
+            plan.update(bandLow=floor_max, bandHigh=ceiling_min)
+        return plan
     # Allocate 16-color banks by role. Keep the dynamic gate banks contiguous.
     # Zero is transparent. Bank 1 and any space after the distant flats
     # can hold trim. Only rooms after the first need distant wall shades.

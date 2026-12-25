@@ -106,9 +106,15 @@ def audit(args: argparse.Namespace) -> list[str]:
             if not any(section == ".iwram" and name.startswith("renderCode::load(")
                        for _, section, name in sym):
                 errors.append("shop overlay loader missing from resident IWRAM")
-        for fn in ("sample", "pack" if shop else "predictRow", "(anonymous namespace)::span",
-                   "(anonymous namespace)::staticRow", "(anonymous namespace)::objects",
-                   "(anonymous namespace)::project"):
+        kernels = ["sample", "pack" if shop else "predictRow", "(anonymous namespace)::span",
+                   "(anonymous namespace)::staticRow", "(anonymous namespace)::project"]
+        # Protected turns only cache scenery. Legacy pose capture and
+        # rolling turns also sample actors during the turn overlay.
+        folded = shop and any(name == "reverseView::map" for _, _, name in sym)
+        actors = "(anonymous namespace)::objects"
+        if not folded or any(name.startswith("turns::" + actors + "(") for _, _, name in sym):
+            kernels.append(actors)
+        for fn in kernels:
             if not any(section == ".iwram2" and name.startswith("turns::" + fn + "(")
                        for _, section, name in sym):
                 errors.append(f"{fn} missing from turn overlay")

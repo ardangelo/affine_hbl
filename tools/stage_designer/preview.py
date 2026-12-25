@@ -117,7 +117,7 @@ class Build:
             return None
         route = compile_route(doc, self.world)
         def views(items):
-            return [(p["rooms"], p["anchors"], p["image"], p["exit_image"]) for p in items]
+            return [(p["rooms"], p["anchors"], p["image"], p["exit_image"], p.get("duration"), p.get("exposure")) for p in items]
         if views(route) == views(self.world["camera_paths"]):
             return curve_data(route)
         return None
@@ -131,7 +131,7 @@ class Build:
         self.worker.stdin.write((command + "\n").encode())
         stats = dict(zip(FIELDS, REPORT.unpack(self.read(REPORT.size)), strict=True))
         if stats["tic"] < 0:
-            raise ValueError("Cannot traverse the turn. Check runner X, travel, anchors and guard visibility.")
+            raise ValueError("Cannot traverse the turn. Center Runner X within the door and check travel and anchors.")
         return stats, self.read(240 * 160 * 4)
 
     def publish(self, sources, state):

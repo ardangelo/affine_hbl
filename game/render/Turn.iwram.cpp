@@ -1,5 +1,6 @@
 #if defined(SHOP_GAME) || __has_include("turn_profile.hpp")
 #include "TurnRaster.hpp"
+#include "game/level/Reverse.hpp"
 
 namespace turns {
 namespace {
@@ -58,7 +59,11 @@ GBA_COLD_CODE void request(const Camera& camera, MapCoord front, MapCoord back, 
 GBA_COLD_CODE bool raster(const Camera& current, int z) {
     auto camera = current;
     camera.z = MapCoord::fromRaw(z);
+#ifdef SHOP_FOLDED
+    const auto& map = camera.reverse ? reverseView::map : level::runtime;
+#else
     const auto& map = level::runtime;
+#endif
     const auto sector = locateSector(map, camera.y, camera.z);
     if (sector == bsp::InvalidId) return false;
     auto& s = source[0];
@@ -234,6 +239,7 @@ GBA_COLD_CODE bool prepareImage(unsigned image, const Camera& camera) {
     return true;
 }
 
+#ifndef SHOP_FOLDED
 namespace {
 // The two gallery guards stay at their authored feet. Cache the two
 // clipped poses of each independently, with zero for transparent pixels.
@@ -330,6 +336,8 @@ GBA_COLD_CODE bool locate(const CurveView& v, bool outgoing, const Camera& refer
     y = v.horizon + sdiv(dy*v.focal, (f*((zoom*depth+128)>>8)+128)>>8);
     return x >= 0 && x < 240 && y >= 0 && y < 160;
 }
+
+#endif
 
 GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjFrame& page) {
     static_assert(WallWordCapacity == 12*128);

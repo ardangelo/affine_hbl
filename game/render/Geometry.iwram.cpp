@@ -1145,7 +1145,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
     // A child entered by a real BG window, a full-width cut, or the
     // joined jambs. Keep the route even if its parent layer is reused.
     if (auto* obj = view.portalRun.objects; obj && range.id > obj->root) {
-        const auto entrance = profile::compact ? range.id - 1 : profile::gateByLine[range.line];
+        const auto entrance = profile::compact || camera.reverse ? range.id - 1 : profile::gateByLine[range.line];
         auto& gate = obj->entrances[entrance];
         using E = ObjFrame::Entrance;
         gate = {range.first, uint8_t(range.last + 1),
@@ -1186,7 +1186,15 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
         }
         const auto& e = edges[winner];
         const auto destination = e.destination;
-        const bool portal = !k && destination != bsp::InvalidId && destination != range.id &&
+#ifdef SHOP_FOLDED
+        // A folded hall terminates in a solid face. Only the aperture on
+        // the active straight is visible, never the next perpendicular leg.
+        const bool closed = destination != bsp::InvalidId &&
+            (k || (camera.passage >= 0 && camera.passage != profile::gateByLine[e.linedef]));
+#else
+        constexpr bool closed = false;
+#endif
+        const bool portal = !closed && !k && destination != bsp::InvalidId && destination != range.id &&
                             view.root.stackCount > 1;
         const uint64_t divisor = magnitude(e.lambdaNumerator) * 262144;
         int64_t d = e.lambdaNumerator > 0 ? bestD : -bestD;
@@ -1228,7 +1236,7 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                 open = true;
             }
         }
-        const auto id = e.surface;
+        const auto id = closed ? profile::surface : e.surface;
         if (id != bsp::InvalidId) {
             const auto& surface = map.renderSurfaces[id];
             Span span{&surface,          {},           k,           surface.lightingGroup,

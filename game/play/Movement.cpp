@@ -15,6 +15,9 @@ namespace {
 int clamp(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 bool allowed(PlayerCommand cmd, int x, int z) {
+#ifdef SHOP_GAME
+    if (z < cmd.rearLimit) return false;
+#endif
     return z <= cmd.forwardLimit && (!cmd.allowed || cmd.allowed(x,z));
 }
 
@@ -99,8 +102,15 @@ void Player::move(Mobj& m, const Movement& cfg, PlayerCommand cmd) {
         }
         ground = p.y;
         side = (p.x > x) - (p.x < x);
+#ifdef SHOP_GAME
+        if (cmd.backward) side = -side;
+#endif
         motion = p.x == x && p.z == z ? Stand : run ? Run : Walk;
-        if (motion != Stand) stride = (stride + (p.z < z ? -speed : speed)) & 1023;
+        bool retreat = p.z < z;
+#ifdef SHOP_GAME
+        if (cmd.backward) retreat = p.z > z;
+#endif
+        if (motion != Stand) stride = (stride + (retreat ? -speed : speed)) & 1023;
         approach(*this,p,cfg,cmd);
         if (canVault && cmd.action && !held) travel = 1;
     }

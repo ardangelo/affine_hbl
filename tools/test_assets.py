@@ -376,22 +376,21 @@ class AssetTests(unittest.TestCase):
         world = compile_map(source)
         path, second = json.loads(source.read_text())["camera_paths"][:2]
         baked, other = world["camera_paths"][:2]
-        self.assertEqual([r["indices"] for r in world["camera_routes"]], [[0,1,2,4], [0,1,3,5]])
-        self.assertEqual(compile_route({"camera_path": path}, world), [baked])
-        self.assertEqual(other["image"], baked["image"]+1)
-        for bad in (dict(room="Arcade"), dict(room="missing"), dict(anchors=[18.5,20.25]),
-                    dict(travel=[19.5,23.25]), dict(lane=[6,8]), dict(height=[2,3])):
+        self.assertEqual([r["indices"] for r in world["camera_routes"]], [[0,1]])
+        self.assertEqual(compile_route({"camera_paths":[path,second]},world),[baked,other])
+        self.assertEqual(baked["duration"],14)
+        self.assertLess(baked["end"],baked["exposure"])
+        self.assertEqual(other["image"],baked["image"]+2)
+        for bad in (dict(duration=7),dict(duration=True),dict(exposure=12),
+                    dict(anchors=[6,19]),dict(travel=[7,11]),dict(gate="shutter")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                compile_route({"camera_paths":[path, {**second, **bad}]}, world)
-        gap = dict(second, anchors=[18.75,20.75], travel=[20,23.25])
-        self.assertEqual(compile_route({"camera_paths":[path, gap]}, world)[1]["image"], 2)
-        bends = [dict(second, anchors=[18.25+2*i,20.25+2*i], travel=[19+2*i,21+2*i])
-                 for i in range(8)]
-        self.assertEqual(compile_route({"camera_paths":bends[:7]}, world)[-1]["image"], 6)
-        for bad in ({"camera_paths":bends}, {"camera_paths":[]},
+                compile_route({"camera_paths":[{**path,**bad}, second]}, world)
+        for bad in ({"camera_paths":[path]}, {"camera_paths":[]},
                     {"camera_path":path, "camera_paths":[second]}):
             with self.assertRaises(ValueError):
                 compile_route(bad, world)
+        with self.assertRaisesRegex(ValueError,"keep actors outside"):
+            compile_route({"camera_paths":[path,second]},dict(world,map_things=[dict(z_q8=12*256)]))
         self.assertFalse(baked["mirror"])
         self.assertEqual(baked["left"][0], [0, -620, 4096, 0])
         self.assertEqual(baked["right"][-1], [620, 0, 0, 4096])
@@ -400,28 +399,22 @@ class AssetTests(unittest.TestCase):
         self.assertTrue(mirrored["mirror"])
         self.assertEqual(len(mirrored["left"]), len(mirrored["right"]))
         for bad in (dict(direction="up"), dict(extra=True), dict(gate="missing"),
-                    dict(anchors=[10, 17]), dict(travel=[17, 20.1]), dict(lane=[2, 1]),
+                    dict(anchors=[12, 17]), dict(travel=[17, 20.1]), dict(lane=[2, 1]),
                     dict(height=[True, 2]), dict(pitch=[-20, 0]), dict(fov=[40, 90]),
                     dict(left=[]), dict(right=path["right"][1:]),
                     dict(left=[path["left"][i] for i in (0, 3, 2, 4)])):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compile_path({**path, **bad}, world)
 
-    def test_shop_distant_aisles(self):
+    def test_shop_elbows_block_distant_aisles(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
+        self.assertEqual(world["render_plan"]["visibility"]["maxDepth"], 2)
+        self.assertEqual(world["portal_views"], [])
+        self.assertTrue(all(g["bottom"]==-768 for g in world["openings"]))
         faces, specs, _ = read_artwork()
         tiles, data = compose(faces, specs)
         banks, table = allocate_banks(tiles, data, world)
-        self.assertTrue(world["render_plan"]["bakedVistas"])
-        self.assertEqual(allocate_portal_tiles(world, banks, table, faces), 0)
-        self.assertEqual(len(world["portal_views"]), 4)
-        for view in world["portal_views"]:
-            left, right, top, bottom = view["layout"]
-            colors = {c for y in range(top, bottom, 8) for x in range(left, right, 8)
-                      for c in banks[3][table[y//8*128 + x//8]]}
-            self.assertGreater(len(colors), 1)
-            self.assertNotIn(0, colors)
-            self.assertNotIn(world["render_plan"]["lighting"]["cycle"]["index"], colors)
+        self.assertEqual(allocate_portal_tiles(world,banks,table,faces),0)
 
     def test_shop_sign_is_confined_to_the_lintel(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

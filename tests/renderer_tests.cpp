@@ -33,14 +33,10 @@ void checkFrame() {
     assert(!status.drops && !status.rejects && !status.conflicts);
     assert(world->spriteDiagnostics.peakCycles<=ObjScanlineCycles);
     assert(objects.entryCount+hudEntries<=MaxObjEntries);
-    // Descending from the Mezzanine can put the lintel between runner
-    // and boom. Even with the shorter boom the runner must stay visible.
-    const int gap = player().z.raw()-world->camera.z.raw();
+    const int sign = world->heading.backward ? -1 : 1;
+    const int gap = sign*(player().z.raw()-world->camera.z.raw());
     assert(player().active && gap > ObjNearDepthQ8);
-    if (gap < viewConfig.minimum) {
-        assert(world->diagnostics.reserved && player().sector==4 && world->cameraRoute==1);
-        assert(world->spriteDiagnostics.admittedObjects==1);
-    }
+    assert(world->spriteDiagnostics.admittedObjects);
     const auto& span = spatial::bounds(player().sector);
     assert(span.start <= player().z.raw() && player().z.raw() <= span.end);
     assert(level::cameraPath::routes[world->cameraRoute].rooms & (1u<<player().sector));
@@ -100,6 +96,8 @@ void sweep() {
             p.z=MapCoord::fromRaw(z);
             p.x=WorldX::fromRaw(x);
             p.sector=room;
+            world->heading.leg = z>2752;
+            world->camera.passage = z>2752 ? 0 : profile::gates;
             status.phase=z<=2752 ? Arcade : Crossing;
             for (int zoom=0;zoom<=zoomTicks;++zoom) {
                 world->actor(0).active=status.phase==Arcade;
@@ -120,6 +118,43 @@ void sweep() {
     }
     assert(views==29754);
     std::printf("%u camera views with the player admitted\n",views);
+}
+// Exercise the actual follow policy in both directions, including a flip
+// on the exact portal plane and a short boom outside either jamb.
+void facingSweep() {
+    restart(1);
+    auto& p=player();
+    unsigned views=0;
+    for (int leg : {0,1,2}) {
+        const int start=leg ? level::cameraPath::paths[leg-1].start : 832;
+        const int end=leg==2 ? profile::lastZ-832 : level::cameraPath::paths[leg].end;
+        for (int z=start; z<=end; z+=64) {
+            p.sector=(z>=level::openings[0].z)+(z>=level::openings[1].z);
+            if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
+            for (int x : {-2944,-1536,-832,-384,0,384,832,1536,2944}) {
+                if (leg && __builtin_abs(z-level::openings[leg-1].z)<=viewConfig.minimum &&
+                    __builtin_abs(x)>level::openings[leg-1].right-movement.body.radius) continue;
+                p.x=WorldX::fromRaw(x);
+                p.z=MapCoord::fromRaw(z);
+                for (bool back : {false,true}) {
+                    world->heading.leg=leg;
+                    world->heading.backward=back;
+                    status.controls(*world,0);
+                    for (int zoom : {0,4,8}) {
+                        status.runner.zoom=zoom;
+                        status.runner.aiming=zoom>0;
+                        assert(status.follow(*world,0,true));
+                        status.animate(*world);
+                        world->Render(frame,lights,depth,&objects);
+                        assert(!world->spriteDiagnostics.droppedObjects && !world->diagnostics.rejectedHits &&
+                               !world->diagnostics.compositionConflicts && world->spriteDiagnostics.admittedObjects);
+                        ++views;
+                    }
+                }
+            }
+        }
+    }
+    std::printf("%u two-way follow views\n",views);
 }
 void operatorMotion() {
     for (bool sprint : {false,true}) {
@@ -190,6 +225,7 @@ void movingCamera() {
         restart();
         auto& p=player();
         status.phase=Crossing;
+        world->heading.leg=1; world->camera.passage=0;
         world->actor(0).active=false;
         p.x=WorldX::fromRaw(x);
         for (int i=0;i<80;++i) {
@@ -221,103 +257,54 @@ void movingCamera() {
     }
 }
 void cameraCurve() {
-    namespace path = level::cameraPath;
+    restart(1);
+    playFor(Reload|Right,3);
+    assert(!world->heading.elapsed && !status.reload && player().x.raw()==0);
+    playFor(0,1);
+    playFor(Reload|Back,1);
+    playFor(Right,1);
+    assert(player().x.raw()==-movement.walk && world->camera.z>player().z);
+    playFor(Reload|Back,1);
+    assert(!world->heading.backward && player().x.raw()==-movement.walk);
+    playFor(Push,5);
+    assert(status.runner.travel);
+    playFor(Reload|Back,1);
+    assert(world->heading.backward && status.runner.travel);
+    playFor(0,20);
+    assert(!status.runner.travel && player().y.raw()==status.runner.ground);
+    restart(1);
+    playFor(Push|Sprint,32);
+    assert(status.turnHint==1);
+    const int z=player().z.raw();
+    playFor(Reload|Left,1);
+    playFor(0,1);
+    assert(!world->heading.elapsed && player().z.raw()==z);
+    playFor(Reload|Right,1);
+    capture("turn");
+    for (int i=1; i<14; ++i) {
+        assert(world->heading.elapsed==i && world->diagnostics.reserved==i);
+        playFor(i<4 ? Back : 0,1);
+    }
+    assert(!world->heading.elapsed && status.bearing==1 && player().z.raw()==z-192);
+    playFor(Back,12);
+    assert(status.bearing==1 && !world->heading.elapsed);
+    playFor(Reload|Back,8);
+    assert(status.bearing==3 && status.turnHint==-1);
+    playFor(0,1);
+    playFor(Reload|Left,1);
+    playFor(0,1);
+    playFor(Reload|Back,1);
+    playFor(0,11);
+    assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
     restart();
-    auto eye = world->camera;
-    const auto& first = path::paths[0];
-    const auto& second = path::paths[1];
-    const int mid = (first.start+first.end)/2;
-    turns::CurveView a{}, b{}, c{};
-    assert(!curveView(eye,first.start,a) && !curveView(eye,second.end,a));
-    eye.x = WorldX::fromInteger(-10);
-    eye.y = MapCoord::fromInteger(6);
-    assert(curveView(eye,mid,a) && a.lateral == first.lane[0] && a.height == first.height[1]);
-    eye.x = WorldX::fromInteger(10);
-    eye.y = MapCoord::fromInteger(0);
-    assert(curveView(eye,mid,b) && b.lateral == first.lane[1] && b.height == first.height[0]);
-    eye.x = WorldX{};
-    assert(curveView(eye,mid,c) && a.right < c.right && c.right < b.right);
-    eye.projection.setPitch(SignedAngle{0});
-    eye.projection.setVerticalFov(angle90);
-    assert(curveView(eye,mid,a));
-    eye.projection.setPitch(SignedAngle{int16_t(first.pitch[1])});
-    eye.projection.setVerticalFov(Angle{uint16_t(first.fov[1])});
-    assert(curveView(eye,mid,b) && a.focal == b.focal && a.horizon == b.horizon);
-    for (unsigned branch=0; branch<2; ++branch) {
-        const auto& walk = path::routes[branch];
-        for (unsigned i=0; i<walk.size; ++i) {
-            const auto& path = level::cameraPath::paths[walk.indices[i]];
-            int previous = 0;
-            for (int z=path.start+1; z<path.end; ++z) {
-                assert(curveView(eye,z,a,branch) && a.sine >= previous && a.image == path.image);
-                previous = a.sine;
-            }
-        }
-    }
-    assert(curveView(eye,mid,b) && b.right == c.right && b.sine == c.sine);
-    const int seam = second.start;
-    assert(seam == first.end && curveView(eye,seam-1,a) && curveView(eye,seam,b));
-    assert(!a.left && b.left && a.image+1 == b.image && !b.sine && b.cosine == 4096);
-    eye.x = WorldX::fromInteger(7);
-    assert(curveView(eye,seam-1,a) && curveView(eye,seam,b) && curveView(eye,seam+1,c));
-    assert(a.lateral == second.lane[1] && a.lateral == b.lateral && b.lateral == c.lateral);
-
-    auto& p = player();
-    p.x = world->actor(1).x;
-    world->actor(0).active = false;
-    status.enemies[0].health = 0;
-    status.runner.cover = status.runner.crouch = 0;
-    auto place = [&](int z) {
-        p.z = MapCoord::fromRaw(z);
-        p.sector = z>=shop::gate.z;
-        status.phase = p.sector ? Gallery : Crossing;
-        assert(status.follow(*world,0,true));
-        status.animate(*world);
-        checkFrame();
-        assert(world->diagnostics.reserved == z-first.start);
-    };
-    // Freeze the eye and compare actual output at the common anchor in
-    // both directions, including the guard stamps and wide-lens edges.
-    static uint32_t joined[240*160];
-    place(seam);
-    world->camera = eye;
-    checkFrame();
-    std::memcpy(joined,pixels,sizeof pixels);
-    for (int delta : {-1, 1, 0, -1}) {
-        p.z = MapCoord::fromRaw(seam+delta);
-        checkFrame();
-        assert(world->diagnostics.reserved && !std::memcmp(joined,pixels,sizeof pixels));
-    }
-    place(mid);
-    assert(curveView(world->camera,mid,a));
-    status.recoil = 4;
-    assert(status.follow(*world,HandCam,true));
-    assert(curveView(world->camera,mid,b) && b.horizon != a.horizon);
-    status.recoil = 0;
-    place(first.start+32);
-    playFor(Aim,1);
-    assert(status.lock < 0 && !targetVisible(*world,1));
-    place(second.end-128);
-    playFor(Aim,8);
-    assert(status.lock == 1 && targetVisible(*world,1));
-    const auto g = status.enemies[1];
-    assert(g.x >= 0 && g.x < 240 && g.y >= 0 && g.y < 160);
-    // Removing a guard must change pixels near the projected reticle.
-    static uint32_t before[240*160];
-    std::memcpy(before,pixels,sizeof pixels);
-    world->actor(1).active = false;
-    checkFrame();
-    int changed = 0;
-    for (int y=0; y<160; ++y)
-        for (int x=0; x<240; ++x)
-            if (__builtin_abs(x-g.x)<12 && __builtin_abs(y-g.y)<12)
-                changed += pixels[y*240+x] != before[y*240+x];
-    assert(changed>8);
-    world->actor(1).active = true;
-    checkFrame();
-    assert(!std::memcmp(before,pixels,sizeof pixels));
-    playFor(Aim|Action,1);
-    assert(status.enemies[1].health == 1);
+    status.ammo=1;
+    playFor(Reload,2);
+    playFor(Reload|Back,3);
+    assert(!status.reload && world->heading.backward);
+    playFor(0,1);
+    playFor(Reload,1);
+    playFor(0,1);
+    assert(status.reload==reloadTime);
 }
 
 void sessionTests() {
@@ -349,7 +336,7 @@ void sessionTests() {
         assert(i/240 < 35);
         ++changed;
     }
-    assert(changed > 20);
+    assert(changed == 0); // The neon arch is behind the first bend.
     press(Key::B);
     assert(!session.handheld);
     press(Key::Start);
@@ -377,31 +364,48 @@ void freeRunTests() {
     restart(1);
     playFor(Aim|HandCam,280);
     assert(status.health == 3 && !status.hurt && !status.shots && !status.block);
-    for (int pass=0; pass<2; ++pass) {
+    for (unsigned pace : {0u,unsigned(Sprint)}) {
         restart(1);
-        if (pass) playFor(Right|HandCam,3);
-        auto backTo = [&](int z) {
-            for (int i=0; i<180 && player().z.raw()>z*256; ++i)
-                playFor(Back|Sprint|HandCam,1);
-            assert(__builtin_abs(player().z.raw()-z*256)<128);
-        };
-        playFor(Push|Sprint|HandCam,105);
-        capture(pass ? "mezzanine" : "stockroom");
-        assert(player().sector==2+pass);
-        playFor(Push|Sprint|HandCam,30);
-        capture(pass ? "upper-merge" : "lower-merge");
-        assert(player().sector==4 && world->cameraRoute==unsigned(pass));
-        assert(status.phase==Gallery && player().z>world->actor(2).z && !status.shots);
-        for (int i=0;i<3;++i) assert(!world->actor(i).active && status.enemies[i].health);
-        backTo(39);
-        assert(player().sector==2+pass);
-        backTo(5);
-        assert(status.phase==Arcade && player().z.raw()<shop::firstRail);
-        assert(world->actor(0).active);
-        for (const auto& guard : status.enemies) assert(guard.health);
+        for (int leg : {0,1,2,1}) {
+            for (int i=0;i<175 && __builtin_abs(status.turnHint)!=1;++i) playFor(Push|pace|HandCam,1);
+            assert(world->heading.leg==leg && __builtin_abs(status.turnHint)==1);
+            const auto turn = status.turnHint<0 ? Left : Right;
+            playFor(Reload|turn,1);
+            playFor(0,13);
+            assert(!world->heading.elapsed);
+            if (leg==1 && !world->heading.backward) {
+                playFor(Push|pace,110);
+                assert(player().sector==2 && player().z.raw()>60*256);
+                if (pace) capture("stockroom");
+                const auto z=player().z;
+                playFor(Reload|Back,1);
+                assert(world->heading.backward && player().z==z);
+                if (pace) capture("reverse");
+                playFor(0,1);
+            }
+        }
+        playFor(Push|pace,85);
+        assert(player().z.raw()<shop::firstRail && world->heading.backward && status.health==3);
     }
 }
 
+void wallHistory() {
+    World editor;
+    static uint32_t first[240*160];
+    auto check=[&](int x,int y,int z,int pitch,Angle fov) {
+        editor.SetView(WorldX::fromRaw(x),MapCoord::fromRaw(y),MapCoord::fromRaw(z),
+                       SignedAngle{int16_t(pitch)},fov);
+        for (int pass=0;pass<2;++pass) {
+            std::memset(objects.words,pass ? 0x11 : 0,sizeof(objects.words));
+            editor.Render(frame,lights,depth,&objects);
+            buildLightingOutput(lights,palette);
+            renderSoftwareFrame(frame,palette,objects,pass ? pixels : first);
+        }
+        assert(!std::memcmp(pixels,first,sizeof first));
+    };
+    check(-447,-705,1228,195,angle60);
+    check(1504,-768,211,620,angle90);
+}
 void designerFrames() {
     World editor;
     auto view=[&](int x,int z,const char* name) {
@@ -429,7 +433,9 @@ int main(int argc,char** argv) {
     }
     if (!cameraMode) {
         designerFrames();
+        wallHistory();
         sweep();
+        facingSweep();
     }
     movingCamera();
     restart();
@@ -473,10 +479,11 @@ int main(int argc,char** argv) {
     assert(status.phase==Clear && status.ammo==1);
     playFor(Action,4);
     assert(!status.runner.travel && status.shots==2);
-    playFor(Aim|Reload,10);
+    playFor(Aim|Reload,1);
+    playFor(Aim,9);
     sample("reload");
     playFor(Right,25);
-    playFor(0,2);
+    playFor(0,3);
     assert(status.ammo==3);
     playFor(Action,10);
     sample("vault");
@@ -486,11 +493,13 @@ int main(int argc,char** argv) {
     sample("walk");
     playFor(Push|Sprint,8);
     sample("run");
+    playFor(Reload|Right,1);
+    playFor(0,13);
     playFor(Push|Sprint,13);
     assert(player().sector==1 && world->diagnostics.currentSector==0);
     sample("portal");
     playFor(Push|Sprint,12);
-    playFor(0,14);
+    playFor(0,56);
     assert(status.phase==Gallery && status.block && status.health==3);
     sample("second");
     playFor(Aim,8);
@@ -498,14 +507,15 @@ int main(int argc,char** argv) {
     playFor(Aim|Action,11);
     assert(!status.enemies[1].health);
     playFor(Left,24);
-    playFor(Reload,40);
+    playFor(Reload,1);
+    playFor(0,39);
     assert(status.ammo==3 && status.health==3);
     playFor(Aim,8);
     assert(status.lock==2 && visible(2)>100);
     playFor(Aim|Action,21);
     assert(status.phase==Won && status.health==3 && status.shots==7);
     if (trace) {
-        assert(status.ticks==299);
+        assert(status.ticks==356);
         std::fclose(trace);
         std::fclose(framesOut);
         trace=nullptr;
@@ -532,10 +542,10 @@ int main(int argc,char** argv) {
     const int rest=world->camera.z.raw();
     playFor(0,10);
     assert(world->camera.z.raw()==rest);
-    restart();
+    restart(1);
     playFor(Action,20);
     playFor(0,1);
-    assert(!status.runner.cover && status.runner.canVault);
+    assert(status.runner.cover && status.runner.canVault);
     playFor(Action,20);
     assert(player().z.raw()==1664);
     restart();
@@ -545,9 +555,9 @@ int main(int argc,char** argv) {
     assert(status.phase==Clear && player().sector==0);
     playFor(0,8);
     playFor(Action,20);
-    playFor(Push,6);
+    playFor(Push,10);
     playFor(0,44);
-    assert(status.health==2 && status.hurt);
+    assert(status.health==3 && !status.hurt && status.turnHint);
     // Walk into the solid part of the gate, slide into the aperture,
     // vault the second rail and return to its protected side.
     restart();
@@ -555,10 +565,13 @@ int main(int argc,char** argv) {
     playFor(Aim|Action,14);
     playFor(0,8);
     playFor(Action,20);
+    playFor(Push,10);
+    playFor(Reload|Right,1);
+    playFor(0,13);
     playFor(Left|Sprint,18);
     playFor(Push|Sprint,26);
     assert(player().z.raw()<shop::gate.z && player().sector==0);
-    playFor(Right|Push|Sprint,22);
+    playFor(Right|Push|Sprint,30);
     assert(player().sector==1);
     playFor(Push|Sprint,12);
     assert(status.runner.cover && status.runner.canVault);

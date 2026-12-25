@@ -113,6 +113,8 @@ def populate(scene, doc, index=0):
     root = stage.create(scene, "turn", "Camera")
     # Fit the selected turn in the chart even far from the shop entrance.
     low, high = path["anchors"][0], path["travel"][1]
+    if "duration" in path:
+        high = path["exposure"]
     root["center"] = 16.0 if low >= 8 and high <= 24 else (low+high)/2
     root["scale_z"] = min(1.0, 16/max(1,high-low))
     root["index"] = index
@@ -130,6 +132,11 @@ def populate(scene, doc, index=0):
             rooms.append([segment["room"]]*2)
     root["rooms"] = json.dumps(rooms)
     root["mirror"] = path["direction"] == "left"
+    if "duration" in path:
+        root["duration"] = path["duration"]
+        root["exposure"] = float(path["exposure"])
+        root.id_properties_ui("duration").update(min=8,max=24)
+        root.id_properties_ui("exposure").update(precision=3)
     root.lock_location = (True, True, True)
     for side in SIDES:
         root[side] = len(path[side])-2
@@ -174,6 +181,10 @@ def export(handles):
     shared = [(i,j,k) for i in range(2) for j in range(len(route)) if j != index
               for k in range(2) if endpoint(index,i) == endpoint(j,k)]
     path["direction"] = "left" if root["mirror"] else "right"
+    if "duration" in path:
+        path["duration"] = root["duration"]
+        if root["exposure"] != path["exposure"]:
+            path["exposure"] = round(root["exposure"],5)
     for side in SIDES:
         points = [point(handles["rail", f"{side}.{i}"]) for i in range(1, root[side]+1)]
         path[side] = [path[side][0], *points, path[side][-1]]

@@ -17,7 +17,7 @@ static_assert(watch!=bsp::InvalidId && swap!=bsp::InvalidId);
 constexpr int muzzleOffset=56;
 
 bool clearPath(const Mobj& p,int dx,int height,const Mobj& guard) {
-    return guard.z>p.z && spatial::clearSegment(
+    return spatial::clearSegment(
         {p.x.raw()+dx,p.y.raw()+height,p.z.raw(),p.sector},
         {guard.x.raw(),guard.y.raw()+targetHeight,guard.z.raw(),guard.sector});
 }
@@ -53,13 +53,85 @@ void Status::reset(World& world, bool explore) {
     }
     lock=-1;
     if (!runner.bind(world,playerSlot,movement)) { phase=Lost; return; }
+#ifdef SHOP_FOLDED
+    controls(world,0);
+    follow(world,0,true);
+#else
     camera.update(world,runner,movement,viewConfig,true);
+#endif
     animate(world);
+}
+
+#ifdef SHOP_FOLDED
+namespace {
+#ifdef STAGE_CAMERA
+namespace track = draft;
+#else
+namespace track = level::cameraPath;
+#endif
+int hint(World& w) {
+    const auto& h = w.heading;
+    const unsigned i = h.leg-int(h.backward);
+    if (h.elapsed || i>=level::cameraPath::count) return 0;
+    const auto& p = track::paths[i];
+    const int z = w.actor(playerSlot).z.raw();
+    if (z<p.start || z>p.end) return 0;
+    const auto& g = level::openings[i];
+    const auto x = w.actor(playerSlot).x.raw();
+    if (x<g.left+movement.body.radius || x>g.right-movement.body.radius) return Center;
+    return p.mirror!=h.backward ? TurnLeft : TurnRight;
+}
+}
+#endif
+
+unsigned Status::controls(World& w,unsigned keys) {
+#ifdef SHOP_FOLDED
+    auto& h = w.heading;
+    flipped = false;
+    bool flip = false;
+    if (keys&Reload) {
+        const int dir = bool(keys&Right)-bool(keys&Left);
+        if (!chord && (dir || (keys&Back))) {
+            chord = true;
+            if (keys&Back) flip = true;
+            else if (!runner.travel && dir==hint(w)) {
+                const int i = h.leg-int(h.backward);
+                h.duration = level::cameraPath::pads[i].ticks;
+                h.elapsed = 1;
+            }
+        }
+        bHeld = true;
+        keys &= ~(Reload|Left|Right|Back);
+    } else if (bHeld) {
+        if (!chord) keys |= Reload;
+        bHeld = chord = false;
+    }
+    if (flip) h.pendingFlip = !h.pendingFlip;
+    if (!h.elapsed && h.pendingFlip) {
+        h.backward = !h.backward;
+        h.pendingFlip = false;
+        flipped = true;
+    }
+    if (h.elapsed) keys &= ~(Action|Left|Right);
+    w.camera.reverse = h.backward;
+    w.camera.passage = h.leg ? h.leg-1 : profile::gates;
+#else
+    (void)w;
+#endif
+    return keys;
 }
 
 void Status::advance(World& world,unsigned keys) {
     if (phase>=Won) return;
     ++ticks;
+#ifdef SHOP_FOLDED
+    auto& h = world.heading;
+    if (h.elapsed && ++h.elapsed >= h.duration) {
+        h.leg += h.backward ? -1 : 1;
+        h.elapsed = 0;
+    }
+#endif
+    keys = controls(world,keys);
     for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
         if (*timer) --*timer;
     if (reload && !--reload) ammo=magazine;
@@ -73,6 +145,30 @@ void Status::advance(World& world,unsigned keys) {
         phase=p.z.raw()>=gate.z ? Gallery :
               runner.travel || p.z.raw()>firstRail ? Crossing : Clear;
     }
+#ifdef SHOP_FOLDED
+    turnHint = runner.travel ? 0 : hint(world);
+    if (!h.elapsed && !turnHint) {
+        const int behind = h.leg-int(!h.backward);
+        if ((keys&Back) && unsigned(behind)<level::cameraPath::count) {
+            const auto& pad = track::paths[behind];
+            if (h.backward ? p.z.raw()>=pad.end-32 : p.z.raw()<=pad.start+32)
+                turnHint = AboutFace;
+        }
+        if ((h.leg==int(level::cameraPath::count) && !h.backward &&
+             p.z.raw()>=profile::lastZ-viewConfig.minimum-96) ||
+            (!h.leg && h.backward && p.z.raw()<=profile::firstZ+viewConfig.minimum+96))
+            turnHint = AboutFace;
+    }
+    bearing = h.backward ? 2 : 0;
+    for (int i=0;i<h.leg;++i) bearing += track::paths[i].mirror ? -1 : 1;
+    bearing &= 3;
+    // The wall protects the pad, including a stationary or aimed approach.
+    if (!freeRun && !enemies[0].health && (!h.leg || h.elapsed ||
+        p.z.raw()<level::cameraPath::pads[0].exposure)) phase=Clear;
+    const int sign = h.backward ? -1 : 1;
+#else
+    constexpr int sign = 1;
+#endif
     const int last=lock;
     lock=-1;
     obstructed=0;
@@ -81,11 +177,11 @@ void Status::advance(World& world,unsigned keys) {
     for (int i=0;runner.aiming && i<3;++i) {
         if (!engaged(i)) continue;
         const auto& a=world.actor(i);
-        const int range=a.z.raw()-p.z.raw();
-        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-muzzleOffset);
+        const int range=sign*(a.z.raw()-p.z.raw());
+        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-sign*muzzleOffset);
         const int error=offset-(i==last ? 64 : 0);
         if (range<=0 || error>224+range/20 || error>=score) continue;
-        if (!clearPath(p,muzzleOffset,muzzle,a)) { obstructed=1; continue; }
+        if (!clearPath(p,sign*muzzleOffset,muzzle,a)) { obstructed=1; continue; }
         if (!targetVisible(world,i)) continue;
         lock=i;
         score=error;
@@ -124,20 +220,29 @@ void Status::advance(World& world,unsigned keys) {
             play::SetMobjState(level::runtime,actor,swap);
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,watch);
     }
-    follow(world,keys);
+    follow(world,keys,flipped);
     animate(world);
 }
 
 bool Status::follow(World& world,unsigned keys,bool snap) {
     const auto& p=world.actor(playerSlot);
     auto view=viewConfig;
+#ifdef SHOP_FOLDED
+    // Both ends of each pad use the same five-unit boom.
+    view.normal.distance = 5*256;
+#else
     // Bring the eye through the archway before the runner settles at the
     // next rail. A six-unit boom would stop 1/4 unit behind its jamb.
     const int past=p.z.raw()-gate.z;
     if (past>0) view.normal.distance-=past<1024 ? past/4 : 256;
+#endif
     if (keys&HandCam) {
         static_assert(zoomTicks==8 && reloadTime==36);
-        const int rearSpace=p.z.raw()-profile::firstZ-view.normal.distance-view.normal.lagZ-view.margin-16;
+        int roomBehind=p.z.raw()-profile::firstZ;
+#ifdef SHOP_FOLDED
+        if (world.heading.backward) roomBehind=profile::lastZ-p.z.raw();
+#endif
+        const int rearSpace=roomBehind-view.normal.distance-view.normal.lagZ-view.margin-16;
         handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace);
     } else {
         handicam={};
@@ -147,6 +252,22 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     // Slide inward before each jamb and release the shoulder after crossing.
     auto& eye=world.camera;
     const auto& room=spatial::bounds(world.diagnostics.currentSector);
+#ifdef SHOP_FOLDED
+    const int dir = world.heading.backward ? -1 : 1;
+    int low = room.left+256, high = room.right-256;
+    if (unsigned(eye.passage)<profile::gates) {
+        const auto& opening=level::openings[eye.passage];
+        const int dz=dir*(eye.z.raw()-opening.z);
+        if (dz<=0 && p.x.raw()>=opening.left && p.x.raw()<=opening.right) {
+            const int inset=320+(dz < -256 ? dz+256 : 0);
+            if (low<opening.left+inset) low=opening.left+inset;
+            if (high>opening.right-inset) high=opening.right-inset;
+        }
+    }
+    int x=eye.x.raw();
+    if (!snap) x=x<previous-128 ? previous-128 : x>previous+128 ? previous+128 : x;
+    eye.x=WorldX::fromRaw(x<low ? low : x>high ? high : x);
+#else
     unsigned next = world.diagnostics.currentSector;
     if constexpr (profile::forks) {
         next = level::sectors[world.diagnostics.currentSector].opening;
@@ -169,6 +290,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     }
     const int x=eye.x.raw();
     eye.x=WorldX::fromRaw(x<lo ? lo : x>hi ? hi : x);
+#endif
     return true;
 }
 
@@ -177,11 +299,20 @@ namespace {
 constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 bool passage(int x,int z) {
     if (z<profile::firstZ+minGap+64) return false;
+#ifdef SHOP_FOLDED
+    if (z>profile::lastZ-minGap-64) return false;
+#endif
     // At a split spatial::step tests only the aperture the body occupies.
     for (const auto& opening : level::openings) {
         if constexpr (profile::forks)
             if (profile::exitCounts[level::linedefs[opening.linedef].frontSector]>1) continue;
-        if (z>=opening.z-radius && z<=opening.z+minGap &&
+#ifdef SHOP_FOLDED
+        // Keep a minimum trailing boom on either side for an instant flip.
+        constexpr int approach = minGap;
+#else
+        constexpr int approach = radius;
+#endif
+        if (z>=opening.z-approach && z<=opening.z+minGap &&
             (x-radius<opening.left || x+radius>opening.right)) return false;
     }
     return true;
@@ -225,6 +356,24 @@ void Status::move(World& w,unsigned keys) {
     play::PlayerCommand cmd{bool(keys&Right)-bool(keys&Left),bool(keys&Push)-bool(keys&Back),
                             bool(keys&Sprint),bool(keys&Aim),bool(keys&Action),bool(reload)};
     cmd.allowed=passage;
+#ifdef SHOP_FOLDED
+    const auto& h = w.heading;
+    cmd.backward = h.backward;
+    if (h.backward) {
+        cmd.forward = -cmd.forward;
+        cmd.strafe = -cmd.strafe;
+    }
+    // Adjacent straights overlap only on their shared turn pad. Backpedal
+    // never selects a different leg or runs a camera animation backwards.
+    if (h.elapsed) {
+        const auto& pad = track::paths[h.leg-int(h.backward)];
+        cmd.rearLimit = pad.start;
+        cmd.forwardLimit = pad.end;
+    } else {
+        if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
+        if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
+    }
+#endif
     if constexpr (profile::forks) {
         if (freeRun) {
 #ifndef STAGE_CAMERA
@@ -253,7 +402,8 @@ void Status::move(World& w,unsigned keys) {
         cmd.action=true;
     for (int i=0;!freeRun && i<3;++i) {
         if (enemies[i].health) {
-            cmd.forwardLimit=w.actor(i).z.raw()-832;
+            const int limit=w.actor(i).z.raw()-832;
+            if (limit<cmd.forwardLimit) cmd.forwardLimit=limit;
             break;
         }
     }
@@ -268,17 +418,27 @@ void Status::animate(World& w) {
     const bool preview=p.x.raw()>=gate.left+radius && p.x.raw()<=gate.right-radius;
     // A passed guard would sit between the runner and the follow camera.
     // Restore it on the return trip without changing its combat state.
-    for (int i=freeRun ? 0 : 1;i<3;++i) {
+    for (int i=0;i<3;++i) {
         auto& guard=w.actor(i);
         // Stop drawing the lookout before the close-up crosses the
         // counter. Clipping that sprite against the rail is too costly.
         const int clearance = i==0 ? 2*256 : 0;
+#ifdef SHOP_FOLDED
+        const int distance = (guard.z.raw()-p.z.raw())*(w.heading.backward ? -1 : 1);
+        const bool ahead = !w.heading.elapsed && w.heading.leg==(i ? 1 : 0) &&
+                           distance>(freeRun && i ? 3*256 : clearance);
+#else
+        if (!i && !freeRun) continue;
         const bool ahead = !freeRun || guard.z.raw()-p.z.raw()>clearance;
+#endif
         guard.active=enemies[i].health && ahead && (!i || phase!=Arcade || preview);
     }
     w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
     w.spritePlan.overlayEntries=hudEntries;
     w.spritePlan.overlayCycles=hudCycles;
+#ifdef SHOP_FOLDED
+    p.facing = Angle{uint16_t(w.heading.backward ? 32768 : 0)};
+#endif
     play::animate(w,runner,movement,art,reload,recoil);
 }
 

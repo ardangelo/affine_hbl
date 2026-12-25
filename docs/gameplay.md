@@ -8,9 +8,11 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 ## Last Copy
 
-`shop::Session` owns the title, pause, gameplay and inspection modes. The title advances the sign while the combat clock waits. Pause freezes both. Start enters Free Run. It suspends enemy fire, ignores guard movement limits and allows travel after all enemies have been defeated. Holding a direction toward a rail requests a vault when the runner is eligible. Terrain and doorway collision still apply. Passing a guard hides it until the runner backs up. The lookout disappears two units early to avoid expensive clipping against the counter.
+`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start enters Free Run, which suspends enemy fire and allows automatic vaults in either direction. Nearby guards leave the view before they can obscure the runner. The full route continues through the [two corners](camera.md#turning-into-the-gallery) into the Stockroom.
 
-Free Run continues through the [two aisles](camera.md#turning-into-the-gallery) into Returns. R + Start enters combat, which still ends when the last guard falls. The player starts in cover with three rounds. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail. Incoming shots test the runner’s current height. A shot against a guard tests the muzzle’s line of sight. The guard in the Arcade takes two hits, the Mechanic takes two and the Chief takes three. Reloading takes 36 tics.
+B with a direction consumes that direction. One held B accepts one command. B alone reloads on release. A wrong turn or a turn outside its area consumes the chord without reloading. B + Down can reverse facing even during a vault. The vault completes its original swept trajectory. During a committed quarter turn, a reversal waits for completion.
+
+R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and muzzle clearance. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
 
 `Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and 128 cycles per row. See the [controls](../README.md#run-it).
 

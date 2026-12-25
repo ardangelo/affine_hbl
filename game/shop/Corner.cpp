@@ -1,5 +1,6 @@
 #ifdef SHOP_GAME
 #include "Corner.hpp"
+#include "game/level/Reverse.hpp"
 #include "Encounter.hpp"
 #include "Layout.hpp"
 #include "game/play/PlayerAnimation.hpp"
@@ -26,9 +27,11 @@ alignas(Camera) EWRAM_BSS uint8_t storage[sizeof(Camera)];
 EWRAM_BSS Camera* reference;
 EWRAM_BSS Mobj foreground[MaxMobjs]{};
 EWRAM_BSS bool prepared;
+#ifndef SHOP_FOLDED
 constexpr auto watch = play::stateNamed("watch"), reload = play::stateNamed("reload");
 EWRAM_BSS ProjectedPoint sights[route::imageCount][3];
 EWRAM_BSS bool visible[route::imageCount][3];
+#endif
 EWRAM_BSS turns::CurveView current{};
 
 int clamp(int value, int low, int high) {
@@ -37,6 +40,7 @@ int clamp(int value, int low, int high) {
 int mix(int a, int b, int fraction) {
     return a + (((b-a)*fraction+128)>>8);
 }
+#ifndef SHOP_FOLDED
 // A guard may be present in both source rooms of a local bend. Pick the
 // visible projection nearest the optical axis for both the stamp and HUD.
 int guardImage(const turns::CurveView& v, int slot, int& x, int& y) {
@@ -54,7 +58,31 @@ int guardImage(const turns::CurveView& v, int slot, int& x, int& y) {
     }
     return best;
 }
+#endif
 }
+
+#ifdef SHOP_FOLDED
+Camera reversed(Camera c) {
+    c.x = WorldX::fromRaw(-c.x.raw());
+    c.z = MapCoord::fromRaw(-c.z.raw());
+    return c;
+}
+Mobj reversed(Mobj m) {
+    m.x = WorldX::fromRaw(-m.x.raw());
+    m.z = MapCoord::fromRaw(-m.z.raw());
+    // The renderer assigns a billboard on the door plane to the far
+    // side. Physical ownership at equality is still the higher Z room.
+    if (m.sector && -m.z.raw()==profile::ends[m.sector-1]) --m.sector;
+    m.sector = reverseView::room(m.sector);
+    m.facing = Angle{uint16_t(m.facing.raw()+32768)};
+    return m;
+}
+Pool& reversedActors(World& w) {
+    for (unsigned i=0; i<MaxMobjs; ++i)
+        foreground[i] = w.actor(i).active ? reversed(w.actor(i)) : Mobj{};
+    return foreground;
+}
+#endif
 
 // Bake each distinct view once. A reversal or a jump across a join only
 // changes the source pair, never the geometry or the follow state.
@@ -67,6 +95,25 @@ void prepareCorner() {
     reference->projection.setPitch(SignedAngle{-2731});
     play::SpawnMapThings(level::runtime,foreground);
     for (auto& actor : foreground) actor.active = false;
+#ifdef SHOP_FOLDED
+    // Each protected pad has four views. In either direction the two
+    // endpoint images share an eye, with a different visible straight.
+    for (unsigned i=0; i<route::count; ++i) {
+        const auto& p = route::paths[i];
+        for (unsigned back=0; back<2; ++back) {
+            reference->reverse = back;
+            const int z = route::images[back ? p.exitImage : p.image].z;
+            reference->z = MapCoord::fromRaw(back ? -z : z);
+            for (unsigned side=0; side<2; ++side) {
+                const unsigned image = 4*i+2*back+side;
+                reference->passage = int(i)+(back ? 1-int(side) : int(side))-1;
+                if (reference->passage < 0) reference->passage = profile::gates;
+                if (!turns::prepareImage(image,*reference)) return;
+            }
+        }
+    }
+    reference->reverse = false;
+#else
     for (unsigned image=0; image<route::imageCount; ++image) {
         const auto& anchor = route::images[image];
         reference->z = MapCoord::fromRaw(anchor.z);
@@ -93,6 +140,7 @@ void prepareCorner() {
     // Each stacked plane was baked relative to its own floor. Project
     // both with a common floor-relative offset, including at the merge.
     if constexpr (profile::forks) reference->y = MapCoord::fromRaw(viewConfig.normal.eye);
+#endif
     prepared = true;
 }
 
@@ -174,27 +222,54 @@ bool curveView(const Camera& eye, int z, turns::CurveView& out, unsigned branch,
 }
 
 bool curveView(World& w, turns::CurveView& out) {
+#ifdef SHOP_FOLDED
+    const auto& h = w.heading;
+    if (!h.elapsed) return false;
+    const int i = h.leg-int(h.backward);
+    const auto& p = path::paths[i];
+    const int sample = p.start + sdiv((p.end-p.start)*h.elapsed,h.duration);
+    const auto eye = h.backward ? reversed(w.camera) : w.camera;
+    if (!curveView(eye,sample,out)) return false;
+    out.left ^= h.backward;
+    out.image = 4*i+2*h.backward;
+    out.exitImage = out.image+1;
+    return true;
+#else
     const auto& p = w.actor(playerSlot);
     return curveView(w.camera,p.z.raw(),out,w.cameraRoute,p.y.raw());
+#endif
 }
 
 bool targetVisible(World& w, int slot) {
+#ifdef SHOP_FOLDED
+    return !w.heading.elapsed && w.heading.leg==(slot ? 1 : 0);
+#else
     turns::CurveView view;
     if (!prepared || !curveView(w,view)) return true;
     int x = 0, y = 0;
     // Allow for this tic's follow and aim adjustment at the frame edges.
     return guardImage(view,slot,x,y) >= 0 &&
            x >= 8 && x < 232 && y >= 8 && y < 152;
+#endif
 }
 
 bool guardPoint(World& w, int slot, int& x, int& y) {
     const auto& actor = w.actor(slot);
     if (!actor.active) return false;
-    if (w.diagnostics.reserved)
-        return guardImage(current,slot,x,y) >= 0;
+#ifdef SHOP_FOLDED
+    if (w.heading.elapsed) return false;
+    const auto eye = w.heading.backward ? reversed(w.camera) : w.camera;
+    const auto target = w.heading.backward ? reversed(actor) : actor;
+#else
+    const auto& eye = w.camera;
+    const auto& target = actor;
+#endif
+#ifndef SHOP_FOLDED
+    if (w.diagnostics.reserved) return guardImage(current,slot,x,y) >= 0;
+#endif
     ProjectedPoint point{};
-    if (!projectWorldPoint(w.camera,actor.x,actor.y+MapCoord::fromRaw(targetHeight),
-                           actor.z,point)) return false;
+    if (!projectWorldPoint(eye,target.x,target.y+MapCoord::fromRaw(targetHeight),
+                           target.z,point)) return false;
     x = point.xQ8>>8;
     y = point.yQ8>>8;
     return true;
@@ -202,8 +277,8 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 
 bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthFrame& depth,
                   ObjFrame& page) {
-    const int z = w.actor(playerSlot).z.raw();
     if (!prepared || !curveView(w,current)) return false;
+#ifndef SHOP_FOLDED
     auto pose = [&](int id) -> unsigned {
         const auto& g = w.actor(id);
         return g.active ? 2*id-1 + (g.state == reload) : 0;
@@ -216,12 +291,17 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     }
     for (unsigned side=0; side<2; ++side)
         turns::showPoses(side ? current.exitImage : current.image,poses[side][0],poses[side][1]);
+#endif
     turns::backdrop(current,*reference,page);
     page.root = w.actor(playerSlot).sector;
     for (auto& e : page.entrances) e = {};
     auto& d = w.diagnostics;
+#ifdef SHOP_FOLDED
+    d.reserved = w.heading.elapsed;
+#else
     const auto& walk = route::routes[profile::forks ? w.cameraRoute : 0];
-    d.reserved = z-path::paths[walk.indices[0]].start;
+    d.reserved = w.actor(playerSlot).z.raw()-path::paths[walk.indices[0]].start;
+#endif
     d.primaryHits = 160;
     d.secondaryHits = d.emptyRows = d.rejectedHits = d.compositionConflicts = 0;
     // An opaque OBJ image owns the entire row. Disable both background
@@ -238,7 +318,18 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     auto plan = w.spritePlan;
     plan.foreground = true;
     renderCode::actors();
-    emitActors(level::runtime,w.camera,foreground,frame,lights,depth,page,w.spriteDiagnostics,false,plan);
+#ifdef SHOP_FOLDED
+    for (int i=0;i<3;++i) foreground[i].active = false;
+    auto eye = w.camera;
+    if (w.heading.backward) {
+        eye = reversed(eye);
+        player = reversed(player);
+        page.root = player.sector;
+    }
+#else
+    const auto& eye = w.camera;
+#endif
+    emitActors(level::runtime,eye,foreground,frame,lights,depth,page,w.spriteDiagnostics,false,plan);
     return true;
 }
 } // namespace shop

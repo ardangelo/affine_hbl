@@ -14,6 +14,7 @@ void World::reset() {
     cycleTick_ = 0;
 #ifdef SHOP_GAME
     cameraRoute = 0;
+    heading = {};
 #endif
     const auto& map = level::runtime;
     const auto& spawn = map.spawns[0];
@@ -27,6 +28,8 @@ void World::reset() {
 #endif
 }
 void World::SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov) {
+    camera.reverse = false;
+    camera.passage = -1;
     camera.x = x;
     camera.y = y;
     camera.z = z;

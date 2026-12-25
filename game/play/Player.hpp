@@ -31,6 +31,8 @@ struct PlayerCommand {
     bool (*allowed)(int x, int z) = nullptr;
 #ifdef SHOP_GAME
     uint16_t previewRooms = 0;
+    int rearLimit = -262144;
+    bool backward = false;
 #endif
 };
 struct Player {

@@ -4,7 +4,7 @@
 #include "Lighting.hpp"
 #include "system/Optimize.hpp"
 #include "game/generated/demo_assets.gen.hpp"
-#include "game/level/Level.hpp"
+#include "game/level/Reverse.hpp"
 #include "math/division.hpp"
 #ifdef SYS_GBA
 #include "system/System.hpp"
@@ -122,6 +122,18 @@ IWRAM_CODE GBA_OPTIMIZE("Os")
         else
             column<false>(out, v, scale > 4096 ? 4096 : scale, source);
     }
+#ifdef SHOP_FOLDED
+    // A pitched gate can expose the unused columns of the last 16px
+    // tile group. Clear only those columns, respecting shared tile rows.
+    if (end < 120) {
+        const unsigned samples = (end-offset)/2;
+        for (unsigned u=samples; u%8; ++u) {
+            const unsigned i = u+first;
+            auto* out = stride<0 ? dst+(i/8)*16+i%8 : dst+8+(i/8)*32+i%8;
+            for (auto word : source.offsets.word) out[word] = 0;
+        }
+    }
+#endif
 }
 
 struct Strip {
@@ -344,7 +356,7 @@ struct Plan {
         return words <= WallWordCapacity && cycles <= ObjScanlineCycles;
     }
     IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
-    void emit(ObjFrame& frame, View& v) const {
+    void emit(ObjFrame& frame, View& v, [[maybe_unused]] bool reverse) const {
         frame.wallCycles = cycles;
         frame.jambRatio = seam.ratio;
         frame.jambStep = seam.step;
@@ -364,7 +376,11 @@ struct Plan {
             const unsigned mid = (strip.left + strip.end) / 2;
             const unsigned scale = (strip.distance * reciprocals.factors[mid] + 32768) >> 16;
             const unsigned depth = unsigned((uint64_t(scale) * v.focal + 2048) >> 12);
-            const auto light = level::sectors[strip.room].lightLevel;
+            int room = strip.room;
+#ifdef SHOP_FOLDED
+            if (reverse) room = reverseView::room(room);
+#endif
+            const auto light = level::sectors[room].lightLevel;
             const int level = int(lighting::level(light, depth));
             const bool shared = seam.last && j >= frontCount;
             const unsigned bank = shared ? 0 : generated::assets::wallBanks[level];
@@ -385,8 +401,8 @@ struct Plan {
             if (slim) frame.wallWordCount += 16;
             auto* dst = frame.words + frame.wallWordCount;
             frame.wallWordCount += length * stride;
-            v.room = strip.room;
-            v.side = strip.side;
+            v.room = room;
+            v.side = strip.side ^ reverse;
             v.shift = shared ? 4 : 0;
             if (shared)
                 joined(dst, v, strip, seam);
@@ -407,7 +423,13 @@ int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >>
 IWRAM_CODE GBA_OPTIMIZE("Os")
 #endif
 bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const PortalSpan& span) {
+#ifdef SHOP_FOLDED
+    const auto& map = camera.reverse ? reverseView::map : level::runtime;
+    const auto* ends = camera.reverse ? reverseView::tables.ends : profile::endLines;
+#else
     const auto& map = level::runtime;
+    const auto* ends = profile::endLines;
+#endif
     const auto& p = camera.projection;
     const int x = camera.x.raw(), y = camera.y.raw(), z = camera.z.raw();
     const int sine = (p.forwardY + 32) >> 6, cosine = (p.forwardZ + 32) >> 6;
@@ -440,7 +462,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
                 // Extreme camera depth on the far wall. Only vertices at the
                 // far Z can win for the slopes and pitch range of the compiled profile.
                 const auto& edge =
-                    map.linedefs[profile::endLines[id]];
+                    map.linedefs[ends[id]];
                 const int a = map.vertices[edge.v0].y, b = map.vertices[edge.v1].y;
                 int farY = ((a > b) == (sine > 0)) ? a : b;
                 if constexpr (profile::forks) {
@@ -493,6 +515,9 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         if (room.opening == bsp::InvalidId || k + 1 >= layers)
             break;
         const auto& gate = map.openings[room.opening];
+#ifdef SHOP_FOLDED
+        if (camera.passage >= 0 && camera.passage != profile::gateByLine[gate.linedef]) break;
+#endif
         const int gateZ = gate.z - z;
         if (gateZ <= 0)
             break;
@@ -539,6 +564,13 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         if (span.seamEnd || !plan.count) return false;
         --plan.count;
     }
-    plan.emit(frame, v);
+#ifdef SHOP_FOLDED
+    if (camera.reverse) {
+        v.z = -v.z;
+        v.bz = -v.bz;
+        v.sin = -v.sin;
+    }
+#endif
+    plan.emit(frame, v, camera.reverse);
     return true;
 }

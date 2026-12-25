@@ -5,6 +5,7 @@
 
 namespace shop {
 enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128, HandCam=256 };
+enum TurnHint { TurnLeft=-1, TurnRight=1, AboutFace, Center };
 enum Phase { Arcade, Clear, Crossing, Gallery, Won, Lost };
 inline constexpr play::Movement movement{};
 using play::Vault;
@@ -27,6 +28,10 @@ struct Status {
     play::Follow camera;
     Handheld handicam;
     bool freeRun;
+    // Signed turn hint, heading in quarter turns, and input edge latches.
+    int turnHint{}, bearing{};
+    bool bHeld{}, chord{}, flipped{};
+    unsigned controls(World&,unsigned keys);
 
     bool engaged(int i) const;
     void project(World& world);

@@ -5,7 +5,7 @@
 #include "system/RenderCode.hpp"
 #include "system/Optimize.hpp"
 
-#include "game/level/Level.hpp"
+#include "game/level/Reverse.hpp"
 
 namespace {
 int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
@@ -30,8 +30,15 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         return;
     }
 #endif
+#if defined(SHOP_FOLDED) && defined(SHOP_GAME)
+    Camera local = camera.reverse ? shop::reversed(camera) : camera;
+    const auto& scene = local.reverse ? reverseView::map : level::runtime;
+#else
+    const auto& local = camera;
+    const auto& scene = level::runtime;
+#endif
     const int32_t probeY = camera.y.raw() + directionStep(camera.projection.forwardY);
-    const int32_t probeZ = camera.z.raw() + directionStep(camera.projection.forwardZ);
+    const int32_t probeZ = camera.z.raw() + (camera.reverse ? -1 : 1)*directionStep(camera.projection.forwardZ);
     if (!renderSectorCacheValid_ || probeY != renderProbeY_ || probeZ != renderProbeZ_ ||
         currentSector_ != renderProbeCurrentSector_) {
         const bsp::SectorId viewSector = locateSector(
@@ -44,8 +51,12 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         renderProbeCurrentSector_ = currentSector_;
         renderSectorCacheValid_ = true;
     }
-    const bsp::SectorId renderSector = renderSectorCache_;
-    if (reuse && objects && reuse->valid && reuse->sector == renderSector &&
+    bsp::SectorId renderSector = renderSectorCache_;
+#if defined(SHOP_FOLDED) && defined(SHOP_GAME)
+    if (local.reverse) renderSector = reverseView::room(renderSector);
+#endif
+    if (reuse && objects && reuse->valid && reuse->passage == camera.passage &&
+        reuse->reverse == camera.reverse && reuse->sector == renderSector &&
         reuse->turnActorsOnly == turnActorsOnly &&
         reuse->x == camera.x.raw() && reuse->y == camera.y.raw() && reuse->z == camera.z.raw() &&
         reuse->stats.verticalFov == diagnostics.verticalFov &&
@@ -69,7 +80,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
             objects->portal.view = PortalFrame::Empty;
             for (auto& entry : objects->entrances) entry = {};
         }
-        diagnostics.rejectedHits = rasterizeView(level::runtime, camera, renderSector,
+        diagnostics.rejectedHits = rasterizeView(scene, local, renderSector,
                                                  frame, lighting, depth, background);
 
         uint16_t primaryHits = 0;
@@ -128,6 +139,8 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
             if (objects) {
                 *reuse = {true,           objects->matrixCount, renderSector, camera.x.raw(),
                           camera.y.raw(), camera.z.raw(),       diagnostics};
+                reuse->passage = camera.passage;
+                reuse->reverse = camera.reverse;
 #if __has_include("turn_profile.hpp")
                 reuse->turnActorsOnly = turnActorsOnly;
 #endif
@@ -143,7 +156,12 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         plan.history = &crowd;
         plan.turning = turnActorsOnly;
 #endif
-        emitActors(level::runtime, camera, mobjs_, frame, lighting, depth, *objects,
+#if defined(SHOP_FOLDED) && defined(SHOP_GAME)
+        const auto& pool = local.reverse ? shop::reversedActors(*this) : mobjs_;
+#else
+        const auto& pool = mobjs_;
+#endif
+        emitActors(scene, local, pool, frame, lighting, depth, *objects,
                    spriteDiagnostics, shadowsEnabled, plan);
     }
 }

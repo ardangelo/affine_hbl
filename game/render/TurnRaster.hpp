@@ -211,6 +211,7 @@ TURN_CODE void staticRow(uint8_t* row, int y, const Layers& src) {
         span(row, renderLayer(src.frame, y, 0), light.front.bank, page.portal);
 }
 
+#if !defined(SHOP_GAME) || !defined(SHOP_FOLDED)
 GBA_OPTIMIZE("Os") __attribute__((noinline))
 TURN_CODE void objects(uint8_t* dst, const ObjFrame& page, const uint32_t* fragments,
              int start, int end, Band* band = nullptr) {
@@ -305,6 +306,8 @@ TURN_CODE void objects(uint8_t* dst, const ObjFrame& page, const uint32_t* fragm
         }
     }
 }
+
+#endif
 
 // Q12 sin(pi/2 * smoothstep(i/16)). All angles share the same pair of views.
 constexpr int16_t sine[] = {0,72,276,592,995,1459,1953,2443,2896,3288,3600,3827,3973,4053,4087,4095,4096};
@@ -408,10 +411,8 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
 #endif
 #ifdef SHOP_GAME
     const int cut = planeCut(c,s,f);
-    const Surface* pair = view + turn.curve->image;
 #else
     constexpr int cut = 0;
-    const Surface* pair = view;
 #endif
     for (int x = 0; x < 120; ++x) {
         int q = hand*(2*x+1-120);
@@ -429,10 +430,10 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
         const int scale = slope;
 #endif
         const unsigned column = clamp(col,120);
-        const Surface* plane = pair+side;
 #ifdef SHOP_GAME
-        if constexpr (profile::forks)
-            plane = view + (side ? turn.curve->exitImage : turn.curve->image);
+        const Surface* plane = view + (side ? turn.curve->exitImage : turn.curve->image);
+#else
+        const Surface* plane = view + side;
 #endif
         auto* src = plane->pixels + (cached ? columnByte(column) : column);
         const auto pixel = [=](int row) -> uint32_t {

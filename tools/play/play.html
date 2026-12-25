@@ -14,17 +14,17 @@ button{color:#acc3d3;border:1px solid #355068;background:#101d2b;cursor:pointer;
 button:active,button.active,button:hover,button:focus-visible{background:#89eff1;color:#071826;border-color:#89eff1}
 section{border:1px solid #45617a;background:#050810;padding:9px;box-shadow:0 15px 38px #0006;position:relative}
 section:before{content:"";position:absolute;height:3px;top:-2px;width:58px;background:#6cf7ef}
-canvas{display:block;width:min(100%,max(240px,calc(150svh - 458px)));height:auto;margin:auto;image-rendering:pixelated;touch-action:manipulation;cursor:pointer}
+canvas{display:block;width:min(100%,max(240px,calc(150svh - 542px)));height:auto;margin:auto;image-rendering:pixelated;touch-action:manipulation;cursor:pointer}
 .actual canvas{width:240px;max-width:100%}
 .status{color:#97b0c4;letter-spacing:.06em;margin-top:9px;display:flex;justify-content:space-between;align-items:center;gap:5px}
 #signal{color:#83f5e8}#signal:before{content:'◆ ';font-size:10px}
 #hint{margin:14px 0;font-weight:550;min-height:20px;color:#d3e0e6}
-nav{gap:5px;flex-wrap:wrap}nav button{display:flex;align-items:center;gap:6px;flex:auto;justify-content:center;padding:10px 5px;letter-spacing:0}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}nav button{display:flex;align-items:center;gap:6px;flex:auto;justify-content:center;padding:10px 5px;letter-spacing:0}
 kbd{color:white;border:1px solid #506679;border-bottom-width:2px;background:#182c40;min-width:23px;padding:2px;border-radius:3px}
 #fire{border-color:#d43e77;color:#ff77ad}#fire:hover,#fire.active{background:#ff679e;color:#111}
 footer{color:#7c94a7;margin-top:13px;font:12px ui-monospace,monospace;flex-wrap:wrap}
 footer button{border:0;background:none;padding:4px;font-size:11px}
-@media(max-width:590px){nav button{width:29%}header button{padding:6px 7px;font-size:10px}#hint{font-size:13px}small{font-size:9px}.status{font-size:10px}main{padding:9px 0}nav{gap:6px}}
+@media(max-width:590px){nav button{flex-direction:column;font-size:10px;min-height:64px;padding:5px 1px}header button{padding:6px 7px;font-size:10px}#hint{font-size:13px}small{font-size:9px}.status{font-size:10px}main{padding:9px 0}nav{gap:6px}}
 </style>
 <main>
 <header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
@@ -37,9 +37,9 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <button data-bit="4"><kbd>↓</kbd>Back</button><button data-bit="32"><kbd>↑</kbd>Forward</button>
 <button data-bit="64"><kbd>⇧</kbd>Sprint</button>
 <button data-bit="128"><kbd>C</kbd>Aim</button>
-<button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Vault</button><button data-bit="16"><kbd>X</kbd>Reload</button>
+<button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Vault</button><button data-bit="16"><kbd>X</kbd>Turn / Reload</button>
 </nav>
-<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 5 ROOMS</span><div class="row"><button id="combat" aria-pressed="false" title="Switch mode and restart">Combat off</button><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
+<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 3 ROOMS</span><div class="row"><button id="combat" aria-pressed="false" title="Switch mode and restart">Combat off</button><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
 </main>
 <script>
 'use strict';
@@ -87,6 +87,8 @@ function draw(){
   const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
   const [mode,hp,ammo,blocked,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
   const [aim,motion,,,cover,vault,duck]=s.slice(29);
+  const turn=api.readTurn(),bearing='NESW'[api.readBearing()];
+  const cue=turn===3?'CENTER':turn===2?'X DOWN':turn===1?'X RIGHT':'X LEFT';
   phase=mode;
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
   const alive=guards.filter(g=>g[2]).length;
@@ -95,6 +97,7 @@ function draw(){
   ctx.putImageData(new ImageData(new Uint8ClampedArray(api.memory.buffer,a,240*160*4),240,160),0,0);
   if(mode>=4)stop();
   if(overlay){
+    if(running)tag(bearing,8,cream);
     if(hurt>0){const v=hurt>6?4:2;rect(0,0,240,v,red);rect(0,160-v,240,v,red);rect(0,0,v,160,red);rect(240-v,0,v,160,red)}
     if(!freeRun){rect(5,5,44,11,ink);text('HP',9,8,cream)}
     rect(191,5,44,11,ink);text('MAG',196,8,cream);
@@ -126,7 +129,8 @@ function draw(){
       }
     }
     if(running&&mode<4){
-      if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
+      if(turn)tag(cue,140,gold);
+      else if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
       else if(motion===1)tag('VAULT',140);
       else if(block)tag('BLOCKED',140);
       else if(blocked)tag('MUZZLE LOW',140,red);
@@ -143,20 +147,23 @@ function draw(){
   }else if(!running && overlay)tag(started?'PAUSED':'READY',140,cream);
   set('pause',mode>=4?'Retry':running?'Pause':started?'Resume':'Start');
   const room=api.readRoom();
-  const location=['01 / Arcade','02 / Gallery','03 / Stockroom','03 / Mezzanine','04 / Returns'][room];
+  const location=['01 / Arcade','02 / Gallery','03 / Stockroom'][room];
   set('signal',freeRun?location:['01 / Arcade','01 / Secure','01 / Doorway','02 / Gallery','Shift clear','Shift failed'][mode]);
   set('count',(freeRun?'Free run':(3-alive)+' / 3 cleared')+(drops+rejects+conflicts?' • render warning':''));
-  const guide=room===0?'Hold ↑ to run and vault. Go straight for Stockroom or tap → first for Mezzanine.':
-    room===1?'Stay near the middle. Just right of center takes the upper aisle. Hold Shift to sprint.':
-    room===4?'Both aisles meet here. Hold ↓ to return through the same aisle.':
-    'Keep going to Returns or hold ↓ to retrace your steps.';
-  set('hint',freeRun?guide:
+  const guide=room===2&&bearing==='S'?'Hold ↑ to return through the shutter. Stay in the center of the aisle.':
+    room===2?'Explore the Stockroom. Press X + ↓ to face back and ↑ to return.':
+    'Hold ↑ to move and vault. Shift sprints. X + ↓ turns around anywhere.';
+  set('hint',started&&!running&&mode<4?'Paused. Press Enter to resume.':
+    turn===3?'Move toward the center of the aisle to line up with the door.':
+    turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
+    turn?'Press X + '+(turn>0?'→':'←')+' to turn here. The wall keeps you safe until you approach the door.':
+    freeRun?guide:
     mode>=4?'Press Enter or tap the screen to retry.':
     !started?'Move left, hold C to aim, then fire with Z when the sight turns cyan.':
-    !running?'Paused. Press Enter to resume.':
     loading?'Changing magazines. Keep moving or stay low at the rail.':
     !ammo?'Empty magazine. Press X to reload.':
     motion===1?'Vaulting. Hold ↑ and Shift to sprint after landing.':
+    mode===1&&!vault?'Hold ↑ to approach the doorway. Use X + ↓ to turn around.':
     mode===1?'Approach the rail and tap Z without aiming to vault. Reload with X.':
     danger&&!duck?'Incoming fire! Get to the rail and release C to duck.':
     lock>=0?'On target. Hold Z to fire. Release C to lower your weapon.':

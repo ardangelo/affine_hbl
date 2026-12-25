@@ -6,7 +6,7 @@
   "actions": [
     {
       "op": "run_frames",
-      "count": 82
+      "count": 74
     },
     {
       "op": "screenshot",
@@ -47,139 +47,139 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33706156,
+      "address": 33694820,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33706158,
+      "address": 33694822,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33706160,
+      "address": 33694824,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33706162,
+      "address": 33694826,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33706164,
+      "address": 33694828,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33706166,
+      "address": 33694830,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33706168,
+      "address": 33694832,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33706170,
+      "address": 33694834,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33706124,
+      "address": 33694788,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33706126,
+      "address": 33694790,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33706128,
+      "address": 33694792,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33706130,
+      "address": 33694794,
       "width": 16
     },
     {
       "op": "read",
       "id": "masked_objects",
-      "address": 33706132,
+      "address": 33694796,
       "width": 16
     },
     {
       "op": "read",
       "id": "admitted",
-      "address": 33706134,
+      "address": 33694798,
       "width": 16
     },
     {
       "op": "read",
       "id": "fragment_bytes",
-      "address": 33706136,
+      "address": 33694800,
       "width": 16
     },
     {
       "op": "read",
       "id": "peak_cycles",
-      "address": 33706138,
+      "address": 33694802,
       "width": 16
     },
     {
       "op": "read",
       "id": "line_drops",
-      "address": 33706140,
+      "address": 33694804,
       "width": 16
     },
     {
       "op": "read",
       "id": "tile_drops",
-      "address": 33706142,
+      "address": 33694806,
       "width": 16
     },
     {
       "op": "read",
       "id": "entry_drops",
-      "address": 33706144,
+      "address": 33694808,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrix_drops",
-      "address": 33706146,
+      "address": 33694810,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrices",
-      "address": 33706148,
+      "address": 33694812,
       "width": 16
     },
     {
       "op": "read",
       "id": "entries",
-      "address": 33706150,
+      "address": 33694814,
       "width": 16
     },
     {
       "op": "read",
       "id": "shadows",
-      "address": 33706152,
+      "address": 33694816,
       "width": 16
     }
   ],
@@ -214,19 +214,19 @@
     },
     {
       "observation": "active_mobjs",
-      "equals": 4
-    },
-    {
-      "observation": "admitted",
-      "equals": 4
-    },
-    {
-      "observation": "masked_objects",
       "equals": 2
     },
     {
+      "observation": "admitted",
+      "equals": 2
+    },
+    {
+      "observation": "masked_objects",
+      "equals": 1
+    },
+    {
       "observation": "secondary",
-      "equals": 67
+      "equals": 0
     },
     {
       "observation": "peak_cycles",
@@ -240,11 +240,11 @@
     },
     {
       "artifact": "screenshots/shop.png",
-      "sha256": "3585347075cfc05f4b7bd81f4b266b7937367cca6fb0f2644eab84662d6aa625"
+      "sha256": "ec5fa9ac2b4764ccfea74a1bcd26b5af55edc6ea7fb657a7984f060a036f327c"
     },
     {
       "artifact": "screenshots/aim.png",
-      "sha256": "1fd6d3253e85b386fb0887683eab0f330d33cf9905fd615645ad72f74502d16d"
+      "sha256": "5e297bc2596e8ee05a2eebca1d7023e11bbda71297bbb3d8f228ab013bc822ad"
     }
   ]
 }

@@ -19,4 +19,7 @@ struct Camera {
     WorldX x;
     MapCoord y, z;
     Projection projection;
+    // Physical gate visible along the current leg (-1 for free inspection).
+    int8_t passage = -1;
+    bool reverse = false;
 };

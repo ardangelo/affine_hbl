@@ -191,7 +191,7 @@ def camera_fixture(root):
     """Two successive right turns through different openings, with shop actors."""
     doc, spec = fixture(root, 3)
     shop = json.loads((gen.ROOT / "maps/doorway.json").read_text())
-    path = shop["camera_paths"][0]
+    path = {k:v for k,v in shop["camera_paths"][0].items() if k not in ("duration","exposure")}
     doc["camera_paths"] = [
         dict(path, direction="right", gate="exit0", anchors=[9, 17], travel=[13, 19], height=[0.25, 1.75]),
         dict(path, direction="right", gate="exit1", anchors=[17, 32], travel=[19, 33], height=[0.25, 1.75])]
@@ -368,7 +368,7 @@ def camera_fork(root):
     """Two turns per arm feed a common final bend."""
     doc, spec = fork(root)
     shop = json.loads((gen.ROOT / "maps/doorway.json").read_text())
-    turn = dict(shop["camera_paths"][0], height=[3, 6], lane=[-2, 2])
+    turn = dict({k:v for k,v in shop["camera_paths"][0].items() if k not in ("duration","exposure")}, height=[3, 6], lane=[-2, 2])
     doc["camera_paths"] = [
         dict(turn, gate="a", direction="left", anchors=[6,22], travel=[10,26]),
         dict(turn, gate="b", direction="right", anchors=[6,22], travel=[10,26]),

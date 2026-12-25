@@ -304,8 +304,8 @@ def frame_turn(area):
     rv = view.region_3d
     rv.view_rotation = Euler((0,0,0)).to_quaternion()
     rv.view_perspective = 'ORTHO'
-    units = max(46/max(1,area.width-sidebar), 40/area.height)
-    rv.view_location = (7+sidebar*units/2, 24, 1)
+    units = max(46/max(1,area.width-sidebar), 49/area.height)
+    rv.view_location = (7+sidebar*units/2, 19, 1)
     rv.view_distance = units*max(area.width,area.height)*view.lens/72
 
 
@@ -477,6 +477,13 @@ def draw_turn(ui, context):
             name = segment.get("gate") or segment.get("room")
             row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
         ui.prop(root,'["mirror"]',text="Mirror turn to left")
+        if "duration" in root:
+            ui.prop(root,'["duration"]',text="Turn tics")
+            ui.prop(root,'["exposure"]',text="Exposure Z")
+            draft = camera.export(handles)[root["index"]]
+            safe = draft["exposure"]-draft["travel"][1]
+            ui.label(text=f"Safe exit · {safe:.2f} units  /  {safe/0.4375:.1f} sprint tics")
+            ui.label(text="Return uses the opposite turn")
         for side in camera.SIDES:
             row = ui.row(align=True)
             row.label(text=side.title())

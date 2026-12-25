@@ -129,9 +129,49 @@ def draw(session):
         for y in range(8,26,2):
             line([(-10,y),(10,y)],(.14,.17,.21,1),1)
         label((-9,24.75), "ANCHORS", BLUE)
-        label((9,24.75), "TRAVEL", AMBER)
+        timed = "duration" in path
+        label((9,24.75), "TURN PAD" if timed else "TRAVEL", AMBER)
+        if timed:
+            lo, hi = (camera.chart_z(root,z) for z in path["travel"])
+            line([(-8,lo),(8,lo),(8,hi),(-8,hi),(-8,lo)],AMBER)
+            exposed = camera.chart_z(root,path["exposure"])
+            line([(-7,exposed),(7,exposed)],MINT)
+            label((0,exposed), "EXPOSURE", MINT, dy=11)
+            # Show headings at each pivot and the first exposed positions.
+            route = camera.export(handles)
+            vertices = [v["x"]+o["x"] for o in stage.layer(session.doc,"sectors") for v in o["polygon"]]
+            stops = [min(vertices), *(sum(p["travel"])/2 for p in route), max(vertices)]
+            points = [(0,0)]
+            heading = 0
+            for j,(z,stop) in enumerate(zip(stops,stops[1:])):
+                x,y = points[-1]
+                points.append((x+sin(heading)*(stop-z),y+cos(heading)*(stop-z)))
+                if j<len(route):
+                    heading += radians(-90 if route[j]["direction"]=="left" else 90)
+            paint('TRI_FAN', [at(p) for p in [(-12,-4),(12,-4),(12,7),(-12,7)]], DARK)
+            xs,ys = zip(*points)
+            scale = min(14/max(1,max(xs)-min(xs)),7/max(1,max(ys)-min(ys)))
+            def point(p):
+                return (scale*(p[0]-(min(xs)+max(xs))/2),2+scale*(p[1]-(min(ys)+max(ys))/2))
+            for j,(a,b) in enumerate(zip(points,points[1:])):
+                line([point(a),point(b)], MINT if j==index+1 else BLUE, 3)
+                if j:
+                    f = (route[j-1]["exposure"]-stops[j])/(stops[j+1]-stops[j])
+                    dot(point((a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f)),AMBER)
+            label(point(points[0]),"START",BLUE,dx=-32)
+            label(point(points[-1]),"END",MINT,dx=25)
+            pivot = point(points[index+1])
+            dot(pivot,WHITE,5)
+            if session.showing and session.stats.get("duration"):
+                stats = session.stats
+                angle = stats["heading"] + (-1 if stats["mirror"] else 1)*camera.yaw(stats)
+                arrow(pivot,angle,1.4,WHITE)
+            label((0,-3),"ROUTE    /    WHITE HEADING    /    GOLD EXPOSURE",WHITE)
         paint('TRI_FAN', [at(p) for p in [(12.7,7.3),(27.3,7.3),(27.3,26.9),(12.7,26.9)]], DARK)
-        label((20,26.1), "LOCAL SWING    /    " + path["direction"].upper() + " TURN", WHITE, size=13)
+        left = path["direction"]=="left"
+        if timed and ctx.scene.stage_camera.reverse:
+            left = not left
+        label((20,26.1), "LOCAL SWING    /    " + ("LEFT" if left else "RIGHT") + " TURN", WHITE, size=13)
         for x in range(-2,4):
             line([camera.xy(x,-2.8), camera.xy(x,1.2)], DIM if x==0 else (.17,.2,.25,1),1)
         for y in range(-2,2):

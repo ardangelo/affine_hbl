@@ -51,24 +51,36 @@ def exercise_camera(s):
     c.gait = 'RUN'
     mid = s.validate()
     still = s.comparison
-    assert s.stats["turning"] and s.stats["tic"] == 8 and s.stats["duration"] == 16
-    assert mid != initial and still != mid
+    assert s.stats["turning"] and s.stats["tic"] == 7 and s.stats["duration"] == 14
+    assert initial != mid and still != mid
     c.handheld = False
     assert s.validate() == still and s.comparison == mid
     c.handheld = True
     c.runner = -5
     assert s.validate() != mid
     c.runner = 0
-    for gait, duration in [('AIM',56),('WALK',28),('RUN',16)]:
-        c.gait = gait
-        for reverse in (True,False):
-            c.reverse = reverse
-            for progress in (0,25,50,75,100):
-                c.progress = progress
-                s.validate()
-                assert s.stats["duration"] == duration and s.stats["tic"] == progress*duration//100
-                assert bool(s.stats["turning"]) == (0 < progress < 100)
-                assert not any(s.stats[k] for k in ("rejected","conflicts","dropped"))
+    for index in [1,0]:
+        ops.turn(index=index)
+        if index:
+            c.runner = 3
+            expect_error(s.validate,"Center Runner X")
+            c.runner = 0
+        for gait in ['AIM','WALK','RUN']:
+            c.gait = gait
+            for reverse in (True,False):
+                c.reverse = reverse
+                for progress in (0,25,50,75,100):
+                    c.progress = progress
+                    s.validate()
+                    assert s.stats["duration"] == 14 and s.stats["tic"] == (progress*14+50)//100
+                    assert bool(s.stats["turning"]) == (0 < progress < 100)
+                    assert s.stats["runner_room"] == index
+                    start = (270 if index==0 else 180) if reverse else 90*index
+                    end = (180+90*index) if reverse else 90*(1-index)
+                    assert s.stats["heading"] == (end if progress==100 else start)
+                    if s.stats["turning"]:
+                        assert s.stats["mirror"] == (reverse != bool(index))
+                    assert not any(s.stats[k] for k in ("rejected","conflicts","dropped"))
     c.progress = 50
     c.effect = 'HIT'
     assert s.validate() != mid
@@ -77,42 +89,16 @@ def exercise_camera(s):
     ops.play()
     s.step(s.last_step + 0.035)
     s.validate()
-    assert s.stats["tic"] == 9
+    assert s.stats["tic"] == 8
     ops.play()
     c.progress = 50
     assert s.validate() == mid
-    print("Passed: Handicam comparison, scrubbing, playback, reverse, aim, sprint, impact", flush=True)
-
-    assert s.stats["turning"] == 2 and s.stats["heading"] == 90
-    for branch in (0,1):
-        ops.turn(index=2+branch,branch=branch)
-        for reverse in (True,False):
-            c.reverse = reverse
-            c.progress = 25
-            assert s.validate() != s.comparison
-            assert s.stats["duration"] == 35
-            assert s.stats["turning"] == (5 if reverse else 3)+branch
-            c.progress = 60 if reverse else 40
-            s.validate()
-            assert s.stats["runner_room"] == 2+branch
-            c.progress = 100
-            s.validate()
-            assert s.stats["runner_room"] == (1 if reverse else 4)
-    ops.turn(index=0,branch=0)
-    ops.turn(index=1)
-    gallery = s.validate()
-    assert s.stats["turning"] == 2 and gallery != mid
-    addon.find("range","travel.0").stage_value = 20
-    addon.find("rail","right.1")["yaw"] = 20.0
-    ops.turn(index=0)
-    assert addon.find("range","travel.1").stage_value == 20
-    ops.turn(index=1)
-    assert addon.find("rail","right.1")["yaw"] == 20.0
-    addon.find("rail","right.1")["yaw"] = 16.0
-    addon.find("range","travel.0").stage_value = 19.75
-    ops.turn(index=0)
-    mid = s.validate()
-    assert s.stats["turning"] == 1 and s.draft == original
+    root = addon.find("turn","Camera")
+    root["exposure"] = 14.
+    expect_error(s.validate,"precede exposure")
+    root["exposure"] = 18.
+    assert s.validate() == mid
+    print("Passed: fixed turn duration, opposite return, safe exit, all gaits and poses", flush=True)
     bpy.ops.ed.undo_push(message="Original turn")
     ops.pick_knot(source="left.2")
     ob = bpy.context.object
@@ -128,22 +114,22 @@ def exercise_camera(s):
     assert bpy.context.object["source"] == "left.3"
     ops.knot(remove=True)
     addon.find("turn","Camera")["mirror"] = True
-    for key, value in [("travel.1",20), ("anchors.0",10.5), ("lane.1",4.75),
-                       ("pitch.0",-17), ("height.0",4.2), ("fov.1",65)]:
+    for key, value in [("travel.1",13.25), ("anchors.0",7.5), ("lane.1",4.75),
+                       ("pitch.0",-17), ("height.0",0.75), ("fov.1",65)]:
         addon.find("range",key).stage_value = value
-    addon.find("range","travel.1").location.y = 19.99
+    root["duration"] = 16
     bpy.ops.ed.undo_push(message="Edit rails")
     new = s.validate()
     doc = json.loads(s.draft)
     path, second, *arms = doc.pop("camera_paths")
     assert arms == json.loads(original)["camera_paths"][2:]
-    assert second["travel"] == [20,23.25]
+    assert second["travel"] == [35,37] and s.stats["duration"] == 16
     before = json.loads(original)
     del before["camera_paths"]
     assert doc == before and new != mid and path["direction"] == "left"
     assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
-    assert path["anchors"] == [10.5,18.25] and path["travel"] == [16.25,20]
-    assert path["height"] == [4.2,5] and path["lane"] == [-5.5,4.75]
+    assert path["anchors"] == [7.5,17] and path["travel"] == [11,13.25]
+    assert path["height"] == [0.75,2.75] and path["lane"] == [-6,4.75]
     assert path["pitch"] == [-17,-5] and path["fov"] == [50,65]
     bpy.ops.ed.undo()
     assert s.validate() == mid and s.draft == original
@@ -163,7 +149,7 @@ def exercise_camera(s):
     reopened = addon.open_stage(root=s.sources.root)
     ops.camera()
     reopened.scene.stage_camera.gait = 'RUN'
-    reopened.scene.stage_camera.progress = 25
+    reopened.scene.stage_camera.progress = 50
     assert reopened.validate() == new and reopened.draft == reopened.sources.map.read_bytes()
     ops.camera(active=False)
     assert reopened.validate() == initial and not reopened.comparison
@@ -499,7 +485,7 @@ if __name__ == "__main__":
             current = addon.open_stage(root=shop)
             assert len(current.validate()) == 240 * 160 * 4
             assert current.good.hash == json.loads((shop / "game/generated/doorway.json").read_text())["profile_hash"]
-            assert addon.find("sector", "Arcade")["cover_2"] == "near"
+            assert addon.find("sector", "Arcade")["cover_2"] == "both"
             gallery = addon.find("sector", "Gallery")
             assert any(k.startswith("vault_") and gallery[k] == "both" for k in gallery.keys())
             print("Passed: DVD shop profile, native preview, cover and vault", flush=True)

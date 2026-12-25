@@ -2,11 +2,13 @@
 
 Press **Start** for Free Run. Hold **Up** to move and vault counters automatically. Release Aim at counters. Hold **L** to sprint on GBA. Handicam starts on and guards cannot hurt you or block you.
 
-- **Stockroom** — Run straight from the start through the Arcade and Gallery.
-- **Mezzanine** — Tap **Right** briefly before advancing, then run straight. Stay just right of center through the second counter.
-- Both aisles lead to **Returns**. Hold **Down** to retrace your route. Back past the Gallery counter to choose again.
+1. Vault the Arcade counter. When **B RIGHT** appears, press **B + Right** to face the Gallery door.
+2. Keep moving through the archway. Vault the Gallery counter, stay in the middle and use **B + Left** at the second turn. Walk through the shutter into the Stockroom.
+3. Press **B + Down** to face back. Hold **Up** to return. The return turns are right at the shutter approach and left in the Arcade.
 
-For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and sprint through the doorway. Two more guards are waiting in the gallery.
+Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. If the prompt says **CENTER**, strafe toward the middle of the aisle.
+
+For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and turn right at the prompt. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
 
 ![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning into the gallery](tests/baseline/turn.png)
 
@@ -40,12 +42,14 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Aim | R | S | C |
 | Fire while aiming | R + A | S + Z | C + Z |
 | Vault at a rail | A | Z | Z |
-| Reload | B | X | X |
+| Face back anywhere | B + Down | X + Down | X + Down |
+| Turn at a marked corner | B + Left / Right | X + Left / Right | X + Left / Right |
+| Reload | Release B alone | Release X alone | Release X alone |
 | Pause or resume | Select | Backspace | Enter |
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |
 
-The camera turns right through the archway and swings left in the Gallery. Stop to hold the angle, strafe to change the swing, aim to tighten the view or back up to reverse the turn. The [camera curves](docs/maps.md#camera-path) live in the map.
+Each [quarter turn](docs/camera.md#turning-into-the-gallery) takes 14 simulation tics, about 0.47 seconds. You can stop or move within the marked area during the animation. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
@@ -59,7 +63,7 @@ Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The 
 
 Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to select a bend, drag camera knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
 
-In [Stage Designer](docs/stage-designer.md#preview-a-fork), choose **Stockroom** or **Mezzanine** and select the third or fourth bend on that route to preview the shop fork and merge.
+The turn editor draws the folded route, current heading and exposure points. Use **Reverse** to check the return approach and **Turn tics** to tune the animation independently of walking speed.
 
 ## Inspect the map
 

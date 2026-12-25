@@ -49,9 +49,9 @@ void retreat(spatial::Point& eye, spatial::Point subject, const FollowConfig& cf
     }
 }
 
-bool position(spatial::Point& eye, spatial::Point target, int margin) {
+bool position(spatial::Point& eye, spatial::Point target, int margin, int sign) {
     const auto& r = spatial::bounds(eye.sector);
-    if (eye.z >= target.z || eye.z < r.start || eye.z > r.end ||
+    if (sign*(target.z-eye.z) <= 0 || eye.z < r.start || eye.z > r.end ||
         r.right-r.left < 2*margin) return false;
     auto h = spatial::sample(eye.sector,eye.z,eye.z);
     int low = h.floor+margin, high = h.ceiling-margin;
@@ -87,24 +87,47 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
     damp(player.ground+(m.y.raw()-player.ground)/4,y,vy,cfg.gainY,cfg.lagY,snap);
     int gap = blend(a.distance,b.distance);
     spatial::Point target{m.x.raw(),m.y.raw()+cfg.targetHeight,m.z.raw(),m.sector};
-    spatial::Point eye{x+blend(a.shoulder,b.shoulder),y+blend(a.eye,b.eye),z-gap,m.sector};
-    if (eye.z > target.z-cfg.minimum) eye.z = target.z-cfg.minimum;
+#if defined(SHOP_GAME) && defined(SHOP_FOLDED)
+    const int sign = w.heading.backward ? -1 : 1;
+#else
+    constexpr int sign = 1;
+#endif
+    spatial::Point eye{x+sign*blend(a.shoulder,b.shoulder),y+blend(a.eye,b.eye),z-sign*gap,m.sector};
+    if (sign*(target.z-eye.z) < cfg.minimum) eye.z = target.z-sign*cfg.minimum;
     unsigned rooms = 0xffff;
 #ifdef SHOP_GAME
     if constexpr (profile::forks) rooms = level::cameraPath::routes[w.cameraRoute].rooms;
 #endif
+#if defined(SHOP_GAME) && defined(SHOP_FOLDED)
+    if (sign<0) {
+        const auto& room = spatial::bounds(m.sector);
+        if (eye.z >= room.end) {
+            const int gate = level::sectors[m.sector].opening;
+            if (gate == w.camera.passage && gate < profile::gates) {
+                const auto& g = level::openings[gate];
+                if (g.z-target.z > cfg.minimum && (target.x < g.left || target.x > g.right))
+                    eye.z = g.z-1;
+                else {
+                    eye.sector = g.next;
+                    eye.x = clamp(eye.x,g.left+cfg.margin,g.right-cfg.margin);
+                }
+            } else eye.z = room.end-cfg.margin;
+        }
+    } else
+#endif
     retreat(eye,target,cfg,rooms);
-    auto shortfall = [&] { return clamp(gap-(target.z-eye.z),0,cfg.minimum); };
+    auto shortfall = [&] { return clamp(gap-sign*(target.z-eye.z),0,cfg.minimum); };
     eye.y += shortfall()/6;
-    if (!position(eye,target,cfg.margin)) {
+    if (!position(eye,target,cfg.margin,sign)) {
         // A short room or obstructing ridge takes precedence over the
         // requested minimum. Collapse the shoulder and halve the boom.
-        int distance = target.z - spatial::bounds(m.sector).start - 1;
+        const auto& room = spatial::bounds(m.sector);
+        int distance = (sign>0 ? target.z-room.start : room.end-target.z)-1;
         if (distance > gap) distance = gap;
         for (;;) {
             if (distance < ObjNearDepthQ8) return false;
-            eye = {target.x,target.y,target.z-distance,m.sector};
-            if (position(eye,target,cfg.margin)) break;
+            eye = {target.x,target.y,target.z-sign*distance,m.sector};
+            if (position(eye,target,cfg.margin,sign)) break;
             distance /= 2;
         }
     }

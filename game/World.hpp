@@ -24,6 +24,10 @@ class World {
 public:
 #ifdef SHOP_GAME
     unsigned cameraRoute{};
+    struct Heading {
+        int leg{}, elapsed{}, duration{};
+        bool backward{}, pendingFlip{};
+    } heading;
 #endif
     Camera camera;
     RendererDiagnostics diagnostics;

@@ -5,6 +5,10 @@
 namespace shop {
 constexpr int targetHeight = 768;
 void prepareCorner();
+using Pool = Mobj[MaxMobjs];
+Pool& reversedActors(World&);
+Mobj reversed(Mobj);
+Camera reversed(Camera);
 bool targetVisible(World&, int slot);
 bool curveView(const Camera&, int runnerZ, turns::CurveView&, unsigned branch=0, int floor=0);
 bool curveView(World&, turns::CurveView&);

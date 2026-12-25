@@ -43,6 +43,9 @@ def clearance(world, room, z):
 def compile_path(path, world):
     fields = {"gate", "direction", "anchors", "travel", "lane", "height", "pitch", "fov",
               "left", "right"}
+    timed = isinstance(path, dict) and "duration" in path
+    if timed:
+        fields |= {"duration", "exposure"}
     if isinstance(path, dict) and "room" in path:
         fields = fields - {"gate"} | {"room"}
     if not isinstance(path, dict) or set(path) != fields or path["direction"] not in ("left", "right"):
@@ -74,9 +77,31 @@ def compile_path(path, world):
 
     anchors = pair("anchors", -127, 127)
     start, end = pair("travel", -127, 127)
-    if not (before["start"] < anchors[0] < start < anchors[1] < end < after["end"]):
+    if timed:
+        ticks = path["duration"]
+        if type(ticks) is not int or not 8 <= ticks <= 24 or not gate:
+            raise ValueError("a committed gate turn requires 8..24 simulation tics")
+        exposure = round(number(path["exposure"], -127, 127)*256)
+        if not before["start"] < anchors[0] < start < end < anchors[1] < exposure <= gate["z"]:
+            raise ValueError("turn pad and both eyes must precede exposure and the gate")
+        if end-start > 4*256 or exposure-end < 3*256:
+            raise ValueError("turn needs a compact pad and three units of safe exit")
+        if gate["left"] != -gate["right"] or gate["right"] < 320:
+            raise ValueError("two-way door needs a centered aperture with boom clearance")
+        if any(clearance(world, first, z) < 6*256 for z in range(start-128,end+129,32)):
+            raise ValueError("insufficient headroom on turn pad")
+        # Check every authored edge, including sub-sample steps and slopes.
+        room = world["sectors"][first]
+        begin = room["polygon_offset"]
+        for edge in world["visibility_chains"][begin:begin+room["polygon_count"]]:
+            line = world["linedefs"][edge["linedef"]]
+            a,b = (world["vertices"][line[key]] for key in ("v0","v1"))
+            if a["z"] < b["z"] and a["z"] <= exposure and b["z"] >= start-128:
+                if a["y"] != before["low"] or b["y"] != before["low"]:
+                    raise ValueError("turn pad and approach must be level through exposure")
+    elif not (before["start"] < anchors[0] < start < anchors[1] < end < after["end"]):
         raise ValueError("camera anchors and travel must alternate inside the selected rooms")
-    if gate and not start < gate["z"] < anchors[1]:
+    if gate and not timed and not start < gate["z"] < anchors[1]:
         raise ValueError("camera anchors and runner travel must straddle the gate in order")
     if (end-start) % 32 or not 512 <= end-start <= 4096:
         raise ValueError("camera path must span 2..16 units in eighth-unit increments")
@@ -119,7 +144,8 @@ def compile_path(path, world):
             rows.append([round(x*256), round(z*256), round(math.cos(angle)*4096),
                          round(math.sin(angle)*4096)])
         return rows
-    return dict(rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
+    extra = dict(duration=ticks, exposure=exposure) if timed else {}
+    return dict(**extra, rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
                 start=start, end=end, lane=lane, limits=limits,
                 left=bake(path["left"]), right=bake(path["right"]))
 
@@ -167,6 +193,24 @@ def compile_route(doc, world):
     if not isinstance(source, list) or not source:
         raise ValueError("expected a nonempty camera_paths array")
     baked = [compile_path(item, world) for item in source]
+    timed = any("duration" in p for p in baked)
+    if timed:
+        rooms = world["render_plan"]["rooms"]
+        if len(baked) != len(rooms)-1 or len(world["openings"]) != len(baked) or len(baked)>2 or any(
+                "duration" not in p or p["rooms"] != [i,i+1] for i,p in enumerate(baked)):
+            raise ValueError("committed route needs one turn per gate in a linear shop")
+        if any((r["half"],r["low"],r["high"]) !=
+               (rooms[0]["half"], rooms[0]["low"], rooms[0]["high"]) for r in rooms):
+            raise ValueError("two-way turns require matching room cross sections")
+        for p in baked:
+            for actor in world.get("map_things", []):
+                if p["start"] <= actor["z_q8"] <= p["exposure"]:
+                    raise ValueError("keep actors outside the protected turn and exit")
+            for c in world.get("covers", []):
+                line = world["linedefs"][c["tread"]]
+                if (world["vertices"][line["v1"]]["z"]+c["landing"] >= p["start"] and
+                    world["vertices"][line["v0"]]["z"]-c["landing"] <= p["end"]):
+                    raise ValueError("turn pad overlaps a vault or landing")
     images = {}
     for p in baked:
         for field, room, z in zip(("image", "exit_image"), p["rooms"], p["anchors"]):
@@ -227,6 +271,7 @@ def compile_route(doc, world):
 
 
 def emit_route(route, walks):
+    timed = "duration" in route[0]
     out = ["namespace cameraPath {", "struct Knot { int16_t right, forward, cosine, sine; };",
            "struct Path {",
            "    int start, end, lane[2], height[2], pitch[2], fov[2];",
@@ -234,10 +279,14 @@ def emit_route(route, walks):
            "    unsigned image, exitImage;",
            "    const Knot *left, *right;",
            "};"]
+    if timed:
+        out += ["#define SHOP_FOLDED 1", "struct Pad { int ticks, exposure; };",
+                "inline constexpr Pad pads[] = {" + ", ".join(
+                    f'{{{p["duration"]}, {p["exposure"]}}}' for p in route) + "};"]
     images, rails, names = {}, {}, {}
     for i, path in enumerate(route):
         for j, anchor in enumerate(path["anchors"]):
-            images[path["exit_image" if j else "image"]] = (anchor, path["rooms"][j])
+            images[path["exit_image" if j else "image"]] = (anchor, path["rooms"][0 if timed else j])
         for side in ("left", "right"):
             # Repeated shapes (including mirrored turns) share ROM samples.
             key = tuple(map(tuple, path[side]))
@@ -247,7 +296,7 @@ def emit_route(route, walks):
             out.append(f"inline constexpr Knot {side}{i}[] = {{")
             out.extend("    {" + ", ".join(map(str,row)) + "}," for row in path[side])
             out.append("};")
-    out += [f"inline constexpr unsigned count = {len(route)}, imageCount = {len(images)};",
+    out += [f"inline constexpr unsigned count = {len(route)}, imageCount = {len(images)*(2 if timed else 1)};",
             "struct Image { int z; unsigned room; };",
             "inline constexpr Image images[] = {" + ", ".join(
                 f"{{{z}, {room}}}" for z,room in images.values()) + "};",

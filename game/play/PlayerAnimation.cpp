@@ -6,7 +6,7 @@ void animate(World& world, Player& p, const Movement& cfg, const Character& art,
              bool reloading, int recoil) {
     if (!p.bound || p.slot >= MaxMobjs) return;
     auto& actor = world.actor(p.slot);
-    const int distance = actor.z.raw() - world.camera.z.raw();
+    const int distance = __builtin_abs(actor.z.raw() - world.camera.z.raw());
     p.close = art.shoulder != bsp::InvalidId && p.motion != Vault &&
               p.zoom >= (p.close ? art.exitZoom : art.enterZoom) &&
               distance <= (p.close ? art.exitDistance : art.enterDistance);

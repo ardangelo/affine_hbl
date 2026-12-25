@@ -245,6 +245,9 @@ struct Geometry {
     // The material generator validates every gate's central opening.
     const portals::Layout& aperture(int gate, bool rear) const {
         if (!portals::compact && rear) return portals::pages[gate].area;
+#ifdef SHOP_FOLDED
+        if (eye.reverse) gate = profile::gates-1-gate;
+#endif
         return rear ? obj.portal.aperture() : portals::apertures[gate];
     }
 
@@ -511,10 +514,13 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
     for (int v = 0; v < art.size; ++v)
         scratch.hidden[v] = scratch.visible[v] = 0;
     uint32_t any = 0, cut = 0;
-    const unsigned full = level ? range(c, t, c.left, c.right) : 0;
-    const unsigned inside = level && uniformX ? range(c, t, uniform.lo, uniform.hi) : 0;
+    // Pitch can change depth each row even on an unsheared sprite.
+    // Its horizontal mask stays constant whenever the clip does.
+    const bool fixedX = !c.transform.pb && uniformX;
+    const unsigned full = fixedX ? range(c, t, c.left, c.right) : 0;
+    const unsigned inside = fixedX ? range(c, t, uniform.lo, uniform.hi) : 0;
     const unsigned outside =
-        level && uniformX ? range(c, t, c.left, uniform.lo) | range(c, t, uniform.hi, c.right) : 0;
+        fixedX ? range(c, t, c.left, uniform.lo) | range(c, t, uniform.hi, c.right) : 0;
     for (int y = c.top; y < c.bottom; ++y) {
         const int v = c.v(y);
         auto& row = scratch.rows[y];
@@ -531,7 +537,7 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
         row = {uint8_t(span.lo), uint8_t(span.hi)};
         const unsigned bits = art.rows[v];
         unsigned seen, lost;
-        if (level && uniformX) {
+        if (fixedX) {
             seen = span.lo < span.hi ? bits & inside : 0;
             lost = bits & (span.lo < span.hi ? outside : full);
         } else {
@@ -628,10 +634,30 @@ struct Writer {
     unsigned nextTile() const { return FirstStreamTile + (out.wallWordCount + out.fragmentWords) / 8; }
     uint32_t* dst() const { return actorFragments(out) + out.fragmentWords; }
 };
+#ifdef SHOP_FOLDED
+// Rasterize one visible interval in tile order. Keep the source row and
+// mask in registers, including under shear, and pack from right to left.
+__attribute__((noinline)) GBA_OPTIMIZE("O2")
+unsigned packRow(const volatile uint16_t* src, unsigned bits, int pa, int sample, int count) {
+    unsigned word = 0;
+    do {
+        unsigned u = unsigned(sample)>>8;
+        word <<= 4;
+        if (u<32 && (bits & (1u<<u))) {
+            unsigned pair = src[(u>>3)*16+((u>>2)&1)];
+            word |= (pair>>((u&3)*4)) & 15;
+        }
+        sample -= pa;
+    } while (--count);
+    return word;
+}
+#else
 unsigned texel(const bsp::SpritePatch& patch, int u, int v) {
     const unsigned tile = patch.tileIndex + (v / 8) * (patch.size / 8) + u / 8;
     return (residentActorTiles()[tile * 16 + (v & 7) * 2 + ((u & 7) >> 2)] >> ((u & 3) * 4)) & 15;
 }
+
+#endif
 
 // Spread eight opacity bits into the low bit of each nibble.
 unsigned erase(unsigned word, unsigned bits) {
@@ -677,7 +703,11 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     for (int j = first * 8; j < end * 8; ++j) {
         const int v = j + dv;
         auto* line = dst + (j / 8 - first) * 32 + (j & 7);
-        if (v < patch.top || v >= patch.bottom) {
+        if (v < patch.top || v >= patch.bottom
+#ifdef SHOP_FOLDED
+            || !(patch.rows[v] & (masked ? ~scratch.hidden[v] : 0xffffffffu))
+#endif
+        ) {
             line[0] = line[8] = line[16] = line[24] = 0;
             continue;
         }
@@ -749,12 +779,21 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
                 }
                 unsigned word = 0;
                 const int start = max(x, row.left);
+#ifdef SHOP_FOLDED
+                const int stop = min(x+8,row.right);
+                if (stop<=start) continue;
+                const auto& art = *c.patch;
+                const auto* src = residentActorTiles()+art.tileIndex*16+(v>>3)*(art.size*2)+(v&7)*2;
+                int sample = base + pa*(stop-1) + pb*(j-y);
+                word = packRow(src,bits,pa,sample,stop-start)<<((start-x)*4);
+#else
                 int sample = base + pa * start + pb * (j - y);
                 for (int i = start; i < min(x + 8, row.right); ++i, sample += pa) {
                     int u = sample >> 8;
                     if (unsigned(u) < 32 && (bits & (1u << u)))
                         word |= texel(*c.patch, u, v) << ((i - x) * 4);
                 }
+#endif
                 any |= word;
                 words[j - y] = word;
             }
@@ -791,7 +830,15 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
     }
     // A fitted mask preserves the original 1D tile layout and matrix.
     // Clear only the source samples that could escape a boundary.
-    if (masked && fits(size)
+#ifdef SHOP_FOLDED
+    // A pitched mask can extend a few rows past the double-size box.
+    // Keep the exact source in the box and rasterize just the exposed rows.
+    const bool overhang = c.left>=c.cx-size && c.right<=c.cx+size &&
+        c.top>=c.cy-size-8 && c.bottom<=c.cy+size+8;
+#else
+    constexpr bool overhang = false;
+#endif
+    if (masked && (fits(size) || overhang)
 #ifndef TURN_CROWD
         && (c.right - c.left) * (c.bottom - c.top) > 320
 #endif
@@ -814,6 +861,20 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
             w.add(c.cx - half, c.cy - half, size, half == size, w.nextTile(), c.transform);
         if (result != Result::Ok) return result;
         w.out.fragmentWords += words;
+#ifdef SHOP_FOLDED
+        if (!fits(size)) {
+            auto edge = c;
+            edge.bottom = c.cy-size;
+            if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
+            edge.top = c.cy+size;
+            edge.bottom = c.bottom;
+            if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
+            if (!scratch.repair) return Result::Ok;
+            edge.top = max(c.top,c.cy-size);
+            edge.bottom = min(c.bottom,c.cy+size);
+            return boundary(w,edge,false);
+        }
+#endif
         return scratch.repair ? boundary(w, c, false) : Result::Ok;
     }
     // Small masks and extreme foreshortening use exact screen tiles.
@@ -1141,6 +1202,23 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
         auto result = emit(w, c, masked);
+#ifdef SHOP_FOLDED
+        // At a jamb, three wall strips plus a close runner can leave fewer
+        // cycles than a double-size guard box. Charge only occupied 8px
+        // screen tiles, retaining the original projection and visibility.
+        if (result == Result::Line && scratch.ids[i] != plan.subject) {
+            w.rollback(first);
+            out.matrixCount = matrices;
+            out.fragmentWords = words;
+            if (!masked) {
+                for (int j=c.top; j<c.bottom; ++j) {
+                    scratch.rows[j] = {uint8_t(c.left),uint8_t(c.right)};
+                    scratch.visible[c.v(j)] = c.patch->rows[c.v(j)];
+                }
+            }
+            result = boundary(w,c,true);
+        }
+#endif
         if (result != Result::Ok) {
             w.rollback(first);
             out.matrixCount = matrices;

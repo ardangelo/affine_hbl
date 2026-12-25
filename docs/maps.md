@@ -22,14 +22,20 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 
 | Field | Meaning |
 | --- | --- |
-| `gate` or `room`, plus `direction` | Name one opening to cross or one room to stay inside. Choose `left` or `right`. Mirroring changes the turn direction and preserves readable artwork. |
-| `anchors` | Two Z coordinates for the incoming and outgoing room images. Keep the gallery guards visible from the first Gallery anchor. |
-| `travel` | Start and end Z of the runner’s turn. Span 2 to 16 units in eighth-unit increments. Order the coordinates as incoming anchor, start, opening (if crossing), outgoing anchor, end. |
+| `gate`, `direction` | Name the opening after the corner. Choose `left` or `right` outbound. The return direction is derived. |
+| `anchors` | Two eye Z positions in the approach room, one per facing. Each eye supplies both ends of its animation. |
+| `travel` | Minimum and maximum Z of the turn area. Span 2 to 4 units in eighth-unit increments. |
+| `duration` | Integer count of simulation tics from 8 to 24, including the live exit frame. |
+| `exposure` | First exposed Z. Place both eyes and the whole turn area before this line. Order the coordinates as first eye, start, end, second eye, exposure, then gate. Exposure may coincide with the gate. |
 | `lane` | Eye X at the left and right limits of the blend. Use a span of at least one unit within −12 to 12. |
-| `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. On forked profiles including the shop, use 0 to 8 units above the floor. Linear profiles use world Y. Keep the full interval inside the opening. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
+| `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Doorway uses world Y from 0 to 3. Stacked fixtures use 0 to 8 units above the floor. Keep the full interval inside the opening. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
 | `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
 
-To add a turn, duplicate an entry in the array, choose its opening or room and set its travel interval. Each shop route has its own ordered sequence of turns. For a continuous handoff, start the next interval at the previous end and reuse its outgoing anchor as the new incoming anchor in the same room. Lane, height, pitch and FOV must each overlap across the join. In Doorway the runner changes turns at Z 19.75 and the shared image comes from Z 18.25. Leave a gap for a stretch of ordinary follow camera. Travel intervals on the same walk may never overlap.
+Use one timed turn per gate in a linear shop of up to three matching room cross sections. Center each aperture. Keep the pad and exit level, clear of actors and vault landings, with at least three units between the turn stop and exposure. Allow a five-unit boom when choosing the eyes. The two ends of the pad are valid stationary starting positions. Check both in the editor. Doorway spends four cached images per corner, each 5,120 bytes.
+
+### Continuous test profiles
+
+Private test maps omit `duration` and `exposure` together. A distance-driven path can specify a room or gate, with travel spanning 2 to 16 units. For a continuous handoff, start the next interval at the previous end and reuse its outgoing anchor as the new incoming anchor in the same room. The lane, height, pitch and FOV ranges must overlap across a join.
 
 For a [stacked fork](stage-designer.md#preview-a-fork), author the crossing at each sibling gate. You can interleave the arms in the array. Give both departures the same incoming anchor and travel start. Give both arrivals at the merge the same outgoing anchor and travel end. A single entry in the shared room continues both routes. Each arm must arrive with the same total turn angle. For example, a left then a right can meet a right then a left. All limits at a shared endpoint must have a common interval.
 

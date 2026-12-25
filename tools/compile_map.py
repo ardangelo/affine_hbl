@@ -11,13 +11,13 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .camera_path import compile_route, emit_route, routes as camera_routes
+    from .camera_path import compile_route, emit_route, paths as camera_paths, routes as camera_routes
     from .render_plan import balance_flats, compile_profile
     from .portal_views import specialize
     from .visibility import analyze, resources
     from .graph_plan import specialize_graph
 else:
-    from camera_path import compile_route, emit_route, routes as camera_routes
+    from camera_path import compile_route, emit_route, paths as camera_paths, routes as camera_routes
     from render_plan import balance_flats, compile_profile
     from portal_views import specialize
     from visibility import analyze, resources
@@ -835,6 +835,12 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
     if profile is not None:
         try:
             visibility_plan = analyze(world)
+            paths = camera_paths(doc)
+            if isinstance(paths, list) and any(isinstance(p, dict) and "duration" in p for p in paths):
+                # An opaque perpendicular end wall interrupts every second sightline.
+                visibility_plan["folded"] = True
+                visibility_plan["routes"] = [r for r in visibility_plan["routes"] if len(r["path"]) == 1]
+                visibility_plan["maxDepth"] = 2
             world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects], visibility_plan)
             world["render_plan"]["visibility"] = visibility_plan
             if "camera_paths" in doc or "camera_path" in doc:

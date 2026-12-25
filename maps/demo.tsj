@@ -5,9 +5,9 @@
   "name": "demo",
   "tilewidth": 8,
   "tileheight": 8,
-  "tilecount": 192,
+  "tilecount": 224,
   "columns": 32,
   "image": "demo.png",
   "imagewidth": 256,
-  "imageheight": 48
+  "imageheight": 56
 }
