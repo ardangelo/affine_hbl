@@ -6,7 +6,8 @@ namespace shop {
 constexpr int targetHeight = 768;
 void prepareCorner();
 bool targetVisible(World&, int slot);
-bool curveView(const Camera&, int runnerZ, turns::CurveView&);
+bool curveView(const Camera&, int runnerZ, turns::CurveView&, unsigned branch=0, int floor=0);
+bool curveView(World&, turns::CurveView&);
 bool renderCorner(World&, RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame&);
 bool guardPoint(World&, int slot, int& x, int& y);
 }

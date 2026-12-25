@@ -4,17 +4,14 @@
 
 // Encounter triggers only. Collision and camera clearance use the full profile.
 namespace shop {
-constexpr bool linear() {
-    if (profile::rooms < 2 || profile::gates+1 != profile::rooms) return false;
-    for (unsigned i=0; i<profile::gates; ++i)
-        if (profile::exitCounts[i] != 1 || level::openings[i].next != i+1) return false;
-    return true;
-}
-static_assert(linear(), "shop follow requires a chain of rooms");
+static_assert(profile::rooms >= 2 && profile::gates);
 inline constexpr auto gate = level::openings[0];
-constexpr auto tread(const char* name) {
-    return level::linedefs[play::findNamed(level::runtime.linedefs,name)];
+constexpr int tread(const char* name, bool end) {
+    const auto id = play::findNamed(level::runtime.linedefs,name);
+    if (id==bsp::InvalidId) return end ? profile::lastZ : gate.z;
+    const auto& line = level::linedefs[id];
+    return level::vertices[end ? line.v1 : line.v0].z;
 }
-inline constexpr int firstRail = level::vertices[tread("Arcade-bed1").v0].z;
-inline constexpr int secondExit = level::vertices[tread("Gallery-bed1").v1].z;
+inline constexpr int firstRail = tread("Arcade-bed1",false);
+inline constexpr int secondExit = tread("Gallery-bed1",true);
 } // namespace shop

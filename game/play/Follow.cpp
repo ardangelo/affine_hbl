@@ -22,12 +22,15 @@ void damp(int target, int& current, int& velocity, int gain, int limit, bool sna
 
 // Follow the incoming opening closest to the subject's height at a merge.
 // A blocked ray is retried inside the subject's room.
-void retreat(spatial::Point& eye, spatial::Point subject, const FollowConfig& cfg) {
+void retreat(spatial::Point& eye, spatial::Point subject, const FollowConfig& cfg,
+             [[maybe_unused]] unsigned rooms) {
     while (eye.z <= spatial::bounds(eye.sector).start) {
         const bsp::Opening* best = nullptr;
         int error = 0;
         for (const auto& g : level::runtime.openings) {
             if (g.next != eye.sector) continue;
+            if constexpr (profile::forks)
+                if (!(rooms & (1u<<level::linedefs[g.linedef].frontSector))) continue;
             int d = __builtin_abs(subject.y-clamp(subject.y,g.bottom,g.top));
             if (!best || d < error) { best = &g; error = d; }
         }
@@ -86,7 +89,11 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
     spatial::Point target{m.x.raw(),m.y.raw()+cfg.targetHeight,m.z.raw(),m.sector};
     spatial::Point eye{x+blend(a.shoulder,b.shoulder),y+blend(a.eye,b.eye),z-gap,m.sector};
     if (eye.z > target.z-cfg.minimum) eye.z = target.z-cfg.minimum;
-    retreat(eye,target,cfg);
+    unsigned rooms = 0xffff;
+#ifdef SHOP_GAME
+    if constexpr (profile::forks) rooms = level::cameraPath::routes[w.cameraRoute].rooms;
+#endif
+    retreat(eye,target,cfg,rooms);
     auto shortfall = [&] { return clamp(gap-(target.z-eye.z),0,cfg.minimum); };
     eye.y += shortfall()/6;
     if (!position(eye,target,cfg.margin)) {

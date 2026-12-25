@@ -42,7 +42,7 @@ int mix(int a, int b, int fraction) {
 int guardImage(const turns::CurveView& v, int slot, int& x, int& y) {
     int best = -1, distance = 241;
     for (unsigned side=0; side<2; ++side) {
-        const auto image = v.image + side;
+        const auto image = side ? v.exitImage : v.image;
         int u, w;
         if (visible[image][slot] && turns::locate(v,side,*reference,sights[image][slot],u,w)
             && __builtin_abs(u-120) < distance) {
@@ -70,6 +70,11 @@ void prepareCorner() {
     for (unsigned image=0; image<route::imageCount; ++image) {
         const auto& anchor = route::images[image];
         reference->z = MapCoord::fromRaw(anchor.z);
+        if constexpr (profile::forks) {
+            auto h = spatial::sample(anchor.room,anchor.z,anchor.z);
+            reference->y = MapCoord::fromRaw(h.floor+viewConfig.normal.eye);
+            if (reference->y.raw() >= h.ceiling) return;
+        }
         if (!turns::prepareImage(image,*reference)) return;
         for (int i : {1,2}) {
             auto& guard = foreground[i];
@@ -85,18 +90,24 @@ void prepareCorner() {
                 guard.y+MapCoord::fromRaw(targetHeight),guard.z,sights[image][i]);
         }
     }
+    // Each stacked plane was baked relative to its own floor. Project
+    // both with a common floor-relative offset, including at the merge.
+    if constexpr (profile::forks) reference->y = MapCoord::fromRaw(viewConfig.normal.eye);
     prepared = true;
 }
 
 // Signed travel is sampled directly. A hold, reversal or missed refresh
 // needs no special timeline state. Both rails include their two anchors.
-bool curveView(const Camera& eye, int z, turns::CurveView& out) {
-    unsigned index = 0;
-    while (index < path::count && z >= path::paths[index].end) ++index;
-    if (index == path::count) return false;
+bool curveView(const Camera& eye, int z, turns::CurveView& out, unsigned branch, int floor) {
+    const auto& walk = route::routes[profile::forks ? branch : 0];
+    auto id = [&](unsigned i) { return profile::forks ? unsigned(walk.indices[i]) : i; };
+    unsigned pos = 0;
+    while (pos < walk.size && z >= path::paths[id(pos)].end) ++pos;
+    if (pos == walk.size) return false;
+    const unsigned index = id(pos);
     const auto& p = path::paths[index];
     const int offset = z-p.start;
-    if (offset < 0 || (!offset && (!index || path::paths[index-1].end != z))) return false;
+    if (offset < 0 || (!offset && (!pos || path::paths[id(pos-1)].end != z))) return false;
     const int i = offset>>5;
     int t = (offset&31)*8;
     // Preserve the zero tangent of the authored cubic between the last
@@ -107,20 +118,39 @@ bool curveView(const Camera& eye, int z, turns::CurveView& out) {
     // Clamp the live eye only after mixing so neither side can exceed its bounds.
     const auto* neighbor = &p;
     int weight = 0;
-    if (offset < 256 && index && path::paths[index-1].end == p.start) {
-        neighbor = &path::paths[index-1];
+    const bool entering = offset < 256;
+    if constexpr (profile::forks) {
+        if (entering) weight = 256-offset;
+        else if (p.end-z < 256) weight = 256-(p.end-z);
+    } else if (offset < 256 && pos && path::paths[id(pos-1)].end == p.start) {
+        neighbor = &path::paths[id(pos-1)];
         weight = 256-offset;
-    } else if (p.end-z < 256 && index+1 < path::count && path::paths[index+1].start == p.end) {
-        neighbor = &path::paths[index+1];
+    } else if (p.end-z < 256 && pos+1 < walk.size && path::paths[id(pos+1)].start == p.end) {
+        neighbor = &path::paths[id(pos+1)];
         weight = 256-(p.end-z);
     }
     weight = (weight*weight*(768-2*weight)+32768)>>16;
     auto limit = [&](int value, int (route::Path::*field)[2]) {
         const auto& a = p.*field;
         const auto& b = neighbor->*field;
-        const int low = a[0] < b[0] ? mix(a[0],b[0],weight) : a[0];
-        const int high = a[1] > b[1] ? mix(a[1],b[1],weight) : a[1];
-        return clamp(value,low,high);
+        int low = b[0], high = b[1];
+        if constexpr (profile::forks) {
+            if (!weight) return clamp(value,low,high);
+            // Include siblings as well as the preceding/following bend.
+            // The editor can change these limits without rebuilding.
+            const auto image = entering ? p.image : p.exitImage;
+            const int at = entering ? p.start : p.end;
+            for (const auto& other : path::paths) {
+                if ((other.image==image && other.start==at) ||
+                    (other.exitImage==image && other.end==at)) {
+                    const auto& range = other.*field;
+                    if (low < range[0]) low = range[0];
+                    if (high > range[1]) high = range[1];
+                }
+            }
+        }
+        return clamp(value, a[0] < low ? mix(a[0],low,weight) : a[0],
+                     a[1] > high ? mix(a[1],high,weight) : a[1]);
     };
     const int x = limit(eye.x.raw(),&route::Path::lane);
     const int lane = udiv((x-p.lane[0])*256, p.lane[1]-p.lane[0]);
@@ -138,14 +168,19 @@ bool curveView(const Camera& eye, int z, turns::CurveView& out) {
     if (fov != lens.verticalFov.raw()) lens.setVerticalFov(Angle{uint16_t(fov)});
     out = {sample(&path::Knot::right), sample(&path::Knot::forward),
            sample(&path::Knot::cosine), sample(&path::Knot::sine), x,
-           limit(eye.y.raw(),&route::Path::height),
-           (lens.focalDistance+128)>>8, lens.horizon, p.mirror, index, p.image};
+           limit(eye.y.raw()-(profile::forks ? floor : 0),&route::Path::height),
+           (lens.focalDistance+128)>>8, lens.horizon, p.mirror, index, p.image, p.exitImage};
     return true;
+}
+
+bool curveView(World& w, turns::CurveView& out) {
+    const auto& p = w.actor(playerSlot);
+    return curveView(w.camera,p.z.raw(),out,w.cameraRoute,p.y.raw());
 }
 
 bool targetVisible(World& w, int slot) {
     turns::CurveView view;
-    if (!prepared || !curveView(w.camera,w.actor(playerSlot).z.raw(),view)) return true;
+    if (!prepared || !curveView(w,view)) return true;
     int x = 0, y = 0;
     // Allow for this tic's follow and aim adjustment at the frame edges.
     return guardImage(view,slot,x,y) >= 0 &&
@@ -168,7 +203,7 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthFrame& depth,
                   ObjFrame& page) {
     const int z = w.actor(playerSlot).z.raw();
-    if (!prepared || !curveView(w.camera,z,current)) return false;
+    if (!prepared || !curveView(w,current)) return false;
     auto pose = [&](int id) -> unsigned {
         const auto& g = w.actor(id);
         return g.active ? 2*id-1 + (g.state == reload) : 0;
@@ -180,12 +215,13 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
         if (side >= 0) poses[side][id-1] = pose(id);
     }
     for (unsigned side=0; side<2; ++side)
-        turns::showPoses(current.image+side,poses[side][0],poses[side][1]);
+        turns::showPoses(side ? current.exitImage : current.image,poses[side][0],poses[side][1]);
     turns::backdrop(current,*reference,page);
     page.root = w.actor(playerSlot).sector;
     for (auto& e : page.entrances) e = {};
     auto& d = w.diagnostics;
-    d.reserved = z-path::paths[0].start;
+    const auto& walk = route::routes[profile::forks ? w.cameraRoute : 0];
+    d.reserved = z-path::paths[walk.indices[0]].start;
     d.primaryHits = 160;
     d.secondaryHits = d.emptyRows = d.rejectedHits = d.compositionConflicts = 0;
     // An opaque OBJ image owns the entire row. Disable both background

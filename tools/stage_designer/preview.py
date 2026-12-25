@@ -13,7 +13,7 @@ from ..camera_path import compile_route, paths as camera_paths
 
 FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov",
           "tic", "duration", "runner_x", "runner_z", "eye_x", "eye_y", "eye_z",
-          "turning", "heading", "mirror", "right", "forward", "cosine", "sine", "lateral", "height", "horizon")
+          "runner_room", "turning", "heading", "mirror", "right", "forward", "cosine", "sine", "lateral", "height", "horizon")
 REPORT = struct.Struct(f"<{len(FIELDS)}i")
 
 
@@ -90,8 +90,8 @@ class Build:
             raise ValueError(next((s for s in reversed(lines) if "Error:" in s or "error:" in s),
                                   "\n".join(lines[-6:])))
         world = json.loads((self.path / "game/generated/doorway.json").read_text())
+        self.world = world
         if self.crossing:
-            self.world = world
             self.curve = curve_data(world["camera_paths"])
         self.sectors = [s["id"] for s in world["sectors"]]
         self.worker = subprocess.Popen([self.path / "preview"], stdin=subprocess.PIPE,
@@ -117,7 +117,7 @@ class Build:
             return None
         route = compile_route(doc, self.world)
         def views(items):
-            return [(p["rooms"], p["anchors"], p["image"]) for p in items]
+            return [(p["rooms"], p["anchors"], p["image"], p["exit_image"]) for p in items]
         if views(route) == views(self.world["camera_paths"]):
             return curve_data(route)
         return None

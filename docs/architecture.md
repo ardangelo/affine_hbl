@@ -40,7 +40,9 @@ The foreground renderer uses one shared workspace and one projected-sector cache
 
 ## Shop turn
 
-After asset upload, [prepareCorner](../game/shop/Corner.cpp) renders each distinct route anchor once. The projected pair changes by index without copying images during play. It also captures each stationary gallery guard’s watch and reload poses through the actor pass, including counter clipping. The poses share a pool of 768 changed words with transparency masks and the original scenery. When a guard reloads or disappears, the renderer restores the old words and draws the surviving poses from far to near.
+After asset upload, [prepareCorner](../game/shop/Corner.cpp) renders each distinct route anchor once. The projected pair changes by index without copying images during play. It also captures each stationary gallery guard’s watch and reload poses through the actor pass, including counter clipping. The poses share a pool of 768 changed words with the original scenery. The renderer derives transparency masks from the packed nibbles on pose changes. When a guard reloads or disappears, the renderer restores the old words and draws the surviving poses from far to near.
+
+For forked maps the compiler emits a room mask and ordered turn indices per walk. Matching rails share ROM samples. The two source images of a bend have independent indices, so both arms can reuse the common arrival image. Every stacked anchor is rendered at the reference height above its own floor. The projection uses the live eye relative to the runner's support.
 
 Inside the [authored travel interval](camera.md#turning-into-the-gallery), the KL2 column sampler projects the pair into twelve affine objects using the wall tile stream. All 160 rows select the opaque object layer and geometry reuse is invalidated. The runner keeps the actor stream and the HUD keeps its reserve. The renderer diagnostics’ reserved halfword contains Q8 travel from the start of the route, or zero outside the bends.
 

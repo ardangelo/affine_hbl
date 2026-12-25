@@ -29,6 +29,9 @@ struct PlayerCommand {
     bool sprint{}, aim{}, action{}, busy{};
     int forwardLimit = 262144;
     bool (*allowed)(int x, int z) = nullptr;
+#ifdef SHOP_GAME
+    uint16_t previewRooms = 0;
+#endif
 };
 struct Player {
     int zoom{}, aiming{}, motion{}, travel{}, stride{}, cover{}, canVault{}, crouch{};

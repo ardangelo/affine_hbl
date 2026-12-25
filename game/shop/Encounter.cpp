@@ -147,8 +147,14 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     // Slide inward before each jamb and release the shoulder after crossing.
     auto& eye=world.camera;
     const auto& room=spatial::bounds(world.diagnostics.currentSector);
-    const auto& opening=level::openings[world.diagnostics.currentSector < profile::gates
-                                        ? world.diagnostics.currentSector : profile::gates-1];
+    unsigned next = world.diagnostics.currentSector;
+    if constexpr (profile::forks) {
+        next = level::sectors[world.diagnostics.currentSector].opening;
+        if (next<profile::gates && profile::exitCounts[world.diagnostics.currentSector]==2 &&
+            !(level::cameraPath::routes[world.cameraRoute].rooms & (1u<<level::openings[next].next)))
+            ++next;
+    }
+    const auto& opening=level::openings[next < profile::gates ? next : profile::gates-1];
     const int dz=eye.z.raw()-opening.z;
     const int inset=320+(dz < -256 ? dz+256 : 0);
     int lo=room.left+256, hi=room.right-256;
@@ -171,6 +177,8 @@ namespace {
 constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 bool passage(int x,int z) {
     if (z<profile::firstZ+minGap+64) return false;
+    // At a split spatial::step tests only the aperture the body occupies.
+    if constexpr (profile::forks) return true;
     for (const auto& opening : level::openings)
         if (z>=opening.z-radius && z<=opening.z+minGap &&
             (x-radius<opening.left || x+radius>opening.right)) return false;
@@ -189,10 +197,53 @@ constexpr play::Character art{
 static_assert(art.valid() && art.shoulder!=bsp::InvalidId && level::mapThings[playerSlot].type==art.full);
 }
 
+namespace {
+// A walk records all fork choices, including those behind the player.
+// Replace only the current choice, so backing through a merge retraces it.
+void selectBranch(World& w, unsigned room) {
+    namespace path = level::cameraPath;
+    if constexpr (profile::forks) {
+        const unsigned previous = path::routes[w.cameraRoute].rooms;
+        if (previous & (1u<<room)) return;
+        unsigned best = 0;
+        for (const auto& route : path::routes) {
+            if (!(route.rooms & (1u<<room))) continue;
+            unsigned shared = previous & route.rooms, score = 1;
+            while (shared) { shared &= shared-1; ++score; }
+            if (score > best) {
+                best = score;
+                w.cameraRoute = &route-path::routes;
+            }
+        }
+    }
+}
+}
+
 void Status::move(World& w,unsigned keys) {
     play::PlayerCommand cmd{bool(keys&Right)-bool(keys&Left),bool(keys&Push)-bool(keys&Back),
                             bool(keys&Sprint),bool(keys&Aim),bool(keys&Action),bool(reload)};
     cmd.allowed=passage;
+    if constexpr (profile::forks) {
+        if (freeRun) {
+#ifndef STAGE_CAMERA
+            const auto& player = w.actor(playerSlot);
+            if (profile::exitCounts[player.sector]==2) {
+                const auto* pair = level::openings+level::sectors[player.sector].opening;
+                // Choose before the first fork curve or the start of the lift.
+                int start = pair[0].z-spatial::approach-radius;
+                for (const auto& segment : level::cameraPath::paths)
+                    if (level::cameraPath::images[segment.image].room==player.sector &&
+                        level::cameraPath::images[segment.exitImage].room!=player.sector &&
+                        segment.start<start) start=segment.start;
+                if (player.z.raw()<=start) {
+                    const bool upper = player.x.raw()>0;
+                    selectBranch(w,pair[upper==(pair[1].bottom>pair[0].bottom)].next);
+                }
+            }
+#endif
+            cmd.previewRooms = level::cameraPath::routes[w.cameraRoute].rooms;
+        }
+    }
     // Let a held direction traverse both counters. The normal movement
     // sweep still validates the landing and decides whether a vault is legal.
     if (freeRun && runner.canVault && !cmd.aim &&
@@ -205,6 +256,7 @@ void Status::move(World& w,unsigned keys) {
         }
     }
     w.Tick(runner,movement,cmd);
+    if constexpr (profile::forks) selectBranch(w,w.actor(playerSlot).sector);
 }
 
 void Status::animate(World& w) {

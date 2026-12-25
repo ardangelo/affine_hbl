@@ -292,6 +292,48 @@ print(json.dumps(doc))
     return path
 
 
+def exercise_fork(root):
+    pack = root / "camera fork"
+    subprocess.run(["python3", "-m", "tools.test_profiles", "--fork-stage", pack], cwd=root, check=True)
+    s = addon.open_stage(pack / "map.json", root=root)
+    ops.camera()
+    c = s.scene.stage_camera
+    s.validate()
+    frames, merged = [], []
+    for branch, room, heading in [(0,2,-90), (1,1,90)]:
+        progress = c.progress
+        assert ops.turn(index=branch, branch=branch) == {'FINISHED'}
+        assert c.progress == progress
+        for reverse in (False,True):
+            c.reverse = reverse
+            for z, turn, yaw, sector in [(10,0,0,0), (18,branch+1,0,0),
+                    (26,branch+3,heading,room), (34,branch+3,heading,room),
+                    (42,5,0,3), (44,5,0,3), (46,0,90,3)]:
+                c.progress = 100*(46-z if reverse else z-10)/36
+                pixels = s.validate()
+                d = s.stats
+                assert (d["runner_room"],d["turning"],d["heading"]) == (sector,turn,yaw), d
+                assert d["runner_z"] == z*256, d
+                if z == 26 and not reverse:
+                    assert pixels != s.comparison
+                    frames.append(pixels)
+                if z == 44 and not reverse:
+                    merged.append(s.comparison)
+    assert frames[0] != frames[1]
+    assert merged[0] == merged[1]
+    assert s.draft == s.sources.map.read_bytes()
+    addon.find("range","anchors.0").stage_value = 6.25
+    addon.find("range","anchors.1").stage_value = 22.25
+    paths = stage.export(s.doc,stage.objects(s.scene))["camera_paths"]
+    assert [p["anchors"] for p in paths] == [[6.25,22],[6.25,22.25],[22,36],[22.25,36],[36,43]]
+    ops.turn(index=3)
+    addon.find("range","travel.1").stage_value = 41.75
+    paths = stage.export(s.doc,stage.objects(s.scene))["camera_paths"]
+    assert paths[2]["travel"][1] == paths[3]["travel"][1] == paths[4]["travel"][0] == 41.75
+    assert s.validate()
+    print("Passed: fork selection, merge, reverse, Handicam and room-aware linked handles", flush=True)
+
+
 def exercise_route(root):
     s = addon.open_stage(alternate_map(root, route=True), root=root)
     ops.camera()
@@ -447,6 +489,7 @@ if __name__ == "__main__":
             print("Passed: DVD shop profile, native preview, cover and vault", flush=True)
             exercise_camera(current)
             exercise_route(shop)
+            exercise_fork(shop)
             exercise(root)
             exercise_levels(root)
             trial = root / "trials/sump07"

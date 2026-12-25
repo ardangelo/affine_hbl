@@ -364,6 +364,36 @@ def fork(root):
     return doc, spec
 
 
+def camera_fork(root):
+    """Two turns per arm feed a common final bend."""
+    doc, spec = fork(root)
+    shop = json.loads((gen.ROOT / "maps/doorway.json").read_text())
+    turn = dict(shop["camera_paths"][0], height=[3, 6], lane=[-2, 2])
+    doc["camera_paths"] = [
+        dict(turn, gate="a", direction="left", anchors=[6,22], travel=[10,26]),
+        dict(turn, gate="b", direction="right", anchors=[6,22], travel=[10,26]),
+        dict(turn, gate="c", direction="right", anchors=[22,36], travel=[26,42]),
+        dict(turn, gate="d", direction="left", anchors=[22,36], travel=[26,42]),
+        dict(turn, room="vault3", direction="right", anchors=[36,43], travel=[42,46])]
+    del doc["camera_paths"][-1]["gate"]
+    things = next(layer for layer in shop["layers"] if layer["name"] == "things")
+    for actor, z, y in zip(things["objects"], (8,31,33,7), (10,10,-0.125,10)):
+        actor.update(x=z, y=y)
+    doc["layers"][5] = things
+    return doc, spec
+
+
+def fork_stage(root):
+    """Create a self-contained Stage Designer example without touching Doorway."""
+    root.mkdir(parents=True)
+    doc, spec = camera_fork(root)
+    actors = json.loads((gen.ROOT / "maps/actors.json").read_text())
+    actors["properties"] = props(obj_image="cast.png")
+    shutil.copyfile(gen.ROOT / "gfx/lava-castle/actors.png", root / "cast.png")
+    for name, data in (("map", doc), ("surfaces", spec), ("actors", actors)):
+        (root / (name+".json")).write_text(json.dumps(data, indent=2)+"\n")
+
+
 def recessed_fork(root):
     # One live chamber before the split forces both arms to be software
     # views and the shared chamber to be the fourth visible depth.
@@ -550,6 +580,26 @@ class Profiles(unittest.TestCase):
         route = build(self.root, *camera_fixture(self.root), actors=gen.ROOT)["camera_paths"]
         self.assertEqual([p["rooms"] for p in route], [[0, 1], [1, 2]])
         self.assertEqual([p["image"] for p in route], [0, 1])
+
+    def test_camera_fork(self):
+        from .camera_path import compile_route
+        doc, spec = camera_fork(self.root)
+        world = build(self.root, doc, spec, actors=gen.ROOT)
+        self.assertEqual([w["indices"] for w in world["camera_routes"]], [[0,2,4], [1,3,4]])
+        self.assertEqual([(p["image"],p["exit_image"]) for p in world["camera_paths"]],
+                         [(0,1),(0,2),(1,3),(2,3),(3,4)])
+        source = doc["camera_paths"]
+        for i, change in [(0,dict(anchors=[5,22])), (1,dict(lane=[3,5])),
+                          (2,dict(anchors=[22,37])), (3,dict(direction="right")),
+                          (3,dict(travel=[25,41])), (4,dict(height=[7,8]))]:
+            modified = source.copy()
+            modified[i] = dict(source[i], **change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                compile_route(dict(camera_paths=modified), world)
+        with self.assertRaises(ValueError):
+            compile_route(dict(camera_paths=source[1:]), world)
+        with self.assertRaisesRegex(ValueError, "headings disagree"):
+            compile_route(dict(camera_paths=source[:2]), world)
 
     def test_routes(self):
         for n, joined, density in CASES:
@@ -746,7 +796,9 @@ class Profiles(unittest.TestCase):
 CASES = [(1, False, 4), (2, False, 8), (3, False, 2), (4, False, 4), (4, True, 4)]
 
 if __name__ == "__main__":
-    if "--render" in sys.argv:
+    if sys.argv[1:2] == ["--fork-stage"]:
+        fork_stage(Path(sys.argv[2]))
+    elif "--render" in sys.argv:
         extended = [(8, False, -2), (16, False, 4), (8, False, 4), (4, False, -1), (5, False, -1)]
         cases = CASES + [(1, False, -3), (0, False, 4), (3, False, 0), (4, False, 0)]
         for count, joined, density in ([] if "--graph" in sys.argv else cases) + extended:

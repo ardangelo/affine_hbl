@@ -429,7 +429,12 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
         const int scale = slope;
 #endif
         const unsigned column = clamp(col,120);
-        auto* src = pair[side].pixels + (cached ? columnByte(column) : column);
+        const Surface* plane = pair+side;
+#ifdef SHOP_GAME
+        if constexpr (profile::forks)
+            plane = view + (side ? turn.curve->exitImage : turn.curve->image);
+#endif
+        auto* src = plane->pixels + (cached ? columnByte(column) : column);
         const auto pixel = [=](int row) -> uint32_t {
             if constexpr (cached) return (src[row*pitch] >> (column&4)) & 15;
             return src[row*pitch];

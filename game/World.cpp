@@ -12,6 +12,9 @@ World::World()
 
 void World::reset() {
     cycleTick_ = 0;
+#ifdef SHOP_GAME
+    cameraRoute = 0;
+#endif
     const auto& map = level::runtime;
     const auto& spawn = map.spawns[0];
     SetView(WorldX::fromRaw(spawn.x), MapCoord::fromRaw(spawn.y), MapCoord::fromRaw(spawn.z),

@@ -184,6 +184,32 @@ bool step(Point& p, Body body, int dx, int dz) {
     return true;
 }
 
+#ifdef SHOP_GAME
+bool previewStep(Point& p, Body body, int dx, int dz, uint16_t rooms) {
+    if constexpr (!profile::forks) return step(p,body,dx,dz);
+    // Stacked passages share X, but a grounded runner cannot climb to
+    // the upper doorway. Give Free Run a short ramp in the common room.
+    // Use the same clearance checks on the way up and on the return.
+    const auto& r = bounds(p.sector);
+    const int z = p.z+dz;
+    if (z <= r.start || z >= r.end) return step(p,body,dx,dz);
+    const auto h = sample(p.sector,max(z-body.radius,r.start),min(z+body.radius,r.end));
+    for (const auto& g : map.openings) {
+        const auto front = map.linedefs[g.linedef].frontSector;
+        if ((front!=p.sector && g.next!=p.sector) || g.bottom<=h.floor ||
+            !(rooms & (1u<<front)) || !(rooms & (1u<<g.next))) continue;
+        const int distance = max(0,__builtin_abs(g.z-z)-body.radius);
+        if (distance>=approach) continue;
+        int lift = (g.bottom-h.floor)*(approach-distance)/approach;
+        Point next{p.x+dx,h.floor+lift,z,p.sector};
+        if (!fits(next,body)) return false;
+        p = next;
+        return true;
+    }
+    return step(p,body,dx,dz);
+}
+#endif
+
 bool clearSegment(Point a, Point b) {
     if (a.sector >= profile::rooms || b.sector >= profile::rooms) return false;
     if (a.z == b.z) {

@@ -1,4 +1,4 @@
-"""Bake two editable travel curves for the shop's quarter-turn camera."""
+"""Compile editable quarter turns along the BSP opening graph."""
 import math
 
 
@@ -19,6 +19,25 @@ def smooth(values, index, t):
         return 2*a*b/(a+b) if a*b > 0 else 0
     return (values[index] + (values[index+1]-values[index])*t*t*(3-2*t)
             + t*(1-t)*((1-t)*tangent(index) - t*tangent(index+1)))
+
+
+def clearance(world, room, z):
+    # Match spatial::sample at a point, rounding each boundary inward.
+    sector = world["sectors"][room]
+    start = sector["polygon_offset"]
+    floor, ceiling = -32768, 32768
+    for edge in world["visibility_chains"][start:start+sector["polygon_count"]]:
+        line = world["linedefs"][edge["linedef"]]
+        a,b = (world["vertices"][line[key]] for key in ("v0", "v1"))
+        if a["z"] == b["z"] or not min(a["z"],b["z"]) <= z <= max(a["z"],b["z"]):
+            continue
+        n = (b["y"]-a["y"])*(z-a["z"])
+        span = b["z"]-a["z"]
+        if span > 0:
+            floor = max(floor, a["y"]-(-n//span))
+        else:
+            ceiling = min(ceiling, a["y"]+n//span)
+    return ceiling-floor
 
 
 def compile_path(path, world):
@@ -64,10 +83,17 @@ def compile_path(path, world):
     lane = pair("lane", -12, 12)
     if lane[1]-lane[0] < 256:
         raise ValueError("camera lane too narrow")
-    limits = [pair("height", 0, 3), pair("pitch", -19, -3, 65536/360),
+    # On stacked profiles heights are measured from the runner's floor.
+    stacked = any(len(edges)>1 for edges in exits(world))
+    limits = [pair("height", 0, 8 if stacked else 3), pair("pitch", -19, -3, 65536/360),
               pair("fov", 50, 75, 65536/360)]
-    if gate and not (gate["bottom"] < limits[0][0] < limits[0][1] < gate["top"]):
-        raise ValueError("camera height exceeds gate")
+    if stacked and any(clearance(world, room, z) <= max(1152, limits[0][1])
+                       for room,z in zip((first,last), anchors)):
+        raise ValueError("camera anchor lacks floor-to-ceiling clearance")
+    if gate:
+        bottom = gate["bottom"] if stacked else 0
+        if not (gate["bottom"] < bottom+limits[0][0] < bottom+limits[0][1] < gate["top"]):
+            raise ValueError("camera height exceeds gate")
     count = (end-start)//32
 
     def bake(keys):
@@ -106,48 +132,118 @@ def paths(doc):
     return doc.get("camera_paths", [])
 
 
+def exits(world):
+    edges = [[] for _ in world["sectors"]]
+    for gate in world["openings"]:
+        edges[world["linedefs"][gate["linedef"]]["front_sector"]].append(gate)
+    return edges
+
+
+def routes(paths, world):
+    # The BSP is a forward DAG. Enumerate walks in lower-before-upper order.
+    # A common segment is authored once and referenced by both walks.
+    edges = exits(world)
+    result = []
+
+    def walk(rooms, names):
+        outgoing = edges[rooms[-1]]
+        if outgoing:
+            for gate in sorted(outgoing, key=lambda g: g["bottom"]):
+                dest = gate["next"]
+                label = [world["sectors"][dest]["id"]] if len(outgoing)>1 else []
+                walk(rooms+[dest], names+label)
+            return
+        indices = [i for i,p in enumerate(paths) if all(r in rooms for r in p["rooms"])]
+        if not indices:
+            raise ValueError("each branch needs a camera path")
+        result.append(dict(name=" / ".join(names) or "Main", rooms=rooms, indices=indices))
+
+    walk([0], [])
+    return result
+
+
 def compile_route(doc, world):
     source = paths(doc)
     if not isinstance(source, list) or not source:
         raise ValueError("expected a nonempty camera_paths array")
-    route = []
-    image = 0
-    for item in source:
-        path = compile_path(item, world)
-        if route:
-            prev = route[-1]
-            if path["start"] < prev["end"] or path["anchors"][0] < prev["anchors"][1]:
-                raise ValueError("camera paths must be ordered without overlap")
-            if path["start"] == prev["end"]:
-                if (path["anchors"][0] != prev["anchors"][1] or
-                        path["rooms"][0] != prev["rooms"][1]):
-                    raise ValueError("joined camera paths need a shared room and anchor")
-                for a, b in zip([prev["lane"], *prev["limits"]], [path["lane"], *path["limits"]]):
-                    if max(a[0], b[0]) >= min(a[1], b[1]):
-                        raise ValueError("joined camera ranges must overlap")
-            elif path["anchors"][0] != prev["anchors"][1]:
-                image += 1
-        path["image"] = image
-        image += 1
-        route.append(path)
-    if image >= 8:
+    baked = [compile_path(item, world) for item in source]
+    images = {}
+    for p in baked:
+        for field, room, z in zip(("image", "exit_image"), p["rooms"], p["anchors"]):
+            p[field] = images.setdefault((room,z), len(images))
+    if len(images)>8:
         raise ValueError("camera route exceeds the eight cached views available on GBA")
-    return route
+
+    # All curves meeting at the same view and travel coordinate share
+    # one envelope, including parallel siblings and a common continuation.
+    nodes = {}
+    for p in baked:
+        for key in ((p["image"],p["start"]), (p["exit_image"],p["end"])):
+            nodes.setdefault(key, []).append([p["lane"], *p["limits"]])
+    for group in nodes.values():
+        for ranges in zip(*group):
+            if max(lo for lo,_ in ranges) >= min(hi for _,hi in ranges):
+                raise ValueError("joined camera ranges must overlap")
+
+    headings = {}
+    for route in routes(baked, world):
+        prev = None
+        turns = {}
+        for i in route["indices"]:
+            p = baked[i]
+            if prev:
+                if p["start"] < prev["end"] or p["anchors"][0] < prev["anchors"][1]:
+                    raise ValueError("camera paths must be ordered without overlap along each branch")
+                if p["start"] == prev["end"] and p["image"] != prev["exit_image"]:
+                    raise ValueError("joined camera paths need a shared room and anchor")
+            room = p["rooms"][0]
+            turns[room] = turns.get(room, 0) + (-1 if p["mirror"] else 1)
+            prev = p
+        # Compare the arriving heading even when a straight follows the
+        # merge and no shared camera image is needed in that room.
+        heading = 0
+        for room in route["rooms"]:
+            if headings.setdefault(room, heading) != heading:
+                raise ValueError("camera headings disagree at the merge")
+            heading += turns.get(room, 0)
+
+    # A fork and its merge each have one common endpoint, even when
+    # the intermediate anchor Z values coincide in the two distinct arms.
+    for edges in exits(world):
+        if len(edges) != 2:
+            continue
+        arms = [g["next"] for g in edges]
+        for side, label in ((0, "fork"), (1, "merge")):
+            group = [p for p in baked if p["rooms"][0] != p["rooms"][1]
+                     and p["rooms"][1-side] in arms]
+            if not group:
+                continue
+            endpoint = "exit_image" if side else "image"
+            travel = "end" if side else "start"
+            targets = sorted(p["rooms"][1-side] for p in group)
+            if targets != sorted(arms) or len({(p[endpoint],p[travel]) for p in group}) != 1:
+                raise ValueError(f"both camera arms must share the {label} anchor and travel endpoint")
+    return baked
 
 
-def emit_route(route):
+def emit_route(route, walks):
     out = ["namespace cameraPath {", "struct Knot { int16_t right, forward, cosine, sine; };",
            "struct Path {",
            "    int start, end, lane[2], height[2], pitch[2], fov[2];",
            "    bool mirror;",
-           "    unsigned image;",
+           "    unsigned image, exitImage;",
            "    const Knot *left, *right;",
            "};"]
-    images = {}
+    images, rails, names = {}, {}, {}
     for i, path in enumerate(route):
         for j, anchor in enumerate(path["anchors"]):
-            images[path["image"]+j] = (anchor, path["rooms"][j])
+            images[path["exit_image" if j else "image"]] = (anchor, path["rooms"][j])
         for side in ("left", "right"):
+            # Repeated shapes (including mirrored turns) share ROM samples.
+            key = tuple(map(tuple, path[side]))
+            names[i,side] = rails.setdefault(key, f"{side}{i}")
+            if names[i,side] != f"{side}{i}":
+                continue
             out.append(f"inline constexpr Knot {side}{i}[] = {{")
             out.extend("    {" + ", ".join(map(str,row)) + "}," for row in path[side])
             out.append("};")
@@ -159,5 +255,12 @@ def emit_route(route):
     for i, path in enumerate(route):
         pairs = ", ".join(f"{{{a}, {b}}}" for a,b in (path["lane"], *path["limits"]))
         out.append(f'    {{{path["start"]}, {path["end"]}, {pairs}, '
-                   f'{str(path["mirror"]).lower()}, {path["image"]}, left{i}, right{i}}},')
+                   f'{str(path["mirror"]).lower()}, {path["image"]}, {path["exit_image"]}, '
+                   f'{names[i,"left"]}, {names[i,"right"]}}},')
+    out += ["};", "struct Route { uint16_t rooms; uint8_t size, indices[count]; };",
+            "inline constexpr Route routes[] = {"]
+    for walk in walks:
+        mask = sum(1<<r for r in walk["rooms"])
+        ids = ", ".join(map(str,walk["indices"]))
+        out.append(f'    {{{mask}, {len(walk["indices"])}, {{{ids}}}}},')
     return "\n".join(out) + "\n};\n}\n"

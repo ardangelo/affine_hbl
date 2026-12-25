@@ -70,6 +70,35 @@ local function startCombat()
     hold(0,2)
 end
 hold(0,80)
+if fork then
+    for _,arm in ipairs({"lower","upper"}) do
+        hold(8,4)
+        route=arm
+        hold(arm=="upper" and 16 or 0,6)
+        for _,key in ipairs({576,640}) do
+            local crossed, merged = false, false
+            for i=1,190 do
+                step(key)
+                local z = travel()
+                local sector = emu:read16(diag+2)
+                if z>=4608 and z<5120 then
+                    assert(sector==(arm=="lower" and 2 or 1), "wrong fork on "..arm)
+                    if not crossed and key==576 then shot(arm) end
+                    crossed = true
+                elseif z>=8512 and z<8832 then
+                    assert(sector==3, "missing common bend")
+                    if not merged and key==576 then shot(arm.."-merge") end
+                    merged = true
+                end
+            end
+            assert(crossed and merged and travel()==0, "incomplete "..arm)
+        end
+        assert(emu:read16(diag+2)==0 and word(1)==3, "failed return")
+        route=nil
+    end
+    print("PROFILE|FORK")
+    return
+end
 if chain then
     -- Disposable three-room fixture. Clear the lookout, recenter, then
     -- sprint across both gates and return through the same two bends.

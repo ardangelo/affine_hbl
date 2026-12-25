@@ -105,6 +105,7 @@
         4672
       ],
       "end": 5056,
+      "exit_image": 1,
       "image": 0,
       "lane": [
         -1408,
@@ -489,6 +490,7 @@
         5184
       ],
       "end": 5952,
+      "exit_image": 2,
       "image": 1,
       "lane": [
         -1280,
@@ -866,6 +868,19 @@
         1
       ],
       "start": 5056
+    }
+  ],
+  "camera_routes": [
+    {
+      "indices": [
+        0,
+        1
+      ],
+      "name": "Main",
+      "rooms": [
+        0,
+        1
+      ]
     }
   ],
   "covers": [
@@ -1416,7 +1431,7 @@
       "z": 5120
     }
   ],
-  "profile_hash": 4203625123,
+  "profile_hash": 854450407,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,

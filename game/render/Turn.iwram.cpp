@@ -239,7 +239,7 @@ namespace {
 // clipped poses of each independently, with zero for transparent pixels.
 struct Patch {
     unsigned offset;
-    uint32_t bits, keep, original;
+    uint32_t bits, original;
 };
 struct Stamp {
     unsigned first, count;
@@ -264,8 +264,8 @@ GBA_COLD_CODE bool capturePose(unsigned image, unsigned slot, const Camera& came
     objects(scratch.pixels,src.page,actorFragments(src.page),0,src.page.actorCount,&rows);
     src.page.matrixCount = matrices;
     if (diag.admittedObjects != 1 || diag.droppedObjects) return false;
-    // Save just the covered words. Precompute a mask of transparent
-    // nibbles so a guard changing pose needn't scan the room again.
+    // Store only covered words. Rebuilding the nibble mask on a pose
+    // change saves 3 KiB for the common view after a fork.
     for (int i=rows.first*pitch; i<rows.end*pitch; i+=4) {
         uint32_t bits, original;
         __builtin_memcpy(&bits,scratch.pixels+i,4);
@@ -273,9 +273,7 @@ GBA_COLD_CODE bool capturePose(unsigned image, unsigned slot, const Camera& came
         if (used == sizeof(patches)/sizeof(Patch)) return false;
         __builtin_memset(scratch.pixels+i,0,4);
         __builtin_memcpy(&original,view[image].pixels+i,4);
-        uint32_t mask = bits | (bits>>2);
-        mask = ((mask | (mask>>1)) & 0x11111111u)*15;
-        patches[used++] = {unsigned(i),bits,~mask,original};
+        patches[used++] = {unsigned(i),bits,original};
     }
     stamp.count = used-stamp.first;
     return stamp.count > 0;
@@ -297,7 +295,9 @@ GBA_COLD_CODE void showPoses(unsigned image, unsigned nearPose, unsigned farPose
             uint32_t word = p.original;
             if (k >= 2) {
                 __builtin_memcpy(&word,dst+p.offset,4);
-                word = p.bits | (word & p.keep);
+                uint32_t mask = p.bits | (p.bits>>2);
+                mask = ((mask | (mask>>1)) & 0x11111111u)*15;
+                word = p.bits | (word & ~mask);
             }
             __builtin_memcpy(dst+p.offset,&word,4);
         }

@@ -53,7 +53,16 @@ void approach(Player& p, spatial::Point feet, const Movement& cfg, PlayerCommand
 
 void sweep(spatial::Point& p, spatial::Body body, int dx, int dz, PlayerCommand cmd) {
     auto next = p;
-    if (allowed(cmd,p.x+dx,p.z+dz) && spatial::step(next,body,dx,dz)) p = next;
+    if (!allowed(cmd,p.x+dx,p.z+dz)) return;
+#ifdef SHOP_GAME
+    if constexpr (profile::forks) {
+        if (cmd.previewRooms) {
+            if (spatial::previewStep(next,body,dx,dz,cmd.previewRooms)) p = next;
+            return;
+        }
+    }
+#endif
+    if (spatial::step(next,body,dx,dz)) p = next;
 }
 } // namespace
 

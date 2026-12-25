@@ -28,16 +28,18 @@ The release ROM first displayed the shop at refresh 34. Both modes cleared the e
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run | 170,048 | 452,544 | 523,456 |
-| Steady | Free Run | 168,256 | 437,056 | 503,936 |
-| Handicam | Turn | 436,416 | 497,280 | 523,584 |
-| Steady | Turn | 430,848 | 490,752 | 518,336 |
-| Handicam | Full clear | 334,336 | 441,856 | 500,416 |
-| Steady | Full clear | 278,336 | 436,352 | 495,744 |
+| Handicam | Free Run | 170,176 | 453,440 | 523,584 |
+| Steady | Free Run | 168,448 | 437,760 | 505,984 |
+| Handicam | Turn | 436,672 | 498,880 | 525,120 |
+| Steady | Turn | 430,976 | 492,608 | 520,000 |
+| Handicam | Full clear | 334,464 | 441,984 | 502,464 |
+| Steady | Full clear | 278,464 | 436,672 | 497,664 |
 
-Across all routes, preparation peaked at 543,872 cycles with Handicam and 542,144 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 71 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,062 row cycles. The turn and clear samples overlap.
+Across all routes, preparation peaked at 544,000 cycles with Handicam and 542,208 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 71 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,062 row cycles. The turn and clear samples overlap.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
+
+The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 498,048 cycles at p95 and peaked at 512,384. The upper arm reached 496,128 at p95 and peaked at 516,480. This ROM used 255,932 bytes of EWRAM and 26,452 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
 
 The host sweep admitted the player in 29,754 follow views. The separate unrestricted inspection probe recorded a sprite drop in 33 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
@@ -45,7 +47,7 @@ The host sweep admitted the player in 29,754 follow views. The separate unrestri
 
 Run `make stage-test` with the [editor prerequisites](stage-designer.md). The test runs Blender in the background on a disposable checkout. It checks engine pixels and guide meshes, camera changes, actor and geometry edits, undo and redo, stale drafts, save conflicts and deterministic regeneration. It also opens a fork and a single room with their own art packs and checks that saving them leaves the product outputs unchanged.
 
-A disposable three-room map checks successive right turns through two openings, including the shared frame and the return trip. The shop tests compare the two camera modes at a shared tic, seek in both directions, change gait and impulse, and check that playback and scrubbing leave the draft unchanged. They verify that live edits match the rebuilt frame, invalid yaw blocks saving and the authored rails and ranges survive undo, redo and reopening.
+The fork test checks room-specific edits, linked endpoints, and matching Steady pixels on the common bend. A disposable three-room map checks successive right turns through two openings, including the shared frame and the return trip. The shop tests compare the two camera modes at a shared tic, seek in both directions, change gait and impulse, and check that playback and scrubbing leave the draft unchanged. They verify that live edits match the rebuilt frame, invalid yaw blocks saving and the authored rails and ranges survive undo, redo and reopening.
 
 The [art handoff test](../tests/stage_designer.py) replaces indexed actor and surface sheets separately and reopens the map. It covers the file boundary. Use the [manual art review](stage-art.md) for character consistency, palette quality and readability in motion.
 

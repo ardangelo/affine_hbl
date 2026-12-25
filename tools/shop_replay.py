@@ -13,7 +13,7 @@ else:
     from profile_renderer import run, symbols, percentile
 
 
-def replay(rom, out, handheld, chain=None):
+def replay(rom, out, handheld, chain=None, *, fork=False):
     elf = rom.with_suffix(".elf")
     table = symbols(elf)
     status = int(subprocess.check_output([
@@ -21,6 +21,7 @@ def replay(rom, out, handheld, chain=None):
         'printf "%u\\n", &((Game*)gameStorage)->session.status', str(elf)
     ], text=True).splitlines()[-1])
     script = f"""
+local fork = {json.dumps(fork)}
 local chain = {json.dumps(chain is not None)}
 local handheld = {json.dumps(handheld)}
 local display = {table["frames::displayIndex"]}
@@ -31,13 +32,15 @@ local cost = {table.get("frameCost", "nil")}
 local out = {json.dumps(str(out))}
 """ + Path(__file__).with_suffix(".lua").read_text()
     lines = run(SimpleNamespace(rom=rom), script)
-    expected = "PROFILE|CHAIN" if chain else "PROFILE|END|4|3|7|299"
+    expected = "PROFILE|FORK" if fork else "PROFILE|CHAIN" if chain else "PROFILE|END|4|3|7|299"
     assert lines[-1] == expected, lines[-1]
     groups = {}
     for line in lines[:-1]:
         _, kind, stage, *fields = line.split("|")
         assert kind == ("COST" if "frameCost" in table else "FLIP")
         groups.setdefault(stage, []).append(tuple(map(int, fields)))
+    if fork:
+        return groups
     # Diagnostics report Q8 travel from the start of the route. Require
     # uninterrupted turn pages across each join in both directions.
     paths = chain or json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"]
@@ -106,8 +109,36 @@ def check_chain():
         assert set(gaps) == {2} and turns >= 90
 
 
+def check_fork():
+    from .profile_graphs import link
+    from .test_profiles import build, camera_fork, gen
+
+    out = Path("build/shop/fork").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    world = build(out, *camera_fork(out), actors=gen.ROOT)
+    release, _, info = link(out, False, shop=True)
+    print("Fork", info)
+    frames = replay(release.rom, out, True, fork=True)
+    timer, _, _ = link(out, True, shop=True)
+    timing = replay(timer.rom, out, True, fork=True)
+    for arm, walk in zip(("lower","upper"),world["camera_routes"], strict=True):
+        rows = frames[arm]
+        gaps = Counter(b[0]-a[0] for a,b in zip(rows,rows[1:]))
+        cycles = [r[1] for r in timing[arm]]
+        print(arm, gaps, "p95", percentile(cycles,95,100), "peak", max(cycles))
+        assert set(gaps)=={2} and max(cycles)<561792
+        segments = [world["camera_paths"][i] for i in walk["indices"]]
+        for path in segments[1:]:
+            seam = path["start"]-segments[0]["start"]
+            crossings = [b[-1]-a[-1] for a,b in zip(rows,rows[1:]) if a[-1] and b[-1]
+                         and min(a[-1],b[-1]) <= seam < max(a[-1],b[-1])]
+            assert crossings == [112,-112], (arm, seam, crossings)
+    assert (out / "upper.png").read_bytes() != (out / "lower.png").read_bytes()
+
+
 if __name__ == "__main__":
     measure(True)
     measure(False)
     if __package__:
         check_chain()
+        check_fork()

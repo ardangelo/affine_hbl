@@ -3,7 +3,7 @@ import json
 import math
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty
 
 from . import stage
 from ..camera_path import paths, smooth
@@ -17,13 +17,14 @@ CX, CY, SCALE = 19, 21, 2.4
 
 
 class Preview(bpy.types.PropertyGroup):
+    branch: IntProperty(default=0, min=0)
     active: BoolProperty(default=False)
     progress: FloatProperty(name="Crossing", min=0, max=100, default=50, subtype='PERCENTAGE')
     runner: FloatProperty(name="Runner X", min=-5.5, max=5.5, precision=2)
     gait: EnumProperty(name="Movement", items=[('WALK', "Walk", ""), ('RUN', "Sprint", ""),
                                                ('AIM', "Aim", "Raise the weapon over eight tics")])
     handheld: BoolProperty(name="Handicam", default=True)
-    reverse: BoolProperty(name="Reverse", description="Start at the exit and back into the Arcade")
+    reverse: BoolProperty(name="Reverse", description="Start at the exit and retrace the selected route")
     effect: EnumProperty(name="At midpoint", items=[
         ('NONE', "No impulse", ""), ('RECOIL', "Recoil", ""), ('HIT', "Impact", ""),
         ('LOAD', "Reload", "")])
@@ -31,7 +32,7 @@ class Preview(bpy.types.PropertyGroup):
         ('1', "Real time", ""), ('2', "Half speed", ""), ('4', "Quarter speed", "")])
 
     def request(self):
-        return (1, round(self.runner*256), round(self.progress*100),
+        return (1+self.branch, round(self.runner*256), round(self.progress*100),
                 ('WALK', 'RUN', 'AIM').index(self.gait), int(self.handheld), int(self.reverse),
                 ('NONE', 'RECOIL', 'HIT', 'LOAD').index(self.effect))
 
@@ -40,8 +41,12 @@ def xy(x, y):
     return CX + SCALE*x, CY + SCALE*y
 
 
-def scale_x(name, value):
-    low, high = SCALES[name]
+def bounds(ob, name):
+    return (0, 8) if name == "height" and ob["stacked"] else SCALES[name]
+
+
+def scale_x(ob, name, value):
+    low, high = bounds(ob, name)
     return 14 + 12*(value-low)/(high-low)
 
 
@@ -51,7 +56,7 @@ def chart_z(ob, z):
 
 def range_position(root, name, value, gate):
     if name in SCALES:
-        return scale_x(name, value), 12 - 1.8*list(SCALES).index(name), 1
+        return scale_x(root, name, value), 12 - 1.8*list(SCALES).index(name), 1
     if name == "lane":
         return value, chart_z(root, gate), 1
     return -9 if name == "anchors" else 9, chart_z(root, value), 1
@@ -60,7 +65,7 @@ def range_position(root, name, value, gate):
 def range_value(ob):
     name = ob.get("source", "").split('.')[0]
     if name in SCALES:
-        low, high = SCALES[name]
+        low, high = bounds(ob, name)
         return low + (ob.location.x-14)*(high-low)/12
     if name == "lane":
         return ob.location.x
@@ -74,7 +79,7 @@ def range_value(ob):
 def set_range(ob, value):
     name = ob.get("source", "").split('.')[0]
     if name in SCALES:
-        ob.location.x = scale_x(name, value)
+        ob.location.x = scale_x(ob, name, value)
     elif name == "lane":
         ob.location.x = value
     else:
@@ -112,6 +117,18 @@ def populate(scene, doc, index=0):
     root["scale_z"] = min(1.0, 16/max(1,high-low))
     root["index"] = index
     root["route"] = json.dumps(route)
+    gates = {stage.identity(line): stage.props(line) for line in stage.layer(doc, "linedefs")
+             if "back_sector" in stage.props(line)}
+    fronts = [gate["front_sector"] for gate in gates.values()]
+    root["stacked"] = len(fronts) != len(set(fronts))
+    rooms = []
+    for segment in route:
+        if "gate" in segment:
+            gate = gates[segment["gate"]]
+            rooms.append([gate["front_sector"], gate["back_sector"]])
+        else:
+            rooms.append([segment["room"]]*2)
+    root["rooms"] = json.dumps(rooms)
     root["mirror"] = path["direction"] == "left"
     root.lock_location = (True, True, True)
     for side in SIDES:
@@ -121,6 +138,7 @@ def populate(scene, doc, index=0):
     for name in RANGES:
         for i, value in enumerate(path[name]):
             ob = stage.create(scene, "range", f"{name}.{i}", range_position(root, name, value, z))
+            ob["stacked"] = root["stacked"]
             ob["original_z"] = float(value)
             ob["scale_z"] = root["scale_z"]
             ob.empty_display_type = 'CUBE'
@@ -150,7 +168,11 @@ def export(handles):
     route = json.loads(root["route"])
     index = root["index"]
     path = route[index]
-    start, end = path["travel"]
+    rooms = json.loads(root["rooms"])
+    def endpoint(j, side):
+        return rooms[j][side], route[j]["anchors"][side], route[j]["travel"][side]
+    shared = [(i,j,k) for i in range(2) for j in range(len(route)) if j != index
+              for k in range(2) if endpoint(index,i) == endpoint(j,k)]
     path["direction"] = "left" if root["mirror"] else "right"
     for side in SIDES:
         points = [point(handles["rail", f"{side}.{i}"]) for i in range(1, root[side]+1)]
@@ -162,11 +184,9 @@ def export(handles):
                 path[name][i] = round(range_value(ob), 5)
 
     # A shared endpoint is a single edit even when viewed from the other bend.
-    for field in ("anchors", "travel"):
-        if index and route[index-1]["travel"][1] == start:
-            route[index-1][field][1] = path[field][0]
-        if index+1 < len(route) and route[index+1]["travel"][0] == end:
-            route[index+1][field][0] = path[field][1]
+    for side, other, k in shared:
+        for field in ("anchors", "travel"):
+            route[other][field][k] = path[field][side]
     return route
 
 

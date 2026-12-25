@@ -22,6 +22,9 @@ class World {
     void moveCamera(TicCommand);
 
 public:
+#ifdef SHOP_GAME
+    unsigned cameraRoute{};
+#endif
     Camera camera;
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;

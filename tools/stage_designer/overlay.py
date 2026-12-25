@@ -169,9 +169,11 @@ def draw(session):
                     title = "Lane  " + title
                 label(p,title,WHITE,dy=-16)
             if stats and name in camera.SCALES:
-                value = stats["eye_y"]/256 if name == "height" else stats[name]*360/65536
+                value = stats[name]/256 if name == "height" else stats[name]*360/65536
+                if name == "height" and not stats["turning"]:
+                    value = stats["eye_y"]/256
                 lo, hi = path[name]
-                dot((camera.scale_x(name,min(hi,max(lo,value))),y),WHITE,4)
+                dot((camera.scale_x(root,name,min(hi,max(lo,value))),y),WHITE,4)
         if stats:
             def depth(key):
                 return min(24.5,max(8,camera.chart_z(root,stats[key]/256)))

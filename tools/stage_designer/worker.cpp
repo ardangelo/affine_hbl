@@ -18,7 +18,7 @@ namespace {
 struct Report {
     int sector, rejected, conflicts, admitted, dropped, pitch, fov;
     int tic, duration, runnerX, runnerZ, eyeX, eyeY, eyeZ;
-    int turning, heading, mirror, right, forward, cosine, sine, lateral, height, horizon;
+    int runnerRoom, turning, heading, mirror, right, forward, cosine, sine, lateral, height, horizon;
     void inspect(const RendererDiagnostics& d, const SpriteDiagnostics& s) {
         sector = d.currentSector;
         rejected = d.rejectedHits;
@@ -29,7 +29,7 @@ struct Report {
         fov = d.verticalFov;
     }
 };
-static_assert(sizeof(Report) == 24*sizeof(int32_t));
+static_assert(sizeof(Report) == 25*sizeof(int32_t));
 
 #ifdef SHOP_GAME
 // The editor sends the same baked Q8/Q12 values as the map compiler.
@@ -64,7 +64,7 @@ bool readCurve() {
 
 // Reconstruct the same run-up for every seek. This preserves stride, zoom,
 // follow damping and Handicam history when dragging the slider backwards.
-const void* crossing(Report& r, int x, int progress, int gait, int handheld, int reverse, int effect) {
+const void* crossing(Report& r, int x, int progress, int gait, int handheld, int reverse, int effect, unsigned branch) {
     using namespace shop;
     namespace path = shop::draft;
     static World world;
@@ -76,14 +76,19 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     static uint32_t pixels[240*160];
     prepareCorner();
     Status s{};
-    s.reset(world);
+    namespace track = level::cameraPath;
+    if (branch >= sizeof(track::routes)/sizeof(track::routes[0])) return nullptr;
+    const auto& walk = track::routes[branch];
+    const auto& first = path::paths[walk.indices[0]];
+    const auto& last = path::paths[walk.indices[walk.size-1]];
+    s.reset(world,profile::forks);
+    world.cameraRoute = branch;
     auto& p = world.actor(playerSlot);
-    const int begin = path::paths[0].start, end = path::paths[path::count-1].end;
+    const int begin = first.start, end = last.end;
     const int start = reverse ? end : begin;
     p.x = WorldX::fromRaw(x);
     p.z = MapCoord::fromRaw(start);
-    p.sector = 0;
-    for (const auto& gate : level::openings) if (start >= gate.z) p.sector = gate.next;
+    p.sector = track::images[reverse ? last.exitImage : first.image].room;
     p.y = MapCoord::fromRaw(spatial::sample(p.sector,start,start).floor);
     if (!s.runner.bind(world,playerSlot,movement)) return nullptr;
     play::RemoveMobj(world.actor(0));
@@ -113,16 +118,19 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     buildLightingOutput(lights,palette);
     renderSoftwareFrame(frame,palette,page,pixels);
     r.inspect(world.diagnostics,world.spriteDiagnostics);
+    r.runnerRoom = p.sector;
     r.runnerX = p.x.raw();
     r.runnerZ = p.z.raw();
     r.eyeX = world.camera.x.raw();
     r.eyeY = world.camera.y.raw();
     r.eyeZ = world.camera.z.raw();
     r.horizon = world.camera.projection.horizon;
-    for (const auto& segment : path::paths)
+    for (unsigned i=0; i<walk.size; ++i) {
+        const auto& segment = path::paths[walk.indices[i]];
         if (r.runnerZ >= segment.end) r.heading += segment.mirror ? -90 : 90;
+    }
     turns::CurveView view{};
-    if (curveView(world.camera,r.runnerZ,view)) {
+    if (curveView(world,view)) {
         if (!world.diagnostics.reserved) return nullptr;
         r.turning = view.index+1;
         r.mirror = view.left;
@@ -155,7 +163,7 @@ int main() {
 #ifdef SHOP_GAME
         else {
             if (!readCurve()) return 1;
-            pixels = crossing(stats,a,b,c,d,e,f);
+            pixels = crossing(stats,a,b,c,d,e,f,mode-1);
         }
 #endif
         if (!pixels) stats.tic = -1;

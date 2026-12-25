@@ -55,6 +55,8 @@ Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The 
 
 Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to select a bend, drag camera knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
 
+Try a [fork and merge in Stage Designer](docs/stage-designer.md#preview-a-fork). The example uses a separate four-room test map. The normal build still opens the DVD shop.
+
 ## Inspect the map
 
 With Bun and Emscripten on PATH, run the following from the root. Set `EMCC` to override the compiler path.

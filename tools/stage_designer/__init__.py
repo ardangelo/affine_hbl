@@ -349,18 +349,30 @@ class StageCamera(Editing, bpy.types.Operator):
         return {'FINISHED'}
 
 
+def walks(route):
+    if current.good:
+        return current.good.world["camera_routes"]
+    return [dict(name="Main", indices=list(range(len(route))))]
+
+
 class StageTurn(Editing, bpy.types.Operator):
     bl_idname = "stage.turn"
     bl_label = "Edit Turn"
     bl_options = {'UNDO'}
     index: IntProperty(min=0)
+    branch: IntProperty(default=-1)
 
     def execute(self, context):
         scene = context.scene
         doc = stage.export(current.doc, stage.objects(scene))
         route = camera.paths(doc)
-        if self.index >= len(route):
+        choices = walks(route)
+        preview = scene.stage_camera
+        branch = self.branch if self.branch >= 0 else preview.branch
+        if branch >= len(choices) or self.index not in choices[branch]["indices"]:
             return {'CANCELLED'}
+        preview.branch = branch
+        indices = choices[branch]["indices"]
         for ob in list(scene.objects):
             if ob.get("role") in camera.ROLES:
                 scene.collection.objects.unlink(ob)
@@ -369,8 +381,8 @@ class StageTurn(Editing, bpy.types.Operator):
         select(find("rail","left.1"))
         current.playing = False
         z = sum(route[self.index]["travel"])/2
-        start, end = route[0]["travel"][0], route[-1]["travel"][1]
-        if start < end:
+        start, end = route[indices[0]]["travel"][0], route[indices[-1]]["travel"][1]
+        if self.branch < 0 and start < end:
             progress = 100*(z-start)/(end-start)
             scene.stage_camera.progress = 100-progress if scene.stage_camera.reverse else progress
         return {'FINISHED'}
@@ -437,8 +449,24 @@ def draw_turn(ui, context):
         handles = stage.objects(context.scene)
         root = handles["turn","Camera"]
         route = camera.paths(current.doc)
+        choices = walks(route)
+        indices = choices[preview.branch]["indices"]
+        if len(choices) > 1:
+            ui.label(text="Route through fork")
+            grid = ui.grid_flow(columns=2, align=True)
+            for branch, walk in enumerate(choices):
+                op = grid.operator("stage.turn", text=walk["name"], depress=branch==preview.branch)
+                op.branch = branch
+                # Keep progress and prefer the same shared bend or the parallel arm.
+                turns = walk["indices"]
+                old = root["index"]
+                pos = indices.index(old) if old in indices else 0
+                op.index = old if old in turns else turns[min(pos,len(turns)-1)]
+            if current.showing and d.get("duration"):
+                ui.label(text="Runner room · " + current.good.sectors[d["runner_room"]])
         row = ui.row(align=True)
-        for i, segment in enumerate(route):
+        for i in indices:
+            segment = route[i]
             name = segment.get("gate") or segment.get("room")
             row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
         ui.prop(root,'["mirror"]',text="Mirror turn to left")
@@ -462,7 +490,7 @@ def draw_turn(ui, context):
         ui.label(text="Ranges")
         for name in camera.RANGES:
             row = ui.row(align=True)
-            row.label(text=name.title())
+            row.label(text="Above floor" if name == "height" and root["stacked"] else name.title())
             for i in range(2):
                 row.prop(handles["range",f"{name}.{i}"],"stage_value",text="")
         ui.label(text="G moves a knot or range endpoint")

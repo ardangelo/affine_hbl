@@ -336,7 +336,7 @@ struct Knot { int16_t right, forward, cosine, sine; };
 struct Path {
     int start, end, lane[2], height[2], pitch[2], fov[2];
     bool mirror;
-    unsigned image;
+    unsigned image, exitImage;
     const Knot *left, *right;
 };
 inline constexpr Knot left0[] = {
@@ -467,11 +467,15 @@ inline constexpr unsigned count = 2, imageCount = 3;
 struct Image { int z; unsigned room; };
 inline constexpr Image images[] = {{2560, 0}, {4672, 1}, {5184, 1}};
 inline constexpr Path paths[] = {
-    {4160, 5056, {-1408, 1408}, {256, 512}, {-3277, -910}, {9102, 12197}, false, 0, left0, right0},
-    {5056, 5952, {-1280, 1280}, {256, 512}, {-3277, -910}, {9102, 12197}, true, 1, left1, right1},
+    {4160, 5056, {-1408, 1408}, {256, 512}, {-3277, -910}, {9102, 12197}, false, 0, 1, left0, right0},
+    {5056, 5952, {-1280, 1280}, {256, 512}, {-3277, -910}, {9102, 12197}, true, 1, 2, left1, right1},
+};
+struct Route { uint16_t rooms; uint8_t size, indices[count]; };
+inline constexpr Route routes[] = {
+    {3, 2, {0, 1}},
 };
 }
-inline constexpr uint32_t profileHash = 4203625123u;
+inline constexpr uint32_t profileHash = 854450407u;
 inline constexpr bsp::MapData map = {{vertices, 14}, {materials, 8}, {layers, 2}, {authored, 15}, {linedefs, 15}, {sidedefs, 16}, {renderSurfaces, 16}, {segs, 15}, {nodes, 13}, {sectors, 2}, {polygonVertices, 16}, {boundaryLinedefs, 16}, {visibilityChains, 16}, {openings, 1}, {stacks, 4}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 19}, {spriteStates, 19}, {thingTypes, 3}, {mapThings, 4}, {probes, 5}, 0, 0xdadaf03du};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

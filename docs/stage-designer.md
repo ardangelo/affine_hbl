@@ -53,13 +53,30 @@ Open the DVD shop or a copy with its [camera path](maps.md#camera-path) and shop
 
 Select a numbered turn in the sidebar to edit its rails and jump to its midpoint. The chart fits the selected turn. The percentage slider covers the whole route and the sidebar reports cumulative yaw. The white swing arrow appears while playback is on the selected bend. Changing a shared travel endpoint or anchor moves both adjoining turns. Add or remove route entries in the [map array](maps.md#camera-path) and reopen the map.
 
-1. Press **Play** or drag the percentage slider. Choose **Walk**, **Sprint** or **Aim**. Set **Runner X** to compare the outside and inside of the bend. **Reverse** starts in the gallery and backs through the archway.
+1. Press **Play** or drag the percentage slider. Choose **Walk**, **Sprint** or **Aim**. Set **Runner X** to compare the outside and inside of the bend. **Reverse** backs through the selected route from its last turn.
 2. Compare **Handicam** on the left and **Steady** on the right. Both panes sample the same gameplay tic. The Handicam toggle selects which image appears in the Image Editor and drives the white indicators. Try a sprint at quarter speed, then aim. Use **Impulse** for a recoil, impact or reload at the midpoint.
 3. Select a colored dot on the local swing diagram, or use its numbered button. Press G to move the knot in the plane and adjust **Yaw** in the sidebar. Mint marks the left rail and orange the right. The white arrow tracks the blended view. The plot uses the map’s local right and forward axes even when **Mirror turn to left** reverses the rendered rotation.
 4. **Insert** adds a midpoint after the selected knot. **Remove** deletes the selection. Knots are spaced evenly along runner travel, so changing their count also changes timing. The two end poses stay fixed. Keep yaw nondecreasing. Use Ctrl-Z to undo edits.
 5. Drag a range endpoint with G or type exact values in **Ranges**. The gate diagram shows the two room **Anchors**, runner **Travel** and lateral **Lane**. Travel edits snap in eighth-unit increments. The other three sliders control **Height**, **Pitch** and vertical **FOV**. White dots indicate the current constrained values.
 
 The native worker starts the runner at the chosen end of the route, then replays the shop’s movement, follow and Handicam code to the requested tic. It keeps gallery guards on watch and suppresses combat interruptions. Each seek starts from rest. A full playthrough can enter the gate with a different stride, zoom or camera velocity. Runner X, movement, playback speed and impulses are study settings and stay out of the map.
+
+### Preview a fork
+
+Create the example once in a new directory. The generator refuses to overwrite existing work.
+
+```sh
+python3 -m tools.test_profiles --fork-stage build/camera-fork
+make stage-designer STAGE_MAP=build/camera-fork/map.json
+```
+
+Choose **Stage → Turn** and use **Route through fork** to switch between **vault1** (lower) and **vault2** (upper). Switching keeps the playback percentage and movement settings. The runner room readout follows the player even when the eye is still in the previous room. Click a numbered bend to jump to its midpoint. Try walking forward to Z 26, then Z 42 where both branches enter turn 5. Try **Reverse** and compare the Handicam and Steady panes again.
+
+Moving an anchor or travel handle at the split or merge updates every bend sharing that endpoint. The two middle rooms have independent handles even at the same Z. **Above floor** sets the eye range relative to each room. Use the source map to connect rooms and assign gates. The sidebar derives its choices from the compiled openings. Keep the shop roster for playable turn preview.
+
+To test on mGBA, run `make shop-mgba` and load `build/shop/fork/release/main.gba`. This replay builds the original example independently of edits to your Stage Designer copy. Press Start and go straight for the lower branch. Tap Right for about three tics before advancing for the upper branch. Stay close to the center so the runner fits through the opening. Hold Down to retrace that branch. Return before Z 10 to choose again.
+
+### Live updates
 
 With the layout and anchors unchanged, **Live draft** shows the compiler’s new curve samples immediately. A private build verifies the draft before saving. Changing a room anchor or geometry requires the full build to refresh the cached room images. Wait for **Ready** before applying. If the runner cannot cross, check the travel interval, runner position and guard visibility from each Gallery anchor.
 

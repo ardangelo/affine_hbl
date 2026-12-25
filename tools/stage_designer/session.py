@@ -140,6 +140,15 @@ class Session:
             if self.good:
                 self.good.close()
             self.good = build
+            if build.crossing:
+                # Authors may list either branch first. Keep the selected
+                # handles on the previewed walk, including after an undo.
+                routes = build.world["camera_routes"]
+                index = handles["turn","Camera"]["index"]
+                if preview.branch >= len(routes) or index not in routes[preview.branch]["indices"]:
+                    preview.branch = next(i for i,w in enumerate(routes) if index in w["indices"])
+                    if preview.active:
+                        pose = preview.request()
             self.live = None
             self.status = "Ready"
             self.pose = None
