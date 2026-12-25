@@ -2,6 +2,9 @@
 #include "Corner.hpp"
 #include "register.hpp"
 #include "game/render/Elbow.hpp"
+#ifdef SHOP_ELBOW
+#include "game/render/RoomLighting.hpp"
+#endif
 #include "game/level/Reverse.hpp"
 #include "Encounter.hpp"
 #include "Layout.hpp"
@@ -375,7 +378,7 @@ bend::View localEye(World& w, bool turning) {
     view.doubled=turning;
     return view;
 }
-void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges) {
+void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uint8_t* banks) {
     eye.x=WorldX{};
     eye.z=MapCoord{};
     eye.reverse=false;
@@ -390,6 +393,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges) {
         if (!m.active) continue;
         const auto pt=bend::position(i==playerSlot ? w.heading.leg : int(i!=0),m.x.raw(),m.z.raw());
         const auto a=v.relative(pt);
+        banks[i]=bend::light::actor(pt.x,pt.z,a.z);
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);
         m.sector=w.actor(playerSlot).sector;
@@ -404,7 +408,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges) {
 #endif
 
 bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthFrame& depth,
-                  ObjFrame& page) {
+                  ObjFrame& page, [[maybe_unused]] bool contacts) {
     if (!prepared) return false;
     const bool turning=curveView(w,current);
 #ifdef SHOP_ELBOW
@@ -457,7 +461,11 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     auto eye = w.camera;
 #ifdef SHOP_ELBOW
     uint8_t edges[playerSlot]{};
-    transformActors(w,view,eye,edges);
+    uint8_t banks[playerSlot+1]{};
+    transformActors(w,view,eye,edges,banks);
+    plan.roomBanks=banks;
+    plan.contacts=contacts;
+    plan.doubleContacts=view.doubled;
     plan.counterEdges=edges;
     plan.overlayCycles=elbowHudCycles;
 #else

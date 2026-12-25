@@ -19,7 +19,8 @@ inline void reference() {
     for (int i=0;i<120;++i) {
         // Cast from the same Q8 sample directions. Keep distances, box
         // intersections and the depth buffer independent of the game.
-        const int q=((2*i-119)*fixedRatioQ16(1,v.focal))>>8;
+        const int sample=paired(i,v.doubled) ? 2*(i&~1)+1 : 2*i;
+        const int q=((sample-119)*fixedRatioQ16(1,v.focal))>>8;
         const double dx=((v.sine*256+v.cosine*q)>>12)/256.;
         const double dz=((v.cosine*256-v.sine*q)>>12)/256.;
         for (auto& row:expected) row[i]={1e9,Plane};
@@ -136,6 +137,7 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
         const double pa=step*eye.cosine/1024., pc=-step*eye.sine/1024.;
         const bool badDepth=std::abs(depths.rows[y].frontQ16/256.-step*eye.focal)>8;
         const int factor=line.front.bank ? 1 : 2;
+        const int pad=factor==2 ? 16*256 : 0;
         const int expectedBank=step>=32 ? 0 : step>=23 ? 2-roof : 1+roof;
         const bool wrongBank=line.front.bank!=expectedBank &&
             std::min(std::abs(step-32),std::abs(step-23))>.1;
@@ -148,8 +150,8 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
                 const bool sample=wrongBank || (tu>>8)<base || (tu>>8)>=base+256 ||
                                   (tv>>8)<320 || (tv>>8)>=512;
                 const bool projection=!dy || badDepth ||
-                    std::abs(std::remainder(tu*factor-u-pa*(x-120),8192.))>160 ||
-                    std::abs(std::remainder(tv*factor-v-pc*(x-120),8192.))>160;
+                    std::abs((tu-base*256-pad)*factor-16*1024-u-pa*(x-120))>160 ||
+                    std::abs((tv-320*256-pad)*factor-2*1024-v-pc*(x-120))>160;
                 if(projection || sample) {
                     flags|=(projection ? 512 : 0)|(sample ? 1024 : 0);
                     errors[y/2][i]=true;

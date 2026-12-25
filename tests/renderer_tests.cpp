@@ -39,6 +39,42 @@ bool behindJamb() {
     }
     return false;
 }
+void foldedLighting() {
+    restart(1);
+    bool shaded=false, multiple=false;
+    int previous=0;
+    for (int tic=0;tic<190;++tic) {
+        advance(Push|Sprint|HandCam);
+        paint();
+        assert(objects.roomLighting);
+        for (int y=0;y<160;++y) shaded |= palette.effects.rows[y].blendY!=0;
+        const int count=world->spriteDiagnostics.shadows;
+        const int first=objects.entryCount-count;
+        assert(first==objects.actorCount+12);
+        for (int i=first;i<objects.entryCount;++i) {
+            const auto& o=objects.oam[i];
+            assert((o.attr0&0xec00)==0x4400);
+            assert((o.attr2&1023)==generated::assets::shadowTile+((o.attr1>>14)==2?2:0));
+        }
+        for (int i=0;i<objects.actorCount && objects.portal.view==PortalFrame::Runner;++i) {
+            const auto& o=objects.oam[i];
+            if ((o.attr2&1023)!=objects.portal.firstTile) continue;
+            const int bank=o.attr2>>12;
+            assert(bank>=11 && bank<=15);
+            // Moderate should step down one bank at a time through both doors.
+            if (previous && level::sectors[0].lightLevel==28 && level::sectors[1].lightLevel==24 &&
+                level::sectors[2].lightLevel==20)
+                assert(bank==previous || bank==previous-1);
+            previous=bank;
+        }
+        if (count) {
+            multiple |= count>1;
+            world->Render(frame,lights,depth,&objects,nullptr,false);
+            assert(!world->spriteDiagnostics.shadows && objects.entryCount==first);
+        }
+    }
+    assert(shaded && multiple && previous);
+}
 void checkFrame() {
     paint();
     ++count;
@@ -404,7 +440,11 @@ void sceneClipping() {
             for (int i:{59,60}) {
                 const int tile=(i/32)*16+(i%32/8)*4+1;
                 const auto word=objects.words[(128+tile)*8+i%8];
-                assert((word>>28)==3 && e::runner[i].bottom<80);
+                // At this height row 159 falls inside the full-gain plateau.
+                const unsigned room=eye.x<e::wall ? 0 : 1;
+                const unsigned ink=((level::sectors[room].lightLevel+1)*4+1)>>4;
+                const unsigned cap=ink ? ink : 1;
+                assert((word>>28)==cap && e::runner[i].bottom<80);
             }
         }
     }
@@ -545,8 +585,9 @@ void deepPlanes() {
             const int factor=lights.rows[row].front.bank ? 1 : 2;
             const int u=(a.bg2X+120*a.bg2Pa)*factor, v=(a.bg2Y+120*a.bg2Pc)*factor;
             const int x=eye.x+(eye.sine ? d : 0), z=eye.z+(eye.cosine ? d : 0);
-            assert(__builtin_abs(((u-x*4+4096)&8191)-4096)<32);
-            assert(__builtin_abs(((v-z*4+4096)&8191)-4096)<32);
+            const int pad=factor==2 ? 32*256 : 0;
+            assert(__builtin_abs(u-pad-(dy<0 ? 65536*factor : 0)-16*1024-x*4)<32);
+            assert(__builtin_abs(v-pad-320*256*factor-2*1024-z*4)<32);
             assert(__builtin_abs((depth.rows[row].frontQ16>>8)-d)<8);
         }
     }
@@ -918,6 +959,7 @@ void designerFrames() {
 }
 
 int main(int argc,char** argv) {
+    if (argc==1) foldedLighting();
     sessionTests();
     vaultClipping();
     doorwayClipping();

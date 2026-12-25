@@ -4,6 +4,7 @@
 #include "system/Hud.hpp"
 #endif
 #include "VistaPalette.hpp"
+#include "game/level/Level.hpp"
 
 #include "Sprites.hpp"
 #include "Renderer.hpp"
@@ -124,7 +125,12 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
             (word >> (uint32_t(sourceX & 3) * 4u)) & 15u);
         if (index == 0) continue;
         const uint8_t bank = uint8_t(entry.attr2 >> 12);
-        return {generated::assets::objPalette[bank * 16u + index],
+        auto color = generated::assets::objPalette[bank * 16u + index];
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+        if (frame.roomLighting && bank >= 10)
+            color = generated::assets::roomPalette[(bank - 10) * 16u + index];
+#endif
+        return {color,
                 uint8_t((entry.attr2 >> 10) & 3u), true, (entry.attr0 & 0xc00) == 0x400};
     }
     return {0, 0, false, false};

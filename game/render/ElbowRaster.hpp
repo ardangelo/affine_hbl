@@ -7,6 +7,7 @@
 
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "register.hpp"
+#include "RoomLighting.hpp"
 #include "system/RunnerTiles.hpp"
 namespace turns::elbow {
 EWRAM_BSS Span runner[120];
@@ -44,7 +45,7 @@ struct Ray {
 // row shift immediate in both the six- and seven-bit sampling kernels.
 template<int Shift, int Nibble=-1>
 __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_t* src,
-                                                     unsigned v,unsigned dv,int count) {
+                                                     unsigned v,unsigned dv,int count,const uint8_t* lut) {
 #ifdef SYS_GBA
     // Enter the unrolled group at its remainder. All samples, even a
     // single lintel texel, use the same phase lookup as the host loop.
@@ -52,10 +53,10 @@ __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_
         "rsb ip,%[count],#0\n"
         "and ip,ip,#7\n"
         ".if %c[nibble] < 0\n"
-        "add ip,ip,ip,lsl #1\n"
-        "add pc,pc,ip,lsl #2\n"
-        ".else\n"
         "add pc,pc,ip,lsl #4\n"
+        ".else\n"
+        "add ip,ip,ip,lsl #2\n"
+        "add pc,pc,ip,lsl #2\n"
         ".endif\n"
         "nop\n"
         "1:\n"
@@ -66,13 +67,14 @@ __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_
         ".elseif %c[nibble] == 1\n"
         "mov ip,ip,lsr #4\n"
         ".endif\n"
+        "ldrb ip,[%[lut],ip]\n"
         "add %[v],%[v],%[dv]\n"
         "strb ip,[%[dst]],#1\n"
         ".endr\n"
         "subs %[count],%[count],#8\n"
         "bgt 1b"
         : [dst] "+&r"(dst), [v] "+&r"(v), [count] "+&r"(count)
-        : [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift), [nibble] "i"(Nibble) : "ip","cc","memory");
+        : [lut] "r"(lut), [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift), [nibble] "i"(Nibble) : "ip","cc","memory");
 #else
     const auto sample=[&](unsigned phase) {
         const unsigned pair=src[phase>>Shift];
@@ -82,28 +84,28 @@ __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_
     };
     while (count>=8) {
 #pragma GCC unroll 8
-        for (int j=0;j<8;++j,v+=dv) dst[j]=sample(v);
+        for (int j=0;j<8;++j,v+=dv) dst[j]=lut[sample(v)];
         dst+=8;
         count-=8;
     }
-    for (int j=0;j<count;++j,v+=dv) dst[j]=sample(v);
+    for (int j=0;j<count;++j,v+=dv) dst[j]=lut[sample(v)];
 #endif
 }
 TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
-                                               unsigned v,unsigned dv,int count) {
-    sampleRows<26>(dst,src,v,dv,count);
+                                               unsigned v,unsigned dv,int count,const uint8_t* lut) {
+    sampleRows<26>(dst,src,v,dv,count,lut);
 }
 // Select both the row shift and nibble once per visible span. A packed
-// sample needs one extra ARM instruction, so its unrolled stride is 16 bytes.
+// sample needs one extra ARM instruction, so its unrolled stride is 20 bytes.
 TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offset,
-                                                   unsigned v,unsigned dv,int count) {
+                                                   unsigned v,unsigned dv,int count,const uint8_t* lut) {
     const auto* src=(offset&4 ? textures::pixels() : textures::column(0))+(offset&~7u);
     if (offset&1) {
-        if (offset&2) sampleRows<25,1>(dst,src,v,dv,count);
-        else sampleRows<25,0>(dst,src,v,dv,count);
+        if (offset&2) sampleRows<25,1>(dst,src,v,dv,count,lut);
+        else sampleRows<25,0>(dst,src,v,dv,count,lut);
     } else {
-        if (offset&2) sampleRows<26,1>(dst,src,v,dv,count);
-        else sampleRows<26,0>(dst,src,v,dv,count);
+        if (offset&2) sampleRows<26,1>(dst,src,v,dv,count,lut);
+        else sampleRows<26,0>(dst,src,v,dv,count,lut);
     }
 }
 static_assert(sizeof(arch)==480*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &&
@@ -129,13 +131,18 @@ struct Column {
         return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
     }
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
-    void face(unsigned offset,int d,int lo,int hi) {
+    int room=0;
+    Ray ray{};
+    uint8_t cap[2][80]{};
+    TURN_CODE __attribute__((noinline)) void face(unsigned offset,int d,int lo,int hi) {
         if (lo>=hi) return;
         const int step=(d*recip)>>8;
         const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
-        fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
+        const int level=light::local(room,eye.x+ray.xAt(d),eye.z+ray.zAt(d));
+        fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,
+                   light::ramp(level,light::fade(d)));
     }
-    __attribute__((always_inline)) int counter(int d,int back,int u,int cut) {
+    TURN_CODE __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
         const int edge=projectY(railY,scale(back));
         if (edge==80) return cut;
         const int frontScale=scale(d);
@@ -146,9 +153,10 @@ struct Column {
         int a=limit(cut,edge);
         const auto* texture=textures::column(railDetail[(u>>4)&127]);
         constexpr int shift=16;
-        for (int i=a;i<top;++i) data()[i]=3;
+        for (int i=a;i<top;++i) data()[i]=cap[room][i];
         const unsigned step=(d*recip*5)>>10;
-        if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top);
+        if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top,
+            light::ramp(light::ambient[room],light::fade(d)));
 
         return a;
     }
@@ -197,6 +205,17 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #endif
     const int inv=fixedRatioQ16(1,eye.focal);
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
+    // Only the two rooms with rails need cap rows. The treads lie
+    // outside the effective reach of either opening.
+    for (int i=0;i<80;++i) {
+        const int dy=2*i+1-eye.horizon;
+        const int depth=dy>0 ? (((eye.y-railY)*eye.focal>>8)*table.inverse[dy])>>8 : 8192;
+        const auto gain=light::fade(depth);
+        for (int k=0;k<2;++k) {
+            const int ink=((light::ambient[k]+4)*gain+128)>>11;
+            col.cap[k][i]=ink ? ink : 1; // Ink zero punches through to the floor.
+        }
+    }
     auto* out=page.words;
     col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
@@ -209,10 +228,14 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     const int cap=through && eye.x<counterX ? col.projectY(railY,col.scale(counterX-eye.x)) : 80;
     const int lintel=through ? col.projectY(gate.top,col.scale(crossing)) : 0;
     for (int i=0;i<120;++i) {
-        const int q=((2*i-119)*inv)>>8;
+        // Pair only peripheral samples. Match the ray used for color and guard masks.
+        const bool pair=paired(i,eye.doubled);
+        const int q=((2*i+int(pair)-119)*inv)>>8;
         const int dx=(eye.sine*256+eye.cosine*q)>>12;
         const int dz=(eye.cosine*256-eye.sine*q)>>12;
         const Ray ray{dx,dz};
+        col.ray=ray;
+        col.room=origin;
         const auto tx=[&](int x) TURN_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
         const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
 #pragma GCC unroll 20
@@ -234,7 +257,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     gap=col.projectY(railY,col.scale(tz(counterZ)));
                 col.hits[++col.count]=unsigned(gap)<<16;
                 col.visible=gap<col.subjectEdge ? col.subjectEdge : gap;
-                for (int j=gap;j<80;++j) col.data()[j]=3;
+                for (int j=gap;j<80;++j) col.data()[j]=col.cap[0][j];
 #ifdef STAGE_CAMERA
                 trace::mark(i,gap,80,trace::LowRail,0);
 #endif
@@ -254,6 +277,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         // Walk strictly forward through the two possible partitions.
         // The same face and texture coordinate are used from either side.
         for (;;) {
+            col.room=room;
             int xEnd=room==0 ? (dx>0 ? wall : -half) :
                            room==1 ? (dx>0 ? east : wall) :
                            shutterCenter+(dx>0 ? half : -half);
@@ -415,6 +439,22 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             asm volatile("" ::: "memory");
 #endif
         }
+        if (pair) {
+            runner[i+1]=runner[i];
+            sight[i+1]=sight[i];
+            for (int k=0;k<=col.count;++k) col.hits[stride+k]=col.hits[k];
+            for (int k=0;k<10;++k) {
+                const int addr=offset+(k>>2)*512+(k&3)*8;
+                out[addr+1]=out[addr];
+            }
+#ifdef STAGE_CAMERA
+            for (int y=0;y<80;++y) {
+                trace::owner[y][i+1]=trace::owner[y][i];
+                trace::distance[y][i+1]=trace::distance[y][i];
+            }
+#endif
+            ++i;
+        }
     }
 }
 }
@@ -426,7 +466,7 @@ TURN_CODE int counterEdge(const View& v,int depth) {
 
 // Transparent wall samples reveal a full-resolution affine floor or
 // ceiling. Transform each scanline once, using the same rays as the OBJ
-// pass. Rebase by a whole texture period to stay inside the atlas.
+// pass. Address the two baked regions in folded world coordinates.
 TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
                                               LightingFrame& lights,MapDepthFrame& depth) {
     for(int y=0;y<160;++y) {
@@ -441,8 +481,7 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         const int d=(stride*v.focal)>>8;
         const int u=4*(v.x+((v.sine*d)>>12));
         const int w=4*(v.z+((v.cosine*d)>>12));
-        // Switch to the half-size patch before a row can outrun
-        // the repeat pad. Keep true depth for sprites and diagnostics.
+        // Keep true depth when switching to the half-resolution plane.
         const bool far=stride>=32*256;
         const int pitch=far ? stride>>1 : stride;
         const int pa=(pitch*v.cosine+131072)>>18;
@@ -450,8 +489,11 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         auto& a=frame.affine[y];
         a.bg2Pa=pa;
         a.bg2Pc=pc;
-        const int x=far ? 96*256+(u>>1) : 96*256+(u&8191);
-        const int z=far ? 368*256+(w>>1) : 384*256+(w&8191);
+        // Leave an extra texture period of overscan in the distant bank.
+        // A doubled wall edge can expose the floor just beyond a jamb.
+        const int pad=far ? 16*256 : 0;
+        const int x=pad+((16*1024+u)>>far);
+        const int z=320*256+pad+((2*1024+w)>>far);
         a.bg2X=roof*65536+x-120*pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;
@@ -465,7 +507,7 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         window.win1V=160;
         window.winIn=0x3400;
         frame.flags[y]=1;
-        lights.rows[y]={{0,uint8_t(bank),1,31},{InvalidLightingGroup,0,0,
+        lights.rows[y]={{0,uint8_t(bank),1,uint8_t((31*light::fade(d)+64)>>7)},{InvalidLightingGroup,0,0,
                       uint8_t(v.doubled ? FrontMosaic : 0)}};
         depth.rows[y]={d*256,0};
         if (v.doubled) {

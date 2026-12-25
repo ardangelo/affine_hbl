@@ -13,7 +13,7 @@ Camera reversed(Camera);
 bool targetVisible(World&, int slot);
 bool curveView(const Camera&, int runnerZ, turns::CurveView&, unsigned branch=0, int floor=0);
 bool curveView(World&, turns::CurveView&);
-bool renderCorner(World&, RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame&);
+bool renderCorner(World&, RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame&, bool contacts);
 #ifdef SHOP_ELBOW
 bool projectContact(turns::elbow::Contact point,int& x,int& y);
 #endif

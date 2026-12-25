@@ -397,6 +397,9 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
 #ifdef SHOP_GAME
 GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
     static_assert(WallWordCapacity == 12*128);
+#ifdef SHOP_ELBOW
+    page.roomLighting = true;
+#endif
     page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
     page.matrixCount = page.actorCount = page.entryCount = 0;
     page.portal.view = PortalFrame::Empty;

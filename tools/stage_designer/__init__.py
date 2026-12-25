@@ -1,5 +1,6 @@
 """Repository-local Blender add-on. Both the sidebar and batch scripts use these operations."""
 import atexit
+import subprocess
 from pathlib import Path
 import textwrap
 import time
@@ -153,6 +154,8 @@ class StageFile:
                 raise ValueError("Select a map JSON file")
             if isinstance(self, StageSaveAs):
                 current.check_preview()
+                if current.edited_surfaces:
+                    raise ValueError("Apply lighting to the shared surface pack before saving a map copy")
                 current.sources.save_as(path, current.draft)
             open_stage(path, root=root)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
@@ -628,6 +631,76 @@ def draw_turn(ui, context):
         ui.label(text="Undo the missing or duplicate handle",icon='ERROR')
 
 
+class StageModerate(Editing, bpy.types.Operator):
+    bl_idname = "stage.moderate"
+    bl_label = "Restore Moderate"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        if not current.sources.room_lighting:
+            return {'CANCELLED'}
+        for room, level in zip(("Arcade", "Gallery", "Stockroom"), (28, 24, 20)):
+            find("sector", room)["light_level"] = level
+        scene = context.scene
+        scene["arch_reach"], scene["shutter_reach"], scene["shadow_weight"] = 7, 5, 10
+        return {'FINISHED'}
+
+
+class StageLightChart(Editing, bpy.types.Operator):
+    bl_idname = "stage.light_chart"
+    bl_label = "View Bake"
+    bl_description = "Compare the current target and the two baked plane maps in the Image Editor"
+    engine: BoolProperty(default=False)
+
+    def execute(self, context):
+        current.poll()
+        if not current.sources.room_lighting or not current.ready:
+            return {'CANCELLED'}
+        image = bpy.data.images[current.image]
+        if not self.engine:
+            folder = current.good.path
+            chart = folder / "room-light.png"
+            if not chart.exists():
+                result = subprocess.run(["python3", Path(__file__).with_name("light_chart.py"), folder],
+                                        capture_output=True, text=True)
+                if result.returncode:
+                    self.report({'ERROR'}, result.stderr.strip().splitlines()[-1])
+                    return {'CANCELLED'}
+            name = current.name + " · Room light"
+            image = bpy.data.images.get(name)
+            if image:
+                image.filepath = str(chart)
+                image.reload()
+            else:
+                image = bpy.data.images.load(str(chart))
+                image.name = name
+        for area in context.screen.areas:
+            if area.type == 'IMAGE_EDITOR':
+                area.spaces.active.image = image
+                break
+        return {'FINISHED'}
+
+
+def draw_lighting(ui, scene):
+    header, body = ui.panel("stage_room_lighting", default_closed=True)
+    header.label(text="Room lighting")
+    if not body:
+        return
+    for room in ("Arcade", "Gallery", "Stockroom"):
+        body.prop(find("sector", room), '["light_level"]', text=room)
+    for key, label in (("arch_reach", "Arch reach"), ("shutter_reach", "Shutter reach"),
+                       ("shadow_weight", "Floor weight / 16")):
+        body.prop(scene, f'["{key}"]', text=label)
+    row = body.row(align=True)
+    row.operator("stage.moderate")
+    view = row.row(align=True)
+    view.enabled = current.ready
+    view.operator("stage.light_chart")
+    view.operator("stage.light_chart", text="Engine").engine = True
+    if current.edited_surfaces:
+        body.label(text="Apply updates surfaces.json too", icon="INFO")
+
+
 class StagePanel(bpy.types.Panel):
     bl_idname = "VIEW3D_PT_stage"
     bl_label = "Stage"
@@ -657,8 +730,10 @@ class StagePanel(bpy.types.Panel):
             ui.label(text=f"{sector}   Actors {d['admitted']}   Drops {d['dropped']}")
             ui.label(text=f"Rejected {d['rejected']}   Conflicts {d['conflicts']}")
         row = ui.row()
-        row.enabled = current.ready and current.draft != sources.inputs[sources.map]
+        row.enabled = current.ready and (current.draft != sources.inputs[sources.map] or current.edited_surfaces)
         row.operator("stage.apply", text="Apply + Generate" if sources.product else "Apply to Map", icon='FILE_TICK')
+        if sources.room_lighting:
+            draw_lighting(ui, context.scene)
         if camera.paths(current.doc):
             active = context.scene.stage_camera.active
             row = ui.row(align=True)
@@ -719,7 +794,7 @@ class StagePanel(bpy.types.Panel):
 
 
 CLASSES = (camera.Preview, StageOpen, StageSaveAs, StageMove, StageView, StageActor, StageSplit,
-           StageApply, StageCamera, StageTurn, StagePlay, StageReview, StagePick, StageKnot, StagePanel)
+           StageApply, StageCamera, StageTurn, StagePlay, StageReview, StagePick, StageKnot, StageModerate, StageLightChart, StagePanel)
 
 
 def draw_overlay():

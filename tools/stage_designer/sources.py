@@ -25,7 +25,9 @@ class Sources:
         if self.product and self.assets != root / "maps/demo-assets.json":
             raise ValueError("Product asset_map must match make generate")
         self.actors = self.read(pack / "actors.json")
-        self.manifest = self.read(pack / "surfaces.json")
+        self.surface_path = pack / "surfaces.json"
+        self.manifest = self.read(self.surface_path)
+        self.room_lighting = self.product and "doorwayReach" in self.manifest["lighting"]
         self.art = root / "gfx/lava-castle" if pack == root / "maps" else pack
         self.sprite = (pack / reference(self.actors, "obj_image")).resolve()
         self.sheets = {s["sheet"]: (self.art / s["sheet"]).resolve() for s in self.manifest["faces"]}

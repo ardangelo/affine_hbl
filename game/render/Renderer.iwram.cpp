@@ -23,11 +23,14 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     diagnostics.pitch = camera.projection.pitch.raw();
 #ifdef SHOP_GAME
     if (objects && spritePlan.subject != InvalidMobjId &&
-        shop::renderCorner(*this, frame, lighting, depth, *objects)) {
+        shop::renderCorner(*this, frame, lighting, depth, *objects, shadowsEnabled)) {
         if (reuse) reuse->valid = false;
         objects->cycleTick = cycleTick_;
         return;
     }
+#endif
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    if (objects) objects->roomLighting = false;
 #endif
     initializeFrameConstants(frame);
 #if defined(SHOP_FOLDED) && defined(SHOP_GAME)

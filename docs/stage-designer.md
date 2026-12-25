@@ -47,6 +47,14 @@ Stay in Object Mode. Blender XYZ correspond to game XZY (lateral, forward, heigh
 
 Use the source JSON for connecting new rooms, changing layer stacks, creating forks, editing actor definitions or laying out sheets. Reopen after external edits. Avoid parenting handles, editing the derived meshes or deleting structural controls.
 
+## Room lighting
+
+Open the product map and expand **Stage → Room lighting**. **Restore Moderate** sets Arcade, Gallery and Stockroom to 28, 24 and 20. Arch reach and Shutter reach set how far light crosses each opening in world units (7 and 5 by default, 0 disables that opening). **Floor weight / 16** sets how much of the floor shows through a grounded shadow. At 10 the floor keeps roughly 63% of its brightness. Higher values lighten the shadow.
+
+Wait for **Ready**, then click **View Bake** to compare the continuous target with the near and far tile grades. **Engine** returns to the rendered image. Check the folded gameplay result in **Turn**, including the rail top and both directions through the opening. Free Eye uses the inspection renderer. The [lighting notes](lighting.md) explain the differences.
+
+Room levels belong to the map. Reach and shadow weight belong to the shared `maps/surfaces.json` pack. Preview rebuilds a private copy. **Apply + Generate** publishes both files when needed. Apply shared edits or restore their original values before **Save As**. A combination of room levels that needs too many tile IDs fails generation. Reduce the number of distinct grades or restore Moderate.
+
 ## Turn preview
 
 Open the DVD shop or a copy with its [camera path](maps.md#camera-path) and shop roster. In the Stage sidebar, choose **Turn**. Click **Turn** again to fit the diagrams after zooming or panning. Choose **Free Eye** to return to the textured layout. Other levels without a camera path keep their original inspection controls.

@@ -117,6 +117,11 @@ def audit(args: argparse.Namespace) -> list[str]:
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
                 kernels = ["elbow::counterEdge", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
+                for fn, target in (("::floorContacts(", ".ewram.slow"),
+                                   ("::classify(", ".iwram"),
+                                   ("generated::assets::rooms::ink", ".iwram")):
+                    if not any(section == target and fn in name for _, section, name in sym):
+                        errors.append(f"expected {fn} in {target}")
                 for fn in ("Plan::emit(", "column<true>(", "column<false>("):
                     prefix = "(anonymous namespace)::" + fn
                     if not any(section == ".iwram0" and prefix in name

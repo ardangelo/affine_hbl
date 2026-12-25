@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 13;
 inline constexpr int horizontalBoost = 2;
 inline constexpr int fadeDistance = 32;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 3535072192u;
+inline constexpr uint32_t hash = 3790616334u;
 inline constexpr int actorBase = 11;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 1;
@@ -33,7 +33,7 @@ inline constexpr int firstZ = 0;
 inline constexpr int lastZ = 16896;
 inline constexpr int vistaStart = 256;
 inline constexpr uint8_t paletteLevels[] = {
-    0, 0, 24, 26, 31, 22, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 23, 25, 31, 20, 22, 0, 29, 16, 18, 27, 0, 0, 0, 0,
 };
 inline constexpr uint16_t endLines[] = {
     7, 14, 17,
@@ -77,12 +77,12 @@ inline constexpr int jambWidth = 0;
 inline constexpr int jambMargin = 0;
 inline constexpr int middleWidth = 96;
 inline constexpr int middleOffset = 0;
-inline constexpr int middleWall = 80;
-inline constexpr int middleFlat = 32;
+inline constexpr int middleWall = 144;
+inline constexpr int middleFlat = 160;
 inline constexpr int lastWidth = 96;
 inline constexpr int lastOffset = 0;
-inline constexpr int lastWall = 80;
-inline constexpr int lastFlat = 32;
+inline constexpr int lastWall = 144;
+inline constexpr int lastFlat = 160;
 inline constexpr int lastTop = 1792;
 inline constexpr int lastExtent = 2560;
 inline constexpr int sideHeight = 1;

@@ -41,6 +41,41 @@ def expect_error(fn, message):
         raise AssertionError("Missing error: " + message)
 
 
+def exercise_lighting(s):
+    # Reach and contact weight belong to the indexed art pack. Verify that
+    # changing them alone invalidates the preview, survives turn selection
+    # and round trips through the same transaction as the generated map.
+    scene = s.scene
+    original = s.sources.surface_path.read_bytes()
+    original_map = s.draft
+    assert [addon.find("sector", name)["light_level"] for name in
+            ("Arcade", "Gallery", "Stockroom")] == [28, 24, 20]
+    assert (scene["arch_reach"],scene["shutter_reach"],scene["shadow_weight"]) == (7,5,10)
+    ops.camera(active=True)
+    ops.turn(index=1)
+    scene.stage_camera.progress = 50
+    baseline = s.validate()
+    assert ops.light_chart() == {'FINISHED'}
+    assert (s.good.path / "room-light.png").is_file()
+    assert ops.light_chart(engine=True) == {'FINISHED'}
+    scene["shutter_reach"] = 0
+    scene["shadow_weight"] = 8
+    expect_error(s.apply, "Preview the current revision")
+    assert s.validate() != baseline and s.draft == original_map and s.edited_surfaces
+    assert s.sources.surface_path.read_bytes() == original
+    assert ops.apply() == {'FINISHED'}
+    published = json.loads(s.sources.surface_path.read_text())["lighting"]
+    assert (published["doorwayReach"], published["shadowWeight"]) == ([7,0],8)
+    s.sources.check()
+    assert ops.moderate() == {'FINISHED'}
+    assert s.validate() == baseline and ops.apply() == {'FINISHED'}
+    assert s.sources.surface_path.read_bytes() == original
+    s.sources.check()
+    ops.turn(index=0)
+    ops.camera(active=False)
+    print("Passed: lighting chart, preview, reversible transfer and contact bake",flush=True)
+
+
 def exercise_camera(s):
     initial = s.validate()
     original = s.draft
@@ -554,6 +589,7 @@ if __name__ == "__main__":
             gallery = addon.find("sector", "Gallery")
             assert any(k.startswith("vault_") and gallery[k] == "both" for k in gallery.keys())
             print("Passed: DVD shop profile, native preview, cover and vault", flush=True)
+            exercise_lighting(current)
             exercise_camera(current)
             exercise_leak(root / "leak")
             exercise_route(shop)

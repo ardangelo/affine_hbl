@@ -10,12 +10,14 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
+    from . import shop_lighting
     from .shop_walls import shop_columns
     from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
+    import shop_lighting
     from shop_walls import shop_columns
     import runner_art
     from compile_map import compile_level, write_outputs
@@ -153,6 +155,11 @@ def profile_data(manifest, surfaces):
     ):
         if type(cfg.get(key)) is not int or not 0 <= cfg[key] <= limit:
             raise ValueError(f"invalid lighting parameter {key}")
+    if "doorwayReach" in cfg:
+        reach = cfg["doorwayReach"]
+        if not isinstance(reach, list) or len(reach) != 2 or any(
+                type(r) is not int or not 0 <= r <= 7 for r in reach):
+            raise ValueError("doorwayReach needs arch and shutter distances in 0..7")
     if type(cfg.get("fadeDistance")) is not int or cfg["fadeDistance"] not in (4, 8, 16, 32, 64):
         raise ValueError("fade distance must be a power of two in [4,64]")
     levels = cfg["wallLevels"]
@@ -725,6 +732,7 @@ def shop_planes(banks, tilemap, colors, world):
         if key not in cache:
             cache[key] = min(ramp,key=lambda i:sum((v*len(values)-s)**2 for v,s in zip(ramp[i],sums)))
         return cache[key]
+    field = shop_lighting.Field(world)
     slots = {}
     for col,name in enumerate(("Gallery-bed0", "Gallery-lid")):
         line = next(line for line in world["linedefs"] if line["id"] == name)
@@ -735,6 +743,10 @@ def shop_planes(banks, tilemap, colors, world):
             tile = tilemap[(v+y//8%4)*64+u+x//8%4]
             return banks[1+col][tile][(y&7)*8+(x&7)]
         patch = [[sample(x,y) for x in range(32)] for y in range(32)]
+        if col:
+            # Keep one lit and one unlit ceiling slat per repeat. Both mips
+            # then fit with the five ambient grades in the shared tile IDs.
+            patch = [(row[:8]+row[16:24])*2 for row in patch]
         if any(i not in ramp for row in patch for i in row):
             raise ValueError("shop plane needs opaque static tiles")
         def filtered(x,y,offsets):
@@ -748,9 +760,11 @@ def shop_planes(banks, tilemap, colors, world):
                 group[1+col] = bytes(patch[y][x] for x,y in points)
                 group[2-col] = bytes(filtered(x,y,(-1,0,0,1)) for x,y in points)
                 group[0] = bytes(filtered(2*x,2*y,range(-1,3)) for x,y in points)
-                index = slots.setdefault(tuple(group),first+len(slots))
+
                 for y in range(ty,24,4):
                     for x in range(tx,32,4):
+                        key = shop_lighting.tint(group,x,y,field,ramp,col)
+                        index = slots.setdefault(key,first+len(slots))
                         dest = (40+y)*64+col*32+x
                         if tilemap[dest]:
                             raise ValueError("shop affine floor overlaps the atlas")
@@ -874,6 +888,15 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     lines.append("#ifndef SYS_GBA")
     lines.append("inline constexpr BootGraphics boot{};")
     lines.append("#endif")
+    if shop:
+        lines += shop_lighting.Field(world).emit(emit_array)
+        # Gameplay owns banks 10..15 only while the folded backdrop is active.
+        if base != 11:
+            raise ValueError("Doorway needs ten wall and five actor banks")
+        play = shop_lighting.pack(shop_lighting.PALETTE)
+        for source in (6, 8, 10, 12, 14):
+            play += actors[16*source:16*(source+1)]
+        lines += emit_array("roomPalette", "uint16_t", play)
     lines += emit_array("objPalette", "uint16_t", obj_palette)
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")
     lines.append("static_assert(sizeof(objPalette) == 256 * sizeof(uint16_t));")

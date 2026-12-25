@@ -8,7 +8,7 @@
     "max_sector_boundary_edges": 8,
     "max_visible_depth": 2,
     "openings": 2,
-    "palette_banks": 6,
+    "palette_banks": 10,
     "portal_views": 0,
     "possible_paths": 2,
     "sector_boundary_edges": 20,
@@ -20,7 +20,7 @@
     "strict": true,
     "writable_tiles": 0
   },
-  "asset_hash": "553c8a97811ad2c4056c6669ed1c275a5aa9210461edfbdda49434a6733f6f71",
+  "asset_hash": "b30452f9719dc67be0ef4b4422f534a149a75a89d990f71acb180364d5aa8243",
   "authored_linedefs": [
     {
       "canonical": 0,
@@ -1697,7 +1697,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 3535072192,
+  "profile_hash": 3790616334,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,
@@ -1790,6 +1790,10 @@
           12
         ]
       },
+      "doorwayReach": [
+        7,
+        5
+      ],
       "fadeDistance": 32,
       "farSixteenths": 13,
       "horizontalBoost": 2,
@@ -1813,16 +1817,16 @@
     "palette": [
       0,
       0,
-      24,
-      26,
+      23,
+      25,
       31,
+      20,
       22,
-      30,
       0,
-      0,
-      0,
-      0,
-      0,
+      29,
+      16,
+      18,
+      27,
       0,
       0,
       0,
@@ -1839,15 +1843,15 @@
       "jambWidth": 0,
       "joined": 0,
       "lastExtent": 2560,
-      "lastFlat": 32,
+      "lastFlat": 160,
       "lastOffset": 0,
       "lastTop": 1792,
-      "lastWall": 80,
+      "lastWall": 144,
       "lastWidth": 96,
       "maxLateral": 2304,
-      "middleFlat": 32,
+      "middleFlat": 160,
       "middleOffset": 0,
-      "middleWall": 80,
+      "middleWall": 144,
       "middleWidth": 96,
       "nearBottom": 15,
       "nearTop": 14,
@@ -1894,13 +1898,13 @@
         "bottom": 9,
         "end": 10752,
         "endLine": 14,
-        "flatTint": 32,
+        "flatTint": 96,
         "gate": 4,
         "half": 3072,
         "high": 1792,
         "low": -768,
-        "nearFlat": 64,
-        "peak": 30,
+        "nearFlat": 128,
+        "peak": 27,
         "sideUV": [
           [
             128,
@@ -1924,13 +1928,13 @@
         "bottom": 15,
         "end": 16896,
         "endLine": 17,
-        "flatTint": 32,
+        "flatTint": 160,
         "gate": 8,
         "half": 3072,
         "high": 1792,
         "low": -768,
-        "nearFlat": 64,
-        "peak": 30,
+        "nearFlat": 48,
+        "peak": 23,
         "sideUV": [
           [
             256,
@@ -1944,7 +1948,7 @@
         "start": 10752,
         "surface": 19,
         "top": 14,
-        "wallTint": 80,
+        "wallTint": 144,
         "walls": [
           "Arcade-left",
           "Arcade-right"
@@ -1960,12 +1964,12 @@
       64,
       16,
       16,
-      64,
-      64,
+      128,
+      128,
       16,
-      96,
-      64,
-      64
+      32,
+      48,
+      48
     ],
     "trimV": 256,
     "trims": [
@@ -1982,7 +1986,7 @@
       {
         "first": 7,
         "material": 7,
-        "tint": 96
+        "tint": 176
       }
     ],
     "visibility": {
@@ -2372,7 +2376,7 @@
   "sectors": [
     {
       "id": "Arcade",
-      "light_level": 29,
+      "light_level": 28,
       "opening": 0,
       "polygon_count": 8,
       "polygon_offset": 0,
@@ -2382,7 +2386,7 @@
     },
     {
       "id": "Gallery",
-      "light_level": 27,
+      "light_level": 24,
       "opening": 1,
       "polygon_count": 8,
       "polygon_offset": 8,
@@ -2392,7 +2396,7 @@
     },
     {
       "id": "Stockroom",
-      "light_level": 27,
+      "light_level": 20,
       "opening": 65535,
       "polygon_count": 4,
       "polygon_offset": 16,

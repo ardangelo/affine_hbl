@@ -12,7 +12,7 @@ from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.shop_walls import shop_columns, shopfront, distant, counter, filter_side
 from tools.generate_demo_assets import (
-    allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
+    profile_data, allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
 )
 
@@ -540,24 +540,42 @@ class AssetTests(unittest.TestCase):
         self.assertTrue(all(len(bank)<=256 for bank in banks))
         plan = world["render_plan"]
         dynamic = range(plan["gateBase"], plan["gateBase"]+plan["dynamicBanks"])
-        for col,name in enumerate(("Gallery-bed0", "Gallery-lid")):
-            line = next(line for line in world["linedefs"] if line["id"]==name)
-            mat = world["render_surfaces"][line["sidedef_offset"]]
-            src = mat["material_v0"]//8*64 + mat["material_u0"]//8 + (0 if col else 4)
+        for col in range(2):
             start = 40*64 + 32*col
-            def patch(bank):
-                return [banks[bank][table[start+y*64+x]] for y in range(4) for x in range(4)]
-            near, middle, far = patch(1+col), patch(2-col), patch(0)
-            self.assertEqual(near,[banks[1+col][table[src+y*64+x]] for y in range(4) for x in range(4)])
-            self.assertNotEqual(near, middle)
-            self.assertEqual(far, [far[y%2*4+x%2] for y in range(4) for x in range(4)])
-            for tile in near+middle+far:
-                self.assertTrue(all(i%16 and i//16 not in dynamic for i in tile))
+            seen = set()
             for y in range(24):
                 for x in range(32):
                     tile = table[start+y*64+x]
                     self.assertGreaterEqual(tile,first)
-                    self.assertEqual(tile,table[start+y%4*64+x%4])
+                    seen.add(tile)
+                    for b in range(3):
+                        self.assertTrue(all(i%16 and i//16 not in dynamic for i in banks[b][tile]))
+            self.assertGreaterEqual(len(seen),2)
+            self.assertTrue(any(banks[1][i]!=banks[2][i] for i in seen))
+
+    def test_doorway_lighting(self):
+        from tools import shop_lighting
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        field = shop_lighting.Field(world)
+        for i,width in enumerate(field.widths):
+            self.assertEqual(field.transfer(i,0,width),0)
+            self.assertEqual(field.transfer(i,8,0),0)
+            if field.reach[i]:
+                a,b=field.levels[i:i+2]
+                self.assertEqual(a-field.transfer(i,0,0),b+field.transfer(i,0,0))
+        self.assertTrue(all(min(r)>0 and max(r)<16 and sorted(r)==list(r)
+                            for r in shop_lighting.RAMPS))
+
+        world["render_plan"]["lighting"]["doorwayReach"] = [0, 0]
+        disabled = shop_lighting.Field(world)
+        for i in range(2):
+            self.assertEqual(disabled.transfer(i, 0, 0), 0)
+            self.assertEqual(disabled.transfer(i, -1, 0), 0)
+        manifest = json.loads((PRODUCT / "maps/surfaces.json").read_text())
+        for invalid in ([True, 2], [7, 8], [1, -1], [5], "75"):
+            manifest["lighting"]["doorwayReach"] = invalid
+            with self.assertRaisesRegex(ValueError, "doorwayReach"):
+                profile_data(manifest, [])
 
     def test_shop_sign_is_confined_to_the_lintel(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

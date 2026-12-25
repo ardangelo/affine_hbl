@@ -2,6 +2,7 @@
 #include "System.hpp"
 #include "game/render/Buffers.hpp"
 #include "game/render/VistaPalette.hpp"
+#include "game/level/Level.hpp"
 #include "system/Optimize.hpp"
 #ifdef SYS_GBA
 #undef IWRAM_DATA
@@ -15,6 +16,9 @@ volatile uint32_t refreshCount;
 bool displayReady;
 uint8_t programmedObjIndex = 0xff;
 uint8_t previousCount;
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+bool roomLighting;
+#endif
 
 IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& palette) {
     const auto& affine = frame.affine[0];
@@ -50,6 +54,17 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (programmedObjIndex != displayIndex) {
         const auto& objects = frames::storage.live.objects[displayIndex];
         uploadOam(GBA::oam(), objects, previousCount);
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+        // The inspector and the folded shop share six OBJ banks. Publish
+        // the matching colors once on entry or exit, never during HBlank.
+        if (roomLighting != objects.roomLighting) {
+            roomLighting = objects.roomLighting;
+            constexpr unsigned start = 10*16;
+            const auto* src = roomLighting ? generated::assets::roomPalette
+                                           : generated::assets::objPalette + start;
+            for (unsigned i=0; i<96; ++i) GBA::objPalette()[start+i] = src[i];
+        }
+#endif
         // DMA3 is idle during VBlank. Upload the completed page before
         // rearming the window stream. A repeated frame needs no copy.
         const auto stream = reinterpret_cast<uintptr_t>(GBA::objVram()) +

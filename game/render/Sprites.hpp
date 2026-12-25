@@ -27,6 +27,8 @@ struct SpritePlan {
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
 #ifdef SHOP_GAME
+    const uint8_t* roomBanks=nullptr;
+    bool contacts=false, doubleContacts=false;
     const uint8_t* counterEdges = nullptr;
     uint8_t zoom = 0;
     bool foreground = false; // Opaque turn has already resolved room visibility.

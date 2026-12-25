@@ -5,6 +5,12 @@
 #include "game/shop/Folded.hpp"
 
 namespace turns::elbow {
+// Both pixels of a peripheral pair share the same scenery ray and visibility.
+constexpr bool paired(int column, bool doubled) {
+    const int edge=doubled ? 54 : 42;
+    // The outermost pair can straddle a jamb or the edge of a rail.
+    return (column>=2 && column<edge) || (column>=120-edge && column<118);
+}
 struct View {
     int x,z,cosine,sine;
     int y,focal,horizon;

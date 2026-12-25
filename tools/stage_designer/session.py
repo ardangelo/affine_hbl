@@ -32,6 +32,14 @@ class Session:
         self.name = scene.name
         try:
             stage.populate(scene, self.doc)
+            self.surfaces = self.sources.inputs[self.sources.surface_path]
+            if self.sources.room_lighting:
+                cfg = self.sources.manifest["lighting"]
+                scene["arch_reach"], scene["shutter_reach"] = cfg["doorwayReach"]
+                scene["shadow_weight"] = cfg["shadowWeight"]
+                for key in ("arch_reach", "shutter_reach"):
+                    scene.id_properties_ui(key).update(min=0, max=7, description="World units into the next room. Zero disables transfer")
+                scene.id_properties_ui("shadow_weight").update(min=0, max=16, description="Floor contribution under contacts, in sixteenths")
         except Exception:
             bpy.data.scenes.remove(scene)
             raise
@@ -61,7 +69,12 @@ class Session:
 
     @property
     def ready(self):
-        return self.good is not None and not self.error and self.good.draft == self.draft
+        return (self.good is not None and not self.error and self.good.draft == self.draft
+                and self.good.surfaces == self.surfaces)
+
+    @property
+    def edited_surfaces(self):
+        return self.surfaces != self.sources.inputs[self.sources.surface_path]
 
     def close(self):
         for build in (self.running, self.good):
@@ -97,8 +110,19 @@ class Session:
             raise
         key = [(k, tuple(ob.location), tuple((p, ob[p]) for p in ob.keys() if p != "origin"))
                for k, ob in handles.items() if k[0] != "eye"]
+        if self.sources.room_lighting:
+            scene = self.scene
+            reach = [scene["arch_reach"], scene["shutter_reach"]]
+            key.append((tuple(reach), scene["shadow_weight"]))
         changed = key != self.signature
         if changed:
+            # A chart belongs to one compiled draft. Do not leave it on
+            # screen while subsequent edits update only the engine image.
+            chart = bpy.data.images.get(self.name + " · Room light")
+            if chart and bpy.context.screen:
+                for area in bpy.context.screen.areas:
+                    if area.type == 'IMAGE_EDITOR' and area.spaces.active.image == chart:
+                        area.spaces.active.image = bpy.data.images.get(self.image)
             self.review = None
             self.signature = key
             self.error = ""
@@ -111,7 +135,12 @@ class Session:
                 self.running.close()
                 self.running = None
             doc = stage.export(self.doc, handles)
-            if self.good and self.scene.stage_camera.active:
+            if self.sources.room_lighting:
+                manifest = self.sources.manifest
+                lighting = dict(manifest["lighting"], doorwayReach=reach, shadowWeight=scene["shadow_weight"])
+                self.surfaces = stage.encode(self.sources.inputs[self.sources.surface_path],
+                                             dict(manifest, lighting=lighting))
+            if self.good and self.good.surfaces == self.surfaces and self.scene.stage_camera.active:
                 self.live = self.good.live_curve(doc)
             if self.live is None:
                 self.guides.update(doc, handles)
@@ -128,7 +157,7 @@ class Session:
             changed = True
         self.failed_pose = None
         if not self.ready and not self.running and (wait or time.monotonic() >= self.deadline):
-            self.running = Build(self.sources, self.draft)
+            self.running = Build(self.sources, self.draft, self.surfaces)
             self.status = "Compiling · stale preview"
             changed = True
         if self.running and (wait or self.running.job.poll() is not None):

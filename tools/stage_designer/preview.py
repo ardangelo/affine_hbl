@@ -64,7 +64,7 @@ def layout(doc):
 
 
 class Build:
-    def __init__(self, sources, draft):
+    def __init__(self, sources, draft, surfaces):
         self.temp = tempfile.TemporaryDirectory(prefix="stage-")
         self.path = Path(self.temp.name)
         self.draft = draft
@@ -79,6 +79,8 @@ class Build:
         self.layout = layout(doc)
         paths = sources.stage(self.path, draft)
         self.asset_map = paths[1]
+        self.surfaces = surfaces
+        (self.asset_map.parent / "surfaces.json").write_bytes(surfaces)
         for folder in ("tools/bsp-viewer/src", "game/generated", "maps"):
             (self.path / folder).mkdir(parents=True)
         for src in (sources.root / "tools").glob("*.py"):
@@ -193,6 +195,7 @@ class Build:
                        *(self.path / "maps").iterdir()]
             updates = {sources.root / p.relative_to(self.path): p.read_bytes() for p in outputs}
             updates[sources.assets] = self.asset_map.read_bytes()
+            updates[sources.surface_path] = self.surfaces
         updates[sources.map] = self.draft
         backups = {}
         try:
@@ -209,6 +212,10 @@ class Build:
                     replace(dest, old)
             raise
         sources.inputs[sources.map] = self.draft
+        if sources.product:
+            sources.inputs[sources.surface_path] = self.surfaces
+            sources.inputs[sources.assets] = updates[sources.assets]
+            sources.manifest = json.loads(self.surfaces)
 
     def close(self):
         if self.job.poll() is None:

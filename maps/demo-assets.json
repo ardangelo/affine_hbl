@@ -17861,6 +17861,10 @@
         15
       ],
       "accentMinimum": 13,
+      "doorwayReach": [
+        7,
+        5
+      ],
       "shadowWeight": 10
     }
   }

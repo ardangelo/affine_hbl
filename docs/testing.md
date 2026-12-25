@@ -24,38 +24,38 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 ### Last Copy on mGBA 0.10.5
 
-The release ROM first displayed the shop at refresh 18. Both modes cleared combat in 356 tics with three health points and seven shots. All 3,697 intervals per mode took two refreshes. These include 3,342 from the regular replay and 355 from a separate combat run that starts directly from boot. The second run checks a different sequence of player tile uploads on the first aim. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
+The release ROM first displayed the shop at refresh 19. Both modes cleared combat in 356 tics with three health points and seven shots. All 3,697 intervals per mode took two refreshes. These include 3,342 from the regular replay and 355 from a separate combat run that starts directly from boot. The second run checks a different sequence of player tile uploads on the first aim. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 441,984 | 476,608 | 540,480 |
-| Steady | Free Run round trip | 429,312 | 467,968 | 511,040 |
-| Handicam | West approach | 439,104 | 512,064 | 536,192 |
-| Steady | West approach | 428,928 | 489,920 | 525,440 |
-| Handicam | East approach | 426,496 | 486,016 | 511,872 |
-| Steady | East approach | 409,920 | 475,904 | 498,240 |
-| Handicam | Shutter offset | 431,872 | 486,080 | 512,064 |
-| Steady | Shutter offset | 420,544 | 474,496 | 489,856 |
-| Handicam | Doorway and display | 437,568 | 495,552 | 514,112 |
-| Steady | Doorway and display | 427,648 | 487,232 | 494,784 |
-| Handicam | Low wall from above | 450,688 | 505,024 | 515,392 |
-| Steady | Low wall from above | 440,064 | 494,336 | 505,600 |
-| Handicam | Early shot through doorway | 447,168 | 497,024 | 532,032 |
-| Steady | Early shot through doorway | 438,592 | 491,328 | 526,144 |
-| Handicam | First archway in combat | 445,888 | 501,952 | 501,952 |
-| Steady | First archway in combat | 434,880 | 491,392 | 491,392 |
-| Handicam | All turn interiors | 425,024 | 495,552 | 536,192 |
-| Steady | All turn interiors | 411,200 | 489,856 | 525,440 |
-| Handicam | Full clear | 443,072 | 489,024 | 532,160 |
-| Steady | Full clear | 437,184 | 481,984 | 526,400 |
-| Handicam | Combat from boot | 442,880 | 491,136 | 531,200 |
-| Steady | Combat from boot | 437,056 | 483,904 | 525,440 |
+| Handicam | Free Run round trip | 438,400 | 469,696 | 539,328 |
+| Steady | Free Run round trip | 423,232 | 460,224 | 509,056 |
+| Handicam | West approach | 436,608 | 501,312 | 544,192 |
+| Steady | West approach | 424,832 | 490,944 | 533,760 |
+| Handicam | East approach | 418,304 | 480,320 | 525,568 |
+| Steady | East approach | 396,352 | 473,024 | 500,992 |
+| Handicam | Shutter offset | 421,760 | 494,848 | 525,440 |
+| Steady | Shutter offset | 410,368 | 479,104 | 500,992 |
+| Handicam | Doorway and display | 440,128 | 499,008 | 528,064 |
+| Steady | Doorway and display | 430,528 | 488,000 | 500,992 |
+| Handicam | Low wall from above | 450,624 | 508,928 | 512,000 |
+| Steady | Low wall from above | 441,344 | 493,312 | 508,416 |
+| Handicam | Early shot through doorway | 435,904 | 484,416 | 516,672 |
+| Steady | Early shot through doorway | 424,832 | 478,720 | 510,976 |
+| Handicam | First archway in combat | 431,424 | 469,888 | 469,888 |
+| Steady | First archway in combat | 422,912 | 459,264 | 459,264 |
+| Handicam | All turn interiors | 393,664 | 470,080 | 517,632 |
+| Steady | All turn interiors | 380,736 | 464,256 | 506,880 |
+| Handicam | Full clear | 441,920 | 482,048 | 516,672 |
+| Steady | Full clear | 431,232 | 475,520 | 510,656 |
+| Handicam | Combat from boot | 441,856 | 482,176 | 515,968 |
+| Steady | Combat from boot | 431,168 | 475,584 | 509,504 |
 
 The cover route checks 287 intervals. Inspect `jamb.png`, `hidden.png` and `display.png` in each camera directory for the near wall, the fully hidden player and the oblique display edge. The overhead route checks 105 intervals. Compare `rail-side.png` and `rail-top.png` as the near face disappears. The early-shot route checks 201 intervals, including [lock before exposure](collision.md#reproducing-the-threshold) and both hits. The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks and the native-to-ROM pixel comparison see [the shop report](planted-turns.md#verification).
 
-Across all gameplay routes, preparation peaked at 540,480 cycles with Handicam and 526,400 with Steady. Before selective size optimization the corresponding peaks were 531,904 and 523,072. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,134 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 544,192 cycles with Handicam and 533,760 with Steady. The optimized control at `0e9ad9b` peaked at 540,480 and 526,400 respectively. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 55 of 128 entries and 1,134 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
-Both the pre-optimization and final compiler configurations matched all 104 gameplay captures from `50e8ef2` byte for byte. The runner upload sizes and pose sequence also matched. The [link audit results](gba.md#shop-columns) separate release and timer costs.
+The optimized control matched the earlier 104 gameplay captures from `50e8ef2`. Moderate changes the rendered pixels. All 5,480 inspection views retained their geometry and actor metrics. Run `python3 trials/turn-tiled/parity.py` to check the folded shop against mGBA. The capture helper checks the native 5-bit output and separately models the emulator’s expanded palette, channel rounding and blending of contacts over darkened backgrounds. The [link audit results](gba.md#shop-columns) separate release and timer costs.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 

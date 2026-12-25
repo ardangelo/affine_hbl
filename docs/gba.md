@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 221,904 bytes in total, including a 167,356-byte payload. The file pads to 167,360 bytes and 40,240 bytes of EWRAM remain free. Peak IWRAM reaches 25,936 bytes, leaving 2,736 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 223,576 bytes in total, including a 169,016-byte payload. The file pads to 169,024 bytes and 38,568 bytes of EWRAM remain free. Peak IWRAM reaches 26,348 bytes, leaving 2,324 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -75,7 +75,7 @@ The [wall compiler](../tools/shop_walls.py) shares repeated vertical strips acro
 
 Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128 rows, the upper nibble and inspection storage respectively. The unfiltered and distant facing addresses are consecutive in each panel table. Facing panels switch to the filtered level below four wall samples per unit, or below 3.2 at the Stockroom end. Side elevation thresholds are independent. There is no per-frame decompression.
 
-The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Another 5,392 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 10 common tile IDs, leaving 51 available.
+The 7,546-byte column stream brings packed boot graphics to 26,962 bytes. Another 3,306 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 58 common tile IDs, leaving 3 available.
 
 | Release build | Multiboot file | Total EWRAM | Free after 24 KiB audio reserve | Peak IWRAM | IWRAM margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -84,18 +84,19 @@ The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Anothe
 | Shared ray storage | 175,184 | 229,720 | 7,848 | 25,908 | 2,764 |
 | Linker garbage collection | 173,648 | 228,192 | 9,376 | 25,936 | 2,736 |
 | Selective size optimization | 167,360 | 221,904 | 15,664 | 25,936 | 2,736 |
+| Moderate with doorway transfer and contacts | 169,024 | 223,576 | 13,992 | 26,348 | 2,324 |
 
-The release recovers 11,952 bytes of EWRAM and 2,676 bytes of IWRAM. Its 11,824 bytes of resident code and 180 bytes of data and alignment precede the shared overlay range. The sprite overlay sets the peak at 13,932 bytes. Geometry occupies 13,632 and the turn overlay occupies 13,104. Their three load images all count toward the multiboot payload. The timer build leaves 14,792 bytes above the audio reserve and 2,684 bytes under the IWRAM ceiling.
+Moderate adds 1,672 bytes of EWRAM and 412 bytes of peak IWRAM to the optimized control. Resident code occupies 12,120 bytes. Data and alignment add 180 bytes, including the 160-byte wall ink table. The sprite overlay sets the peak at 14,048 bytes. Geometry occupies 13,632 and the turn overlay occupies 12,964. All three load images count toward multiboot. The timer build leaves 13,128 bytes above the audio reserve and 2,272 bytes under the IWRAM ceiling.
 
-The final compiler change saves 6,288 bytes of EWRAM and increases [worst measured preparation](testing.md#last-copy-on-mgba-0105) by 8,576 cycles. The audio allowance reserves memory only. Measure publication timing again with a mixer active.
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) leaves 17,600 cycles for transfers and interrupts. The audio allowance reserves memory only. Measure publication timing again with a mixer active.
 
 ### Gameplay player
 
 The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 
-Before actor admission, the folded renderer fills the ray array. Each of 120 rays stores a wall stop with counts and up to five counter hits. Guards evaluate these hits and the two lintels at their own depths before the next scenery pass. On software targets the player tile stream then reuses the build page’s portal array.
+Before actor admission, the folded renderer fills the ray array. The 120 columns use 80 rays on straights and 68 during turns. Adjacent peripheral columns share a midpoint ray for shading and clipping. The two outermost columns on each side remain independent to catch narrow jambs. Each column stores a wall stop with counts and up to five counter hits. Guards evaluate these hits and the two lintels at their own depths before the next scenery pass. On software targets the player tile stream then reuses the build page’s portal array.
 
-Each of the 120 scenery rays records the visible vertical interval at the player's depth. A nearer wall closes the interval, a lintel lowers its upper edge and a counter raises its lower edge. If the counter extends behind the player, only the tread up to the player plane can mask it. The method supports floor-connected cover and overhead lintels with a single unobstructed interval per ray.
+Each of the 120 scenery columns records the visible vertical interval at the player's depth. A nearer wall closes the interval, a lintel lowers its upper edge and a counter raises its lower edge. If the counter extends behind the player, only the tread up to the player plane can mask it. The method supports floor-connected cover and overhead lintels with a single unobstructed interval per ray.
 
 After actor sorting and mosaic alignment, the renderer reloads the turn overlay and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. The affine object omits any texel shared with a hidden pixel. The repair pass walks inward from each boundary until it meets an intact sample. It emits only the visible ink as 8×8 screen tiles, pairing pixels during a pan. [Sprite admission](../game/render/Sprites.cpp) charges the same row, OAM and tile budgets as the other actors and inserts these fragments next to the parent without shifting matrix coefficients. If a budget fills, any remaining edge pixels stay transparent. The overlay remains loaded for the next scenery pass. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
 

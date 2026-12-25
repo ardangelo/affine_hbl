@@ -67,7 +67,7 @@ print("PROFILE|done")
 
 with TemporaryDirectory() as tmp:
     folder = Path(tmp)
-    subprocess.run(['g++','-std=c++17','-O2','-DSHOP_GAME','-I.',
+    subprocess.run(['g++','-std=c++17','-O2','-DSHOP_GAME','-DMGBA_SCREENSHOT','-I.',
                     str(Path(__file__).with_name('capture.cpp')),
                     *Path('game/core.sources').read_text().split(),
                     'game/render/SoftwareRenderer.cpp','system/Hud.cpp','-o', folder / 'host'], check=True)
