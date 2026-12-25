@@ -73,6 +73,13 @@ WHOLE_TEXT := $(GB)/game/render/Geometry.iwram.gba.o $(GB)/game/render/Sprites.g
               $(GB)/math/division_benchmark.iwram.gba.o
 $(filter-out $(WHOLE_TEXT) %.asm.gba.o,$(GBA_OBJS)): GBA_CXXFLAGS += -ffunction-sections -fdata-sections
 GBA_LDFLAGS += -Wl,--gc-sections
+
+# Size-tune only measured units. The HUD and follow camera need their
+# speed settings to finish the outer-lane turn within two refreshes.
+SHOP_SIZE_UNITS := game/Game game/World system/Video game/shop/Encounter \
+                   game/level/SpatialQuery game/play/Player game/play/Movement \
+                   game/play/CameraMotion game/play/PlayerAnimation game/play/Mobj
+$(addprefix $(GB)/,$(addsuffix .gba.o,$(SHOP_SIZE_UNITS))): GBA_CXXFLAGS += -Os
 endif
 
 # Only local text belongs in the two overlays. Keep COMDAT helpers resident.

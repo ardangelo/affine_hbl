@@ -11,13 +11,13 @@
     {
       "op": "read",
       "id": "failures",
-      "address": 33668082,
+      "address": 33723850,
       "width": 16
     },
     {
       "op": "read",
       "id": "completed",
-      "address": 33668084,
+      "address": 33723848,
       "width": 16
     }
   ],
