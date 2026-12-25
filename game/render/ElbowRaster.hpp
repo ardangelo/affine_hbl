@@ -39,13 +39,14 @@ struct Ray {
     int xAt(int d) const { return (dx*d)>>8; }
     int zAt(int d) const { return (dz*d)>>8; }
 };
-// The high six bits select the row. Incrementing an unsigned Q26
-// coordinate wraps at 64 without a second mask in the inner loop.
-TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
-                                               unsigned v,unsigned dv,int count) {
+// Unsigned Q32 phase wraps at the end of a whole column. Keep the
+// row shift immediate in both the six- and seven-bit sampling kernels.
+template<int Shift>
+__attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_t* src,
+                                                     unsigned v,unsigned dv,int count) {
 #ifdef SYS_GBA
     // Enter the unrolled group at its remainder. All samples, even a
-    // single lintel texel, use the same Q26 lookup as the host loop.
+    // single lintel texel, use the same phase lookup as the host loop.
     asm volatile(
         "rsb ip,%[count],#0\n"
         "and ip,ip,#7\n"
@@ -54,22 +55,44 @@ TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src
         "nop\n"
         "1:\n"
         ".rept 8\n"
-        "ldrb ip,[%[src],%[v],lsr #26]\n"
+        "ldrb ip,[%[src],%[v],lsr #%c[shift]]\n"
         "add %[v],%[v],%[dv]\n"
         "strb ip,[%[dst]],#1\n"
         ".endr\n"
         "subs %[count],%[count],#8\n"
         "bgt 1b"
         : [dst] "+&r"(dst), [v] "+&r"(v), [count] "+&r"(count)
-        : [src] "r"(src), [dv] "r"(dv) : "ip","cc","memory");
+        : [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift) : "ip","cc","memory");
 #else
     while (count>=8) {
 #pragma GCC unroll 8
-        for (int j=0;j<8;++j,v+=dv) dst[j]=src[v>>26];
+        for (int j=0;j<8;++j,v+=dv) dst[j]=src[v>>Shift];
         dst+=8;
         count-=8;
     }
-    for (int j=0;j<count;++j,v+=dv) dst[j]=src[v>>26];
+    for (int j=0;j<count;++j,v+=dv) dst[j]=src[v>>Shift];
+#endif
+}
+TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
+                                               unsigned v,unsigned dv,int count) {
+    sampleRows<26>(dst,src,v,dv,count);
+}
+#ifdef WALL_DETAIL
+TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, const uint8_t* src,
+                                                   unsigned v,unsigned dv,int count) {
+    sampleRows<25>(dst,src,v,dv,count);
+}
+static_assert(sizeof(arch)==576*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &&
+              sizeof(terminal)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
+#endif
+inline int panelIndex(int u,[[maybe_unused]] int d,[[maybe_unused]] int focal) {
+#ifdef WALL_DETAIL
+    // The second part of each table holds a 192x64 box-filtered mip.
+    // Switch below eight wall samples per world unit.
+    const int x=clamp(u>>4,384);
+    return d>focal*16 ? 384+(x>>1) : x;
+#else
+    return clamp(u>>6,96);
 #endif
 }
 struct Column {
@@ -82,10 +105,17 @@ struct Column {
         return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
     }
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
-    void face(const uint8_t* tex,int d,int lo,int hi) {
+    void face(unsigned offset,int d,int lo,int hi) {
         if (lo>=hi) return;
         const int step=(d*recip)>>8;
         const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
+#ifdef WALL_DETAIL
+        // The trial tags 128-row columns in bit zero of the aligned offset.
+        const auto* tex=textures::column(offset&~1u);
+        if (offset&1) return fineStripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
+#else
+        const auto* tex=textures::column(offset);
+#endif
         stripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
     }
     __attribute__((always_inline)) int counter(int d,int back,int u,int cut) {
@@ -93,11 +123,16 @@ struct Column {
         const int top=limit(cut,projectY(floorY+512,frontScale));
         const int bottom=limit(cut,projectY(floorY,frontScale));
         int a=limit(cut,projectY(floorY+512,scale(back)));
-        // Reuse the indexed counter face, with its turquoise top edge.
+#ifdef WALL_DETAIL
+        const auto* texture=textures::column(railDetail[(u>>4)&127]);
+        constexpr int shift=16;
+#else
+        constexpr int shift=14;
         const uint8_t* texture=textures::column(bytes-512+((u>>6)&31)*16);
+#endif
         for (int i=a;i<top;++i) data()[i]=3;
         const unsigned step=(d*recip*5)>>10;
-        if (top<bottom) stripe(data()+top,texture,0,step<<14,bottom-top);
+        if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top);
 
         return a;
     }
@@ -173,8 +208,8 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         unsigned seen=0;
         if (through && unsigned(eye.z+ray.zAt(crossing)-nearJamb)<unsigned(farJamb-nearJamb)) {
             if (lintel) {
-                const int u=clamp((center+half-eye.z-ray.zAt(crossing))>>6,96);
-                col.face(textures::column(arch[u]),crossing,0,lintel);
+                const int u=panelIndex(center+half-eye.z-ray.zAt(crossing),crossing,eye.focal);
+                col.face(arch[u],crossing,0,lintel);
 #ifdef STAGE_CAMERA
                 trace::mark(i,0,lintel,trace::Arch,crossing);
 #endif
@@ -273,15 +308,19 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // 6.4 source texels per world unit, sampled every two
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
+#ifdef WALL_DETAIL
+            const auto& shelves=terminal;
+#else
             const auto& shelves=distant ? farTerminal : terminal;
+#endif
             const uint16_t* panel;
             int next=-1;
             if (alongX && xEnd==wall) {
-                const int u=clamp((center+half-coord)>>6,96);
+                const int u=panelIndex(center+half-coord,depth,eye.focal);
                 panel=&arch[u];
                 if (coord>=nearJamb && coord<farJamb) next=1-room;
             } else if (!alongX && zEnd==north && coord>=shutterCenter-half) {
-                const int u=clamp((coord-shutterCenter+half)>>6,96);
+                const int u=panelIndex(coord-shutterCenter+half,depth,eye.focal);
                 panel=&door[u];
                 if (coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
                     next=3-room;
@@ -290,10 +329,10 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 // End caps have a fixed normal. A strafe must never select
                 // a different elevation on the far side of the centre ray.
                 const int u=room ? center-coord : coord;
-                panel=&shelves[clamp((half+u)>>6,96)];
+                panel=&shelves[panelIndex(half+u,depth,eye.focal)];
             } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
                 const int u=zEnd ? coord-shutterCenter : -coord;
-                panel=&shelves[clamp((half+u)>>6,96)];
+                panel=&shelves[panelIndex(half+u,depth,eye.focal)];
             } else {
                 const int side=room==1 ? dz<0 : dx>0;
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
@@ -304,7 +343,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // A terminal must not switch panels with the ray tangent.
             if ((!room && !alongX && dz>0) || (room==1 && alongX && dx>0)) {
                 int faceU=room ? center-coord : coord;
-                trace::wrongPanel |= panel!=&shelves[clamp((half+faceU)>>6,96)];
+                trace::wrongPanel |= panel!=&shelves[panelIndex(half+faceU,depth,eye.focal)];
             }
             const int surface=alongX && xEnd==wall ? int(trace::Arch) :
                               !alongX && zEnd==north ? int(trace::Door) : trace::ArcadeWall+room;
@@ -312,11 +351,11 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                         surface,depth);
 #endif
             if (next<0) {
-                col.face(textures::column(*panel),depth,first,limit(bottom,gap));
+                col.face(*panel,depth,first,limit(bottom,gap));
                 break;
             }
             const int lintel=col.projectY(gate.top,scale);
-            col.face(textures::column(*panel),depth,first,limit(lintel,gap));
+            col.face(*panel,depth,first,limit(lintel,gap));
             start=lintel;
             room=next;
         }

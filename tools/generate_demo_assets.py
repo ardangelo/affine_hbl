@@ -807,7 +807,7 @@ def shop_columns(banks, tilemap, palette, software, world):
     return offsets, b"".join(pool) + counter
 
 
-def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER):
+def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER, *, wall_pack=None):
     plan = world["render_plan"]
     cfg = plan["lighting"]
     map_size, tilemap = compact_affine_map(tilemap)
@@ -832,16 +832,22 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     ]
     if shop:
         offsets, columns = shop_columns(banks, tilemap, palette, software, world)
+        if wall_pack:
+            offsets, columns = wall_pack(offsets, columns, palette, world)
         lines.append("namespace walls {")
         lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
         for name, values in offsets.items():
             lines += emit_array(name, "uint16_t", values)
         lines.append("}")
         count = sum(map(len, offsets.values()))
-        near = len({i for name, row in offsets.items() if not name.startswith("far") for i in row})
-        print(f"Wall columns logical={count} unique={(len(columns)-512)//64} "
-              f"near={near*64} far={len(columns)-512-near*64} rail=512 "
-              f"offsets={count*2} resident={len(columns)+count*2}")
+        if wall_pack:
+            print(f"Trial columns logical={count} bytes={len(columns)} "
+                  f"offsets={count*2} resident={len(columns)+count*2}")
+        else:
+            near = len({i for name, row in offsets.items() if not name.startswith("far") for i in row})
+            print(f"Wall columns logical={count} unique={(len(columns)-512)//64} "
+                  f"near={near*64} far={len(columns)-512-near*64} rail=512 "
+                  f"offsets={count*2} resident={len(columns)+count*2}")
     cycle = cfg.get("cycle")
     colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
     lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")

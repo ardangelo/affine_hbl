@@ -1,12 +1,12 @@
 # Runner 64×64 trial
 
-The trial replaces all 17 player poses during shop gameplay. It preserves the authored palette, pivots, motion, camera and planted-turn mosaic. The standard ROM and free inspection retain the original 32×32 art. The comparison uses identical Handicam inputs on two mGBA 0.10.5 release ROMs, at combat tics 64 and 176.
+The original trial replaced all 17 player poses during shop gameplay. It preserved the authored palette, pivots, motion, camera and planted-turn mosaic. The reference ROM used the original 32×32 art. Free inspection still uses those poses. The comparison uses identical Handicam inputs on two mGBA 0.10.5 release ROMs, at combat tics 64 and 176.
 
 ![Matched close and full-body views](comparison.png)
 
 ## Production build
 
-The player was adopted after trial commit `f036766`. Run `make generate`, `make main.gba check-gba-link`, `make shop-mgba` and `make play-test` for the current build. The regular generator validates [the indexed atlas](../../gfx/lava-castle/runner64.png) and emits the shared tile dictionary. See [the art guide](../../gfx/lava-castle/README.md) to rebake the poses. The original comparison scripts and 32×32 baseline are preserved at the trial commit.
+The player was adopted in `764c270` after trial commit `f036766`. Run `make generate`, `make main.gba check-gba-link`, `make shop-mgba` and `make play-test` for the current build. The regular generator validates [the indexed atlas](../../gfx/lava-castle/runner64.png) and emits the shared tile dictionary. See [the art guide](../../gfx/lava-castle/README.md) to rebake the poses. The original comparison scripts and 32×32 baseline are preserved at the trial commit.
 
 ## Memory and presentation
 

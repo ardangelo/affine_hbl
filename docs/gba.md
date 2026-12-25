@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 231,156 bytes in total, including a 172,820-byte payload. The padded file occupies 172,832 bytes and 30,988 bytes of EWRAM remain free. The link audit measured 28,592 bytes of peak IWRAM, leaving 80 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,964 bytes in total, including a 172,628-byte payload. The padded file occupies 172,640 bytes and 31,180 bytes of EWRAM remain free. The link audit measured 28,592 bytes of peak IWRAM, leaving 80 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -81,4 +81,6 @@ Before the player upgrade this left 23,292 bytes of persistent EWRAM after the a
 
 ### Gameplay player
 
-The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. This leaves 6,412 bytes after the audio allowance. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
+The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. The shared column sampler subsequently saved 192 bytes of code, leaving 6,604 bytes after the audio allowance. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
+
+The separate [facing wall trial](../trials/wall-detail/README.md) uses the same player. Its 384×128 panels and 192×64 mip leave 2,092 bytes after the audio reserve.

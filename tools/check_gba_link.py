@@ -117,6 +117,9 @@ def audit(args: argparse.Namespace) -> list[str]:
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
                 kernels = ["elbow::opening", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
+                fine = "elbow::(anonymous namespace)::fineStripe"
+                if any(name.startswith("turns::" + fine + "(") for _, _, name in sym):
+                    kernels.append(fine)
         if not folded or any(name.startswith("turns::" + actors + "(") for _, _, name in sym):
             kernels.append(actors)
         for fn in kernels:
