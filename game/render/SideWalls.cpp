@@ -12,6 +12,14 @@
 #define IWRAM_CODE
 #endif
 
+// The folded shop only emits these strips in the inspection geometry
+// pass. Other profiles can sample them while building a cached turn.
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+#define WALL_STRIP_CODE __attribute__((section(".iwram0"), long_call))
+#else
+#define WALL_STRIP_CODE IWRAM_CODE
+#endif
+
 namespace {
 // The camera rays share their Y and Z components across a scanline.
 // At horizontal offset u the side-plane intersection is
@@ -52,7 +60,7 @@ struct ColumnSource {
 // Every elevation spans its own room bounds once. At level pitch all
 // eight samples in a word come from one column of the source.
 template<bool tilted>
-IWRAM_CODE GBA_OPTIMIZE("O2") __attribute__((noinline))
+WALL_STRIP_CODE GBA_OPTIMIZE("O2") __attribute__((noinline))
 void column(uint32_t* dst, const View& v, int scale, const ColumnSource& source) {
     const int dy = (scale * v.cos + 1024) >> 11;
     const int dz = (scale * v.sin + 1024) >> 11;
@@ -355,7 +363,7 @@ struct Plan {
         }
         return words <= WallWordCapacity && cycles <= ObjScanlineCycles;
     }
-    IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
+    WALL_STRIP_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
     void emit(ObjFrame& frame, View& v, [[maybe_unused]] bool reverse) const {
         frame.wallCycles = cycles;
         frame.jambRatio = seam.ratio;
@@ -382,7 +390,7 @@ struct Plan {
 #endif
             const auto light = level::sectors[room].lightLevel;
             const int level = int(lighting::level(light, depth));
-            const bool shared = seam.last && j >= frontCount;
+            const bool shared = profile::joined && seam.last && j >= frontCount;
             const unsigned bank = shared ? 0 : generated::assets::wallBanks[level];
             // -128 on a flipped 16-wide OBJ samples row 20 at the
             // outside edge, one beyond the eight resident rows.
@@ -442,6 +450,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
     frame.wallWordCount = 0;
     if (id >= map.sectors.count)
         return false;
+    const bool hasSeam = profile::joined && span.seamEnd;
     constexpr int layers = 2;
     Plan plan;
     // The leftmost pixel is 120 pixels from center. Its two-pixel
@@ -456,7 +465,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         if (depth <= 0)
             break;
         int ratio;
-        if (k != 1 || !span.seamEnd) {
+        if (k != 1 || !hasSeam) {
             ratio = fixedRatioQ16(ray - tilt, depth);
             if (sine) {
                 // Extreme camera depth on the far wall. Only vertices at the
@@ -543,7 +552,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
         for (int side = 0; side < 2; ++side) {
             int w = side ? gate.right - x : x - gate.left;
             entryWidth[side] = w;
-            int limit = w > 0 ? project(w, gateScale) + (span.seamEnd ? 5 : 3) : 0;
+            int limit = w > 0 ? project(w, gateScale) + (hasSeam ? 5 : 3) : 0;
             if (limit < end[side])
                 end[side] = limit;
             if (sine && end[side] > 0) {
@@ -561,7 +570,7 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
             break;
     }
     while (!plan.fit()) {
-        if (span.seamEnd || !plan.count) return false;
+        if (hasSeam || !plan.count) return false;
         --plan.count;
     }
 #ifdef SHOP_FOLDED
