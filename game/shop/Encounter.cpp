@@ -188,7 +188,7 @@ void Status::advance(World& world,unsigned keys) {
                 turnHint = AboutFace;
         }
         if ((h.leg==int(level::cameraPath::count) && !h.backward &&
-             p.z.raw()>=profile::lastZ-viewConfig.minimum-96) ||
+             p.z.raw()>=stockContact-32) ||
             (!h.leg && h.backward && p.z.raw()<=profile::firstZ+viewConfig.minimum+96))
             turnHint = AboutFace;
     }
@@ -265,6 +265,13 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     view.normal.distance = 5*256;
 #ifdef SHOP_ELBOW
     view.aim.shoulder = 544;
+#ifdef WALL_DETAIL
+    if (world.heading.leg==2 && !world.heading.backward)
+        view.focusOffsetZ=-stockOverrun(p.z.raw());
+    // Leave a valid in-room eye for line tests even when facing away
+    // with just the body's radius between the runner and the shelves.
+    if (world.heading.leg==2 && world.heading.backward) view.margin=32;
+#endif
 #endif
 #else
     // Bring the eye through the archway before the runner settles at the
@@ -279,7 +286,11 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         if (world.heading.backward) roomBehind=profile::lastZ-p.z.raw();
 #endif
         const int rearSpace=roomBehind-view.normal.distance-view.normal.lagZ-view.margin-16;
-        handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace);
+        int tracking=256;
+#if defined(SHOP_ELBOW) && defined(WALL_DETAIL)
+        if (view.focusOffsetZ) tracking=p.z.raw()>=easeEnd ? 0 : (easeEnd-p.z.raw())>>2;
+#endif
+        handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace,tracking);
     } else {
         handicam={};
     }
@@ -340,7 +351,7 @@ bool passage(int x,int z) {
     if (!bend::inLane(leg,x,z,radius)) return false;
 #endif
 #ifdef SHOP_FOLDED
-    if (z>profile::lastZ-minGap-64) return false;
+    if (z>stockContact) return false;
 #endif
     // At a split spatial::step tests only the aperture the body occupies.
     for (const auto& opening : level::openings) {
@@ -411,6 +422,9 @@ void Status::move(World& w,unsigned keys) {
 #ifdef SHOP_ELBOW
     if (!h.leg) cmd.forwardLimit=bend::farJamb-radius;
     if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
+#ifdef WALL_DETAIL
+    if (h.leg==2) cmd.forwardLimit=stockContact;
+#endif
     if (next<level::cameraPath::count) {
         const int line=bend::trigger(next,h.backward);
         if (!h.backward && z<line) cmd.forwardLimit=line;

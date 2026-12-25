@@ -343,6 +343,11 @@ bend::View localEye(World& w, bool turning) {
         z=clamp(z,bend::southWall+64,door ? bend::stockEnd-64 : bend::north-64);
     } else {
         x=clamp(x,bend::shutterCenter-bend::half+64,bend::shutterCenter+bend::half-64);
+#ifdef WALL_DETAIL
+        // Cut away the wall behind a reversed view. Only the drawing
+        // eye extends past it, so the runner stays in frame at contact.
+        if (h.backward && z<feet.z+viewConfig.minimum) z=feet.z+viewConfig.minimum;
+#endif
         if ((z<bend::north) != (p.z.raw()<bend::shutter.z))
             x=clamp(x,bend::shutterCenter-bend::shutter.right+64,bend::shutterCenter+bend::shutter.right-64);
     }
@@ -352,7 +357,12 @@ bend::View localEye(World& w, bool turning) {
             turning ? current.horizon : c.projection.horizon};
     // Pull back optically at the rear stop. Preserve the aim close-up,
     // but leave a strip of floor under standing feet at normal zoom.
-    const int distance=clamp(view.relative(feet).z,768,2048);
+    int framing=view.relative(feet).z;
+#ifdef WALL_DETAIL
+    // Frame the eased focus, but project the runner at the actual feet.
+    if (h.leg==2 && !h.backward) framing-=stockOverrun(p.z.raw());
+#endif
+    const int distance=clamp(framing,768,2048);
     const int limit=(distance*(27+3*w.spritePlan.zoom)+128)>>8;
     if (view.focal>limit) view.focal=limit;
     const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-gate.bottom)*view.focal,distance);

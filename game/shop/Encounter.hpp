@@ -19,6 +19,23 @@ struct Guard {
     int x, y, health, untilShot;
 };
 inline constexpr play::FollowConfig viewConfig{};
+#if defined(SHOP_ELBOW) && defined(WALL_DETAIL)
+inline constexpr int stockContact=profile::lastZ-movement.body.radius;
+// Keep the old framing at rest. Over four units the tracking rate falls
+// linearly from full speed to zero. Integrate it for a reversible position
+// curve with matching slopes at both ends (all distances in Q8).
+inline constexpr int stockFocus=profile::lastZ-viewConfig.minimum-viewConfig.margin;
+inline constexpr int easeStart=stockFocus-512, easeEnd=stockFocus+512;
+static_assert(easeEnd<stockContact);
+constexpr int stockOverrun(int z) {
+    if (z<=easeStart) return 0;
+    if (z>=easeEnd) return z-stockFocus;
+    const int t=z-easeStart;
+    return (t*t+1024)>>11;
+}
+#else
+inline constexpr int stockContact=profile::lastZ-viewConfig.minimum-viewConfig.margin;
+#endif
 
 // The first 36 signed words are also read by the browser and emulator replay.
 struct Status {

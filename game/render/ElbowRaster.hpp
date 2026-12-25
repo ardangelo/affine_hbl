@@ -110,12 +110,14 @@ static_assert(sizeof(arch)==480*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &
               sizeof(terminal)==sizeof(arch) && sizeof(arcade)==sizeof(arch) &&
               sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
 #endif
-inline int panelIndex(int u,[[maybe_unused]] int d,[[maybe_unused]] int focal) {
+inline int panelIndex(int u,[[maybe_unused]] int d,[[maybe_unused]] int focal,
+                      [[maybe_unused]] bool stock=false) {
 #ifdef WALL_DETAIL
     // The second part of each table holds a 96x64 area-filtered mip.
-    // Switch below eight wall samples per world unit.
+    // Keep detail down to 6.4 wall samples per unit on the Stockroom
+    // end wall. Keep the busier approaches filtered below eight.
     const int x=clamp(u>>4,384);
-    return d>focal*16 ? 384+(x>>2) : x;
+    return d>focal*(stock ? 20 : 16) ? 384+(x>>2) : x;
 #else
     return clamp(u>>6,96);
 #endif
@@ -354,7 +356,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 panel=&shelves[panelIndex(half+u,depth,eye.focal)];
             } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
                 const int u=zEnd ? coord-shutterCenter : -coord;
-                panel=&shelves[panelIndex(half+u,depth,eye.focal)];
+                panel=&shelves[panelIndex(half+u,depth,eye.focal,zEnd==stockEnd)];
             } else {
                 const int side=room==1 ? dz<0 : dx>0;
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;

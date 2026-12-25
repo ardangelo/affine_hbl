@@ -83,7 +83,12 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
     };
     int gain = blend(a.gain,b.gain);
     damp(m.x.raw(),x,vx,gain,blend(a.lagX,b.lagX),snap);
-    damp(m.z.raw(),z,vz,gain,blend(a.lagZ,b.lagZ),snap);
+    int focusZ=m.z.raw();
+#ifdef WALL_DETAIL
+    // Damp the focus, but check clearance against the actual subject.
+    focusZ+=cfg.focusOffsetZ;
+#endif
+    damp(focusZ,z,vz,gain,blend(a.lagZ,b.lagZ),snap);
     damp(player.ground+(m.y.raw()-player.ground)/4,y,vy,cfg.gainY,cfg.lagY,snap);
     int gap = blend(a.distance,b.distance);
     spatial::Point target{m.x.raw(),m.y.raw()+cfg.targetHeight,m.z.raw(),m.sector};

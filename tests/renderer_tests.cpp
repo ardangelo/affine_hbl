@@ -145,7 +145,7 @@ void facingSweep() {
     unsigned views=0;
     for (int leg : {0,1,2}) {
         const int start=leg ? level::cameraPath::paths[leg-1].start : 832;
-        const int end=leg==2 ? profile::lastZ-832 : level::cameraPath::paths[leg].end;
+        const int end=leg==2 ? stockContact : level::cameraPath::paths[leg].end;
         for (int z=start; z<=end; z+=64) {
             p.sector=(z>=level::openings[0].z)+(z>=level::openings[1].z);
             if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
@@ -522,6 +522,56 @@ void sessionTests() {
     assert(pixels[8*240 + 23] == 0xff624affu);
 }
 
+#ifdef WALL_DETAIL
+void stockroomApproach() {
+    constexpr int parked=stockFocus-5*256;
+    for (unsigned pace : {0u,unsigned(Sprint)}) {
+        restart(1);
+        playFor(Push|Sprint,165);
+        assert(world->heading.leg==2 && player().z.raw()<easeStart);
+        const int speed=pace ? movement.sprint : movement.walk;
+        // The runner keeps full stride. The steady eye slows independently
+        // and picks up progressively even if Back is held at full speed.
+        for (bool leaving : {false,true}) {
+            int intermediate=0, previous=leaving ? 0 : speed;
+            for (int i=0;i<80;++i) {
+                const int z=player().z.raw(), eye=world->camera.z.raw();
+                playFor((leaving ? Back : Push)|pace,1);
+                const int delta=(world->camera.z.raw()-eye)*(leaving ? -1 : 1);
+                if (z<easeStart && !leaving) continue;
+                assert(delta>=0 && delta<=speed && __builtin_abs(delta-previous)<=speed/4);
+                previous=delta;
+                if (delta>0 && delta<speed) ++intermediate;
+                if (leaving) {
+                    assert(player().z.raw()==z-speed);
+                    if (delta==speed) break;
+                } else {
+                    if (z+speed<stockContact) assert(player().z.raw()==z+speed);
+                    assert(world->camera.z.raw()<=parked);
+                    if (z==stockContact && !delta) break;
+                }
+            }
+            assert(intermediate>=6 && previous==(leaving ? speed : 0));
+            if (!leaving) {
+                assert(player().z.raw()==profile::lastZ-movement.body.radius && status.turnHint==AboutFace);
+                assert(world->camera.z.raw()==parked);
+            }
+        }
+        playFor(Push|pace|HandCam,40);
+        assert(player().z.raw()==stockContact && world->camera.z.raw()==parked);
+        playFor(Aim,zoomTicks);
+        assert(world->camera.z.raw()==stockFocus-viewConfig.aim.distance);
+        playFor(0,zoomTicks);
+        playFor(Reload|Back,1);
+        playFor(Back,4);
+        assert(world->heading.backward && player().z.raw()==stockContact);
+        assert(world->camera.z.raw()<profile::lastZ);
+        playFor(Reload|Back,1);
+        assert(!world->heading.backward && world->camera.z.raw()==parked);
+    }
+}
+#endif
+
 void freeRunTests() {
     restart(1);
     playFor(Aim|HandCam,280);
@@ -606,6 +656,9 @@ void designerFrames() {
 
 int main(int argc,char** argv) {
     sessionTests();
+#ifdef WALL_DETAIL
+    stockroomApproach();
+#endif
     freeRunTests();
     galleryZoom();
     plantedLanes();
