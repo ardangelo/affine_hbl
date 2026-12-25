@@ -14,6 +14,9 @@ from tools import generate_demo_assets as gen
 from tools.compile_map import compile_level, emit_header, MapError
 from tools.test_compile_map import objects, prop
 
+CASTLE = gen.ROOT / "tests/fixtures/castle"
+ART = CASTLE / "gfx/lava-castle"
+
 
 def props(**kw):
     return [prop(k, v) for k, v in kw.items()]
@@ -194,7 +197,7 @@ def dense(root, *, spread=False):
             for point in obj.get("polygon", obj.get("polyline", [obj])):
                 if point.get("x", 0) > 6:
                     point["x"] += 32
-    faces, _, colors = gen.artwork()
+    faces, _, colors = gen.artwork(json.loads((CASTLE / "maps/surfaces.json").read_text()), ART)
     sheet = Image.new("P", (256, 512))
     sheet.putpalette([channel for color in colors for channel in color])
     for face in spec["faces"]:
@@ -444,11 +447,11 @@ def rails(root):
 
 
 def riser(root):
-    doc = json.loads((gen.ROOT / "maps/doorway.json").read_text())
+    doc = json.loads((CASTLE / "maps/doorway.json").read_text())
     doc["properties"] = props(asset_map="assets.json")
-    spec = json.loads((gen.ROOT / "maps/surfaces.json").read_text())
+    spec = json.loads((CASTLE / "maps/surfaces.json").read_text())
     for sheet in ("walls.png", "flats.png"):
-        shutil.copy(gen.ART / sheet, root / sheet)
+        shutil.copy(ART / sheet, root / sheet)
     spec["faces"].append(
         dict(id="riser", kind="gate", sheet="walls.png", rect=[128, 0, 64, 64], atlas=[64, 0])
     )
@@ -474,8 +477,8 @@ def riser(root):
 def build(root, doc, manifest):
     surfaces, mats, colors = gen.artwork(manifest, root)
     tiles, data = gen.compose(surfaces, mats)
-    assets = json.loads((gen.ROOT / "maps/actors.json").read_text())
-    assets["properties"] = props(obj_image=str(gen.ART / "actors.png"))
+    assets = json.loads((CASTLE / "maps/actors.json").read_text())
+    assets["properties"] = props(obj_image=str(ART / "actors.png"))
     assets["render_profile"] = gen.profile_data(manifest, surfaces)
     assets["layers"][:0] = [
         dict(type="tilelayer", name="affine-map", width=128, height=128, data=data),

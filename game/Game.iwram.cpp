@@ -1,4 +1,7 @@
 #include "Game.hpp"
+#ifdef SHOP_GAME
+#include "system/Hud.hpp"
+#endif
 #include <new>
 #include "Benchmark.hpp"
 #include "system/Optimize.hpp"
@@ -74,6 +77,12 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
         frames::paletteLightingReadyMask |= paletteBit;
     }
     rendererDiagnostics = world.diagnostics;
+#ifdef SHOP_GAME
+    if (session.mode != shop::Inspect) {
+        session.status.project(world);
+        hud::draw(frames::storage.live.objects[buildIndex], session);
+    }
+#endif
 #ifdef RENDER_BENCHMARK
     endRendererBenchmark(world);
 #endif

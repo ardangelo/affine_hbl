@@ -6,6 +6,7 @@ void World::Tick(play::Player& player, const play::Movement& config, play::Playe
     if (!player.bound || player.slot >= MaxMobjs || !mobjs_[player.slot].active) return;
     for (unsigned i = 0; i < MaxMobjs; ++i)
         if (i != player.slot && mobjs_[i].active) play::TickMobj(level::runtime,mobjs_[i]);
+    animatePalette();
     player.move(mobjs_[player.slot],config,cmd);
 }
 

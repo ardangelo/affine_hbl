@@ -10,11 +10,24 @@ from PIL import Image
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
-    allocate_banks, artwork, compact_affine_map, compose, load_obj_assets,
+    allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, software_textures,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
+
+
+def artwork():
+    return read_artwork(json.loads((CASTLE / "maps/surfaces.json").read_text()),
+                        CASTLE / "gfx/lava-castle")
+
+
+def setUpModule():
+    global ROOT
+    temp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(temp.cleanup)
+    ROOT = Path(temp.name)
+    prepare(ROOT)
 
 
 def decode_indexed_png(path):
@@ -357,11 +370,37 @@ class AssetTests(unittest.TestCase):
             for prev, cur in zip(intervals, intervals[1:]):
                 self.assertEqual(prev[1], cur[0])
 
+    def test_shop_sign_is_confined_to_the_lintel(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        self.assertEqual([t["id"] for t in world["map_things"]],
+                         ["Lookout", "Mechanic", "Chief", "Runner"])
+        self.assertEqual(len(world["sprite_patches"]), 33)
+        tiles, data = compose(*read_artwork()[:2])
+        banks, table = allocate_banks(tiles, data, world)
+        cycle = world["render_plan"]["lighting"]["cycle"]
+        self.assertEqual(cycle["tics"], [5, 7, 12])
+        self.assertEqual(cycle["rect"], [30, 42, 36, 15])
+        marked = set()
+        for cell, tile in enumerate(table[:128*8]):
+            for i, color in enumerate(banks[0][tile]):
+                if color == cycle["index"]:
+                    marked.add((cell%128*8+i%8, cell//128*8+i//8))
+        self.assertTrue(marked)
+        self.assertTrue(all(30 <= x < 66 and 42 <= y < 57 for x, y in marked))
+        for field, invalid in [("index", 48), ("index", 0), ("rect", [30, 64, 36, 15]),
+                               ("marker", 0), ("material", "missing"), ("tics", [1, 1, 254]),
+                               ("colors", [0, 1, 32768])]:
+            old = cycle[field]
+            cycle[field] = invalid
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                allocate_banks(tiles, data, world)
+            cycle[field] = old
+
     def test_checked_in_generation_is_deterministic(self):
-        compiled = compile_map(ROOT / "maps/doorway.json")
-        expected_json = json.loads((ROOT / "game/generated/doorway.json").read_text())
+        compiled = compile_map(PRODUCT / "maps/doorway.json")
+        expected_json = json.loads((PRODUCT / "game/generated/doorway.json").read_text())
         self.assertEqual(compiled, expected_json)
-        expected_header = (ROOT / "game/generated/doorway_map.gen.hpp").read_text()
+        expected_header = (PRODUCT / "game/generated/doorway_map.gen.hpp").read_text()
         self.assertEqual(emit_header(compiled, "doorway"), expected_header)
 
 

@@ -12,6 +12,12 @@ class World {
     bsp::SectorId renderSectorCache_;
     bool renderSectorCacheValid_;
     Mobj mobjs_[MaxMobjs];
+    uint8_t cycleTick_{};
+    void animatePalette() {
+        using namespace generated::assets;
+        if constexpr (cycleIndex)
+            if (++cycleTick_ == sizeof(cycleColors)/sizeof(*cycleColors)) cycleTick_ = 0;
+    }
     void reset();
     void moveCamera(TicCommand);
 

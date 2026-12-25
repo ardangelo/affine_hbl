@@ -67,7 +67,7 @@ struct GraphPage : PortalFrame {
 
 struct ObjFrame {
     OamEntry oam[MaxObjEntries];
-    uint8_t actorCount, entryCount, matrixCount;
+    uint8_t actorCount, entryCount, matrixCount, cycleTick;
     uint16_t wallCycles; // Each abutting strip charges every row once.
     uint16_t wallWordCount, fragmentWords;
 #ifdef SYS_GBA

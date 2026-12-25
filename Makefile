@@ -34,7 +34,11 @@ endif
 
 CORE := $(shell cat game/core.sources)
 ENTRY ?= main.cpp
-COMMON_SOURCES := $(ENTRY) game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
+ifeq ($(strip $(PROFILE_DIR)),)
+CXXFLAGS += -DSHOP_GAME
+SHOP_HUD := system/Hud.cpp
+endif
+COMMON_SOURCES := $(ENTRY) $(SHOP_HUD) game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
 	math/division_benchmark.iwram.cpp math/division_self_test.cpp math/trig_self_test.cpp
 ifneq (,$(UNCAPPED))
 GBA_CXXFLAGS += -DUNCAPPED
@@ -126,7 +130,7 @@ clean:
 sprite-probe: PROBE = tools/probe_portal_coverage.cpp
 pixel-probe: PROBE = tools/probe_pixels.cpp game/render/SoftwareRenderer.cpp
 sprite-probe pixel-probe:
-	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK $(PROBE_FLAGS) \
+	@g++ $(CXXFLAGS) -DSYS_SDL -DRENDER_BENCHMARK -USHOP_GAME $(PROBE_FLAGS) \
 		$(PROBE) $(CORE) -o tests/$@.exe
 	@./tests/$@.exe
 
@@ -135,7 +139,7 @@ BLENDER ?= blender
 .PHONY: stage-worker stage-designer stage-test
 stage-worker:
 	@test -f "$(STAGE)/game/generated/profile.gen.hpp"
-	g++ -I"$(STAGE)" $(CXXFLAGS) -O1 -g0 tools/stage_designer/worker.cpp tools/bsp-viewer/viewer_core.cpp \
+	g++ -I"$(STAGE)" $(CXXFLAGS) -USHOP_GAME -O1 -g0 tools/stage_designer/worker.cpp tools/bsp-viewer/viewer_core.cpp \
 		$(CORE) game/render/SoftwareRenderer.cpp -o "$(STAGE)/preview"
 
 stage-designer:
@@ -143,3 +147,25 @@ stage-designer:
 
 stage-test:
 	ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy $(BLENDER) -b --factory-startup --python-exit-code 1 --python tests/stage_designer.py
+
+.PHONY: shop-mgba
+shop-mgba: main.gba check-gba-link
+	$(MAKE) BENCHMARK=1 build/gba-bench/main.gba
+	python3 tools/shop_replay.py
+
+.PHONY: play play-test
+play:
+	mkdir -p build/shop
+	emcc -std=c++17 -O3 -I. -DSHOP_GAME -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+		tools/play/host.cpp $(CORE) game/render/SoftwareRenderer.cpp system/Hud.cpp \
+		-sSTANDALONE_WASM --no-entry -Wl,--export=preview -Wl,--export=restart -Wl,--export=advance \
+		-Wl,--export=paint -Wl,--export=readStatus -Wl,--export-memory -o build/shop/shop.wasm
+	python3 tools/play/pack.py
+
+play-test: play
+	$(MAKE) -C tests renderer_tests.exe
+	mkdir -p build/shop/study
+	tests/renderer_tests.exe
+	tests/renderer_tests.exe steady
+	tests/renderer_tests.exe handheld
+	bun tools/play/replay.mjs --study

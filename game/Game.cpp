@@ -1,6 +1,9 @@
 #include "system/Optimize.hpp"
 #include "system/Video.hpp"
 #include "Game.hpp"
+#ifdef SHOP_GAME
+#include "system/Hud.hpp"
+#endif
 
 EWRAM_BSS RenderFrame frames::buffers[2]{};
 EWRAM_BSS LightingFrame frames::lightingBuffers[2]{};
@@ -18,10 +21,24 @@ EWRAM_BSS RendererDiagnostics rendererDiagnostics{};
 EWRAM_BSS SpriteDiagnostics spriteDiagnostics{};
 }
 
-Game::Game() { video::initialize(); }
+Game::Game() {
+    video::initialize();
+#ifdef SHOP_GAME
+    hud::load();
+    session.status.reset(world);
+#endif
+}
 
 void Game::Simulate() {
     sys.PumpEvents(events_);
     while (!events_.empty()) input_.Respond(events_.pop());
-    while (consumeTic()) world.Tick(input_.command());
+    while (consumeTic()) {
+#ifdef SHOP_GAME
+        if (session.mode != shop::Inspect || input_.startPressed()) {
+            session.input(world, input_.held(), input_.takePressed());
+            continue;
+        }
+#endif
+        world.Tick(input_.command());
+    }
 }

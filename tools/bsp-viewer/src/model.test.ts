@@ -14,83 +14,81 @@ describe("canonical BSP viewer model", () => {
   const map = decodeCanonical(doorway);
   test("decodes generated arrays without requantization", () => {
     expect(map.schema).toBe(6);
-    expect(map.layer_stacks).toEqual([0, 1, 1, 0, 0, 1, 1, 0]);
+    expect(map.layer_stacks).toEqual([0, 1, 1, 0]);
     expect(worldToThree({ y: -256, z: 512 }, 3)).toEqual([3, -1, 2]);
   });
   test("builds room widths and atlas coordinates from render surfaces", () => {
     expect(map.layers.map((layer) => [layer.x_offset, layer.x_width])).toEqual([
-      [-2048, 4096],
-      [-4096, 8192],
+      [-3072, 6144],
+      [-3072, 6144],
     ]);
     expect(map.layers.map((layer) => layer.texels_per_unit)).toEqual([1024, 1024]);
-    const narrow = structuralSurface(
+    const rear = structuralSurface(
       map,
-      map.sidedefs.findIndex((side) => side.id === "a-rear:front:layer-a"),
+      map.sidedefs.findIndex((side) => side.id === "rear:front:lane0"),
       1024,
       1024,
     );
-    const wide = structuralSurface(
+    const lid = structuralSurface(
       map,
-      map.sidedefs.findIndex((side) => side.id === "b-ceiling-slope:front:layer-b"),
+      map.sidedefs.findIndex((side) => side.id === "Gallery-lid:front:lane1"),
       1024,
       1024,
     );
     const floor = structuralSurface(
       map,
-      map.sidedefs.findIndex((side) => side.id === "a-floor:front:layer-a"),
+      map.sidedefs.findIndex((side) => side.id === "Arcade-bed0:front:lane0"),
       1024,
       1024,
     );
-    expect([narrow.kind, wide.kind, floor.kind]).toEqual(["wall", "ceiling", "floor"]);
-    expect([...narrow.positions].filter((_, index) => index % 3 === 0)).toEqual([
-      -8, 8, 8, -8, 8, -8,
+    expect([rear.kind, lid.kind, floor.kind]).toEqual(["wall", "ceiling", "floor"]);
+    expect([...rear.positions].filter((_, index) => index % 3 === 0)).toEqual([
+      -12, 12, 12, -12, 12, -12,
     ]);
-    expect([...wide.positions].filter((_, index) => index % 3 === 0)).toEqual([
-      -16, 16, 16, -16, 16, -16,
+    expect([...lid.positions].filter((_, index) => index % 3 === 0)).toEqual([
+      -12, 12, 12, -12, 12, -12,
     ]);
-    expect([...wide.uvs].filter((_, index) => index % 2 === 0)).toEqual([
-      0.25, 0.375, 0.375, 0.25, 0.375, 0.25,
+    expect([...lid.uvs].filter((_, index) => index % 2 === 0)).toEqual([
+      0.09375, 0.1875, 0.1875, 0.09375, 0.1875, 0.09375,
     ]);
   });
   test("uses compiled face roles, apertures and wall names", () => {
     const changed = structuredClone(map);
     changed.render_surfaces[0]!.kind = "ceiling";
     expect(structuralSurface(changed, 0, 1024, 1024).kind).toBe("ceiling");
-    expect(resolveProvenance(map, "sector", 1)["Exit mask"]).toBe("64 × 48 texels");
-    expect(resolveProvenance(map, "sector", 0)["Side walls"]).toBe("a-left / a-right");
-    expect(resolveProvenance(map, "sector", 0)["Forward paths"]).toBe("B, B → C, B → C → D");
-    expect(resolveProvenance(map, "thing", 0)["Patrol half-width"]).toBe(4);
+    expect(resolveProvenance(map, "sector", 0)["Exit mask"]).toBe("48 × 40 texels");
+    expect(resolveProvenance(map, "sector", 0)["Side walls"]).toBe("Arcade-left / Arcade-right");
+    expect(resolveProvenance(map, "sector", 0)["Forward paths"]).toBe("Gallery");
+    expect(resolveProvenance(map, "thing", 0)["Patrol half-width"]).toBe(12);
     changed.render_plan.visibility.routes[0]!.path[0] = 2;
     expect(() => decodeCanonical(changed)).toThrow("portal route");
     changed.render_plan.rooms.pop();
     expect(() => decodeCanonical(changed)).toThrow("render plan");
   });
   test("resolves canonical and source picking IDs", () => {
-    const index = map.linedefs.findIndex((line) => line.id === "door-a-b");
+    const index = map.linedefs.findIndex((line) => line.id === "archway");
     const picked = resolveProvenance(map, "linedef", index);
-    expect(picked.Source).toBe("door-a-b");
+    expect(picked.Source).toBe("archway");
     expect(picked.Canonical).toBe(index);
     const thing = resolveProvenance(map, "thing", 0);
-    expect(thing.Source).toBe("gate-watch");
-    expect(thing.Type).toBe("sentry");
+    expect(thing.Source).toBe("Lookout");
+    expect(thing.Type).toBe("warden");
   });
   test("validates sprite graphs and map things", () => {
-    expect(map.sprite_patches).toHaveLength(24);
+    expect(map.sprite_patches).toHaveLength(33);
     expect(map.sprite_patches[0]).toMatchObject({ x: 0, y: 0, width: 32, height: 32 });
     expect(map.sprite_patches[16]).toMatchObject({ x: 0, y: 64, width: 32, height: 32 });
     expect(map.sprite_frames.map((frame) => frame.patches.length)).toEqual([
-      8, 8, 1, 1, 8, 8, 1, 1,
+      8, 8, ...Array(17).fill(1),
     ]);
-    expect(map.sprite_frames[0]!.mirror_mask).toBe(224);
-    expect(map.sprite_states.map((state) => state.tics)).toEqual([6, 6, 4, 4, 8, 8, 0, 0]);
+    expect(map.sprite_frames[0]!.mirror_mask).toBe(0);
+    expect(map.sprite_states.map((state) => state.tics)).toEqual(Array(19).fill(0));
     expect(map.thing_types.map((type) => type.id)).toEqual([
-      "sentry",
-      "brazier",
-      "wraith",
-      "urn",
-      "beacon",
+      "warden",
+      "runner",
+      "shoulder",
     ]);
-    expect(map.map_things).toHaveLength(8);
+    expect(map.map_things).toHaveLength(4);
     const bad = structuredClone(doorway);
     bad.sprite_frames[0]!.patches[0] = 9999;
     expect(() => decodeCanonical(bad)).toThrow("sprite frame");
@@ -100,7 +98,7 @@ describe("canonical BSP viewer model", () => {
   });
   test("camera and row trace follow authored stacks", () => {
     const camera = initialCamera(map);
-    expect(camera.z).toBe(4);
+    expect(camera.z).toBe(3);
     expect(camera.fov).toBeCloseTo(60, 2);
     const state: ViewerState = {
       tab: "engine",
@@ -110,9 +108,9 @@ describe("canonical BSP viewer model", () => {
       showFrustum: true,
       scanline: 80,
     };
-    expect(traceRow(map, state)).toMatchObject({ sector: "B", stack: "layer-b → layer-a" });
-    state.camera = { ...camera, y: -5, z: 40 };
-    expect(traceRow(map, state)).toMatchObject({ sector: "C", stack: "layer-a → layer-b" });
+    expect(traceRow(map, state)).toMatchObject({ sector: "Gallery", stack: "lane1 → lane0" });
+    state.camera = { ...camera, y: 0, z: 4 };
+    expect(traceRow(map, state)).toMatchObject({ sector: "Arcade", stack: "lane0 → lane1" });
     state.camera = { ...camera, y: 20, z: 40 };
     expect(traceRow(map, state)).toMatchObject({ sector: "exterior", stack: "empty" });
   });

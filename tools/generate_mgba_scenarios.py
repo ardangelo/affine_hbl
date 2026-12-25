@@ -83,62 +83,42 @@ def main():
 
     first = args.first_publication or first_publication(args.elf.with_suffix(".gba"), table)
     print(f"first publication at refresh {first}")
-    # ab1d193 published at refresh 36, with inputs at 149 and 60.
-    write(args.out / "doorway.json", {
-        **common,
-        "name": "doorway",
-        "frame_budget": 760,
-        "actions": [
-            # Walk into B and back to A, looking down over the step.
-            idle(first + 113), hold(64, 110), hold(256, 30), hold(1, 16), hold(128, 46), idle(11),
-            *read_fields(diagnostics, RENDERER),
-            *read_fields(sprite_diagnostics, SPRITES),
-            {"op": "screenshot", "file": "screenshots/doorway.png"},
-        ],
-        "expect": [
-            {"observation": "frame", "min": 162, "max": 166},
-            {"observation": "sector", "equals": 0},
-            {"observation": "primary", "min": 1, "max": 160},
-            {"observation": "secondary", "min": 1, "max": 160},
-            {"observation": "empty", "equals": 0},
-            {"observation": "rejected", "equals": 0},
-            {"observation": "conflicts", "equals": 0},
-            {"observation": "transitions", "equals": 2},
-            {"observation": "active_mobjs", "equals": 8},
-            {"observation": "visible_objects", "equals": 7},
-            {"observation": "visible_primitives", "min": 1, "max": 128},
-            {"observation": "dropped_objects", "equals": 0},
-            {"observation": "masked_objects", "min": 1, "max": 7},
-            {"observation": "admitted", "min": 1, "max": 7},
-            {"observation": "fragment_bytes", "min": 32, "max": 6144},
-            {"observation": "peak_cycles", "min": 1, "max": 1210},
-            {"observation": "matrices", "min": 1, "max": 32},
-            {"observation": "entries", "min": 1, "max": 128},
-            {"observation": "shadows", "min": 1, "max": 7},
-            {"artifact": "screenshots/doorway.png", "sha256": "3a7947745838568bba2978cec327d86bfe243e85c0930e5bf31050af15054a27"},
-        ],
-    })
-    # At 30 degrees check the joined jamb, pitch to put C and D on
-    # the same page, then return to level and approach D directly.
-    write(args.out / "portals.json", {
-        **common,
-        "name": "portals",
-        "frame_budget": 760,
-        "actions": [
-            idle(first + 24), hold(4, 6), idle(4), hold(4, 6), idle(4),
-            hold(32, 24), idle(14), hold(64, 68), idle(14),
-            {"op": "screenshot", "file": "screenshots/c.png"},
-            hold(32, 8), idle(14), hold(64, 4), idle(14), hold(2, 6), idle(14),
-            {"op": "screenshot", "file": "screenshots/chain.png"},
-            idle(4), hold(1, 6), idle(10), hold(32, 16), idle(14), hold(64, 76), idle(15),
-            {"op": "screenshot", "file": "screenshots/d.png"},
-        ],
-        "expect": [
-            {"artifact": "screenshots/c.png", "sha256": "2c9308fe604669cff135a0144831636251e060f83ed14351c0d349d1a6ae1788"},
-            {"artifact": "screenshots/chain.png", "sha256": "ddc71ee82265c84d1ddf56314e21d29d8781fc4a62c5a74b7a315e8cfc99eedb"},
-            {"artifact": "screenshots/d.png", "sha256": "321d307300b93d0eca695b8414dbe62cab9f58e8eaa719bf4b983068a2eab873"},
-        ],
-    })
+    def shot(name):
+        return {"op": "screenshot", "file": f"screenshots/{name}.png"}
+
+    def scenario(name, actions, sector, transitions):
+        checks = {"sector": sector, "transitions": transitions, "empty": 0, "rejected": 0,
+                  "conflicts": 0, "dropped_objects": 0, "primary": 160,
+                  "active_mobjs": 1 if sector else 4, "admitted": 1 if sector else 4,
+                  "masked_objects": 0 if sector else 2, "secondary": 0 if sector else 67}
+        write(args.out / f"{name}.json", {
+            **common, "name": name, "frame_budget": 800,
+            "actions": [*actions, *read_fields(diagnostics, RENDERER),
+                        *read_fields(sprite_diagnostics, SPRITES)],
+            "expect": [
+                *({"observation": field, "equals": value} for field, value in checks.items()),
+                {"observation": "peak_cycles", "min": 1, "max": 1210},
+                {"observation": "entries", "min": 1, "max": 64},
+                *({"artifact": a["file"], "sha256": hashes[Path(a["file"]).stem]}
+                  for a in actions if a["op"] == "screenshot"),
+            ],
+        })
+
+    hashes = {
+        "shop": "7075d62675c6d7ef8bbe8d1c96bc2322a1fd4e485b4e893ee335fc6081b65793",
+        "aim": "2a38d0e49b858e46e2556f02d5c60a47244ed2abe8d9e83a8636e6b9986c4699",
+        "gate": "eb12e77b3d3f113303f35c21d2c2d6a29e492a452b06eecaf8e4a076513d76af",
+        "clear": "0063579a1404adfca5277d55e063b94a4be637e8a7e4af682c90277549ec35d0"
+    }
+    # Hold Start for one tic. Each movement and combat tic takes two refreshes.
+    approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), idle(88), hold(256, 16)]
+    scenario("doorway", [*approach, shot("aim")], 0, 0)
+    scenario("portals", [
+        *approach, hold(257, 22), hold(1, 8), hold(258, 20), hold(16, 50), idle(4),
+        hold(1, 20), idle(20), hold(64, 8), hold(576, 42), shot("gate"),
+        hold(576, 24), idle(28), hold(256, 16), hold(257, 22), hold(32, 48),
+        hold(2, 80), hold(256, 16), hold(257, 42), idle(8), shot("clear"),
+    ], 1, 1)
 
 
 def write_self_tests(out: Path, table, common):

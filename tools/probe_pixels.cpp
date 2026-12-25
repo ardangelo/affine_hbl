@@ -21,7 +21,7 @@ int main() {
         const Angle angles[] = {angle30, angle60, angle90};
         if (i < 0) {
             x = y = pitch = 0;
-            z = 1024 + 32 * (i + 480);
+            z = 768 + 17 * (i + 480);
         }
         w.SetView(WorldX::fromRaw(x), MapCoord::fromRaw(y), MapCoord::fromRaw(z),
                            SignedAngle{int16_t(pitch)}, i < 0 ? angle60 : angles[i / 2 % 3]);

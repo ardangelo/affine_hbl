@@ -175,6 +175,7 @@ struct Seam {
 IWRAM_CODE GBA_OPTIMIZE("Os")
     __attribute__((noinline)) void overlay(uint32_t* dst, const View& v, const Strip& strip,
                                            const Seam& s) {
+    if constexpr (!profile::joined) return;
     const int d = strip.distance, inner = d - s.width;
     const int first = s.first >> 4, last = (s.last - 1) >> 4;
     const int skip = strip.slim() ? 4 : 0;

@@ -1,8 +1,8 @@
-# Affine HBlank · Lava Castle
+# Affine HBlank · Last Copy
 
-A freestanding C++17 first-person engine for Game Boy Advance. Doorway is the playable test map. Walk through four connected rooms with animated enemies, props, sector lighting and optional floor shadows. The renderer targets one complete 240×160 view every two refreshes.
+Clear a two-room DVD shop on Game Boy Advance. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and sprint through the doorway. Two more guards are waiting in the gallery.
 
-![Gatehouse](tests/baseline/doorway.png) ![Portal chain](tests/baseline/chain.png) ![Throne room](tests/baseline/d.png)
+![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Crossing into the gallery](tests/baseline/gate.png)
 
 These mGBA captures are part of the [regression baseline](docs/testing.md).
 
@@ -23,21 +23,28 @@ make main.gba check-gba-link
 
 Open `main.gba` in mGBA. Plain `make` also builds SDL when `sdl2-config` is available. Generated content is checked in. Run `make generate` after editing art, map data or generators.
 
-| Action | GBA | SDL |
-| --- | --- | --- |
-| Move along view | Up / Down | Up / Down |
-| Strafe | Left / Right | Left / Right |
-| Descend / rise | L / R | A / S |
-| Look down / up | A / B | Z / X |
-| Toggle shadows | L + R | A + S |
-| Cycle vertical FOV | Select | Backspace |
-| Reset spawn and actors | Start | Enter |
+For the standalone browser game, run `make play` with Emscripten and Python installed. Open `build/shop/LastCopy.html` directly. The page includes the Wasm engine and works offline.
+
+| Action | GBA | SDL | Browser |
+| --- | --- | --- | --- |
+| Start or retry | Start | Enter | Start or Restart |
+| Move | D-pad | Arrows | Arrows or WASD |
+| Sprint | L | A | Shift |
+| Aim | R | S | C |
+| Fire while aiming | R + A | S + Z | C + Z |
+| Vault at a rail | A | Z | Z |
+| Reload | B | X | X |
+| Pause or resume | Select | Backspace | Enter |
+| Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
+| Toggle HUD | A while paused | Z while paused | H |
+
+Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
 ## Play the separate Sump 07 trial
 
-The engine also supports an [actor-controlled player](docs/gameplay.md#grounded-player), [terrain collision and cover](docs/collision.md), and a [third-person follow camera](docs/camera.md). Sump 07 exercises these systems with its own character and encounter.
+Last Copy and Sump 07 share an [actor-controlled player](docs/gameplay.md#grounded-player), [terrain collision and cover](docs/collision.md), and a [third-person follow camera](docs/camera.md). Sump 07 exercises these systems with its own character and encounter.
 
-Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The [encounter guide](trials/sump07/README.md) covers controls, art sources and the timed replay. The trial links the engine with its own entry point and generated assets. Doorway stays the default build.
+Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The [encounter guide](trials/sump07/README.md) covers controls, art sources and the timed replay. The trial links the engine with its own entry point and generated assets. The production build uses the DVD shop in `maps/doorway.json`.
 
 ## Edit maps in Blender
 

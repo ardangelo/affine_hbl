@@ -125,6 +125,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         }
     }
     if (objects) {
+        if constexpr (generated::assets::cycleIndex) objects->cycleTick = cycleTick_;
         renderCode::actors();
         auto plan = spritePlan;
 #ifdef TURN_CROWD

@@ -1,14 +1,15 @@
 .PHONY: check clean
 BUILD := ../build/tests
-CXXFLAGS := -g -O2 -std=c++17 -Wall -Wextra -fsanitize=address -I.. -DSYS_SDL \
+CXXFLAGS := -g -O2 -std=c++17 -Wall -Wextra -fsanitize=address -I.. -DSYS_SDL -DSHOP_GAME \
 	$(shell sdl2-config --cflags)
-CORE := $(shell cat ../game/core.sources) game/render/SoftwareRenderer.cpp
+CORE := $(shell cat ../game/core.sources) game/render/SoftwareRenderer.cpp system/Hud.cpp
 PROGRAMS := math_tests.exe register_tests.exe renderer_tests.exe
 
-check: $(PROGRAMS)
+check: $(PROGRAMS) castle_tests.exe
 	./math_tests.exe
 	./register_tests.exe
-	./renderer_tests.exe
+	./castle_tests.exe
+	cd .. && mkdir -p build/shop/study && tests/renderer_tests.exe
 
 math_tests.exe: $(BUILD)/tests/math_tests.o $(BUILD)/math/division.iwram.o
 register_tests.exe: $(BUILD)/tests/register_tests.o
@@ -24,4 +25,12 @@ $(BUILD)/%.o: ../%.cpp Makefile ../game/core.sources
 
 clean:
 	rm -rf $(BUILD)
-	rm -f $(PROGRAMS) sprite-probe.exe pixel-probe.exe
+	rm -f $(PROGRAMS) castle_tests.exe sprite-probe.exe pixel-probe.exe
+
+.PHONY: castle-profile
+castle-profile:
+	cd .. && python3 -m tools.castle_fixture
+
+castle_tests.exe: castle-profile
+	$(CXX) -I$(BUILD)/castle $(CXXFLAGS) -USHOP_GAME castle_tests.cpp \
+		$(addprefix ../,$(filter-out system/Hud.cpp,$(CORE))) -o $@

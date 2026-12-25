@@ -1,15 +1,17 @@
 # Engine architecture
 
-Follow [main.cpp](../main.cpp) for the entire lifetime of a frame. One `Game` owns the world, input, clock and two geometry reuse records. The controller follows the DOOM separation between game control, play, rendering, platform services and content definitions.
+Follow [main.cpp](../main.cpp) for the entire lifetime of a frame. One `Game` owns the world, encounter session, input, clock and two geometry reuse records. The controller follows the DOOM separation between game control, play, rendering, platform services and content definitions.
 
 ```text
 Simulate              Render                          FlipAffineBuffer
-events → TicCommand   World::Render → geometry         wait for VBlank
+events → session      World::Render → geometry         wait for VBlank
       → World::Tick                 → actors           select completed pages
                       resolve lighting                publish and record elapsed refreshes
 ```
 
 The three calls run in order. Gameplay and rendering share a two-refresh budget. They can cross the first VBlank at any point. During a long frame the interrupt republishes the last complete view.
+
+The production build selects `SHOP_GAME`. The shop uses the Doorway binding and the normal frame loop. Private profiles retain their own controls. The sign’s cycle position travels with the object page, even when the renderer reuses geometry or lighting. VBlank writes its single palette halfword for the new display page. The software sampler resolves the same color from that page.
 
 ## Where changes belong
 

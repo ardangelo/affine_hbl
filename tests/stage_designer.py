@@ -11,6 +11,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools.castle_fixture import prepare
 from tools import stage_designer as addon
 from tools.stage_designer import stage
 from tools.stage_designer.sources import PRODUCT as MAP
@@ -18,10 +19,15 @@ from tools.stage_designer.sources import PRODUCT as MAP
 ops = bpy.ops.stage
 
 
-def checkout(root):
-    for folder in ("game", "maps", "gfx/lava-castle", "tools", "math", "system"):
+def checkout(root, castle=True):
+    folders = ("game", "tools", "math", "system")
+    if not castle:
+        folders += ("maps", "gfx/lava-castle")
+    for folder in folders:
         shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns(
             "node_modules", "dist", "public", "__pycache__", "*.o", "*.su", "*.exe"))
+    if castle:
+        prepare(root)
     for name in ("Makefile", "event.hpp", "register.hpp"):
         shutil.copyfile(ROOT / name, root / name)
 
@@ -295,6 +301,15 @@ if __name__ == "__main__":
         checkout(root)
         addon.register()
         try:
+            shop = root / "shop"
+            checkout(shop, castle=False)
+            current = addon.open_stage(root=shop)
+            assert len(current.validate()) == 240 * 160 * 4
+            assert current.good.hash == json.loads((shop / "game/generated/doorway.json").read_text())["profile_hash"]
+            assert addon.find("sector", "Arcade")["cover_2"] == "near"
+            gallery = addon.find("sector", "Gallery")
+            assert any(k.startswith("vault_") and gallery[k] == "both" for k in gallery.keys())
+            print("Passed: DVD shop profile, native preview, cover and vault", flush=True)
             exercise(root)
             exercise_levels(root)
             trial = root / "trials/sump07"

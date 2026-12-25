@@ -78,6 +78,9 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
             for (unsigned j = 0; j < 16; ++j)
                 dst[j] = src[j];
         }
+        // Keep the animated color tied to the OBJ page even when lighting is reused.
+        if constexpr (generated::assets::cycleIndex)
+            GBA::palette()[generated::assets::cycleIndex] = generated::assets::cycleColors[objects.cycleTick];
         previousCount = objects.entryCount;
         programmedObjIndex = displayIndex;
     }

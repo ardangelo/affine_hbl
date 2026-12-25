@@ -11,6 +11,7 @@ World::World()
 }
 
 void World::reset() {
+    cycleTick_ = 0;
     const auto& map = level::runtime;
     const auto& spawn = map.spawns[0];
     SetView(WorldX::fromRaw(spawn.x), MapCoord::fromRaw(spawn.y), MapCoord::fromRaw(spawn.z),
@@ -42,6 +43,7 @@ void World::Tick(TicCommand cmd) {
         reset();
         return;
     }
+    animatePalette();
     if (cmd.cycleFov) {
         const uint16_t fov = camera.projection.verticalFov.raw();
         camera.projection.setVerticalFov(fov == angle30.raw()   ? angle60

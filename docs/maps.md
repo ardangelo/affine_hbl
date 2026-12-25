@@ -58,7 +58,9 @@ A fork must be in one of the two live affine depths for every possible eye secto
 
 ## Place an existing actor
 
-1. In the `things` layer of Doorway, duplicate an object such as `gate-watch` and give it a unique name. Preserve the Tiled property structure.
+The shop encounter binds Lookout, Mechanic, Chief and Runner in that order. Update the encounter bindings and tests together when changing that roster. The old four-room profile lives in `tests/fixtures/castle` and only builds for tests.
+
+1. In the `things` layer, duplicate an object such as `Lookout` and give it a unique name. Preserve the Tiled property structure.
 2. Set its `type` to an existing name in `thing-types`. Tiled object X becomes world Z, negative Tiled Y becomes world Y and the custom property `x` supplies lateral X. The pivot must belong to exactly one sector.
 3. Set `angle_deg` in [0, 360) and optional `velocity_x`, `velocity_y`, `velocity_z` in world units per tic. For example, `velocity_x = 0.03125` adds eight raw units per tic. Avoid a shared edge at spawn.
 4. Regenerate and inspect the structural view, preview and crowd probe. The pool holds 32 things. A busy scanline can limit visible actors sooner.

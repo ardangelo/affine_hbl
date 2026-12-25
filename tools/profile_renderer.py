@@ -242,7 +242,7 @@ def profile_pacing(args, table):
         "narrow": [(4, 6), (0, 8), (4, 6), (0, 10), (64, 480)],
         "wide": [(4, 6), (0, 10), (64, 480)],
     }
-    return {name: measure_route(args, table, [(0, 100)] + route, 100)
+    return {name: measure_route(args, table, [(0, 96), (12, 2), (0, 2)] + route, 100)
             for name, route in routes.items()}
 
 

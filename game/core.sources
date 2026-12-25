@@ -1,4 +1,5 @@
 game/World.cpp
+game/shop/Encounter.cpp
 game/play/Player.cpp
 game/play/Movement.cpp
 game/play/Follow.cpp

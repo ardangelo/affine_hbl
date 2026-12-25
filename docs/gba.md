@@ -6,18 +6,18 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. Doorway uses 184,000 bytes in total. The [measurements](memory-results.md) give the before and after figures. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 154,608 bytes in total, including a 126,624-byte multiboot image. The link audit measured 24,444 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
-| `textures::storage` | 53,248 | 24,576 for transposed sidewalls, 4,096 for two jamb margins and 24,576 for two software chambers. |
-| `frames::storage` | 37,176 | Packed graphics during boot. The same bytes hold the live pages after upload. |
+| `textures::storage` | 8,192 | Transposed shop elevations. |
+| `frames::storage` | 36,348 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| Projected sectors | 2,000 | Compiled edge pool and four cache records. Each slot reserves the longest boundary that can occupy it. |
-| `workspace::storage` | 1,600 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
+| Projected sectors | 832 | Compiled edge pool and two cache records. Each slot reserves the longest boundary that can occupy it. |
+| `workspace::storage` | 1,604 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
 
-[Textures.cpp](../game/assets/Textures.cpp) extracts CPU textures before video setup. The initial 20,480 bytes of the elevation region can serve as temporary character block and tilemap storage. The video driver uploads the remaining streams before enabling interrupts. Placement construction then starts the lifetime of `frames::storage.live`. A gameplay reset must retain the decoded data. A fresh boot reloads the image.
+[Textures.cpp](../game/assets/Textures.cpp) extracts CPU textures before video setup. Profiles with software chamber copies reserve temporary character block and tilemap storage in that region. The shop needs no copies. The video driver uploads the remaining streams before enabling interrupts. Placement construction then starts the lifetime of `frames::storage.live`. A gameplay reset must retain the decoded data. A fresh boot reloads the image.
 
 Doorway's live allocation contains two OBJ pages with reusable walls and apertures (20,552 bytes), two depth pages (2,576), two palette pages (7,084) and one fragment staging area (6,144). Budget the larger of packed graphics and live storage. When the live pages are larger, the linker includes the union's zero tail in the transmitted file. Keep this cost in the multiboot audit.
 
@@ -48,9 +48,7 @@ For visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminate
 
 There are 128 entries, 32 affine matrices and 1,210 OBJ cycles per row. Each affine entry costs 10 plus twice its width, and a plain entry costs its width. Matrix parameters occupy every fourth halfword of four consecutive entries.
 
-Doorway's 32 KiB OBJ tile region starts with 13,632 bytes of actor art and shadow shapes. Wall and actor streams reserve up to 6,144 bytes each, leaving 6,848 bytes outside these reservations. BG aperture tiles use a separate area. [Objects.hpp](../game/render/Objects.hpp) checks the end of the streamed region.
-
-Budget each profile independently. Doorway has 426 static tiles and two 192-tile streams, leaving 214 of 1,024 tiles. Sump 07 has 570 static tiles including the player, the same streams and a 68-tile HUD, leaving two. Its overlay also reserves 64 entries and 128 cycles per row. Keep its palette and tile layout separate from Doorway's joined strips. Compare the [renderer reservations](renderer.md#sprites) with the actual published OAM in the trial replay.
+Doorway reserves 570 static tiles (18,240 bytes) for the guards, player poses and shadow shapes. Wall and actor streams reserve 192 tiles each. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
 
 ## Link contract
 

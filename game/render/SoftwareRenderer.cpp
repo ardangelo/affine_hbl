@@ -1,4 +1,7 @@
 #include "SoftwareRenderer.hpp"
+#ifdef SHOP_GAME
+#include "system/Hud.hpp"
+#endif
 #include "VistaPalette.hpp"
 
 #include "Sprites.hpp"
@@ -85,17 +88,26 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
                                   sourceWidth * 128;
         const int32_t sourceYQ8 = int32_t(pc) * dx + int32_t(pd) * dy +
                                   sourceHeight * 128;
-        const int32_t sourceX = sourceXQ8 >> 8;
-        const int32_t sourceY = sourceYQ8 >> 8;
+        int32_t sourceX = sourceXQ8 >> 8;
+        int32_t sourceY = sourceYQ8 >> 8;
         if (sourceX < 0 || sourceX >= sourceWidth ||
             sourceY < 0 || sourceY >= sourceHeight)
             continue;
+        if (!affine && (entry.attr1 & 0x1000)) sourceX = sourceWidth - 1 - sourceX;
+        if (!affine && (entry.attr1 & 0x2000)) sourceY = sourceHeight - 1 - sourceY;
         const uint32_t tile = (entry.attr2 & 0x03ffu) +
             uint32_t(sourceY >> 3) * uint32_t(sourceWidth >> 3) +
             uint32_t(sourceX >> 3);
         const uint32_t wordIndex = tile * 16u +
             uint32_t(sourceY & 7) * 2u + uint32_t((sourceX & 7) >> 2);
         constexpr unsigned base = sizeof(generated::assets::objTiles) / 2;
+#ifdef SHOP_GAME
+        if (wordIndex >= base + 2u * (WallWordCapacity + FragmentWords)) {
+            const auto color = hud::sample(wordIndex, (sourceX & 3) * 4);
+            if (color) return {color, 0, true, false};
+            continue;
+        }
+#endif
         if (wordIndex >= base + 2u * (frame.wallWordCount + frame.fragmentWords)) continue;
         const uint16_t word = wordIndex < base ? generated::assets::objTiles[wordIndex] :
             uint16_t(frame.words[(wordIndex - base) >> 1] >> ((wordIndex & 1) * 16));
@@ -139,6 +151,8 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 continue;
             }
             uint16_t color = index ? backgroundColor(index) : WallShadowColor;
+            if constexpr (generated::assets::cycleIndex)
+                if (index == generated::assets::cycleIndex) color = generated::assets::cycleColors[objects.cycleTick];
             const unsigned gate = (index >> 4) - profile::gateBase;
             if (gate < profile::dynamicBanks) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
             if (object.shadow && sampledLayer < 2) {

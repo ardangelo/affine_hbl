@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Copy / Night shift</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080d15;color:#e9f0ef;font:14px/1.4 system-ui,sans-serif;min-height:100svh;display:grid;place-items:center;background-image:linear-gradient(#588ca808 1px,transparent 1px),linear-gradient(90deg,#588ca808 1px,transparent 1px),radial-gradient(ellipse at 50% 40%,#152d41,transparent 72%);background-size:32px 32px,32px 32px,auto}
+main{width:min(94vw,740px);padding:18px 0}
+header,footer,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{margin-bottom:15px}h1{font:italic 1000 clamp(26px,6vw,48px)/1 Arial,sans-serif;letter-spacing:-.06em;margin:0}
+h1 span{color:#ff4787}small,button,kbd,.status{font:700 12px/1.3 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+small{display:block;margin:0 0 5px 2px;color:#83dbdf;letter-spacing:.24em}
+button{color:#acc3d3;border:1px solid #355068;background:#101d2b;cursor:pointer;padding:9px 11px;touch-action:none;user-select:none;border-radius:3px}
+button:active,button.active,button:hover,button:focus-visible{background:#89eff1;color:#071826;border-color:#89eff1}
+section{border:1px solid #45617a;background:#050810;padding:9px;box-shadow:0 15px 38px #0006;position:relative}
+section:before{content:"";position:absolute;height:3px;top:-2px;width:58px;background:#6cf7ef}
+canvas{display:block;width:min(100%,max(240px,calc(150svh - 458px)));height:auto;margin:auto;image-rendering:pixelated;touch-action:manipulation;cursor:pointer}
+.actual canvas{width:240px;max-width:100%}
+.status{color:#97b0c4;letter-spacing:.06em;margin-top:9px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+#signal{color:#83f5e8}#signal:before{content:'◆ ';font-size:10px}
+#hint{margin:14px 0;font-weight:550;min-height:20px;color:#d3e0e6}
+nav{gap:5px;flex-wrap:wrap}nav button{display:flex;align-items:center;gap:6px;flex:auto;justify-content:center;padding:10px 5px;letter-spacing:0}
+kbd{color:white;border:1px solid #506679;border-bottom-width:2px;background:#182c40;min-width:23px;padding:2px;border-radius:3px}
+#fire{border-color:#d43e77;color:#ff77ad}#fire:hover,#fire.active{background:#ff679e;color:#111}
+footer{color:#7c94a7;margin-top:13px;font:12px ui-monospace,monospace;flex-wrap:wrap}
+footer button{border:0;background:none;padding:4px;font-size:11px}
+@media(max-width:590px){nav button{width:29%}header button{padding:6px 7px;font-size:10px}#hint{font-size:13px}small{font-size:9px}.status{font-size:10px}main{padding:9px 0}nav{gap:6px}}
+</style>
+<main>
+<header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
+<div class="row"><button id="pause">Start</button><button id="reset">Restart</button></div></header>
+<section><canvas width="240" height="160" aria-label="Last Copy. Clear both rooms from behind the barriers."></canvas></section>
+<div class="status"><span id="signal">Arcade</span><span id="count"></span></div>
+<p id="hint">Loading the DVD shop…</p>
+<nav aria-label="Hold controls">
+<button data-bit="1"><kbd>←</kbd>Left</button><button data-bit="2"><kbd>→</kbd>Right</button>
+<button data-bit="4"><kbd>↓</kbd>Back</button><button data-bit="32"><kbd>↑</kbd>Forward</button>
+<button data-bit="64"><kbd>⇧</kbd>Sprint</button>
+<button data-bit="128"><kbd>C</kbd>Aim</button>
+<button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Vault</button><button data-bit="16"><kbd>X</kbd>Reload</button>
+</nav>
+<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 2 ROOMS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const colors={ink:'#080e1d',ice:'#78fff0',cream:'#fff4da',red:'#ff4f60',gold:'#ffbb59',dim:'#45536c'};
+const {ink,ice,cream,red,gold,dim}=colors;
+// Three columns, five rows. Keep every HUD element on the native pixel grid.
+const glyphs={A:'25755',B:'65656',C:'34443',D:'65556',E:'74647',F:'74644',G:'34553',H:'55755',I:'72227',
+J:'11152',K:'55655',L:'44447',M:'57755',N:'57775',O:'25552',P:'65644',Q:'25573',R:'65655',S:'34216',
+T:'72222',U:'55557',V:'55552',W:'55775',X:'55255',Y:'55222',Z:'71247',0:'75557',1:'26227',2:'71247',
+3:'71317',4:'55711',5:'74617',6:'74657',7:'71122',8:'75757',9:'75717','/':'11244','+':'02720','-':'00700','!':'22202'};
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x|0,y|0,w|0,h|0)}
+function text(str,x,y,c,k=1){
+  for(const ch of str){
+    const g=glyphs[ch];if(g)for(let j=0;j<5;j++)for(let i=0;i<3;i++)if(g[j]&(4>>i))rect(x+i*k,y+j*k,k,k,c);
+    x+=4*k;
+  }
+}
+function tag(str,y,c=ice,k=1){
+  const w=(str.length*4-1)*k,x=(240-w)>>1;
+  rect(x-6,y-3,w+12,5*k+6,ink);rect(x-6,y-3,2,5*k+6,c);text(str,x,y,c,k);
+}
+let handheld=true,api,running=false,started=false,overlay=true,tapped=0,last=0,elapsed=0,phase=0;
+const held=new Map(), buttons=[...document.querySelectorAll('[data-bit]')];
+const bits={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ArrowDown:4,KeyS:4,ArrowUp:32,KeyW:32,KeyC:128,ShiftLeft:64,ShiftRight:64,KeyZ:8,Space:8,KeyX:16,KeyR:16};
+function heldMask(){let mask=0;for(const b of held.values())mask|=b;return mask}
+function highlight(){const m=heldMask();buttons.forEach(b=>b.classList.toggle('active',!!(m&+b.dataset.bit)))}
+function clearInput(){held.clear();tapped=0;highlight()}
+function stop(){running=false;clearInput()}
+function start(){
+  if(!api)return;
+  if(!started||phase>=4)api.restart();
+  running=started=true;last=performance.now();elapsed=0;draw();
+}
+function toggle(){if(running){stop();draw()}else start()}
+function press(key,bit){
+  if(!api||phase>=4)return;
+  if(!running)start();
+  held.set(key,bit);tapped|=bit;highlight();
+}
+function release(key){held.delete(key);highlight()}
+function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
+function draw(){
+  if(!api)return;
+  const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
+  const [mode,hp,ammo,blocked,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
+  const [aim,motion,,,cover,vault,duck]=s.slice(29);
+  phase=mode;
+  const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
+  const alive=guards.filter(g=>g[2]).length;
+  const engaged=guards.filter((g,i)=>g[2]&&(i?mode===3||mode===2:mode===0));
+  const danger=engaged.some(g=>g[3]<=26);
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(api.memory.buffer,a,240*160*4),240,160),0,0);
+  if(mode>=4)stop();
+  if(overlay){
+    if(hurt>0){const v=hurt>6?4:2;rect(0,0,240,v,red);rect(0,160-v,240,v,red);rect(0,0,v,160,red);rect(240-v,0,v,160,red)}
+    rect(5,5,44,11,ink);text('HP',9,8,cream);
+    rect(191,5,44,11,ink);text('MAG',196,8,cream);
+    for(let i=0;i<3;i++){
+      rect(20+i*9,8,7,5,i<hp?red:dim);rect(212+i*7,7,4,7,i<ammo?gold:dim);
+    }
+    for(const [x,y,h,t] of engaged){
+      const c=t<=26?red:t>68?ice:gold;
+      rect(x-7,y-23,15,6,ink);
+      for(let j=0;j<h;j++)rect(x+2+j*5-h*5/2,y-21,3,2,c);
+      if(t<=26){
+        rect(x-9,y-28,19,5,ink);rect(x-8,y-27,Math.ceil(17*t/26),3,red);
+        text('!',x-1,y-35,cream);
+      }
+      if(t>102){
+        ctx.strokeStyle=block?ice:gold; ctx.beginPath();ctx.moveTo(x,y+11);ctx.lineTo(120,block?69:157);ctx.stroke();
+      }
+    }
+    if(aim){
+      const c=hit?red:lock>=0?ice:cream;
+      const x=lock>=0?guards[lock][0]:120, y=lock>=0?guards[lock][1]:80;
+      const r=kick?14:10;
+      for(const dx of [-1,1])for(const dy of [-1,1]){
+        for(const w of [3,1]){
+          rect(x+dx*r-(dx===1?3:0)-(w>>1),y+dy*r-(w>>1),3+w,w,w===1?c:ink);
+          rect(x+dx*r-(w>>1),y+dy*r-(dy===1?3:0)-(w>>1),w,3+w,w===1?c:ink);
+        }
+      }
+    }
+    if(running&&mode<4){
+      if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
+      else if(motion===1)tag('VAULT',140);
+      else if(block)tag('BLOCKED',140);
+      else if(blocked)tag('MUZZLE LOW',140,red);
+      else if(vault)tag(cover?'COVER / Z VAULT':'Z VAULT BACK',140);
+      else if(danger)tag('INCOMING !',140,red);
+      else if(motion===3)tag('SPRINT',140);
+      else if(!ammo)tag('RELOAD',140,gold);
+      else if(lock>=0)tag('ON TARGET',140);
+    }
+  }
+  if(mode>=4){
+    rect(48,57,144,46,ink);tag(mode===4?'SHIFT CLEAR':'DOWN',65,mode===4?ice:red,2);
+    tag(shots+' SHOTS / '+Math.floor(ticks/30)+' SEC',87,cream);
+  }else if(!running && overlay)tag(started?'PAUSED':'READY',140,cream);
+  set('pause',mode>=4?'Retry':running?'Pause':started?'Resume':'Start');
+  set('signal',['01 / Arcade','01 / Secure','01 / Doorway','02 / Gallery','Shift clear','Shift failed'][mode]);
+  set('count',(3-alive)+' / 3 cleared'+(drops+rejects+conflicts?' • render warning':''));
+  set('hint',mode>=4?'Press Enter or tap the screen to retry.':
+    !started?'Move left, hold C to aim, then fire with Z when the sight turns cyan.':
+    !running?'Paused. Press Enter to resume.':
+    loading?'Changing magazines. Keep moving or stay low at the rail.':
+    !ammo?'Empty magazine. Press X to reload.':
+    motion===1?'Vaulting. Hold ↑ and Shift to sprint after landing.':
+    mode===1?'Approach the rail and tap Z without aiming to vault. Reload with X.':
+    danger&&!duck?'Incoming fire! Get to the rail and release C to duck.':
+    lock>=0?'On target. Hold Z to fire. Release C to lower your weapon.':
+    aim?'Strafe to line up your shot. Cyan brackets mean a clear shot.':
+    cover?'In cover. Hold C to peek and aim. Release C before the red timer runs out.':
+    'Move with the arrows. Hold Shift to sprint toward the rail or C to aim.');
+
+}
+function loop(now){
+  if(api&&!started&&now-last>=1000/30){
+    last=now;api.preview();draw();
+  }
+  if(running){
+    elapsed+=Math.max(0,Math.min(150,now-last));last=now;
+    let redraw=false;
+    while(elapsed>=1000/30){
+      api.advance(heldMask()|tapped|(handheld?256:0));tapped=0;elapsed-=1000/30;redraw=true;
+    }
+    if(redraw)draw();
+  }
+  requestAnimationFrame(loop);
+}
+$('pause').onclick=toggle;canvas.onclick=toggle;
+$('reset').onclick=()=>{if(api){stop();started=false;api.restart();draw()}};
+$('camera').onclick=()=>{
+  handheld=!handheld;
+  $('camera').setAttribute('aria-pressed',String(handheld));
+  set('camera',handheld?'Handicam':'Steady');
+};
+$('hud').onclick=()=>{overlay=!overlay;set('hud',overlay?'Hide HUD':'Show HUD');draw()};
+$('scale').onclick=()=>set('scale',document.body.classList.toggle('actual')?'Fit screen':'Actual size');
+for(const b of buttons){
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(e.pointerId,+b.dataset.bit)};
+  b.onlostpointercapture=e=>release(e.pointerId);
+  b.oncontextmenu=e=>e.preventDefault();
+}
+window.onkeydown=e=>{
+  if(e.code in bits||['Enter','Escape','KeyP'].includes(e.code))e.preventDefault();
+  if(e.repeat)return;
+  if(e.code in bits)press(e.code,bits[e.code]);
+  else if(e.code==='Enter'||e.code==='KeyP')toggle();
+  else if(e.code==='Escape'&&running)toggle();
+  else if(e.code==='KeyH')$('hud').click();
+};
+window.onkeyup=e=>release(e.code);
+window.onblur=()=>{if(running)toggle()};
+WebAssembly.instantiate(Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0))).then(({instance})=>{
+  api=instance.exports;api._initialize();api.restart();draw();requestAnimationFrame(loop);
+}).catch(err=>set('hint','Cannot load the engine. '+err));
+</script>
+</html>

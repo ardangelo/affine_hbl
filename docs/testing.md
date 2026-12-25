@@ -11,12 +11,27 @@ python3 -m tools.test_profiles --render
 make main.gba check-gba-link
 make main-sdl.exe
 make viewer-test viewer
+make play-test
+make shop-mgba
 python3 tools/generate_mgba_scenarios.py --elf main.elf
 python3 tools/regression.py --host
 python3 tools/regression.py --gba --stress --captures build/captures
 ```
 
 `make check` runs Python map and asset tests plus AddressSanitizer math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
+
+`make play-test` checks the embedded Wasm against twelve native views and both 299-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
+
+### Last Copy on mGBA 0.10.5
+
+Each mode completed the 299-tic encounter with three health points and seven shots. All 1,103 measured intervals per mode took two refreshes. Peak published OBJ use was 66 of 128 entries and 1,082 of 1,210 row cycles. The clear is a subset of the full route suite, which also exercises damage, sprinting, steering and the rear wall.
+
+| Mode | Clear median cycles | Clear p95 | Clear peak | Peak across routes |
+| --- | ---: | ---: | ---: | ---: |
+| Handicam | 333,248 | 435,008 | 491,072 | 543,360 |
+| Steady | 277,824 | 430,848 | 488,896 | 541,504 |
+
+The host sweep admitted the player in 29,754 follow views. The separate unrestricted inspection probe recorded a sprite drop in 33 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
 ## Blender Stage Designer
 
@@ -47,15 +62,15 @@ The native test checks snapped admission, moving player pixels at both jambs, ca
 
 ## Acceptance checks
 
-The reference is [Doorway at 0dc1eb1](../tests/baseline/doorway.json). Its manifest records the original ROM digest, host output hashes, timing thresholds and stress histogram. A new linked image has its own digest.
+The active reference is [Last Copy](../tests/baseline/shop.json). The [castle baseline](../tests/baseline/doorway.json) remains available for historical comparisons. Its manifest records the original ROM digest, host output hashes, timing thresholds and stress histogram. A new linked image has its own digest.
 
 | Check | What it covers |
 | --- | --- |
 | `--host` | `make pixel-probe` hashes composed views and actor counters at 480 forward and 5,000 seeded poses. `make sprite-probe` covers crowd layouts and 30,000 camera poses with seed 74623. Both outputs must match. |
 | `--gba` | Replays Doorway and portal scenarios, checks observed halfwords and hashes four captures. Measures actual display index changes on five routes. |
-| `--stress` | Runs 96 input paths after 60 warmup refreshes, skipping the first 16 route refreshes. Tallies publication gaps. The mean extra refreshes per interval may exceed the reference by at most 0.001. Gaps must start at two and stay at or below five. |
+| `--stress` | Runs 96 input paths after 60 warmup refreshes, skipping the first 16 route refreshes. Tallies publication gaps. The mean extra refreshes per interval may exceed the reference by at most 0.001. The shop reference requires two refreshes for every gap. |
 
-Production pacing must reach 29.86 FPS for level 60°, narrow 30°, wide 90° and strafe. The pitched route allows 29.03 FPS. Compare [measured results](history/README.md) separately from the hardware budget. These are emulator checks. They do not certify physical hardware.
+The five pacing routes and the stress paths use inspection controls. Pacing must reach 29.86 FPS for level 60°, narrow 30°, wide 90°, pitch and strafe. Compare [measured results](history/README.md) separately from the hardware budget. These are emulator checks. They do not certify physical hardware.
 
 When a screenshot differs, compare `build/captures` with [the reference images](../tests/baseline/). Check pose, actor state and input timing before changing a golden. Regenerate scenario addresses after linking. The generator measures the first publication in mGBA and aligns the initial idle wait to it. For offline regeneration use `--first-publication N` with the measured refresh of that exact ROM. Keep input durations and capture hashes fixed. Keep screenshot changes intentional and visually reviewed. Leave `.omp/skills/mgba-development/work/` untracked.
 

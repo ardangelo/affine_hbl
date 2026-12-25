@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile whole Lava Castle surfaces into banked affine and software textures."""
+"""Compile authored surfaces into banked affine and software textures."""
 from __future__ import annotations
 
 import hashlib
@@ -219,13 +219,44 @@ def material_cells(material: dict[str, object]):
 def allocate_banks(tiles, tilemap, world):
     banks = [{bytes(64): 0} for _ in range(3)]
     table = [0] * len(tilemap)
-    for mat, tint in zip(world["materials"], world["render_plan"]["tints"]):
+    plan = world["render_plan"]
+    cycle = plan["lighting"].get("cycle")
+    marked = 0
+    if cycle is not None:
+        if not isinstance(cycle, dict) or set(cycle) != {"material", "rect", "marker", "index", "colors", "tics"}:
+            raise ValueError("invalid surface palette cycle")
+        rect, index, marker = cycle["rect"], cycle["index"], cycle["marker"]
+        colors, times = cycle["colors"], cycle["tics"]
+        if (not isinstance(rect, list) or len(rect) != 4 or any(type(v) is not int or v < 0 for v in rect)
+                or type(index) is not int or not 16 <= index < 256 or plan["palette"][index >> 4]
+                or index >> 4 in [t >> 4 for t in plan["tints"]]
+                or type(marker) is not int or not 1 <= marker <= 15
+                or not isinstance(colors, list) or not isinstance(times, list)
+                or not colors or len(colors) != len(times)
+                or any(type(c) is not int or not 0 <= c <= 32767 for c in colors)
+                or any(type(t) is not int or t <= 0 for t in times) or sum(times) > 255):
+            raise ValueError("invalid or occupied surface palette cycle")
+        x, y, w, h = rect
+    for mat, tint in zip(world["materials"], plan["tints"]):
+        animated = cycle is not None and cycle["material"] == mat["id"]
+        if animated and (mat["v0"] or x+w > mat["u1"]-mat["u0"] or y+h > 64):
+            raise ValueError("cycle must fit its gate")
         bank = banks[mat["v0"] // 64]
         for cell in material_cells(mat):
             encoded = bytes(tint | c if c else 0 for c in tiles[tilemap[cell] - 1])
+            if animated:
+                u, v = cell % MAP_WIDTH * 8 - mat["u0"], cell // MAP_WIDTH * 8
+                data = bytearray(encoded)
+                for i, c in enumerate(data):
+                    if c == (tint | marker) and x <= u+i%8 < x+w and y <= v+i//8 < y+h:
+                        data[i] = index
+                        marked += 1
+                encoded = bytes(data)
             table[cell] = bank.setdefault(encoded, len(bank))
         if len(bank) > MAX_TILES:
             raise ValueError(f"{mat['id']} overflows its affine character block")
+    if cycle is not None and not marked:
+        raise ValueError("surface palette cycle has no marked pixels")
     return [list(bank) for bank in banks], table
 
 
@@ -661,6 +692,10 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         f"inline constexpr unsigned affineMapSize = {map_size};",
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
+    cycle = cfg.get("cycle")
+    colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
+    lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")
+    lines += emit_array("cycleColors", "uint16_t", colors)
     lines += emit_array("wallBounds", "int32_t", bounds)
     lines += emit_array("tiles", "uint8_t", tile_bytes)
     lines += emit_array("tilemap", "uint8_t", tilemap)

@@ -24,6 +24,14 @@ public:
         }
     }
 
+    uint16_t held() const { return held_; }
+    bool startPressed() const { return pressed_ & event::mask(event::Key::Start); }
+    uint16_t takePressed() {
+        const auto edges = pressed_;
+        pressed_ = 0;
+        return edges;
+    }
+
     TicCommand command() {
         using event::Key;
         auto axis = [&](Key positive, Key negative) {

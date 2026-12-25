@@ -27,12 +27,12 @@ bool translate(SDL_Scancode code, event::Key& key) {
 SDL::SDL()
     : nextVBlank_(std::chrono::steady_clock::now() + std::chrono::nanoseconds(16666667)) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return;
-    window_ = SDL_CreateWindow("Affine BSP", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    window_ = SDL_CreateWindow("Last Copy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                720, 480, SDL_WINDOW_RESIZABLE);
     if (!window_) return;
     renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED);
     if (!renderer_) renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
-    if (renderer_) texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA8888,
+    if (renderer_) texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
         SDL_TEXTUREACCESS_STREAMING, screenWidth, screenHeight);
 }
 SDL::~SDL() {

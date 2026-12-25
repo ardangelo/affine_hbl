@@ -47,7 +47,7 @@ def replay(args, name, out):
 def stress(args, table, baseline):
     def trial(line):
         route = [tuple(map(int, pair.split(","))) for pair in line.split()]
-        return Counter(measure_route(args, table, [(0, 60)] + route, 76)["refreshIntervals"])
+        return Counter(measure_route(args, table, [(0, 56), (12, 2), (0, 2)] + route, 76)["refreshIntervals"])
 
     paths = Path("tools/wall_stress_inputs.txt").read_text().splitlines()
     with ThreadPoolExecutor(4) as pool:
@@ -70,14 +70,14 @@ def main():
     parser.add_argument("--rom", type=Path, default=Path("main.gba"))
     parser.add_argument("--elf", type=Path, default=Path("main.elf"))
     args = parser.parse_args()
-    baseline = json.loads(Path("tests/baseline/doorway.json").read_text())
+    baseline = json.loads(Path("tests/baseline/shop.json").read_text())
     if not any((args.host, args.gba, args.stress)):
         parser.error("select --host, --gba or --stress")
     if args.host:
         for target in ("pixel-probe", "sprite-probe"):
             output = subprocess.check_output(["make", "--no-print-directory", "-s", target])
             if sha256(output).hexdigest() != baseline[target]:
-                raise SystemExit(f"{target} differs from {baseline['commit']}")
+                raise SystemExit(f"{target} differs from {baseline['name']}")
             print(target, "matched")
     if args.gba or args.stress:
         table = symbols(args.elf)

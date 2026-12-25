@@ -119,7 +119,7 @@ void crowd() {
             for (unsigned i = 0; i < count; ++i) {
                 auto& m = pool[i];
                 m.active = 1;
-                m.type = i % 4;
+                m.type = i % map.thingTypes.count;
                 const auto& type = map.thingTypes[m.type];
                 m.state = type.spawnState;
                 m.facing = Angle{0x8000};

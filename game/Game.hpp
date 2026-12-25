@@ -4,6 +4,9 @@
 
 #include "system/System.hpp"
 #include "World.hpp"
+#ifdef SHOP_GAME
+#include "shop/Encounter.hpp"
+#endif
 
 #include "render/Buffers.hpp"
 
@@ -17,6 +20,9 @@ class Game {
     GeometryReuse geometry_[2]{};
 public:
     World world;
+#ifdef SHOP_GAME
+    shop::Session session{};
+#endif
     Game();
     // Alternate game loops consume the same publication clock.
     bool consumeTic() { return clock_.consume(); }
