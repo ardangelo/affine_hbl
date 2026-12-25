@@ -1,22 +1,19 @@
-"""Build the trial's 4bpp tile dictionary from the indexed Runner atlas."""
-import json
-from pathlib import Path
+"""Build the shop's 4bpp tile dictionary from the indexed Runner atlas."""
 from PIL import Image
-from bake import ART, ROOT, SHEET
+
 
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
 
 
-def compile_sheet():
-    patches = json.loads((ROOT/'game/generated/doorway.json').read_text())['sprite_patches']
+def compile_sheet(patches, sheet_path, actors):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
-        raise ValueError('Runner trial requires the original shop patches and pivots')
-    sheet = Image.open(SHEET)
+        raise ValueError('Runner requires the original shop patches and pivots')
+    sheet = Image.open(sheet_path)
     if (sheet.size != (512, 192) or sheet.mode != 'P' or sheet.getextrema()[1] > 15 or
             sheet.info.get('transparency') != 0 or
-            sheet.getpalette()[:48] != Image.open(ART/'actors.png').getpalette()[:48]):
+            sheet.getpalette()[:48] != Image.open(actors).getpalette()[:48]):
         raise ValueError('Runner requires a 512x192 indexed shop atlas with transparent zero')
     poses = []
     for i, name in enumerate(NAMES):
@@ -43,10 +40,8 @@ def compile_sheet():
     return list(tiles), ids
 
 
-def emit():
-    tiles, ids = compile_sheet()
-    out = ROOT/'build/runner64/runner_art.hpp'
-    out.parent.mkdir(exist_ok=True, parents=True)
+def emit(world, sheet_path, actors, out):
+    tiles, ids = compile_sheet(world['sprite_patches'], sheet_path, actors)
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
         print('alignas(4) inline constexpr uint16_t tiles[][16] = {', file=header)
@@ -57,7 +52,3 @@ def emit():
             print('    {' + ','.join(map(str, ids[i:i+64])) + '},', file=header)
         print('};\n}', file=header)
     print(f'Runner64 unique tiles={len(tiles)} dictionary={32*len(tiles)} maps={2*len(ids)} bytes')
-
-
-if __name__ == '__main__':
-    emit()

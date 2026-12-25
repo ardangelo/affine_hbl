@@ -475,6 +475,28 @@ class AssetTests(unittest.TestCase):
         i = offsets["farElevation"][0]
         self.assertEqual(data[i:i+64], bytes([4, 0, 0, 0, 7]+[6]*57+[7, 8]))
 
+    def test_runner_atlas(self):
+        from tools.runner_art import compile_sheet
+        art = PRODUCT / 'gfx/lava-castle'
+        sheet = art/'runner64.png'
+        patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
+        tiles, ids = compile_sheet(patches, sheet, art/'actors.png')
+        self.assertEqual(len(ids), 19*64)
+        self.assertEqual(set(ids), set(range(len(tiles))))
+        with Image.open(sheet) as atlas:
+            for i in range(17):
+                x, y = i%8*64, i//8*64
+                pose = atlas.crop((x, y, x+64, y+64))
+                if i == 13:
+                    pose = pose.crop((6, 0, 70, 64))
+                for j in range(64):
+                    tile = tiles[ids[i*64+j]]
+                    u, v = j%8*8, j//8*8
+                    raw = bytes(n for b in tile for n in (b&15, b>>4))
+                    self.assertEqual(raw, pose.crop((u,v,u+8,v+8)).tobytes())
+        with self.assertRaisesRegex(ValueError, 'patches'):
+            compile_sheet(patches[:-1], sheet, art/'actors.png')
+
     def test_shop_planes(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
         faces, specs, palette = read_artwork()

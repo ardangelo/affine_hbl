@@ -28,24 +28,24 @@ The release ROM first displayed the shop at refresh 19. Both modes cleared comba
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 479,808 | 504,768 | 534,400 |
-| Steady | Free Run round trip | 471,744 | 501,632 | 530,624 |
-| Handicam | West approach | 468,416 | 513,920 | 529,792 |
-| Steady | West approach | 464,064 | 507,264 | 523,200 |
-| Handicam | East approach | 452,800 | 488,128 | 506,048 |
-| Steady | East approach | 446,976 | 481,920 | 500,992 |
-| Handicam | Shutter offset | 462,464 | 502,208 | 516,992 |
-| Steady | Shutter offset | 452,864 | 493,568 | 503,616 |
-| Handicam | First archway in combat | 457,728 | 490,112 | 490,112 |
-| Steady | First archway in combat | 452,672 | 484,992 | 484,992 |
-| Handicam | All turn interiors | 439,040 | 499,968 | 504,768 |
-| Steady | All turn interiors | 433,728 | 498,176 | 502,976 |
-| Handicam | Full clear | 472,576 | 505,152 | 534,144 |
-| Steady | Full clear | 469,888 | 501,952 | 532,288 |
+| Handicam | Free Run round trip | 453,824 | 477,504 | 523,712 |
+| Steady | Free Run round trip | 444,736 | 473,152 | 516,160 |
+| Handicam | West approach | 441,344 | 482,688 | 514,496 |
+| Steady | West approach | 437,504 | 477,696 | 507,968 |
+| Handicam | East approach | 430,720 | 468,160 | 487,936 |
+| Steady | East approach | 419,712 | 458,688 | 482,880 |
+| Handicam | Shutter offset | 434,944 | 476,736 | 498,880 |
+| Steady | Shutter offset | 427,968 | 468,992 | 489,408 |
+| Handicam | First archway in combat | 420,352 | 452,672 | 452,672 |
+| Steady | First archway in combat | 415,296 | 447,616 | 447,616 |
+| Handicam | All turn interiors | 401,856 | 462,592 | 467,392 |
+| Steady | All turn interiors | 396,608 | 460,928 | 465,728 |
+| Handicam | Full clear | 456,896 | 488,256 | 530,368 |
+| Steady | Full clear | 452,864 | 484,544 | 528,512 |
 
 The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks and the native-to-ROM pixel comparison see [the shop report](planted-turns.md#verification).
 
-Across all gameplay routes, preparation peaked at 534,400 cycles with Handicam and 532,288 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 530,368 cycles with Handicam and 528,512 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 52 of 128 entries and 1,150 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 

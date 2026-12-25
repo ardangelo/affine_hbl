@@ -113,7 +113,7 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
 #endif
         if (wordIndex >= base + 2u * (frame.wallWordCount + frame.fragmentWords)) continue;
         const uint16_t word =
-#ifdef RUNNER64
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
             frame.portal.view == PortalFrame::Runner && tile - frame.portal.firstTile < 64 ?
             uint16_t(frame.portal.words[(wordIndex - frame.portal.firstTile*16) >> 1] >>
                      ((wordIndex & 1) * 16)) :

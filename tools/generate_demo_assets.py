@@ -10,10 +10,12 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
+    from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
+    import runner_art
     from compile_map import compile_level, write_outputs
     from diagnostics import write_diagnostics
     from portal_views import allocate_portal_tiles
@@ -940,6 +942,9 @@ def generate(map_path, asset_map, art):
     allocate_portal_tiles(world, banks, table, surfaces)
     write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
     out = HEADER.parent
+    if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
+        runner_art.emit(world, art / "runner64.png", assets["obj_image_path"],
+                        out / "runner_art.gen.hpp")
     write_outputs(
         world,
         "doorway",

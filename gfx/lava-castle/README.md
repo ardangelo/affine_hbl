@@ -9,3 +9,9 @@ The visible sign occupies 32 × 14 pixels in each source pose. Its placement on 
 ## Source layout
 
 The [surface manifest](../../maps/surfaces.json) gives each crop in source pixel order. The generator flips the gate and floor vertically and the right wall horizontally. Keep index zero transparent and put foreground accents inside the reserved sign rectangle.
+
+## Gameplay Runner
+
+The 17 poses in `runner64.png` follow the Runner patch order in `maps/actors.json`. They use 64×64 cells, eight across, transparent zero and the first 16 colors of `actors.png`. The 32×32 poses remain the projection and inspection bindings. Inspection must spawn in cover, outside OBJ tiles 256–383 used by the two gameplay banks.
+
+The indexed atlas is the build input. To rebake from the original Blender master, run `blender -b --factory-startup --python trials/sump07/player_model.py`, then `python3 gfx/lava-castle/bake_runner.py` and `make generate`. The compiler centers the raised gun and generates two additional crops for close zoom.

@@ -1,15 +1,13 @@
 #pragma once
 #include "ActorTiles.hpp"
-#include "runner_art.hpp"
+#include "game/generated/runner_art.gen.hpp"
 // The first eight Runner patches are animation-only. Inspection spawns
 // cover (tile 400), outside both banks. No display page reads the bank
 // being updated. The regular OAM publication selects the completed pose.
-#ifdef SYS_GBA
-#ifdef RENDER_BENCHMARK
+#if defined(SYS_GBA) && defined(RENDER_BENCHMARK)
 extern "C" {
 EWRAM_BSS volatile uint16_t runnerUpload[3];
 }
-#endif
 #endif
 inline unsigned streamRunner(ObjFrame& frame, unsigned pose) {
     using namespace runner64;

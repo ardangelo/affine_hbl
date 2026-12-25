@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 214,276 bytes in total, including a 155,940-byte payload. The padded file occupies 155,952 bytes and 47,868 bytes of EWRAM remain free. The link audit measured 28,528 bytes of peak IWRAM, leaving 144 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 231,156 bytes in total, including a 172,820-byte payload. The padded file occupies 172,832 bytes and 30,988 bytes of EWRAM remain free. The link audit measured 28,592 bytes of peak IWRAM, leaving 80 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -51,7 +51,7 @@ For visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminate
 
 There are 128 entries, 32 affine matrices and 1,210 OBJ cycles per row. Each affine entry costs 10 plus twice its width, and a plain entry costs its width. Matrix parameters occupy every fourth halfword of four consecutive entries.
 
-Doorway reserves 570 static tiles (18,240 bytes) for the guards, player poses and shadow shapes. Wall and actor streams reserve 192 tiles each. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. A four-strip backdrop limits HUD use to 104 cycles per row, allowing four doubled actor boxes. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
+Doorway reserves 570 boot tiles (18,240 bytes) for the guards, player poses and shadow shapes. Wall and actor streams reserve 192 tiles each. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. A four-strip backdrop limits HUD use to 104 cycles per row, allowing four doubled actor boxes. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
 
 ## Link contract
 
@@ -77,4 +77,8 @@ The compiler filters the terminal and side elevations vertically, then shares id
 
 The boot decoder unpacks the columns and counter directly into their final storage. Their 6,372-byte stream brings packed graphics to 23,702 bytes. Another 12,710 bytes of startup data fit before the union grows. Only assets consumed before video initialization can use that space. The compressed size depends on the art.
 
-After the audio allowance, 23,292 bytes of persistent EWRAM remain. The 32 KiB OBJ area has only two spare tiles after 570 static tiles, 384 stream tiles and 68 HUD tiles. Higher-resolution player animation will need to reuse existing slots. The reserve covers memory only. Recheck timing when adding a mixer or new uploads.
+Before the player upgrade this left 23,292 bytes of persistent EWRAM after the audio allowance. The 32 KiB OBJ area has only two spare tiles after 570 static tiles, 384 stream tiles and 68 HUD tiles. The 64×64 player reuses existing slots. The reserve covers memory only. Recheck timing when adding a mixer or new uploads.
+
+### Gameplay player
+
+The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. This leaves 6,412 bytes after the audio allowance. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.

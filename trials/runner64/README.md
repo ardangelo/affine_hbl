@@ -4,23 +4,9 @@ The trial replaces all 17 player poses during shop gameplay. It preserves the au
 
 ![Matched close and full-body views](comparison.png)
 
-## Reproduce
+## Production build
 
-Run from the repository root with the [project toolchain](../../docs/testing.md). The compiled dictionary, ROMs, captures and portable HTML stay under `build/runner64`.
-
-```sh
-make -f trials/runner64/Makefile -j8 profile
-make -f trials/runner64/Makefile verify
-make -f trials/runner64/Makefile compare
-python3 trials/turn-tiled/parity.py --runner64
-python3 tools/generate_mgba_scenarios.py --elf build/runner64/release/main.elf --out build/runner64/scenarios
-python3 tools/regression.py --stress --elf build/runner64/release/main.elf --rom build/runner64/release/main.gba
-sh trials/runner64/review.sh
-```
-
-Open `release/main.gba` in mGBA or `build/shop/LastCopy.html` inside the trial directory. The review script uses FFmpeg with drawtext, libx264 and fontconfig to produce `combat.mp4` and `comparison.png` from matched captures. It magnifies pixels with nearest-neighbor sampling.
-
-The [indexed atlas](../../gfx/lava-castle/runner64.png) is sufficient to build. To recreate it, render the [Blender master](../sump07/player_model.py) with `blender -b --factory-startup --python trials/sump07/player_model.py`, then run `python3 trials/runner64/bake.py` and `make generate`. The bake samples the original 160×160 renders and uses the existing guard palette and alpha cutoff.
+The player was adopted after trial commit `f036766`. Run `make generate`, `make main.gba check-gba-link`, `make shop-mgba` and `make play-test` for the current build. The regular generator validates [the indexed atlas](../../gfx/lava-castle/runner64.png) and emits the shared tile dictionary. See [the art guide](../../gfx/lava-castle/README.md) to rebake the poses. The original comparison scripts and 32×32 baseline are preserved at the trial commit.
 
 ## Memory and presentation
 

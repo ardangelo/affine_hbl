@@ -29,6 +29,9 @@ class Sources:
         self.art = root / "gfx/lava-castle" if pack == root / "maps" else pack
         self.sprite = (pack / reference(self.actors, "obj_image")).resolve()
         self.sheets = {s["sheet"]: (self.art / s["sheet"]).resolve() for s in self.manifest["faces"]}
+        runner = self.art / "runner64.png"
+        if runner.is_file():
+            self.inputs[runner] = runner.read_bytes()
         for path in {*self.sheets.values(), self.sprite}:
             self.inputs[path] = path.read_bytes()
 
