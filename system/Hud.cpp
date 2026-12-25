@@ -99,29 +99,41 @@ struct Overlay {
     unsigned size, rowLimit;
     uint8_t rows[160];
 
+    // Text, bars and icons often share a baseline. Charge each consecutive
+    // run once, when another Y first needs its row counts. The final run
+    // needs no flush because only put() reads this scratch.
+    int runY;
+    unsigned runStart, runLimit;
+
     // Keep a single resident copy instead of specializing each label.
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
     IWRAM_CODE __attribute__((noipa))
 #endif
     GBA_OPTIMIZE("Os") void put(int x, int y, int tile, unsigned flip=0) {
         if (x<=-8 || x>=240 || y<=-8 || y>=160 || size>=hudEntries) return;
-        const int start=y<0 ? 0 : y;
-        const int end=y>152 ? 160 : y+8;
-        for (int i=start;i<end;++i)
-            if (rows[i]>=rowLimit) return;
-        for (int i=start;i<end;++i) ++rows[i];
+        if (y!=runY) {
+            for (int i=runY<0 ? 0 : runY; i<runY+8 && i<160; ++i)
+                rows[i] += size-runStart;
+            unsigned peak=0;
+            for (int i=y<0 ? 0 : y; i<y+8 && i<160; ++i)
+                if (rows[i]>peak) peak=rows[i];
+            runY=y;
+            runStart=size;
+            runLimit=size+(peak<rowLimit ? rowLimit-peak : 0);
+        }
+        if (size>=runLimit) return;
         list[size++] = {uint16_t(y&255), uint16_t((x&511)|flip), uint16_t(base + tile)};
     }
     void text(int x, int y, const char* str) {
         for (; *str; ++str, x+=7) if (*str!=' ')
             put(x, y, *str>='A' ? *str-'A' : *str-'0'+26);
     }
-    void tag(int y, const char* str, bool warning=false) {
+    GBA_OPTIMIZE("Os") __attribute__((noinline)) void tag(int y, const char* str, bool warning=false) {
         const int left = 120 - int(__builtin_strlen(str)*7)/2;
         put(left-7,y,warning ? Alert : Accent);
         text(left,y,str);
     }
-    void bar(int x, int y, int kind, int amount, int width) {
+    GBA_OPTIMIZE("Os") __attribute__((noinline)) void bar(int x, int y, int kind, int amount, int width) {
         for (int i=0; i<width; ++i, amount-=8)
             put(x+8*i,y,kind + (amount<0 ? 0 : amount>8 ? 8 : amount));
     }
@@ -171,6 +183,53 @@ uint16_t sample(unsigned word, unsigned shift) {
 }
 #endif
 
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static void guards(Overlay& h, const Status& s, unsigned engaged) {
+    for (int i=0; i<3; ++i) {
+        if (!(engaged & (1u<<i))) continue;
+        const auto& g = s.enemies[i];
+        const int t = g.untilShot;
+        for (int j=0; j<g.health; ++j)
+            h.put(g.x-4*g.health+8*j,g.y-23,t<=26 ? Danger : t>68 ? Open : Wait);
+        if (t<=26) {
+            h.bar(g.x-12,g.y-31,Timer,(24*t+25)/26,3);
+        }
+        if (t>cycle-6) {
+#ifdef SHOP_ELBOW
+            const auto& end=s.incoming[i];
+            if (g.x==-256 || end.x==-256) continue;
+            for (int k=1;k<=8;++k)
+                h.put(g.x-4+(end.x-g.x)*k/8,g.y-4+(end.y-g.y)*k/8,
+                      end.blocked ? Deflect : Trail);
+#else
+            for (int k=1; k<=8; ++k)
+                h.put(g.x-4+((120-g.x)*k)/8,g.y+7+(((s.block ? 69 : 157)-g.y-11)*k)/8,
+                      s.block ? Deflect : Trail);
+#endif
+        }
+    }
+}
+
+// Menu and results formatting never runs during active play.
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static void banners(Overlay& h, const Session& session) {
+    const auto& s = session.status;
+    const auto mode = session.mode;
+    if (s.phase>=Won) {
+        h.tag(65,s.phase==Won ? "SHIFT CLEAR" : "DOWN",s.phase==Lost);
+        const int shots = s.shots % 100, secs = s.ticks/30 % 1000;
+        const char score[] = {char('0'+shots/10),char('0'+shots%10),' ','S','H','O','T','S',' ',
+                              char('0'+secs/100),char('0'+secs/10%10),char('0'+secs%10),'S',0};
+        h.tag(77,score);
+        h.tag(101,"START RETRY");
+    } else {
+        h.tag(89,mode==Ready ? "LAST COPY" : "PAUSED");
+        h.tag(102,session.handheld ? "B HANDICAM ON" : "B HANDICAM OFF");
+        h.tag(115,mode==Ready ? "R START FIGHT" : session.hideHud ? "A HUD OFF" : "A HUD ON");
+        h.tag(128,mode==Ready ? "START FREE RUN" : "SELECT RESUME");
+    }
+}
+
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
 IWRAM_CODE __attribute__((noipa))
 #endif
@@ -183,22 +242,16 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
         if (!s.freeRun) h.put(20+8*i,5,i<s.health ? Health : Empty);
         h.put(210+8*i,5,i<s.ammo ? Round : Empty);
     }
-    if (s.phase>=Won) {
-        h.tag(65,s.phase==Won ? "SHIFT CLEAR" : "DOWN",s.phase==Lost);
-        const int shots = s.shots % 100, secs = s.ticks/30 % 1000;
-        const char score[] = {char('0'+shots/10),char('0'+shots%10),' ','S','H','O','T','S',' ',
-                              char('0'+secs/100),char('0'+secs/10%10),char('0'+secs%10),'S',0};
-        h.tag(77,score);
-        h.tag(101,"START RETRY");
-    } else if (mode!=Running) {
-        h.tag(89,mode==Ready ? "LAST COPY" : "PAUSED");
-        h.tag(102,session.handheld ? "B HANDICAM ON" : "B HANDICAM OFF");
-        h.tag(115,mode==Ready ? "R START FIGHT" : session.hideHud ? "A HUD OFF" : "A HUD ON");
-        h.tag(128,mode==Ready ? "START FREE RUN" : "SELECT RESUME");
+    if (s.phase>=Won || mode!=Running) {
+        banners(h, session);
     } else {
         bool danger=false;
-        for (int i=0;i<3;++i)
-            if (s.engaged(i) && s.enemies[i].untilShot<=26) danger=true;
+        unsigned engaged=0;
+        for (int i=0; !s.freeRun && i<3; ++i) {
+            if (!s.engaged(i)) continue;
+            engaged |= 1u<<i;
+            if (s.enemies[i].untilShot<=26) danger=true;
+        }
         if (s.runner.aiming) {
 #ifdef SHOP_ELBOW
             const int x=s.aimX, y=s.aimY;
@@ -227,29 +280,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
         else if (!s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
-        for (int i=0; i<3; ++i) {
-            if (s.freeRun || !s.engaged(i)) continue;
-            const auto& g = s.enemies[i];
-            const int t = g.untilShot;
-            for (int j=0; j<g.health; ++j)
-                h.put(g.x-4*g.health+8*j,g.y-23,t<=26 ? Danger : t>68 ? Open : Wait);
-            if (t<=26) {
-                h.bar(g.x-12,g.y-31,Timer,(24*t+25)/26,3);
-            }
-            if (t>cycle-6) {
-#ifdef SHOP_ELBOW
-                const auto& end=s.incoming[i];
-                if (g.x==-256 || end.x==-256) continue;
-                for (int k=1;k<=8;++k)
-                    h.put(g.x-4+(end.x-g.x)*k/8,g.y-4+(end.y-g.y)*k/8,
-                          end.blocked ? Deflect : Trail);
-#else
-                for (int k=1; k<=8; ++k)
-                    h.put(g.x-4+((120-g.x)*k)/8,g.y+7+(((s.block ? 69 : 157)-g.y-11)*k)/8,
-                          s.block ? Deflect : Trail);
-#endif
-            }
-        }
+        if (engaged) guards(h,s,engaged);
     }
 }
 
@@ -258,7 +289,8 @@ GBA_OPTIMIZE("Os") void draw(ObjFrame& page, const Session& session) {
     // Transient scratch only. Publishing copies attributes into the build
     // page before this call returns, including on a paused frame.
     Overlay h;
-    h.size = 0;
+    h.size = h.runStart = h.runLimit = 0;
+    h.runY = -8; // Empty run just above the first visible scanline.
     h.rowLimit = page.wallCycles==4*objCycles(64) ? elbowHudCycles/8 : hudCycles/8;
     for (auto& cost : h.rows) cost=0;
 #ifdef SHOP_ELBOW

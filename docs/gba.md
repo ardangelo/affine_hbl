@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 236,712 bytes in total, with 182,632 bytes of payload and 54,080 bytes of zero-fill. The file pads to 182,640 bytes and 25,432 bytes of EWRAM remain free. Peak IWRAM reaches 28,108 bytes, leaving 564 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 236,600 bytes in total, with 182,520 bytes of payload and 54,080 bytes of zero-fill. The file pads to 182,528 bytes and 25,544 bytes of EWRAM remain free. Peak IWRAM reaches 27,280 bytes, leaving 1,392 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -86,10 +86,13 @@ The 7,546-byte column stream brings packed boot graphics to 26,962 bytes. Anothe
 | Selective size optimization | 167,360 | 221,904 | 15,664 | 25,936 | 2,736 |
 | Moderate with doorway transfer and contacts | 169,024 | 223,576 | 13,992 | 26,348 | 2,324 |
 | Handicam and directional runner | 182,640 | 236,712 | 856 | 28,108 | 564 |
+| HUD batching and smaller actor overlay | 182,528 | 236,600 | 968 | 27,280 | 1,392 |
 
-Resident code occupies 13,880 bytes. Data and alignment add 180 bytes, including the 160-byte wall ink table. The sprite overlay sets the peak at 14,048 bytes. Geometry occupies 13,632 and the turn overlay occupies 12,976. All three load images count toward multiboot. The GBA HUD stores repeated glyph rows once and expands them on upload. The link audit checks that the folded shop keeps HUD labels, placement and publication in resident IWRAM.
+Resident code occupies 13,424 bytes. Data and alignment add 180 bytes, including the 160-byte wall ink table. The sprite overlay sets the peak at 13,676 bytes. Geometry occupies 13,632 and the turn overlay occupies 12,976. All three load images count toward multiboot. The loader copies ten words per ARM burst and finishes with individual words up to the exact linker boundary. The rarely used repair for pitched masks extending past a doubled sprite runs from EWRAM.
 
-The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 25,088 cycles for transfers and interrupts. The audio allowance reserves memory only. Measure publication timing again with a mixer active.
+The GBA HUD stores repeated glyph rows once and expands them on upload. Consecutive glyphs at the same Y share one scan of the available row budget. Changing Y commits the previous run before checking the next, so overlapping labels still compete for the same slots. The link audit checks that placement, publication and common labels stay in resident IWRAM. Menu, results and guard indicators execute from EWRAM.
+
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 33,088 cycles for transfers, interrupts and audio. The link enforces only the EWRAM reserve. For planning, leave at least 1,152 bytes of IWRAM and 4,000 cycles inside each two-refresh budget for audio. The sampled vocal trial used 1,088 additional IWRAM bytes and peaked at 3,678 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
 
 ### Gameplay player
 

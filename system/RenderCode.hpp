@@ -17,15 +17,20 @@ __attribute__((noipa, optimize("Os"))) inline void load(const unsigned* first,
     if (current == first) return;
     current = first;
     auto* dst = __iwram_overlay_start;
-    unsigned count = (unsigned(end) - unsigned(first)) / 4;
-    while (count >= 8) {
-        asm volatile("ldmia %0!, {r3-r10}\n\tstmia %1!, {r3-r10}"
-                     : "+r"(first), "+r"(dst)
-                     :
-                     : "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "memory");
-        count -= 8;
+    // Compare addresses against the last full burst. The linker gives
+    // word-aligned EWRAM images, with no padding available at the end.
+    const unsigned lastBurst = unsigned(end) - 10 * sizeof(unsigned);
+    if (unsigned(first) <= lastBurst) {
+        asm volatile("1:\n\t"
+                     "ldmia %0!, {r2-r11}\n\t"
+                     "stmia %1!, {r2-r11}\n\t"
+                     "cmp %0, %2\n\t"
+                     "bls 1b"
+                     : "+&r"(first), "+&r"(dst)
+                     : "r"(lastBurst)
+                     : "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "cc", "memory");
     }
-    while (count--)
+    while (first != end)
         *dst++ = *first++;
 }
 inline void geometry() { load(__load_start_iwram0, __load_stop_iwram0); }

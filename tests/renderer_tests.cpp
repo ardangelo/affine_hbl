@@ -880,6 +880,33 @@ void cameraCurve() {
     assert(status.reload==reloadTime);
 }
 
+void hudRowBudget() {
+    // Eleven top-line glyphs, a HIT tag, then the compass and two guards.
+    // The clipped final group only shares row 5 with the first guard.
+    Session session{};
+    session.mode=Running;
+    auto& s=session.status;
+    s.phase=Gallery;
+    s.lock=-1;
+    s.ammo=magazine;
+    s.hurt=1;
+    s.enemies[1]={80,28,3,50};
+    s.enemies[2]={120,21,3,50};
+    ObjFrame page{};
+    hud::draw(page,session);
+    int counts[160]{};
+    for (unsigned i=0; i<page.entryCount; ++i) {
+        const int y=page.oam[i].attr0 & 255;
+        for (int j=0; j<8; ++j) {
+            const int row=(y+j)&255;
+            if (row<160) ++counts[row];
+        }
+    }
+    assert(counts[5]==hudCycles/8 && counts[6]==15);
+    assert(counts[0]==1 && counts[19]==4);
+    assert(page.entryCount==20 && page.actorCount==page.entryCount);
+}
+
 void sessionTests() {
     restart();
     Session session{};
@@ -1135,6 +1162,7 @@ void designerFrames() {
 
 int main(int argc,char** argv) {
     if (argc==1) foldedLighting();
+    hudRowBudget();
     sessionTests();
     vaultClipping();
     doorwayClipping();

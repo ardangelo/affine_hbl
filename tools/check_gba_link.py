@@ -122,7 +122,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                         errors.append(f"expected hud::{fn} in resident IWRAM")
                 kernels = ["elbow::counterEdge", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
-                for fn, target in (("::floorContacts(", ".ewram.slow"),
+                for fn, target in (("hud::banners(", ".ewram.slow"),
+                                   ("hud::guards(", ".ewram.slow"),
+                                   ("::floorContacts(", ".ewram.slow"),
+                                   ("::repairOverhang(", ".ewram.slow"),
                                    ("::classify(", ".iwram"),
                                    ("generated::assets::rooms::ink", ".iwram")):
                     if not any(section == target and fn in name for _, section, name in sym):

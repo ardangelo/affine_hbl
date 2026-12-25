@@ -30,6 +30,9 @@ __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned
 }
 
 } // namespace
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+GBA_OPTIMIZE("Os")
+#endif
 __attribute__((noinline)) bool projectWorldPoint(const Camera& camera, WorldX x, MapCoord y,
                                                  MapCoord z, ProjectedPoint& result) {
     const int32_t dx = x.raw() - camera.x.raw();
@@ -95,6 +98,10 @@ struct Candidate {
 // Quantizing large images to multiples of four maps a 64-pixel
 // displacement to an integral source offset on both axes. Thus all
 // pieces sample the same image, even across a pitched seam.
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+// Keep projection separate from admission to reduce actor overlay size.
+__attribute__((noinline))
+#endif
 GBA_OPTIMIZE("Os")
 bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c, int lift,
              [[maybe_unused]] int boxes) {
@@ -929,6 +936,34 @@ GBA_COLD_CODE Result centeredPieces(Writer& w,const Candidate& c,bool masked) {
 }
 #endif
 
+#ifdef SHOP_FOLDED
+// Only pitched masks extending beyond a doubled OBJ need this fallback.
+// Keep it outside the actor image copied to IWRAM on each overlay swap.
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+Result repairOverhang(Writer& w, const Candidate& c, bool local) {
+    const int size = c.patch->size;
+    auto edge = c;
+    Result result;
+    edge.bottom = c.cy-size;
+    // Align the repair tile above the doubled box. No scanline
+    // should pay for both the transparent tail and the body.
+    if (local && edge.top<edge.bottom && edge.bottom>=8) {
+        while (edge.top>edge.bottom-8) scratch.rows[--edge.top]={};
+    }
+    if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
+    edge.top = c.cy+size;
+    edge.bottom = c.bottom;
+    if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
+    if (!scratch.repair) return Result::Ok;
+    edge.top = max(c.top,c.cy-size);
+    edge.bottom = min(c.bottom,c.cy+size);
+    return boundary(w,edge,false);
+}
+#endif
+
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 GBA_OPTIMIZE("Os")
 #endif
@@ -986,23 +1021,7 @@ Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool lo
         if (result != Result::Ok) return result;
         w.out.fragmentWords += words;
 #ifdef SHOP_FOLDED
-        if (!fits(size)) {
-            auto edge = c;
-            edge.bottom = c.cy-size;
-            // Align the repair tile above the doubled box. No scanline
-            // should pay for both the transparent tail and the body.
-            if (local && edge.top<edge.bottom && edge.bottom>=8) {
-                while (edge.top>edge.bottom-8) scratch.rows[--edge.top]={};
-            }
-            if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
-            edge.top = c.cy+size;
-            edge.bottom = c.bottom;
-            if (edge.top<edge.bottom && (result=boundary(w,edge,true))!=Result::Ok) return result;
-            if (!scratch.repair) return Result::Ok;
-            edge.top = max(c.top,c.cy-size);
-            edge.bottom = min(c.bottom,c.cy+size);
-            return boundary(w,edge,false);
-        }
+        if (!fits(size)) return repairOverhang(w,c,local);
 #endif
         return scratch.repair ? boundary(w, c, false) : Result::Ok;
     }
