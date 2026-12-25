@@ -41,6 +41,102 @@ def expect_error(fn, message):
         raise AssertionError("Missing error: " + message)
 
 
+def exercise_camera(s):
+    initial = s.validate()
+    original = s.draft
+    worker = s.good
+    assert s.draft == s.sources.map.read_bytes()
+    assert ops.camera() == {'FINISHED'}
+    c = s.scene.stage_camera
+    c.gait = 'RUN'
+    mid = s.validate()
+    still = s.comparison
+    assert s.stats["turning"] and s.stats["tic"] == 8 and s.stats["duration"] == 16
+    assert mid != initial and still != mid
+    c.handheld = False
+    assert s.validate() == still and s.comparison == mid
+    c.handheld = True
+    c.runner = -5
+    assert s.validate() != mid
+    c.runner = 0
+    for gait, duration in [('AIM',56),('WALK',28),('RUN',16)]:
+        c.gait = gait
+        for reverse in (True,False):
+            c.reverse = reverse
+            for progress in (0,25,50,75,100):
+                c.progress = progress
+                s.validate()
+                assert s.stats["duration"] == duration and s.stats["tic"] == progress*duration//100
+                assert bool(s.stats["turning"]) == (0 < progress < 100)
+                assert not any(s.stats[k] for k in ("rejected","conflicts","dropped"))
+    c.progress = 50
+    c.effect = 'HIT'
+    assert s.validate() != mid
+    c.effect = 'NONE'
+    assert s.validate() == mid and s.good is worker and s.draft == original
+    ops.play()
+    s.step(s.last_step + 0.035)
+    s.validate()
+    assert s.stats["tic"] == 9
+    ops.play()
+    c.progress = 50
+    assert s.validate() == mid
+    print("Passed: Handicam comparison, scrubbing, playback, reverse, aim, sprint, impact", flush=True)
+
+    bpy.ops.ed.undo_push(message="Original turn")
+    ops.pick_knot(source="left.2")
+    ob = bpy.context.object
+    ob.stage_right = -1.25
+    ob.stage_forward = 0.75
+    ob["yaw"] = 36.0
+    s.poll()
+    assert s.good is worker and s.showing and not s.ready and s.pixels != mid
+    expect_error(s.apply, "Preview the current revision")
+    live = s.pixels
+    assert s.validate() == live
+    ops.knot()
+    assert bpy.context.object["source"] == "left.3"
+    ops.knot(remove=True)
+    addon.find("turn","Camera")["mirror"] = True
+    for key, value in [("travel.1",23.5), ("anchors.0",10.5), ("lane.1",4.75),
+                       ("pitch.0",-17), ("height.0",1.2), ("fov.1",65)]:
+        addon.find("range",key).stage_value = value
+    addon.find("range","travel.1").location.y = 23.49
+    bpy.ops.ed.undo_push(message="Edit rails")
+    new = s.validate()
+    doc = json.loads(s.draft)
+    path = doc.pop("camera_path")
+    before = json.loads(original)
+    del before["camera_path"]
+    assert doc == before and new != mid and path["direction"] == "left"
+    assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
+    assert path["anchors"] == [10.5,18.25] and path["travel"] == [16.25,23.5]
+    assert path["height"] == [1.2,2] and path["lane"] == [-5.5,4.75]
+    assert path["pitch"] == [-17,-5] and path["fov"] == [50,65]
+    bpy.ops.ed.undo()
+    assert s.validate() == mid and s.draft == original
+    bpy.ops.ed.redo()
+    assert s.validate() == new
+    bad = addon.find("rail","left.2")
+    bad["yaw"] = 1.0
+    expect_error(s.validate,"yaw")
+    expect_error(s.apply,"yaw")
+    assert s.pixels == new and s.sources.map.read_bytes() == original
+    bad["yaw"] = 36.0
+    assert s.validate() == new
+    ops.apply()
+    assert s.draft == s.sources.map.read_bytes()
+    saved = json.loads((s.sources.root / "game/generated/doorway.json").read_text())
+    assert saved["camera_path"]["mirror"] and saved["profile_hash"] == s.good.hash
+    reopened = addon.open_stage(root=s.sources.root)
+    ops.camera()
+    reopened.scene.stage_camera.gait = 'RUN'
+    assert reopened.validate() == new and reopened.draft == reopened.sources.map.read_bytes()
+    ops.camera(active=False)
+    assert reopened.validate() == initial and not reopened.comparison
+    print("Passed: knots and ranges, mirrored turn, undo/redo, invalid yaw, Apply + Generate, reopen", flush=True)
+
+
 def exercise(root):
     source = (root / MAP).read_bytes()
     current = addon.open_stage(root=root)
@@ -310,6 +406,7 @@ if __name__ == "__main__":
             gallery = addon.find("sector", "Gallery")
             assert any(k.startswith("vault_") and gallery[k] == "both" for k in gallery.keys())
             print("Passed: DVD shop profile, native preview, cover and vault", flush=True)
+            exercise_camera(current)
             exercise(root)
             exercise_levels(root)
             trial = root / "trials/sump07"

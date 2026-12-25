@@ -34,7 +34,7 @@ For the [Blender and PhotoCraft art workflow](stage-art.md), keep the reference 
 
 ## Edit and preview
 
-In the 3D View press N and choose **Stage**. The viewport shows textured editing guides. The Image Editor displays a 240×160 still from the native build of the browser viewer's C++ entry point. Widen or zoom the Image Editor for a larger view. Judge lighting, sprite direction, clipping and admission in the engine frame. Each preview starts in the actors' spawn states without advancing gameplay.
+In the 3D View press N and choose **Stage**. In **Free Eye** the viewport shows textured editing guides. The Image Editor displays a 240×160 still from the native build of the browser viewer's C++ entry point. Widen or zoom the Image Editor for a larger view. Judge lighting, sprite direction, clipping and admission in the engine frame. Free Eye starts in the actors’ spawn states. Switch to **Turn** for a moving preview of the shop crossing.
 
 The preview eye and spawn cubes are camera poses. Place a grounded character with **Add Actor** and give the thing the name used by the game. Select a sector to edit a horizontal floor's Cover, Vault, Approach and Landing fields. Use the [tread rules](maps.md#cover-and-vaults). Set both side fields to `none` to remove an annotation before splitting the edge. Check the preview for compiler errors, then test the character in the playable build. The still does not simulate movement.
 
@@ -46,6 +46,20 @@ Stay in Object Mode. Blender XYZ correspond to game XZY (lateral, forward, heigh
 - Select a **things** billboard to edit type, facing, velocity in game XYZ per tic or an existing patrol bound. Use **Add Actor at Cursor** or **Duplicate Actor** with a unique name. Use X to remove an actor. Shift-D duplicates the source ID and will be rejected.
 
 Use the source JSON for connecting new rooms, changing layer stacks, creating forks, editing actor definitions or laying out sheets. Reopen after external edits. Avoid parenting handles, editing the derived meshes or deleting structural controls.
+
+## Turn preview
+
+Open the DVD shop or a copy with its [camera path](maps.md#camera-path) and shop roster. In the Stage sidebar, choose **Turn**. Click **Turn** again to fit the diagrams after zooming or panning. Choose **Free Eye** to return to the textured layout. Other levels without a camera path keep their original inspection controls.
+
+1. Press **Play** or drag the percentage slider. Choose **Walk**, **Sprint** or **Aim**. Set **Runner X** to compare the outside and inside of the bend. **Reverse** starts in the gallery and backs through the archway.
+2. Compare **Handicam** on the left and **Steady** on the right. Both panes sample the same gameplay tic. The Handicam toggle selects which image appears in the Image Editor and drives the white indicators. Try a sprint at quarter speed, then aim. Use **Impulse** for a recoil, impact or reload at the midpoint.
+3. Select a colored dot on the local swing diagram, or use its numbered button. Press G to move the knot in the plane and adjust **Yaw** in the sidebar. Mint marks the left rail and orange the right. The white arrow tracks the blended view. The plot uses the map’s local right and forward axes even when **Mirror turn to left** reverses the rendered rotation.
+4. **Insert** adds a midpoint after the selected knot. **Remove** deletes the selection. Knots are spaced evenly along runner travel, so changing their count also changes timing. The two end poses stay fixed. Keep yaw nondecreasing. Use Ctrl-Z to undo edits.
+5. Drag a range endpoint with G or type exact values in **Ranges**. The gate diagram shows the two room **Anchors**, runner **Travel** and lateral **Lane**. Travel edits snap in eighth-unit increments. The other three sliders control **Height**, **Pitch** and vertical **FOV**. White dots indicate the current constrained values.
+
+The native worker starts the runner at the chosen end of the interval, then replays the shop’s movement, follow and Handicam code to the requested tic. It keeps gallery guards on watch and suppresses combat interruptions. Each seek starts from rest. A full playthrough can enter the gate with a different stride, zoom or camera velocity. Runner X, movement, playback speed and impulses are study settings and stay out of the map.
+
+With the layout and anchors unchanged, **Live draft** shows the compiler’s new curve samples immediately. A private build verifies the draft before saving. Changing a room anchor or geometry requires the full build to refresh the cached room images. Wait for **Ready** before applying. If the runner cannot cross, check the travel interval, runner position and guard visibility from the second anchor.
 
 ## Saving a preview
 
@@ -82,5 +96,24 @@ print(session.stats, session.good.hash, rgba != base)
 Inspect `session.draft` for proposed JSON and `bpy.data.images[session.image]` for the Blender image. `validate()` waits for the latest draft and returns top-down RGBA bytes or raises ValueError. Use `bpy.ops.stage.apply()` to intentionally save that preview.
 
 Use `designer.stage.markers(session.doc, "camera-probes")` to enumerate marker IDs and records. Call `bpy.ops.stage.view(role="camera-probes", source=name)` for a probe. Actor types come from `session.guides.types`. Use `bpy.ops.stage.add_actor(source=name, kind=kind, location=xyz)`, `bpy.ops.stage.move(role="things", source=name, location=xyz)` and `bpy.ops.stage.split(source=linedef_id)`. A split rebuilds profile handles. Look them up again after a split or undo.
+
+Use the turn controls from Python after opening the shop.
+
+```python
+bpy.ops.stage.camera()
+study = designer.current.scene.stage_camera
+study.gait = 'RUN'
+study.progress = 50
+study.runner = -3.0
+study.handheld = True
+knot = designer.find("rail", "left.2")
+knot.stage_right = -0.5
+knot["yaw"] = 42.0
+designer.find("range", "lane.0").stage_value = -5.25
+handicam = designer.current.validate()
+steady = designer.current.comparison
+```
+
+Rail indices start at 1 for the first editable knot. Range indices 0 and 1 select the lower and upper endpoints. Use `bpy.ops.stage.camera(active=False)` for free inspection.
 
 For background automation, add the checkout root to `sys.path`, call `designer.register()`, then `session = designer.open_stage(path)`. Call `designer.unregister()` in a finally block. For subsequent opens use `bpy.ops.stage.open_stage(filepath=str(path))` and read `designer.current` again. Run `make stage-test` for the [Blender integration test](../tests/stage_designer.py) on temporary maps and a disposable checkout.

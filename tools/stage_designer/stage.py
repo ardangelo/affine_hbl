@@ -6,6 +6,7 @@ from collections import defaultdict
 
 import bpy
 
+from . import camera
 from ..compile_map import Q, layer_by_name, object_name, properties as props, world_point
 
 POINTS = ("things", "spawns", "camera-probes")
@@ -146,6 +147,7 @@ def profile(scene, doc):
 
 def populate(scene, doc):
     profile(scene, doc)
+    camera.populate(scene, doc)
     for i, rec in enumerate(layer(doc, "things")):
         add_thing(scene, rec, i)
     spawn = None
@@ -213,6 +215,8 @@ def export_profile(doc, handles):
 
 def export(doc, handles):
     doc = export_profile(doc, handles)
+    if "camera_path" in doc:
+        camera.export(doc["camera_path"], handles)
     actors = sorted((v for (role, _), v in handles.items() if role == "things"),
                     key=lambda obj: obj["order"])
     things = layer_by_name(doc, "things")

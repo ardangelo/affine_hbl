@@ -13,7 +13,7 @@ from .sources import Sources
 
 def camera(eye):
     x, z, y = eye.location
-    return (round(x*256), round(y*256), round(z*256),
+    return (0, round(x*256), round(y*256), round(z*256),
             round(eye["pitch_deg"]*65536/360), round(eye["fov_deg"]*65536/360), int(eye["shadows"]))
 
 
@@ -42,7 +42,12 @@ class Session:
         self.status = "Loading"
         self.error = ""
         self.stats = {}
-        self.pixels = None
+        self.pixels = self.comparison = None
+        self.hidden = set()
+        self.playing = False
+        self.live = None
+        self.last_step = 0
+        self.failed_pose = None
 
     @property
     def doc(self):
@@ -64,6 +69,24 @@ class Session:
                 build.close()
         self.running = self.good = None
 
+    @property
+    def showing(self):
+        return self.ready or (self.live is not None and self.scene.stage_camera.active and not self.error)
+
+    def step(self, now):
+        preview = self.scene.stage_camera
+        if not self.playing or not preview.active or not self.showing or not self.stats.get("duration"):
+            self.last_step = now
+            return
+        # Run against the hardware clock. A slow redraw skips display samples
+        # without dropping simulation tics from the reconstructed crossing.
+        seconds = int(preview.rate) * 561792 / 16777216
+        n = int((now-self.last_step)/seconds)
+        if n:
+            self.last_step += n*seconds
+            duration = self.stats["duration"]
+            preview.progress = (self.stats["tic"]+n) % (duration+1)*100/duration
+
     def refresh(self, wait=False):
         """Return true when the panel or preview needs redrawing."""
         try:
@@ -78,20 +101,31 @@ class Session:
         if changed:
             self.signature = key
             self.error = ""
-            self.draft = None
+            self.failed_pose = None
+            self.draft = self.live = None
+            self.pose = None
             self.deadline = time.monotonic() + (0.35 if self.good else 0)
             self.status = "Edited · stale preview"
             if self.running:
                 self.running.close()
                 self.running = None
             doc = stage.export(self.doc, handles)
-            self.guides.update(doc, handles)
+            if self.good and self.scene.stage_camera.active:
+                self.live = self.good.live_curve(doc)
+            if self.live is None:
+                self.guides.update(doc, handles)
             self.draft = stage.encode(self.source, doc)
             if self.ready:
                 self.status = "Ready"
+        preview = self.scene.stage_camera
+        pose = preview.request() if preview.active else camera(eye)
         if self.error:
-            return changed
-        pose = camera(eye)
+            if self.failed_pose is None or self.failed_pose == pose or self.draft is None:
+                return changed
+            self.error = ""
+            self.status = "Ready"
+            changed = True
+        self.failed_pose = None
         if not self.ready and not self.running and (wait or time.monotonic() >= self.deadline):
             self.running = Build(self.sources, self.draft)
             self.status = "Compiling · stale preview"
@@ -100,19 +134,32 @@ class Session:
             build, self.running = self.running, None
             try:
                 build.finish()
-                stats, pixels = build.render(pose)
             except Exception:
                 build.close()
                 raise
             if self.good:
                 self.good.close()
             self.good = build
+            self.live = None
             self.status = "Ready"
-        elif self.good and pose != self.pose:
-            stats, pixels = self.good.render(pose)
-        else:
+            self.pose = None
+        if self.live and not self.ready:
+            self.status = "Live draft · checking" if preview.active else "Compiling · stale preview"
+        if not self.showing or self.pose == pose:
             return changed
+        try:
+            stats, pixels = self.good.render(pose,self.live)
+            if pose[0]:
+                other = (*pose[:4], 1-pose[4], *pose[5:])
+                _, self.comparison = self.good.render(other,self.live)
+            else:
+                self.comparison = None
+        except ValueError:
+            self.failed_pose = pose
+            self.playing = False
+            raise
         self.stats, self.pixels, self.pose = stats, pixels, pose
+        self.display_handheld = pose[4]
         raw = np.frombuffer(pixels, np.uint8).reshape(160, 240, 4)
         image = bpy.data.images[self.image]
         image.pixels.foreach_set(_LINEAR[raw[::-1]].ravel())

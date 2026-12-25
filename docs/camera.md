@@ -24,7 +24,7 @@ The boom searches backward through incoming openings, preferring the closest ver
 
 The damped eye’s X blends a wide swing on the left with a tighter path on the right. Aiming changes the shoulder, pitch and lens over the usual eight tics. Handicam still moves the eye and responds to hits and recoil. Height, lateral displacement, pitch and FOV are clamped for the room image. The runner draws at native resolution with the live follow camera. Physical collision, cover, projectiles and movement continue along the unfolded level.
 
-The turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and editor cameras show the underlying profile. The current shop supports one quarter turn and two stationary gallery guards.
+The turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and the editor’s Free Eye show the underlying profile. [Stage → Turn](stage-designer.md#turn-preview) previews the rendered crossing. The current shop supports one quarter turn and two stationary gallery guards.
 
 ## Optional camera motion
 

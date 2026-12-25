@@ -139,8 +139,8 @@ BLENDER ?= blender
 .PHONY: stage-worker stage-designer stage-test
 stage-worker:
 	@test -f "$(STAGE)/game/generated/profile.gen.hpp"
-	g++ -I"$(STAGE)" $(CXXFLAGS) -USHOP_GAME -O1 -g0 tools/stage_designer/worker.cpp tools/bsp-viewer/viewer_core.cpp \
-		$(CORE) game/render/SoftwareRenderer.cpp -o "$(STAGE)/preview"
+	g++ -I"$(STAGE)" $(CXXFLAGS) $(if $(STAGE_CAMERA),-DSTAGE_CAMERA,-USHOP_GAME) -O1 -g0 tools/stage_designer/worker.cpp tools/bsp-viewer/viewer_core.cpp \
+		$(CORE) game/render/SoftwareRenderer.cpp $(if $(STAGE_CAMERA),system/Hud.cpp) -o "$(STAGE)/preview"
 
 stage-designer:
 	$(BLENDER) --factory-startup --python tools/stage_designer/start.py $(if $(STAGE_MAP),-- "$(STAGE_MAP)")

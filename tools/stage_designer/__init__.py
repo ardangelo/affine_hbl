@@ -2,12 +2,13 @@
 import atexit
 from pathlib import Path
 import textwrap
+import time
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatVectorProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, PointerProperty, StringProperty
 from mathutils import Euler, Vector
 
-from . import stage
+from . import camera, overlay, stage
 from .session import Session
 from .sources import PRODUCT
 
@@ -15,6 +16,7 @@ bl_info = {"name": "Stage Designer", "version": (1, 0, 0),
            "blender": (4, 3, 0), "category": "3D View"}
 ROOT = Path(__file__).resolve().parents[2]
 current = None
+_draw = _image_draw = None
 
 
 def find(role, name):
@@ -44,11 +46,14 @@ def pump():
         if current:
             current.close()
         return None
-    if bpy.context.scene == current.scene and bpy.context.mode == 'OBJECT' and current.poll():
+    if bpy.context.scene == current.scene and bpy.context.mode == 'OBJECT':
+        current.step(time.monotonic())
+        if not current.poll():
+            return 0.01 if current.playing else 0.04
         for area in bpy.context.screen.areas:
             if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
                 area.tag_redraw()
-    return 0.04
+    return 0.01 if current.playing else 0.04
 
 
 def show_panel():
@@ -58,7 +63,10 @@ def show_panel():
                 region = next(r for r in area.regions if r.type == 'UI')
                 if region.width > 1:
                     region.active_panel_category = "Stage"
-                frame_profile(area, region.width)
+                if current.scene.stage_camera.active:
+                    frame_turn(area)
+                else:
+                    frame_profile(area, region.width)
 
 
 def frame_profile(area, sidebar):
@@ -80,6 +88,7 @@ def frame_profile(area, sidebar):
 
 def undo(*_):
     if current:
+        current.playing = False
         # Blender can restore the old meshes and the image independently of the worker.
         current.signature = current.pose = None
 
@@ -289,6 +298,146 @@ class StageApply(Editing, bpy.types.Operator):
         return {'FINISHED'}
 
 
+def frame_turn(area):
+    view = area.spaces.active
+    sidebar = next(r.width for r in area.regions if r.type == 'UI')
+    rv = view.region_3d
+    rv.view_rotation = Euler((0,0,0)).to_quaternion()
+    rv.view_perspective = 'ORTHO'
+    units = max(46/max(1,area.width-sidebar), 40/area.height)
+    rv.view_location = (7+sidebar*units/2, 24, 1)
+    rv.view_distance = units*max(area.width,area.height)*view.lens/72
+
+
+class StageCamera(Editing, bpy.types.Operator):
+    bl_idname = "stage.camera"
+    bl_label = "Switch Camera Preview"
+    bl_description = "Show the shop turn handles and play the follow camera, or restore free inspection"
+
+    active: BoolProperty(default=True)
+
+    def execute(self, context):
+        if self.active and "camera_path" not in current.doc:
+            self.report({'ERROR'}, "This map has no camera path")
+            return {'CANCELLED'}
+        current.playing = False
+        context.scene.stage_camera.active = self.active
+        # Isolate the diagram so a drag cannot select a sector behind it.
+        for ob in context.scene.objects:
+            if ob.get("role") in camera.ROLES:
+                continue
+            if self.active and ob.visible_get():
+                current.hidden.add(ob.name)
+                ob.hide_set(True)
+            elif not self.active and ob.name in current.hidden:
+                ob.hide_set(False)
+        if not self.active:
+            current.hidden.clear()
+        camera.visible(context.scene, self.active)
+        if self.active:
+            select(find("rail","left.1"))
+        else:
+            select(find("eye","Preview"))
+        for area in context.screen.areas:
+            if area.type != 'VIEW_3D':
+                continue
+            if self.active:
+                frame_turn(area)
+            else:
+                area.spaces.active.region_3d.view_rotation = Euler((0.68,0,0.24)).to_quaternion()
+                frame_profile(area,next(r.width for r in area.regions if r.type == 'UI'))
+        return {'FINISHED'}
+
+
+class StagePlay(Editing, bpy.types.Operator):
+    bl_idname = "stage.play"
+    bl_label = "Play Crossing"
+
+    def execute(self, context):
+        current.playing = not current.playing
+        current.last_step = time.monotonic()
+        return {'FINISHED'}
+
+
+class StageKnot(Editing, bpy.types.Operator):
+    bl_idname = "stage.knot"
+    bl_label = "Edit Curve Knot"
+    bl_description = "Insert after the selected knot or remove it. Travel is redistributed evenly"
+    bl_options = {'UNDO'}
+
+    remove: BoolProperty(default=False)
+
+    def execute(self, context):
+        if not context.object or context.object.get("role") != "rail":
+            return {'CANCELLED'}
+        try:
+            select(camera.resize(context.scene,context.object,self.remove))
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class StagePick(Editing, bpy.types.Operator):
+    bl_idname = "stage.pick_knot"
+    bl_label = "Select Knot"
+    source: StringProperty()
+
+    def execute(self, context):
+        select(find("rail",self.source))
+        return {'FINISHED'}
+
+
+def draw_turn(ui, context):
+    preview = context.scene.stage_camera
+    box = ui.box()
+    row = box.row(align=True)
+    row.operator("stage.play", text="", icon="PAUSE" if current.playing else "PLAY")
+    row.prop(preview, "progress", slider=True, text="")
+    row.prop(preview, "rate", text="")
+    box.row().prop(preview,"gait",expand=True)
+    box.prop(preview,"runner",slider=True)
+    row = box.row(align=True)
+    row.prop(preview,"handheld",toggle=True)
+    row.prop(preview,"reverse",toggle=True)
+    box.prop(preview,"effect",text="Impulse")
+    d = current.stats
+    if current.showing and d.get("duration"):
+        yaw = camera.yaw(d) if d["turning"] else (90 if bool(d["tic"]) != preview.reverse else 0)
+        box.label(text=f"Tic {d['tic']} / {d['duration']}    Z {d['runner_z']/256:.2f}    Yaw {yaw:.1f}°")
+        box.label(text=f"Pitch {d['pitch']*360/65536:.1f}°    FOV {d['fov']*360/65536:.1f}°    Horizon {d['horizon']}")
+    try:
+        handles = stage.objects(context.scene)
+        root = handles["turn","Camera"]
+        ui.prop(root,'["mirror"]',text="Mirror turn to left")
+        for side in camera.SIDES:
+            row = ui.row(align=True)
+            row.label(text=side.title())
+            for i in range(1,root[side]+1):
+                name = f"{side}.{i}"
+                row.operator("stage.pick_knot",text=str(i),depress=handles["rail",name] == context.object).source = name
+        ob = context.object
+        if ob and ob.get("role") == "rail":
+            box = ui.box()
+            box.label(text="Knot  ·  " + ob["source"].title())
+            row = box.row(align=True)
+            row.prop(ob, "stage_right",text="Right")
+            row.prop(ob, "stage_forward",text="Fwd")
+            box.prop(ob, '["yaw"]', slider=True, text="Yaw °")
+            row = box.row(align=True)
+            row.operator("stage.knot",text="Insert",icon='ADD')
+            row.operator("stage.knot",text="Remove",icon='REMOVE').remove = True
+        ui.label(text="Ranges  ·  " + current.doc["camera_path"]["gate"])
+        for name in camera.RANGES:
+            row = ui.row(align=True)
+            row.label(text=name.title())
+            for i in range(2):
+                row.prop(handles["range",f"{name}.{i}"],"stage_value",text="")
+        ui.label(text="G moves a knot or range endpoint")
+    except (ValueError,KeyError):
+        ui.label(text="Undo the missing or duplicate handle",icon='ERROR')
+
+
 class StagePanel(bpy.types.Panel):
     bl_idname = "VIEW3D_PT_stage"
     bl_label = "Stage"
@@ -311,7 +460,7 @@ class StagePanel(bpy.types.Panel):
         if current.error:
             for line in textwrap.wrap(current.error, 36):
                 ui.label(text=line)
-        if current.stats:
+        if current.stats and not context.scene.stage_camera.active:
             d = current.stats
             i = d["sector"]
             sector = current.good.sectors[i] if 0 <= i < len(current.good.sectors) else "Outside"
@@ -320,6 +469,14 @@ class StagePanel(bpy.types.Panel):
         row = ui.row()
         row.enabled = current.ready and current.draft != sources.inputs[sources.map]
         row.operator("stage.apply", text="Apply + Generate" if sources.product else "Apply to Map", icon='FILE_TICK')
+        if "camera_path" in current.doc:
+            active = context.scene.stage_camera.active
+            row = ui.row(align=True)
+            row.operator("stage.camera",text="Free Eye",icon='CAMERA_DATA',depress=not active).active = False
+            row.operator("stage.camera",text="Turn",icon='CURVE_DATA',depress=active).active = True
+            if active:
+                draw_turn(ui,context)
+                return
         ui.operator("stage.add_actor", text="Add Actor at Cursor", icon='ADD')
         ui.label(text="Camera", icon='CAMERA_DATA')
         eye = next((o for o in current.scene.objects if o.get("role") == "eye"), None)
@@ -371,12 +528,33 @@ class StagePanel(bpy.types.Panel):
                         row.operator("stage.split", text="", icon='ADD').source = p["linedef"]
 
 
-CLASSES = StageOpen, StageSaveAs, StageMove, StageView, StageActor, StageSplit, StageApply, StagePanel
+CLASSES = (camera.Preview, StageOpen, StageSaveAs, StageMove, StageView, StageActor, StageSplit,
+           StageApply, StageCamera, StagePlay, StagePick, StageKnot, StagePanel)
+
+
+def draw_overlay():
+    overlay.draw(current)
+
+
+def draw_engine_image():
+    overlay.draw_image(current)
 
 
 def register():
+    global _draw, _image_draw
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.types.Scene.stage_camera = PointerProperty(type=camera.Preview)
+    bpy.types.Object.stage_value = FloatProperty(get=camera.range_value, set=camera.set_range, precision=3)
+    bpy.types.Object.stage_right = FloatProperty(
+        get=lambda ob: camera.point(ob)[0], min=-2, max=4, precision=3,
+        set=lambda ob,v: setattr(ob.location,"x",camera.CX+camera.SCALE*v))
+    bpy.types.Object.stage_forward = FloatProperty(
+        get=lambda ob: camera.point(ob)[1], min=-4, max=2, precision=3,
+        set=lambda ob,v: setattr(ob.location,"y",camera.CY+camera.SCALE*v))
+    if not bpy.app.background:
+        _draw = bpy.types.SpaceView3D.draw_handler_add(draw_overlay, (), 'WINDOW', 'POST_PIXEL')
+        _image_draw = bpy.types.SpaceImageEditor.draw_handler_add(draw_engine_image, (), 'WINDOW', 'POST_PIXEL')
     bpy.app.handlers.load_pre.append(stop)
     bpy.app.handlers.undo_post.append(undo)
     bpy.app.handlers.redo_post.append(undo)
@@ -384,7 +562,16 @@ def register():
 
 
 def unregister():
+    global _draw, _image_draw
     stop()
+    if _draw is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_draw, 'WINDOW')
+        bpy.types.SpaceImageEditor.draw_handler_remove(_image_draw, 'WINDOW')
+        _draw = _image_draw = None
+    del bpy.types.Scene.stage_camera
+    del bpy.types.Object.stage_value
+    del bpy.types.Object.stage_right
+    del bpy.types.Object.stage_forward
     atexit.unregister(stop)
     bpy.app.handlers.load_pre.remove(stop)
     bpy.app.handlers.undo_post.remove(undo)

@@ -18,7 +18,7 @@ The compiler validates the complete map in Python and emits `static_assert(bsp::
 
 ## Camera path
 
-Edit the top-level `camera_path` in [doorway.json](../maps/doorway.json) and run `make generate`. The Stage Designer preserves this JSON when saving the map. Edit the control points in JSON and play the crossing to judge the motion.
+Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curves and compare Handicam with Steady. **Apply + Generate** updates the product map and its matching assets together. You can also edit the top-level `camera_path` in [doorway.json](../maps/doorway.json) and run `make generate`.
 
 | Field | Meaning |
 | --- | --- |

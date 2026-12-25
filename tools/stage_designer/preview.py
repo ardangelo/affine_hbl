@@ -9,7 +9,12 @@ import struct
 import subprocess
 import tempfile
 
-FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov")
+from ..camera_path import compile_path
+
+FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov",
+          "tic", "duration", "runner_x", "runner_z", "eye_x", "eye_y", "eye_z",
+          "turning", "right", "forward", "cosine", "sine", "lateral", "height", "horizon")
+REPORT = struct.Struct(f"<{len(FIELDS)}i")
 
 
 def project_state(sources):
@@ -35,12 +40,25 @@ def replace(path, data):
         Path(tmp.name).unlink(missing_ok=True)
 
 
+def curve_data(path):
+    fields = [path["start"], path["end"], int(path["mirror"]), *path["lane"]]
+    for row in (*path["limits"], *path["left"], *path["right"]):
+        fields.extend(row)
+    return " ".join(map(str, fields))
+
+
 class Build:
     def __init__(self, sources, draft):
         self.temp = tempfile.TemporaryDirectory(prefix="stage-")
         self.path = Path(self.temp.name)
         self.draft = draft
         self.worker = None
+        doc = json.loads(draft)
+        groups = {layer["name"]: layer.get("objects", []) for layer in doc["layers"]}
+        self.crossing = ("camera_path" in doc and len(groups["sectors"]) == 2 and
+                         [o.get("name") for o in groups["things"]] ==
+                         ["Lookout", "Mechanic", "Chief", "Runner"])
+        self.layout = {k:v for k,v in doc.items() if k != "camera_path"}
         paths = sources.stage(self.path, draft)
         self.asset_map = paths[1]
         for folder in ("tools/bsp-viewer/src", "game/generated", "maps"):
@@ -54,7 +72,8 @@ class Build:
         with self.log.open("w") as log:
             self.job = subprocess.Popen(
                 ["sh", "-ec", '(cd "$1/tools" && python3 -c "$2" "$3" "$4" "$5") && '
-                 'make stage-worker STAGE="$1"', "stage", self.path, bake, *paths],
+                 'make stage-worker STAGE="$1" STAGE_CAMERA="$6"', "stage", self.path, bake, *paths,
+                 "1" if self.crossing else ""],
                 cwd=sources.root, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def finish(self):
@@ -63,6 +82,9 @@ class Build:
             raise ValueError(next((s for s in reversed(lines) if "Error:" in s or "error:" in s),
                                   "\n".join(lines[-6:])))
         world = json.loads((self.path / "game/generated/doorway.json").read_text())
+        if self.crossing:
+            self.world = world
+            self.curve = curve_data(world["camera_path"])
         self.sectors = [s["id"] for s in world["sectors"]]
         self.worker = subprocess.Popen([self.path / "preview"], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, bufsize=0)
@@ -82,9 +104,24 @@ class Build:
             data.extend(part)
         return bytes(data)
 
-    def render(self, pose):
-        self.worker.stdin.write((" ".join(map(str, pose)) + "\n").encode())
-        stats = dict(zip(FIELDS, struct.unpack("<7i", self.read(28)), strict=True))
+    def live_curve(self, doc):
+        if not self.crossing or self.layout != {k:v for k,v in doc.items() if k != "camera_path"}:
+            return None
+        path = compile_path(doc["camera_path"], self.world)
+        if path["anchors"] == self.world["camera_path"]["anchors"]:
+            return curve_data(path)
+        return None
+
+    def render(self, pose, live=None):
+        if pose[0] and not self.crossing:
+            raise ValueError("Turn preview needs the shop roster. Switch to Free Eye for this layout.")
+        command = " ".join(map(str, pose))
+        if pose[0]:
+            command += " " + (live or self.curve)
+        self.worker.stdin.write((command + "\n").encode())
+        stats = dict(zip(FIELDS, REPORT.unpack(self.read(REPORT.size)), strict=True))
+        if stats["tic"] < 0:
+            raise ValueError("Cannot traverse the turn. Check runner X, travel, anchors and guard visibility.")
         return stats, self.read(240 * 160 * 4)
 
     def publish(self, sources, state):

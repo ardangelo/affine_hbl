@@ -11,10 +11,14 @@
 
 namespace shop {
 namespace {
+#ifdef STAGE_CAMERA
+namespace path = draft;
+#else
 namespace path = level::cameraPath;
 static_assert(path::start < gate.z && path::end > gate.z);
 static_assert(sizeof(path::left) == sizeof(path::right));
 static_assert(sizeof(path::left)/sizeof(*path::left) == 1+(path::end-path::start)/32);
+#endif
 constexpr bool stationary(const bsp::MapThing& guard) {
     return !guard.velocityXQ8 && !guard.velocityYQ8 && !guard.velocityZQ8 && !guard.patrolHalfQ8;
 }

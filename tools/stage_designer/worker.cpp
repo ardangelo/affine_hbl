@@ -1,26 +1,151 @@
-// Private pipe to Blender. Keep the native and Wasm stills on the same entry point.
+// Private pipe to Blender. Free inspection uses the viewer's C++ entry point.
 #include "game/World.hpp"
 #include <cstdio>
+#include <initializer_list>
+#ifdef SHOP_GAME
+#include "game/shop/Corner.hpp"
+#include "game/shop/Encounter.hpp"
+#include "game/shop/Layout.hpp"
+#include "game/render/SoftwareRenderer.hpp"
+#endif
 
 extern "C" uintptr_t renderPreview(int32_t, int32_t, int32_t, int16_t, uint16_t, int);
 extern "C" uint32_t previewProfileHash();
 extern "C" uintptr_t previewDiagnosticsAddress();
 extern "C" uintptr_t previewSpriteDiagnosticsAddress();
 
+namespace {
+struct Report {
+    int sector, rejected, conflicts, admitted, dropped, pitch, fov;
+    int tic, duration, runnerX, runnerZ, eyeX, eyeY, eyeZ;
+    int turning, right, forward, cosine, sine, lateral, height, horizon;
+    void inspect(const RendererDiagnostics& d, const SpriteDiagnostics& s) {
+        sector = d.currentSector;
+        rejected = d.rejectedHits;
+        conflicts = d.compositionConflicts;
+        admitted = s.admittedObjects;
+        dropped = s.droppedObjects;
+        pitch = d.pitch;
+        fov = d.verticalFov;
+    }
+};
+static_assert(sizeof(Report) == 22*sizeof(int32_t));
+
+#ifdef SHOP_GAME
+// The editor sends the same baked Q8/Q12 values as the map compiler.
+// Geometry changes (including either room anchor) always require a new worker.
+bool readCurve() {
+    namespace path = shop::draft;
+    int mirror;
+    if (std::scanf("%d%d%d",&path::start,&path::end,&mirror) != 3) return false;
+    path::mirror = mirror;
+    const int span = path::end-path::start;
+    if (span < 512 || span > 4096 || span%32) return false;
+    for (auto pair : {path::lane,path::height,path::pitch,path::fov})
+        if (std::scanf("%d%d",pair,pair+1) != 2 || pair[0] >= pair[1]) return false;
+    for (auto rail : {path::left,path::right}) {
+        for (int i=0; i<=span/32; ++i) {
+            auto& p = rail[i];
+            if (std::scanf("%hd%hd%hd%hd",&p.right,&p.forward,&p.cosine,&p.sine) != 4) return false;
+        }
+    }
+    return true;
+}
+
+// Reconstruct the same run-up for every seek. This preserves stride, zoom,
+// follow damping and Handicam history when dragging the slider backwards.
+const void* crossing(Report& r, int x, int progress, int gait, int handheld, int reverse, int effect) {
+    using namespace shop;
+    namespace path = shop::draft;
+    static World world;
+    static RenderFrame frame;
+    static LightingFrame lights;
+    static MapDepthFrame depth;
+    static ObjFrame page;
+    static PaletteFrame palette;
+    static uint32_t pixels[240*160];
+    prepareCorner();
+    Status s{};
+    s.reset(world);
+    auto& p = world.actor(playerSlot);
+    const int start = reverse ? path::end : path::start;
+    p.x = WorldX::fromRaw(x);
+    p.z = MapCoord::fromRaw(start);
+    p.sector = start >= shop::gate.z;
+    p.y = MapCoord::fromRaw(spatial::sample(p.sector,start,start).floor);
+    if (!s.runner.bind(world,playerSlot,movement)) return nullptr;
+    play::RemoveMobj(world.actor(0));
+    s.enemies[0].health = 0;
+    s.phase = p.sector ? Gallery : Crossing;
+    // Keep actors in their normal watch pose. Avoid combat interrupting the study.
+    s.enemies[1].untilShot = s.enemies[2].untilShot = 1000;
+    unsigned keys = (reverse ? Back : Push) | (handheld ? HandCam : 0);
+    if (gait == 1) keys |= Sprint;
+    if (gait == 2) keys |= Aim;
+    const int speed = gait == 2 ? movement.aim : gait == 1 ? movement.sprint : movement.walk;
+    r.duration = (path::end-path::start+speed-1)/speed;
+    r.tic = (progress*r.duration+5000)/10000;
+    if (!s.follow(world,keys,true)) return nullptr;
+    s.animate(world);
+    for (int i=1; i<=r.tic; ++i) {
+        if (i == r.duration/2) {
+            if (effect == 1) s.recoil = 5;
+            if (effect == 2) { s.hurt = 11; s.handicam.hitSide = 1; }
+            if (effect == 3) s.reload = reloadTime+1;
+        }
+        const auto before = p.z;
+        s.advance(world,keys);
+        if (p.z == before) return nullptr;
+    }
+    world.Render(frame,lights,depth,&page);
+    buildLightingOutput(lights,palette);
+    renderSoftwareFrame(frame,palette,page,pixels);
+    r.inspect(world.diagnostics,world.spriteDiagnostics);
+    r.runnerX = p.x.raw();
+    r.runnerZ = p.z.raw();
+    r.eyeX = world.camera.x.raw();
+    r.eyeY = world.camera.y.raw();
+    r.eyeZ = world.camera.z.raw();
+    r.horizon = world.camera.projection.horizon;
+    turns::CurveView view{};
+    if (curveView(world.camera,r.runnerZ,view)) {
+        if (!world.diagnostics.reserved) return nullptr;
+        r.turning = 1;
+        r.right = view.right;
+        r.forward = view.forward;
+        r.cosine = view.cosine;
+        r.sine = view.sine;
+        r.lateral = view.lateral;
+        r.height = view.height;
+        r.horizon = view.horizon;
+    }
+    return pixels;
+}
+#endif
+}
+
 int main() {
     const uint32_t hash = previewProfileHash();
     std::fwrite(&hash, sizeof(hash), 1, stdout);
     std::fflush(stdout);
-    int x, y, z, pitch, fov, shadows;
-    while (std::scanf("%d%d%d%d%d%d", &x, &y, &z, &pitch, &fov, &shadows) == 6) {
-        const auto pixels = renderPreview(x, y, z, pitch, fov, shadows);
-        const auto& d = *reinterpret_cast<const RendererDiagnostics*>(previewDiagnosticsAddress());
-        const auto& s = *reinterpret_cast<const SpriteDiagnostics*>(previewSpriteDiagnosticsAddress());
-        const int32_t stats[] = {d.currentSector, d.rejectedHits, d.compositionConflicts,
-                                 s.admittedObjects, s.droppedObjects, d.pitch, d.verticalFov};
-        std::fwrite(stats, sizeof(stats), 1, stdout);
-        if (std::fwrite(reinterpret_cast<const void*>(pixels), 4, 240 * 160, stdout) != 240 * 160)
-            return 1;
+    int mode, a, b, c, d, e, f;
+    while (std::scanf("%d%d%d%d%d%d%d", &mode, &a, &b, &c, &d, &e, &f) == 7) {
+        Report stats{};
+        const void* pixels = nullptr;
+        if (!mode) {
+            pixels = reinterpret_cast<const void*>(renderPreview(a,b,c,d,e,f));
+            stats.inspect(*reinterpret_cast<const RendererDiagnostics*>(previewDiagnosticsAddress()),
+                          *reinterpret_cast<const SpriteDiagnostics*>(previewSpriteDiagnosticsAddress()));
+        }
+#ifdef SHOP_GAME
+        else {
+            if (!readCurve()) return 1;
+            pixels = crossing(stats,a,b,c,d,e,f);
+        }
+#endif
+        if (!pixels) stats.tic = -1;
+        std::fwrite(&stats,sizeof(stats),1,stdout);
+        if (pixels && std::fwrite(pixels,4,240*160,stdout) != 240*160) return 1;
         std::fflush(stdout);
     }
 }
