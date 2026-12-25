@@ -1,0 +1,321 @@
+--- a/Makefile
++++ b/Makefile
+@@ -10,3 +10,3 @@
+ GBA_IARCH := -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb-interwork -marm -mlong-calls
+-GBA_CXXFLAGS := -I$(DEVKITPRO)/libgba/include -DSYS_GBA -fno-exceptions -fno-non-call-exceptions -fno-rtti -fno-threadsafe-statics
++GBA_CXXFLAGS := -I$(DEVKITPRO)/libgba/include -DSYS_GBA -D$(VARIANT) -fno-exceptions -fno-non-call-exceptions -fno-rtti -fno-threadsafe-statics
+ TARGETS := $(ROMNAME).gba
+@@ -42 +42 @@
+-COMMON_SOURCES := $(ENTRY) $(SHOP_HUD) game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
++COMMON_SOURCES := Profile.cpp $(ENTRY) $(SHOP_HUD) game/Game.cpp game/Game.iwram.cpp system/Video.cpp system/Video.iwram.cpp game/Benchmark.cpp $(CORE) \
+--- a/game/Game.cpp
++++ b/game/Game.cpp
+@@ -1 +1,2 @@
++#include "Display.hpp"
+ #include "system/Optimize.hpp"
+@@ -29,2 +30,3 @@
+     shop::prepareCorner();
++    mode1::install();
+     session.status.reset(world,true);
+--- a/game/Game.iwram.cpp
++++ b/game/Game.iwram.cpp
+@@ -1 +1,2 @@
++#include "Profile.hpp"
+ #include "Game.hpp"
+@@ -56,2 +57,3 @@
+                  &frames::storage.live.objects[buildIndex], &geometry_[buildIndex], input_.shadows);
++    mode1::mark(mode1::Actors);
+     spriteDiagnostics = world.spriteDiagnostics;
+@@ -78,2 +80,3 @@
+     }
++    mode1::mark(mode1::Palette);
+     rendererDiagnostics = world.diagnostics;
+@@ -100,2 +103,3 @@
+     clock_.advance(video::waitForPublication(period));
++    mode1::mark(mode1::Upload);
+     swapFrameIndices(frames::buildIndex, frames::displayIndex);
+--- a/game/render/Elbow.hpp
++++ b/game/render/Elbow.hpp
+@@ -45,4 +45,4 @@
+ inline View eye{};
+-inline uint8_t owner[80][120];
+-inline int distance[80][120];
++inline uint8_t owner[160][240];
++inline int distance[160][240];
+ inline void mark(int x,int lo,int hi,int id,int depth) {
+--- a/game/render/ElbowRaster.hpp
++++ b/game/render/ElbowRaster.hpp
+@@ -1 +1,2 @@
++#include "Profile.hpp"
+ #pragma once
+@@ -4,2 +5,3 @@
+ #include "Elbow.hpp"
++#include "Display.hpp"
+ #include "game/assets/SurfaceTextures.hpp"
+@@ -19,5 +21,5 @@
+ // into columns once so the inner stripe loop reads sequential bytes.
+-EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][8], elevation[2][2][64][64];
++EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][64], elevation[2][2][64][64];
+ struct Sight { uint8_t top,bottom; uint8_t rooms; };
+-EWRAM_BSS Sight sight[120];
++EWRAM_BSS Sight sight[240];
+ struct Tables {
+@@ -32,3 +34,3 @@
+ constexpr int limit(int a,int b) { return a<b ? a : b; }
+-inline int bound(int x) { return x<0 ? 0 : limit(x,80); }
++inline int bound(int x) { return x<0 ? 0 : limit(x,160); }
+ inline int rayLength(int delta,int ray) {
+@@ -43,12 +45,3 @@
+ // coordinate wraps at 64 without a second mask in the inner loop.
+-TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
+-                                               unsigned v,unsigned dv,int count) {
+-    while (count>=8) {
+-#pragma GCC unroll 8
+-        for (int j=0;j<8;++j,v+=dv) dst[j]=src[v>>26];
+-        dst+=8;
+-        count-=8;
+-    }
+-    for (int j=0;j<count;++j,v+=dv) dst[j]=src[v>>26];
+-}
++#include "Stripe.hpp"
+ struct Column {
+@@ -56,7 +49,6 @@
+     int recip;
+-    uint32_t samples[20];
+-    uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
+-    // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
++    uint8_t* data;
++    // Scale is pixels per Q8 distance in Q12, at native resolution.
+     int projectY(int y,int scale) const {
+-        return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
++        return bound(eye.horizon+(((eye.y-y)*scale+2048)>>12));
+     }
+@@ -66,4 +58,4 @@
+         const int step=(d*recip)>>8;
+-        const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
+-        stripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
++        const int t=(ceilingY-eye.y)*102+(lo-eye.horizon)*step+step/2;
++        stripe(data+8*lo,tex,unsigned(t)<<14,unsigned(step)<<14,hi-lo);
+     }
+@@ -76,6 +68,23 @@
+         const uint8_t* texture=rail[(u>>6)&31];
+-        for (int i=a;i<top;++i) data()[i]=3;
+-        int t=0, step=(d*recip*5)>>10;
+-        for (int i=top;i<bottom;++i,t+=step) data()[i]=texture[limit(t>>12,7)];
+-
++#ifdef BASELINE
++        for (int i=a;i<top;++i) data[i*8]=3;
++        int t=0, step=(d*recip*5)>>11;
++        for (int i=top;i<bottom;++i,t+=step) data[i*8]=texture[limit(t>>12,7)];
++
++#else
++        int i=a;
++        for (;i+8<=top;i+=8) {
++#pragma GCC unroll 8
++            for (int j=0;j<8;++j) data[(i+j)*8]=3;
++        }
++        for (;i<top;++i) data[i*8]=3;
++        if (top<bottom) {
++            const unsigned dt=(d*recip*5)>>11;
++            // Padded with the last texel to cover rounding at the base.
++            if (dt*unsigned(bottom-top)<64*4096)
++                stripe(data+top*8,texture,0,dt<<14,bottom-top);
++            else
++                for (int j=top;j<bottom;++j) data[j*8]=texture[limit(((j-top)*dt)>>12,7)];
++        }
++#endif
+         return a;
+@@ -84,3 +93,4 @@
+
+-GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out) {
++#include "Pack.hpp"
++GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,volatile uint16_t* out) {
+ #ifdef STAGE_CAMERA
+@@ -89,6 +99,7 @@
+     const int inv=fixedRatioQ16(1,eye.focal);
+-    Column col{eye,(inv*102+128)>>8,{}};
++    uint32_t scratch[320];
++    Column col{eye,(inv*102+128)>>8,nullptr};
+     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
+-    for (int i=0;i<120;++i) {
+-        const int q=((2*i-119)*inv)>>8;
++    for (int i=0;i<240;++i) {
++        const int q=((2*i-239)*inv)>>9;
+         const int dx=(eye.sine*256+eye.cosine*q)>>12;
+@@ -98,8 +109,8 @@
+         const auto tz=[&](int z){return rayLength(__builtin_abs(z-eye.z),dz);};
+-#pragma GCC unroll 20
+-        for (int j=0;j<20;++j) col.samples[j]=0;
+-#ifdef STAGE_CAMERA
+-        trace::mark(i,0,80,trace::Plane,0);
+-#endif
+-        int room=origin, start=0, gap=80;
++        col.data=reinterpret_cast<uint8_t*>(scratch)+lane(i);
++        if (!(i&7)) clear(scratch);
++#ifdef STAGE_CAMERA
++        trace::mark(i,0,160,trace::Plane,0);
++#endif
++        int room=origin, start=0, gap=160;
+         unsigned seen=0;
+@@ -179,10 +190,3 @@
+         sight[i]={uint8_t(start),uint8_t(gap),uint8_t(seen)};
+-        const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
+-#pragma GCC unroll 10
+-        for (int j=0;j<10;++j) {
+-            auto a=col.samples[j*2], b=col.samples[j*2+1];
+-            a=(a|(a>>4))&0x00ff00ff;
+-            b=(b|(b>>4))&0x00ff00ff;
+-            out[offset+(j>>2)*512+(j&3)*8]=((a|(a>>8))&65535)|((b|(b>>8))<<16);
+-        }
++        if ((i&7)==7) pack(out+(i>>3)*320,scratch);
+     }
+@@ -194,3 +198,3 @@
+ TURN_CODE SpritePlan::Cut opening(int x,bool gallery) {
+-    int i=clamp(x>>1,120);
++    int i=clamp(x,240);
+     int lo=i, hi=i;
+@@ -199,4 +203,4 @@
+     while (lo>0 && (sight[lo-1].rooms&mask)) --lo;
+-    while (hi<120 && (sight[hi].rooms&mask)) ++hi;
+-    auto screen=[](int n){ return uint8_t(n*2); };
++    while (hi<240 && (sight[hi].rooms&mask)) ++hi;
++    auto screen=[](int n){ return uint8_t(n); };
+     return {screen(lo),screen(hi),screen(sight[i].top),screen(sight[i].bottom)};
+@@ -225,3 +229,3 @@
+     for (int u=0;u<32;++u)
+-        for (int v=0;v<8;++v) rail[u][v]=texel(counter.materialU0+u,counter.materialV1-1-v);
++        for (int v=0;v<64;++v) rail[u][v]=texel(counter.materialU0+u,counter.materialV1-1-limit(v,7));
+ }
+@@ -254,7 +258,11 @@
+         // inspector restore the page's unrotated BG2 constants on entry.
++#ifdef BASELINE
+         frame.window[y]={0,240,0,160,0x3400};
+         frame.flags[y]=1;
+-        lights.rows[y]={{0,uint8_t(1+roof),1,31},{InvalidLightingGroup,0,0,0}};
++        lights.rows[y]={{0,uint8_t(3),1,31},{InvalidLightingGroup,0,0,0}};
+         depth.rows[y]={d*256,0};
+-    }
++#endif
++    }
++    (void)lights;
++    (void)depth;
+     frame.affine[160]={};
+@@ -267,6 +275,10 @@
+     loadTurn();
++    (void)page;
++    mode1::mark(mode1::Setup);
+     planes(eye,frame,lights,depth);
+-    rasterElbow(eye,page.words);
+-}
+-}
+-#endif
++    mode1::mark(mode1::Planes);
++    rasterElbow(eye,mode1::pixels());
++    mode1::mark(mode1::Walls);
++}
++}
++#endif
+--- a/game/render/Lighting.iwram.cpp
++++ b/game/render/Lighting.iwram.cpp
+@@ -56,3 +56,3 @@
+         constexpr auto base = tonc::BG_AFF_64x64 | tonc::BG_8BPP | tonc::BG_SBB30;
+-        const BackgroundControls control{uint16_t(base | (a.bank << 2) | 1),
++        const BackgroundControls control{uint16_t(base | (a.bank << 2) | 2),
+                                          uint16_t(base | (b.bank << 2) | 2)};
+--- a/game/render/Turn.iwram.cpp
++++ b/game/render/Turn.iwram.cpp
+@@ -402,10 +402,6 @@
+     page.portal.view = PortalFrame::Empty;
+-    publish(page);
+-    for (int i=0; i<page.entryCount; ++i) page.oam[i].attr2 |= 0x400;
+-    page.wallWordCount = page.fragmentWords;
+-    page.actorCount = page.fragmentWords = 0;
+-    page.wallCycles = 4 * objCycles(64);
+-}
+-#endif
+-}
+-#endif
++
++}
++#endif
++}
++#endif
+--- a/game/render/TurnRaster.hpp
++++ b/game/render/TurnRaster.hpp
+@@ -15,3 +15,3 @@
+ // Twelve double-size sprites cover 256 x 192, clipped to the 240 x 160 display.
+-GBA_COLD_CODE bool publish(ObjFrame& page) {
++[[maybe_unused]] GBA_COLD_CODE bool publish(ObjFrame& page) {
+     constexpr unsigned count = 12;
+--- a/game/shop/Corner.cpp
++++ b/game/shop/Corner.cpp
+@@ -1 +1,2 @@
++#include "Profile.hpp"
+ #ifdef SHOP_GAME
+@@ -386,2 +387,3 @@
+     bend::draw(view,page,frame,lights,depth);
++    mode1::boundary();
+ #else
+--- a/game/shop/Encounter.cpp
++++ b/game/shop/Encounter.cpp
+@@ -489,11 +489,5 @@
+         hideHud = false;
+-        if (held & mask(Key::Select)) {
+-            mode = Inspect;
+-            TicCommand reset{};
+-            reset.reset = true;
+-            world.Tick(reset);
+-        } else {
+-            status.reset(world, !(held & mask(Key::R)));
+-            mode = Running;
+-        }
++        // The Mode 1 layout reclaims the inspector atlas after boot.
++        status.reset(world, !(held & mask(Key::R)));
++        mode = Running;
+         return;
+--- a/main.cpp
++++ b/main.cpp
+@@ -1 +1,2 @@
++#include "Profile.hpp"
+ #include "system/Optimize.hpp"
+@@ -26,6 +27,5 @@
+ #endif
+-#if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
+     sys.timer2Control.writeRaw(0x81);
+-#endif
+     for (;;) {
++        mode1::mark(mode1::Start);
+ #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
+@@ -34,3 +34,9 @@
+         game.Simulate();
++        mode1::mark(mode1::Input);
++#ifndef POOLED
++        while (sys.vcount.read()>=160) {}
++#endif
++        mode1::mark(mode1::Sim);
+         game.Render();
++        mode1::mark(mode1::Hud);
+ #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
+@@ -40,2 +46,3 @@
+         game.FlipAffineBuffer();
++        mode1::finish(game.session.status.ticks);
+     }
+--- a/system/Video.iwram.cpp
++++ b/system/Video.iwram.cpp
+@@ -1 +1,2 @@
++#include "Display.hpp"
+ #include "Video.hpp"
+@@ -83,2 +84,3 @@
+             GBA::palette()[generated::assets::cycleIndex] = generated::assets::cycleColors[objects.cycleTick];
++        mode1::present(displayIndex);
+         previousCount = objects.entryCount;
+@@ -98,2 +100,3 @@
+     sys.dma0Control.writeRaw(tonc::DMA_HBLANK_STREAM | 16u);
++#ifdef BASELINE
+     sys.dma1Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&palette.controls[1])));
+@@ -107,2 +110,5 @@
+     sys.dma3Control.writeRaw(tonc::DMA_HBLANK_STREAM | 5u);
++#else
++    (void)effects;
++#endif
+ }
