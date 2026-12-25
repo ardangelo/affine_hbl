@@ -33,8 +33,17 @@ void checkFrame() {
     assert(!status.drops && !status.rejects && !status.conflicts);
     assert(world->spriteDiagnostics.peakCycles<=ObjScanlineCycles);
     assert(objects.entryCount+hudEntries<=MaxObjEntries);
-    assert(player().active && player().z.raw()-world->camera.z.raw()>=768);
-    assert(player().sector==(player().z.raw()>=shop::gate.z));
+    // Descending from the Mezzanine can put the lintel between runner
+    // and boom. Even with the shorter boom the runner must stay visible.
+    const int gap = player().z.raw()-world->camera.z.raw();
+    assert(player().active && gap > ObjNearDepthQ8);
+    if (gap < viewConfig.minimum) {
+        assert(world->diagnostics.reserved && player().sector==4 && world->cameraRoute==1);
+        assert(world->spriteDiagnostics.admittedObjects==1);
+    }
+    const auto& span = spatial::bounds(player().sector);
+    assert(span.start <= player().z.raw() && player().z.raw() <= span.end);
+    assert(level::cameraPath::routes[world->cameraRoute].rooms & (1u<<player().sector));
     assert(spatial::fits({player().x.raw(),player().y.raw(),player().z.raw(),player().sector},
                          movement.body));
 }
@@ -221,7 +230,7 @@ void cameraCurve() {
     turns::CurveView a{}, b{}, c{};
     assert(!curveView(eye,first.start,a) && !curveView(eye,second.end,a));
     eye.x = WorldX::fromInteger(-10);
-    eye.y = MapCoord::fromInteger(3);
+    eye.y = MapCoord::fromInteger(6);
     assert(curveView(eye,mid,a) && a.lateral == first.lane[0] && a.height == first.height[1]);
     eye.x = WorldX::fromInteger(10);
     eye.y = MapCoord::fromInteger(0);
@@ -234,11 +243,15 @@ void cameraCurve() {
     eye.projection.setPitch(SignedAngle{int16_t(first.pitch[1])});
     eye.projection.setVerticalFov(Angle{uint16_t(first.fov[1])});
     assert(curveView(eye,mid,b) && a.focal == b.focal && a.horizon == b.horizon);
-    for (const auto& path : path::paths) {
-        int previous = 0;
-        for (int z=path.start+1; z<path.end; ++z) {
-            assert(curveView(eye,z,a) && a.sine >= previous && a.image == path.image);
-            previous = a.sine;
+    for (unsigned branch=0; branch<2; ++branch) {
+        const auto& walk = path::routes[branch];
+        for (unsigned i=0; i<walk.size; ++i) {
+            const auto& path = level::cameraPath::paths[walk.indices[i]];
+            int previous = 0;
+            for (int z=path.start+1; z<path.end; ++z) {
+                assert(curveView(eye,z,a,branch) && a.sine >= previous && a.image == path.image);
+                previous = a.sine;
+            }
         }
     }
     assert(curveView(eye,mid,b) && b.right == c.right && b.sine == c.sine);
@@ -365,10 +378,24 @@ void freeRunTests() {
     playFor(Aim|HandCam,280);
     assert(status.health == 3 && !status.hurt && !status.shots && !status.block);
     for (int pass=0; pass<2; ++pass) {
-        playFor(Push|Sprint|HandCam,125);
+        restart(1);
+        if (pass) playFor(Right|HandCam,3);
+        auto backTo = [&](int z) {
+            for (int i=0; i<180 && player().z.raw()>z*256; ++i)
+                playFor(Back|Sprint|HandCam,1);
+            assert(__builtin_abs(player().z.raw()-z*256)<128);
+        };
+        playFor(Push|Sprint|HandCam,105);
+        capture(pass ? "mezzanine" : "stockroom");
+        assert(player().sector==2+pass);
+        playFor(Push|Sprint|HandCam,30);
+        capture(pass ? "upper-merge" : "lower-merge");
+        assert(player().sector==4 && world->cameraRoute==unsigned(pass));
         assert(status.phase==Gallery && player().z>world->actor(2).z && !status.shots);
         for (int i=0;i<3;++i) assert(!world->actor(i).active && status.enemies[i].health);
-        playFor(Back|Sprint|HandCam,125);
+        backTo(39);
+        assert(player().sector==2+pass);
+        backTo(5);
         assert(status.phase==Arcade && player().z.raw()<shop::firstRail);
         assert(world->actor(0).active);
         for (const auto& guard : status.enemies) assert(guard.health);

@@ -178,10 +178,12 @@ constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 bool passage(int x,int z) {
     if (z<profile::firstZ+minGap+64) return false;
     // At a split spatial::step tests only the aperture the body occupies.
-    if constexpr (profile::forks) return true;
-    for (const auto& opening : level::openings)
+    for (const auto& opening : level::openings) {
+        if constexpr (profile::forks)
+            if (profile::exitCounts[level::linedefs[opening.linedef].frontSector]>1) continue;
         if (z>=opening.z-radius && z<=opening.z+minGap &&
             (x-radius<opening.left || x+radius>opening.right)) return false;
+    }
     return true;
 }
 

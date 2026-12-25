@@ -84,6 +84,21 @@ def exercise_camera(s):
     print("Passed: Handicam comparison, scrubbing, playback, reverse, aim, sprint, impact", flush=True)
 
     assert s.stats["turning"] == 2 and s.stats["heading"] == 90
+    for branch in (0,1):
+        ops.turn(index=2+branch,branch=branch)
+        for reverse in (True,False):
+            c.reverse = reverse
+            c.progress = 25
+            assert s.validate() != s.comparison
+            assert s.stats["duration"] == 35
+            assert s.stats["turning"] == (5 if reverse else 3)+branch
+            c.progress = 60 if reverse else 40
+            s.validate()
+            assert s.stats["runner_room"] == 2+branch
+            c.progress = 100
+            s.validate()
+            assert s.stats["runner_room"] == (1 if reverse else 4)
+    ops.turn(index=0,branch=0)
     ops.turn(index=1)
     gallery = s.validate()
     assert s.stats["turning"] == 2 and gallery != mid
@@ -114,20 +129,21 @@ def exercise_camera(s):
     ops.knot(remove=True)
     addon.find("turn","Camera")["mirror"] = True
     for key, value in [("travel.1",20), ("anchors.0",10.5), ("lane.1",4.75),
-                       ("pitch.0",-17), ("height.0",1.2), ("fov.1",65)]:
+                       ("pitch.0",-17), ("height.0",4.2), ("fov.1",65)]:
         addon.find("range",key).stage_value = value
     addon.find("range","travel.1").location.y = 19.99
     bpy.ops.ed.undo_push(message="Edit rails")
     new = s.validate()
     doc = json.loads(s.draft)
-    path, second = doc.pop("camera_paths")
+    path, second, *arms = doc.pop("camera_paths")
+    assert arms == json.loads(original)["camera_paths"][2:]
     assert second["travel"] == [20,23.25]
     before = json.loads(original)
     del before["camera_paths"]
     assert doc == before and new != mid and path["direction"] == "left"
     assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
     assert path["anchors"] == [10.5,18.25] and path["travel"] == [16.25,20]
-    assert path["height"] == [1.2,2] and path["lane"] == [-5.5,4.75]
+    assert path["height"] == [4.2,5] and path["lane"] == [-5.5,4.75]
     assert path["pitch"] == [-17,-5] and path["fov"] == [50,65]
     bpy.ops.ed.undo()
     assert s.validate() == mid and s.draft == original

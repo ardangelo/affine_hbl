@@ -20,28 +20,30 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 `make check` runs Python map and asset tests plus AddressSanitizer math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
 
-`make play-test` checks the embedded Wasm against twelve native views and both 299-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
+`make play-test` checks the embedded Wasm against sixteen native views and both 299-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
 
 ### Last Copy on mGBA 0.10.5
 
-The release ROM first displayed the shop at refresh 34. Both modes cleared the encounter in 299 tics with three health points and seven shots. All 1,896 measured intervals per mode took two refreshes, including 528 in Free Run and 278 intervals with both pages inside the turns. The Free Run replay waits under aim, sprints past all three live guards and returns across both counters. The replay requires forward and reverse handoffs without a straight frame between bends. The test covers sprinting, walking, stopping, strafing, aiming, killing a guard during the turn, reversing, re-entering, pausing and retrying.
+The release ROM first displayed the shop at refresh 58. Both modes cleared combat in 299 tics with three health points and seven shots. All 2,297 intervals per mode took two refreshes. The Stockroom replay includes a long wait under aim, then passes all three live guards. The Mezzanine replay taps Right first. Both reach Returns, backtrack through the chosen aisle and finish in the Arcade. The test requires the correct eye sector, continuous turn pages at each seam, and no dropped actors. It also covers walking, sprinting, stopping, strafing, aiming, shooting during the turn, re-entering, pausing and retrying.
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run | 170,176 | 453,440 | 523,584 |
-| Steady | Free Run | 168,448 | 437,760 | 505,984 |
-| Handicam | Turn | 436,672 | 498,880 | 525,120 |
-| Steady | Turn | 430,976 | 492,608 | 520,000 |
-| Handicam | Full clear | 334,464 | 441,984 | 502,464 |
-| Steady | Full clear | 278,464 | 436,672 | 497,664 |
+| Handicam | Free Run via Stockroom | 319,360 | 456,192 | 531,328 |
+| Steady | Free Run via Stockroom | 307,264 | 442,048 | 527,168 |
+| Handicam | Free Run via Mezzanine | 413,504 | 468,480 | 536,320 |
+| Steady | Free Run via Mezzanine | 403,328 | 466,176 | 522,112 |
+| Handicam | Turn | 436,800 | 499,072 | 536,320 |
+| Steady | Turn | 430,656 | 493,056 | 528,128 |
+| Handicam | Full clear | 363,712 | 450,496 | 509,696 |
+| Steady | Full clear | 314,496 | 442,688 | 504,896 |
 
-Across all routes, preparation peaked at 544,000 cycles with Handicam and 542,208 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 71 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,062 row cycles. The turn and clear samples overlap.
+Across all routes, preparation peaked at 546,304 cycles with Handicam and 544,128 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 66 of 128 entries and 1,082 of 1,210 row cycles. The 440 measured in-turn intervals per mode overlap the other routes.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
-The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 498,048 cycles at p95 and peaked at 512,384. The upper arm reached 496,128 at p95 and peaked at 516,480. This ROM used 255,932 bytes of EWRAM and 26,452 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
+The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 448,320 cycles at p95 and peaked at 471,232. The upper arm reached 446,912 at p95 and peaked at 466,880. This ROM used 237,044 bytes of EWRAM and 27,576 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
 
-The host sweep admitted the player in 29,754 follow views. The separate unrestricted inspection probe recorded a sprite drop in 33 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
+The host sweep admitted the player in 29,754 follow views. The separate unrestricted inspection probe recorded a sprite drop in 27 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
 ## Blender Stage Designer
 
@@ -80,7 +82,7 @@ The active reference is [Last Copy](../tests/baseline/shop.json). The [castle ba
 | --- | --- |
 | `--host` | `make pixel-probe` hashes composed views and actor counters at 480 forward and 5,000 seeded poses. `make sprite-probe` covers crowd layouts and 30,000 camera poses with seed 74623. Both outputs must match. |
 | `--gba` | Replays Doorway and portal scenarios, checks observed halfwords and hashes five captures. Measures actual display index changes on five routes. |
-| `--stress` | Runs 96 input paths after 60 warmup refreshes, skipping the first 16 route refreshes. Tallies publication gaps. The mean extra refreshes per interval may exceed the reference by at most 0.001. The shop reference requires two refreshes for every gap. |
+| `--stress` | Runs 96 input paths after 100 warmup refreshes, skipping the first 16 route refreshes. Tallies publication gaps. The mean extra refreshes per interval may exceed the reference by at most 0.001. The shop reference requires two refreshes for every gap. |
 
 The five pacing routes and the stress paths use inspection controls. Pacing must reach 29.86 FPS for level 60°, narrow 30°, wide 90°, pitch and strafe. Compare [measured results](history/README.md) separately from the hardware budget. These are emulator checks. They do not certify physical hardware.
 

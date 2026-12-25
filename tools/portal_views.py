@@ -184,8 +184,44 @@ def specialize(world):
         params.update(sideHeight=1, sideTop=0)
 
 
-def allocate_portal_tiles(world, banks, tilemap):
-    """Pack static surrounds first. Each hole aliases one row-major writable page."""
+def baked_pixel(world, faces, view, u, v):
+    """Sample a distant static aisle from the center of its approach."""
+    plan = world["render_plan"]
+    gate = world["openings"][view["edge"]]
+    z = plan["rooms"][view["source"]]["start"]
+    y = gate["bottom"] + 1152  # Q8 reference eye, 4.5 units above the sill
+    left, right, top, bottom = view["layout"]
+    dx = ((u + .5 - (left+right)/2) * (1 << plan["texelShift"])) / (gate["z"]-z)
+    dy = (gate["bottom"] + (v+.5)*(gate["top"]-gate["bottom"])/(bottom-top) - y)/(gate["z"]-z)
+    room_id = gate["next"]
+    while True:
+        room = plan["rooms"][room_id]
+        half, lo, hi = room["half"], room["low"], room["high"]
+        end = room["end"]-z
+        wall = half/abs(dx) if dx else end
+        flat = ((hi if dy > 0 else lo)-y)/dy if dy else end
+        d = min(end, wall, flat)
+        at = (z+d-room["start"])/(room["end"]-room["start"])
+        if d == wall and wall < end:
+            side = int(dx > 0)
+            image = faces[room["walls"][side]]
+            a, b = (1-at if side else at), (hi-y-dy*d)/(hi-lo)
+            tint = room["wallTint"]
+        else:
+            kind = "gate" if d == end else "floor" if dy < 0 else "ceiling"
+            image = faces[world["materials"][room[kind]]["id"]]
+            a = .5 + dx*d/(2*half)
+            b = (y+dy*d-lo)/(hi-lo) if d == end else at if dy < 0 else 1-at
+            tint = room["wallTint" if d == end else "flatTint"]
+        color = image.getpixel((max(0, min(int(a*image.width), image.width-1)),
+                                max(0, min(int(b*64), 63))))
+        if color:
+            return tint | color
+        room_id = world["openings"][world["sectors"][room_id]["opening"]]["next"]
+
+
+def allocate_portal_tiles(world, banks, tilemap, faces):
+    """Pack static surrounds and far views before assigning any writable pages."""
     plan = world["render_plan"]
     tiles = [bytes(64)]
     banks.append(tiles)
@@ -220,7 +256,11 @@ def allocate_portal_tiles(world, banks, tilemap):
                 cell = (view["v"] + y) // 8 * 128 + x // 8
                 reserve(cell)
                 if layout[0] <= x < layout[1] and y < layout[3] - layout[2]:
-                    hole.append(cell)
+                    if plan.get("bakedVistas"):
+                        store(cell, bytes(baked_pixel(world, faces, view, x+i, y+j)
+                                          for j in range(8) for i in range(8)))
+                    else:
+                        hole.append(cell)
                     continue
 
                 def sample(i, j):
@@ -232,7 +272,8 @@ def allocate_portal_tiles(world, banks, tilemap):
                 if not all(values):
                     raise ValueError("unexpected transparency outside aperture")
                 store(cell, bytes(tint | value for value in values))
-        holes.append((view.get("base", 0), hole))
+        if hole:
+            holes.append((view.get("base", 0), hole))
 
     for view in world["portal_views"]:
         surround(view, False)

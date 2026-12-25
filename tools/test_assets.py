@@ -205,7 +205,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(data, assets["tilemap"])
         banks, table = allocate_banks(src, data, world)
         original = table.copy()
-        allocate_portal_tiles(world, banks, table)
+        allocate_portal_tiles(world, banks, table, artwork()[0])
         tiles = banks[3]
         self.assertLessEqual(len(tiles) + 48, 192)
         self.assertEqual(table[:24 * 128], original[:24 * 128])
@@ -374,8 +374,9 @@ class AssetTests(unittest.TestCase):
     def test_shop_camera_path(self):
         source = PRODUCT / "maps/doorway.json"
         world = compile_map(source)
-        path, second = json.loads(source.read_text())["camera_paths"]
-        baked, other = world["camera_paths"]
+        path, second = json.loads(source.read_text())["camera_paths"][:2]
+        baked, other = world["camera_paths"][:2]
+        self.assertEqual([r["indices"] for r in world["camera_routes"]], [[0,1,2,4], [0,1,3,5]])
         self.assertEqual(compile_route({"camera_path": path}, world), [baked])
         self.assertEqual(other["image"], baked["image"]+1)
         for bad in (dict(room="Arcade"), dict(room="missing"), dict(anchors=[18.5,20.25]),
@@ -405,6 +406,22 @@ class AssetTests(unittest.TestCase):
                     dict(left=[path["left"][i] for i in (0, 3, 2, 4)])):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compile_path({**path, **bad}, world)
+
+    def test_shop_distant_aisles(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        faces, specs, _ = read_artwork()
+        tiles, data = compose(faces, specs)
+        banks, table = allocate_banks(tiles, data, world)
+        self.assertTrue(world["render_plan"]["bakedVistas"])
+        self.assertEqual(allocate_portal_tiles(world, banks, table, faces), 0)
+        self.assertEqual(len(world["portal_views"]), 4)
+        for view in world["portal_views"]:
+            left, right, top, bottom = view["layout"]
+            colors = {c for y in range(top, bottom, 8) for x in range(left, right, 8)
+                      for c in banks[3][table[y//8*128 + x//8]]}
+            self.assertGreater(len(colors), 1)
+            self.assertNotIn(0, colors)
+            self.assertNotIn(world["render_plan"]["lighting"]["cycle"]["index"], colors)
 
     def test_shop_sign_is_confined_to_the_lintel(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

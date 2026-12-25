@@ -31,10 +31,10 @@ class Preview(bpy.types.PropertyGroup):
     rate: EnumProperty(name="Playback", default='1', items=[
         ('1', "Real time", ""), ('2', "Half speed", ""), ('4', "Quarter speed", "")])
 
-    def request(self):
+    def request(self, selected):
         return (1+self.branch, round(self.runner*256), round(self.progress*100),
                 ('WALK', 'RUN', 'AIM').index(self.gait), int(self.handheld), int(self.reverse),
-                ('NONE', 'RECOIL', 'HIT', 'LOAD').index(self.effect))
+                ('NONE', 'RECOIL', 'HIT', 'LOAD').index(self.effect), selected)
 
 
 def xy(x, y):

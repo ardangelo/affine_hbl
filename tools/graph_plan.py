@@ -13,10 +13,17 @@ def compile_graph(world, profile, rooms, owners, trims, trim_faces, holes, shift
     # uses its static surround, so only the front can write bank one.
     palette = [0] * 16
     banks = {}
+    cycle = cfg.get("cycle", {})
+    if not isinstance(cycle, dict) or type(cycle.get("index", 256)) is not int:
+        raise ValueError("invalid surface palette cycle")
+    reserved = cycle.get("index", 256) // 16
 
     def static(level, tag=0):
         key = level, tag
-        bank = banks.setdefault(key, 2 + len(banks))
+        index = 2 + len(banks)
+        if index >= reserved:
+            index += 1
+        bank = banks.setdefault(key, index)
         if bank >= 16:
             raise ValueError("graph exceeds 15 opaque palette banks")
         palette[bank] = level
@@ -199,7 +206,20 @@ def specialize_graph(world):
             )
         )
     plan["pageTiles"] = capacity
-    if not residency(plan, software):
+    # Tiny, unoccupied vistas behind a second gate can be baked once.
+    # The first gate still uses normal BG2/BG3 perspective. Require the
+    # gate crossings to have authored camera transitions.
+    turns = {tuple(p["rooms"]) for p in world.get("camera_paths", [])}
+    if (software and all((v["source"], v["destination"]) in turns for v in views)
+            and all(v["layout"][1]-v["layout"][0] <= 16 for v in views)
+            and all(len(graph["exits"][i]) <= 1 for i in software)
+            and all(actor["sector"] not in software for actor in world["map_things"])
+            and all(verts[rooms[i]["bottom"]]["y"] == verts[rooms[i]["rearBottom"]]["y"]
+                    and verts[rooms[i]["top"]]["y"] == verts[rooms[i]["rearTop"]]["y"]
+                    for i in software)):
+        plan.update(bakedVistas=True, pageTiles=0, copies=[], packedFlats=False,
+                    textureBytes=elevation_store(plan, False))
+    elif not residency(plan, software):
         offset = elevation_store(plan, views)
         finish_copies(plan, [], offset, sorted(software), world["materials"])
     # The final cost also includes compressed art and code. Reject

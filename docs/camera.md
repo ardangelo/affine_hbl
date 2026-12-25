@@ -28,7 +28,9 @@ Adjacent turns share an image and meet with zero local slope. The view eases eac
 
 On a [forked profile](stage-designer.md#preview-a-fork), the runner's room and the selected walk disambiguate turns at the same Z. Free Run picks the upper opening for positive X and the lower one otherwise. The choice locks at the first branching turn or the start of the approach, whichever comes first. The runner follows a six-unit ramp to the raised aperture in Free Run. The passage still checks body clearance. Combat uses grounded movement. Blender sets the route directly so Runner X can sample either rail independently. Reversing through a merge keeps the last arm until the runner returns to the approach.
 
-Each turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and the editor’s Free Eye show the underlying profile. [Stage → Turn](stage-designer.md#turn-preview) previews the rendered crossing. The shop uses three cached views and two stationary gallery guards.
+The shop locks the aisle at Z 29.5, just beyond the second counter. Stay within 1.5 units of center to fit through either door. The Stockroom turns left then right. The Mezzanine turns right then left. Both start at Z 33.5, cross the split at 36, change turns at 39 and enter Returns at 42. The shared exit image sits at 43. Ordinary follow resumes at 48.5. On the descent the boom can shorten to keep the lintel clear of the runner.
+
+Each turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and the editor’s Free Eye show the underlying profile. [Stage → Turn](stage-designer.md#turn-preview) previews the rendered crossing. The shop uses seven cached views and two stationary gallery guards.
 
 ## Optional camera motion
 

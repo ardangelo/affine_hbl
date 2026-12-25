@@ -123,6 +123,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                 errors.append(f"crowd renderer {fn} missing from {target}")
     if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
         errors.append("trig table missing from EWRAM read-only data")
+    shop = any(name.startswith("shop::prepareCorner(") for _, _, name in sym)
+    if shop and not any(section == ".iwram" and name.startswith("appendWalls(")
+                        for _, section, name in sym):
+        errors.append("shop wall planning must be resident in IWRAM")
     for _, section, name in sym:
         if "::Writer::add(" in name and section != ".iwram1":
             errors.append("actor admission must be in the actor overlay")

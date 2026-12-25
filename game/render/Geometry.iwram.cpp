@@ -1240,22 +1240,24 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
                     // by all rows of this portal in the current frame.
                     span.group = lighting::vistaGroup;
                     span.context.vBase = int(surface.vistaV) << 8;
-                    auto& run = view.portalRun.span;
-                    if (!run.end) {
-                        run.surface = id;
-                        run.first = row;
-                    }
-                    run.end = last + 1;
-                    auto* obj = view.portalRun.objects;
-                    if (!profile::compact && obj) {
-                        auto& entry = obj->entrances[profile::gateByLine[e.linedef]];
-                        if (!entry.end) entry.first = row;
-                        entry.end = last + 1;
-                        entry.route = ObjFrame::Entrance::Vista;
-                    } else if (obj) {
-                        for (unsigned r = range.id; r < profile::gates; ++r)
-                            obj->entrances[r] = {uint8_t(run.first), uint8_t(run.end),
-                                                 ObjFrame::Entrance::Vista};
+                    if constexpr (profile::compact || profile::pageTiles != 0) {
+                        auto& run = view.portalRun.span;
+                        if (!run.end) {
+                            run.surface = id;
+                            run.first = row;
+                        }
+                        run.end = last + 1;
+                        auto* obj = view.portalRun.objects;
+                        if (!profile::compact && obj) {
+                            auto& entry = obj->entrances[profile::gateByLine[e.linedef]];
+                            if (!entry.end) entry.first = row;
+                            entry.end = last + 1;
+                            entry.route = ObjFrame::Entrance::Vista;
+                        } else if (obj) {
+                            for (unsigned r = range.id; r < profile::gates; ++r)
+                                obj->entrances[r] = {uint8_t(run.first), uint8_t(run.end),
+                                                     ObjFrame::Entrance::Vista};
+                        }
                     }
                 }
                 draw(span, e, row, last, view.rejected);
@@ -1378,7 +1380,7 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
         if (run.span.end) {
             if constexpr (profile::compact)
                 drawPortal(objects->portal, camera, run.span, frame);
-            else
+            else if constexpr (profile::pageTiles)
                 drawGraphPortals(*objects, camera, frame);
         }
     }

@@ -65,8 +65,21 @@ assert.equal(stats[9],0);
 step(4|64|256,125);
 assert.equal(stats[0],0);
 assert.equal(stats[10],530);
-console.log('Free run crossed both rooms and returned without combat');
-console.log('Twelve exact world frames and a full-health clear in the offline build');
+for (const upper of [false, true]) {
+  game.restart(1);
+  if (upper) step(2|256,3);
+  step(32|64|256,105);
+  assert.equal(game.readRoom(),upper ? 3 : 2);
+  compare(upper ? 'mezzanine' : 'stockroom');
+  step(32|64|256,30);
+  assert.equal(game.readRoom(),4);
+  compare(upper ? 'upper-merge' : 'lower-merge');
+  step(4|64|256,145);
+  assert.equal(stats[0],0);
+  assert.equal(stats[1],3);
+}
+console.log('Free Run matched both aisles and merges, then returned without combat');
+console.log('Sixteen exact world frames and a full-health clear in the offline build');
 
 if (process.argv.includes('--study')) {
   const size = 240 * 160 * 4;

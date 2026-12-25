@@ -603,8 +603,8 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             raise MapError(f"portal {line['id']} requires two-layer sector stacks")
         front_stack = stacks[front["stack_offset"]:front["stack_offset"] + 2]
         back_stack = stacks[back["stack_offset"]:back["stack_offset"] + 2]
-        if front_stack != list(reversed(back_stack)):
-            raise MapError(f"portal {line['id']} sector stacks must reverse")
+        if front_stack[1] != back_stack[0]:
+            raise MapError(f"portal {line['id']} secondary layer must match the destination primary layer")
         if (line_id, 0, front_stack[0]) not in side_keys:
             raise MapError(f"portal {line['id']} needs a front primary-layer sidedef")
         if (line_id, 1, back_stack[0]) not in side_keys:

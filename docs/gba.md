@@ -6,26 +6,26 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 217,952 bytes in total, including a 139,656-byte payload. The padded file is 139,664 bytes and 44,192 bytes of EWRAM remain free. The link audit measured 24,576 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 249,184 bytes in total, including a 149,520-byte payload. The padded file is 149,520 bytes and 12,960 bytes of EWRAM remain free. The link audit measured 27,608 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
 | `textures::storage` | 8,192 | Transposed shop elevations. |
-| `frames::storage` | 36,348 | Packed graphics during boot. The same bytes hold the live pages after upload. |
+| `frames::storage` | 36,484 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| Projected sectors | 832 | Compiled edge pool and two cache records. Each slot reserves the longest boundary that can occupy it. |
-| `workspace::storage` | 1,604 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
+| Projected sectors | 1,328 | Compiled edge pool and two cache records. Each slot reserves the longest boundary that can occupy it. |
+| `workspace::storage` | 1,628 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
 
 [Textures.cpp](../game/assets/Textures.cpp) extracts CPU textures before video setup. Profiles with software chamber copies reserve temporary character block and tilemap storage in that region. The shop needs no copies. The video driver uploads the remaining streams before enabling interrupts. Placement construction then starts the lifetime of `frames::storage.live`. A gameplay reset must retain the decoded data. A fresh boot reloads the image.
 
-Doorway's live allocation contains two OBJ pages with reusable walls and apertures (20,552 bytes), two depth pages (2,576), two palette pages (7,084) and one fragment staging area (6,144). Budget the larger of packed graphics and live storage. When the live pages are larger, the linker includes the union's zero tail in the transmitted file. Keep this cost in the multiboot audit.
+Doorway's live allocation contains two OBJ pages with reusable walls and apertures (20,680 bytes), two depth pages (2,576), two palette pages (7,084) and one fragment staging area (6,144). Budget the larger of packed graphics and live storage. When the live pages are larger, the linker includes the union's zero tail in the transmitted file. Keep this cost in the multiboot audit.
 
-Extended profiles add an eye key and one 64-bit row mask per opening to each OBJ page. Each mask is two 32-bit words. Doorway uses the compact page.
+Extended profiles add an eye key and one 64-bit row mask per opening to each OBJ page. Each mask is two 32-bit words. Doorway uses the extended page. Its four distant openings use static tiles and require no writable page transfers.
 
 The geometry build slot and display slot alternate. If lighting matches the displayed geometry, the palette index stays put. Otherwise [Game::Render](../game/Game.iwram.cpp) updates the other palette page, comparing rows with that page's own history. A page's effects occupy part of the reserved palette space. [Frame.hpp](../game/render/Frame.hpp) asserts the row and page ABI. A copy of the 644-byte lighting history fits at an aligned address in each palette page's reserved space. The history follows the palette index independently of the geometry index.
 
-The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The trig tables reside in EWRAM. The actor overlay contains the sprite writer and calls the resident scanline allocator. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
+The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The trig tables reside in EWRAM. The shop keeps `appendWalls` resident to reduce the cost of pitched views near the fork. The actor overlay contains the sprite writer and calls the resident scanline allocator. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
 
 The [shop turn](architecture.md#shop-turn) and profiles using [rolling turns](architecture.md#optional-rolling-turns) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The turn overlay samples the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
 

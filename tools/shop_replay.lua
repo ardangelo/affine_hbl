@@ -39,7 +39,7 @@ local function step(keys)
     emu:setKeys(keys)
     emu:runFrame()
     frame = frame + 1
-    assert(frame < 6000, "encounter timeout")
+    assert(frame < 7000, "encounter timeout")
     local index = emu:read8(display)
     if cost and sequence ~= emu:read16(cost+2) then
         sequence = emu:read16(cost+2)
@@ -125,11 +125,35 @@ hold(8,4)
 route="free"
 untilTick(256,280)
 assert(word(1)==3 and word(6)==0 and word(9)==0, "free run damage")
-untilTick(576,403)
-assert(phase()==3 and travel()==0 and word(33)==0, "free run blocked")
+-- Both aisles are visible from the Gallery. Check which one the eye
+-- actually entered, including when backing out of Returns.
+local function aisle(key, target, room, name)
+    local crossed = false
+    while ticks()<target do
+        step(key)
+        local sector = emu:read16(diag+2)
+        if sector==2 or sector==3 then
+            assert(sector==room, "wrong aisle on "..route)
+            if not crossed and key==576 then shot(name) end
+            crossed = true
+        end
+    end
+    assert(crossed and travel()==0, "missed aisle on "..route)
+    assert(emu:read16(diag+2)==(key==576 and 4 or 0), "missed destination")
+end
+aisle(576,440,2,"stockroom")
+assert(phase()==3 and word(33)==0, "free run blocked")
 shot("free-run")
-untilTick(640,530)
+aisle(640,604,2)
 assert(phase()==0 and word(17)==2 and word(21)==2 and word(25)==3, "free run return")
+route=nil
+hold(8,4)
+route="upper"
+untilTick(16,5)
+aisle(576,165,3,"mezzanine")
+shot("returns")
+aisle(640,329,3)
+assert(phase()==0 and word(1)==3 and word(9)==0, "upper return")
 route=nil
 hold(0,4)
 startCombat()

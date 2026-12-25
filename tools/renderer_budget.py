@@ -17,7 +17,7 @@ def report():
     tiles, _ = assets.compose(faces, specs)
     banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], world)
     obj, _ = assets.load_obj_assets(data)
-    capacity = assets.allocate_portal_tiles(world, banks, tilemap)
+    capacity = assets.allocate_portal_tiles(world, banks, tilemap, faces)
     _, remap, _ = assets.joined_palette([assets.gba_color(c) for c in colors], faces, world)
     software, _ = assets.software_textures(faces, world, remap)
     elevations = packed(assets.halfwords(software))

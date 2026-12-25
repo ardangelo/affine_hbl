@@ -51,19 +51,21 @@ Use the source JSON for connecting new rooms, changing layer stacks, creating fo
 
 Open the DVD shop or a copy with its [camera path](maps.md#camera-path) and shop roster. In the Stage sidebar, choose **Turn**. Click **Turn** again to fit the diagrams after zooming or panning. Choose **Free Eye** to return to the textured layout. Other levels without a camera path keep their original inspection controls.
 
-Select a numbered turn in the sidebar to edit its rails and jump to its midpoint. The chart fits the selected turn. The percentage slider covers the whole route and the sidebar reports cumulative yaw. The white swing arrow appears while playback is on the selected bend. Changing a shared travel endpoint or anchor moves both adjoining turns. Add or remove route entries in the [map array](maps.md#camera-path) and reopen the map.
+Select a numbered turn in the sidebar to edit its rails and jump to its midpoint. The chart fits the selected turn. The percentage slider covers the selected group of consecutive turns and the sidebar reports cumulative yaw. A gap in travel starts a new group, so the preview can start beyond a vault. The white swing arrow appears while playback is on the selected bend. Changing a shared travel endpoint or anchor moves both adjoining turns. Add or remove route entries in the [map array](maps.md#camera-path) and reopen the map.
 
-1. Press **Play** or drag the percentage slider. Choose **Walk**, **Sprint** or **Aim**. Set **Runner X** to compare the outside and inside of the bend. **Reverse** backs through the selected route from its last turn.
+1. Press **Play** or drag the percentage slider. Choose **Walk**, **Sprint** or **Aim**. Set **Runner X** to compare the outside and inside of the bend. **Reverse** backs through the selected group from its last turn.
 2. Compare **Handicam** on the left and **Steady** on the right. Both panes sample the same gameplay tic. The Handicam toggle selects which image appears in the Image Editor and drives the white indicators. Try a sprint at quarter speed, then aim. Use **Impulse** for a recoil, impact or reload at the midpoint.
 3. Select a colored dot on the local swing diagram, or use its numbered button. Press G to move the knot in the plane and adjust **Yaw** in the sidebar. Mint marks the left rail and orange the right. The white arrow tracks the blended view. The plot uses the map’s local right and forward axes even when **Mirror turn to left** reverses the rendered rotation.
 4. **Insert** adds a midpoint after the selected knot. **Remove** deletes the selection. Knots are spaced evenly along runner travel, so changing their count also changes timing. The two end poses stay fixed. Keep yaw nondecreasing. Use Ctrl-Z to undo edits.
 5. Drag a range endpoint with G or type exact values in **Ranges**. The gate diagram shows the two room **Anchors**, runner **Travel** and lateral **Lane**. Travel edits snap in eighth-unit increments. The other three sliders control **Height**, **Pitch** and vertical **FOV**. White dots indicate the current constrained values.
 
-The native worker starts the runner at the chosen end of the route, then replays the shop’s movement, follow and Handicam code to the requested tic. It keeps gallery guards on watch and suppresses combat interruptions. Each seek starts from rest. A full playthrough can enter the gate with a different stride, zoom or camera velocity. Runner X, movement, playback speed and impulses are study settings and stay out of the map.
+The native worker starts the runner at the chosen end of the group, then replays the shop’s movement, follow and Handicam code to the requested tic. It keeps gallery guards on watch and suppresses combat interruptions. Each seek starts from rest. A full playthrough can enter the gate with a different stride, zoom or camera velocity. Runner X, movement, playback speed and impulses are study settings and stay out of the map.
 
 ### Preview a fork
 
-Create the example once in a new directory. The generator refuses to overwrite existing work.
+Open the shop with `make stage-designer`. Choose **Stage → Turn**, then **Stockroom** and **3 · shutter**. Switch to **Mezzanine** to compare the upper bend at the same progress. **5 · Stockroom-exit** and **6 · Mezzanine-exit** lead to the shared Returns image. Set Runner X near zero for the narrow doors. The preview follows your route selection independently of X. Choose turns 1 or 2 to return to the Arcade crossing.
+
+For a separate four-room exercise, create the example once in a new directory. The generator refuses to overwrite existing work.
 
 ```sh
 python3 -m tools.test_profiles --fork-stage build/camera-fork

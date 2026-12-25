@@ -36,3 +36,4 @@ extern "C" uintptr_t paint() {
     return reinterpret_cast<uintptr_t>(pixels);
 }
 extern "C" uintptr_t readStatus() { return reinterpret_cast<uintptr_t>(&status); }
+extern "C" unsigned readRoom() { return world->actor(shop::playerSlot).sector; }

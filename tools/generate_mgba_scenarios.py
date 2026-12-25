@@ -90,7 +90,7 @@ def main():
         checks = {"sector": sector, "transitions": transitions, "empty": 0, "rejected": 0,
                   "conflicts": 0, "dropped_objects": 0, "primary": 160,
                   "active_mobjs": 1 if sector else 4, "admitted": 1 if sector else 4,
-                  "masked_objects": 0 if sector else 2, "secondary": 0 if sector else 67}
+                  "masked_objects": 0 if sector else 2, "secondary": 65 if sector else 67}
         write(args.out / f"{name}.json", {
             **common, "name": name, "frame_budget": 800,
             "actions": [*actions, *read_fields(diagnostics, RENDERER),
@@ -105,11 +105,11 @@ def main():
         })
 
     hashes = {
-        "shop": "2c79cbde9dc7cb7a854fea54385cada81bdb3c0629a1e902588b22cb4d33d18b",
-        "aim": "2a38d0e49b858e46e2556f02d5c60a47244ed2abe8d9e83a8636e6b9986c4699",
-        "turn": "32b66b6c0a8b36bd51692fde1849e7e060d4c102c08d9bc1792d657b08a718f7",
-        "gate": "8be09a9f17c52538ad1afc8beae2c681d66bdaeb59494b2425b41e6d97b02c43",
-        "clear": "0063579a1404adfca5277d55e063b94a4be637e8a7e4af682c90277549ec35d0"
+        "shop": "3585347075cfc05f4b7bd81f4b266b7937367cca6fb0f2644eab84662d6aa625",
+        "aim": "1fd6d3253e85b386fb0887683eab0f330d33cf9905fd615645ad72f74502d16d",
+        "turn": "92fab4784475fb44fe1c526920feee33880b8cefe199f4a8c52017e5580ef684",
+        "gate": "f02c801b50f15e0475f0419325c00b475f241fb3925d1d02679c538d6dce02ed",
+        "clear": "526c6304ee8fbdec0ec8e73656b103348426c69afd2e0f4abb59d42f1b2ecd83"
     }
     # Hold R + Start for one tic to select combat. Each movement and combat tic takes two refreshes.
     approach = [idle(first + 24), shot("shop"), hold(264, 2), hold(32, 24), idle(88), hold(256, 16)]

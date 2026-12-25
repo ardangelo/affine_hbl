@@ -403,6 +403,9 @@ struct Plan {
 
 int project(int distance, int ratio) { return int((int64_t(distance) * ratio) >> 24); }
 } // namespace
+#ifdef SHOP_GAME
+IWRAM_CODE GBA_OPTIMIZE("Os")
+#endif
 bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const PortalSpan& span) {
     const auto& map = level::runtime;
     const auto& p = camera.projection;
@@ -441,9 +444,14 @@ bool appendWalls(ObjFrame& frame, const Camera& camera, bsp::SectorId id, const 
                 const int a = map.vertices[edge.v0].y, b = map.vertices[edge.v1].y;
                 int farY = ((a > b) == (sine > 0)) ? a : b;
                 if constexpr (profile::forks) {
-                    if (profile::exitCounts[id] == 2 || (k && profile::exitCounts[frame.root] == 2)) {
-                        const auto& peer = map.openings[map.sectors[frame.root].opening + 1];
-                        const auto& other = map.linedefs[k ? profile::endLines[peer.next] : peer.linedef];
+                    // The split can be on BG3 behind an ordinary doorway.
+                    // Its end line need not be the first compiled opening.
+                    const bool split = profile::exitCounts[id] == 2;
+                    if (split || (k && profile::exitCounts[frame.root] == 2)) {
+                        const auto* pair = map.openings.data + map.sectors[split ? id : frame.root].opening;
+                        const auto& other = map.linedefs[split
+                            ? pair[pair[0].linedef == profile::endLines[id]].linedef
+                            : profile::endLines[pair[1].next]];
                         const int y2 = map.vertices[sine > 0 ? other.v1 : other.v0].y;
                         if ((y2 > farY) == (sine > 0)) farY = y2;
                     }

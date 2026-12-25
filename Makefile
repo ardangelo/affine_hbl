@@ -160,7 +160,7 @@ play:
 	emcc -std=c++17 -O3 -I. -DSHOP_GAME -fno-exceptions -fno-rtti -fno-threadsafe-statics \
 		tools/play/host.cpp $(CORE) game/render/SoftwareRenderer.cpp system/Hud.cpp \
 		-sSTANDALONE_WASM --no-entry -Wl,--export=preview -Wl,--export=restart -Wl,--export=advance \
-		-Wl,--export=paint -Wl,--export=readStatus -Wl,--export-memory -o build/shop/shop.wasm
+		-Wl,--export=paint -Wl,--export=readStatus -Wl,--export=readRoom -Wl,--export-memory -o build/shop/shop.wasm
 	python3 tools/play/pack.py
 
 play-test: play

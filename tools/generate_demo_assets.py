@@ -768,7 +768,7 @@ def generate(map_path, asset_map, art):
     data = assets["tilemap"]
     write_viewer_atlas(data, tiles, palette, surfaces, world)
     banks, table = allocate_banks(tiles, data, world)
-    allocate_portal_tiles(world, banks, table)
+    allocate_portal_tiles(world, banks, table, surfaces)
     write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
     out = HEADER.parent
     write_outputs(

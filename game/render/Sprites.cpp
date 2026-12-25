@@ -298,7 +298,7 @@ struct Geometry {
             if (y < entry.first || y >= entry.end || span.lo >= span.hi) return {};
             using E = ObjFrame::Entrance;
             if (entry.route == E::Full) continue;
-            if (entry.route == E::Joined) {
+            if (portals::compact && entry.route == E::Joined) {
                 // Match the two-pixel sample grid and 16-line jamb
                 // phase of SideWalls::overlay, including pitch.
                 const auto& gate = map.openings[i];
@@ -309,7 +309,7 @@ struct Geometry {
                 span.intersect(120 - edge(x - gate.left), 120 + edge(gate.right - x));
                 continue;
             }
-            const bool rear = entry.route == E::Vista;
+            const bool rear = (portals::compact || portals::pageTiles != 0) && entry.route == E::Vista;
             const auto a = renderLayer(bg, y, rear);
             span.intersect(a.left, a.right);
             if (span.lo >= span.hi) return {};
@@ -406,11 +406,19 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
         !portals::nested || c.room <= portals::exitOpening ||
         g.obj.portal.view == PortalFrame::Terminal ||
         g.obj.entrances[portals::exitOpening].route != E::Vista;
+    int firstCut = g.obj.root, endCut = c.room;
     if constexpr (!portals::compact) {
-        // A single front cut has constant horizontal limits in a level
-        // view. Deeper views still require the sampled aperture per row.
-        uniformX = c.room == g.obj.root ||
-                   (level && !portals::forks && c.room == g.obj.root + 1);
+        // A direct child has one BG2 cut even on the way to a fork.
+        // In pitched views prove that every intervening sample is clear.
+        uniformX = c.room == g.obj.root;
+        if (!uniformX) {
+            const auto* route = g.route(c.room);
+            if (route && route->depth == 1 && !workspace::storage.actors.paths[c.room][1].end) {
+                firstCut = route->path[0];
+                endCut = firstCut+1;
+                uniformX = true;
+            }
+        }
     }
     const auto& p = g.eye.projection;
     const int step = p.forwardY;
@@ -430,7 +438,7 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
                 uniformX = true;
             }
 #endif
-            for (int i = g.obj.root; uniformX && i < c.room; ++i) {
+            for (int i = firstCut; uniformX && i < endCut; ++i) {
                 auto route = g.obj.entrances[i].route;
                 if (route == E::Front || route == E::Vista) {
                     const bool rear = route == E::Vista;
@@ -827,6 +835,22 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
 #endif
             }
         }
+#ifdef SHOP_GAME
+        // A pitched billboard can miss fitting a double-size box by
+        // just a few rows. Keep the original affine samples in that box
+        // and rasterize only the overhang as ordinary screen tiles.
+        if (!masked && c.left >= c.cx-size && c.right <= c.cx+size &&
+            (c.top < c.cy-size) != (c.bottom > c.cy+size) &&
+            c.top < c.cy+size && c.bottom > c.cy-size) {
+            const auto result = w.add(c.cx-size,c.cy-size,size,true,c.patch->tileIndex,c.transform);
+            if (result == Result::Ok) {
+                auto edge = c;
+                if (c.top < c.cy-size) edge.bottom = c.cy-size;
+                else edge.top = c.cy+size;
+                return boundary(w, edge, true);
+            }
+        }
+#endif
         return boundary(w, c, true);
     }
     for (int y = c.cy + 64 * ((c.top - c.cy + 32) >> 6); y - 32 < c.bottom; y += 64) {
@@ -938,7 +962,7 @@ void preparePaths(const ObjFrame& out) {
         for (auto& pair : scratch.paths) pair[0].end = pair[1].end = 0;
         for (int i = 0; i < portals::routeCount; ++i) {
             const auto& route = portals::routes[i];
-            if (route.root != out.root) continue;
+            if (route.root != out.root || (!portals::pageTiles && route.depth > 1)) continue;
             int begin = 0, end = 160;
             for (int k = 0; k < min(2, route.depth); ++k) {
                 const auto& entry = out.entrances[route.path[k]];

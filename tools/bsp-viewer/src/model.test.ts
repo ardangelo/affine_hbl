@@ -14,15 +14,17 @@ describe("canonical BSP viewer model", () => {
   const map = decodeCanonical(doorway);
   test("decodes generated arrays without requantization", () => {
     expect(map.schema).toBe(6);
-    expect(map.layer_stacks).toEqual([0, 1, 1, 0]);
+    expect(map.layer_stacks).toEqual([0, 1, 1, 2, 2, 3, 2, 3, 3, 2]);
     expect(worldToThree({ y: -256, z: 512 }, 3)).toEqual([3, -1, 2]);
   });
   test("builds room widths and atlas coordinates from render surfaces", () => {
     expect(map.layers.map((layer) => [layer.x_offset, layer.x_width])).toEqual([
       [-3072, 6144],
       [-3072, 6144],
+      [-1536, 3072],
+      [-1024, 2048],
     ]);
-    expect(map.layers.map((layer) => layer.texels_per_unit)).toEqual([1024, 1024]);
+    expect(map.layers.map((layer) => layer.texels_per_unit)).toEqual([1024, 1024, 1024, 1024]);
     const rear = structuralSurface(
       map,
       map.sidedefs.findIndex((side) => side.id === "rear:front:lane0"),
@@ -58,7 +60,9 @@ describe("canonical BSP viewer model", () => {
     expect(structuralSurface(changed, 0, 1024, 1024).kind).toBe("ceiling");
     expect(resolveProvenance(map, "sector", 0)["Exit mask"]).toBe("48 × 40 texels");
     expect(resolveProvenance(map, "sector", 0)["Side walls"]).toBe("Arcade-left / Arcade-right");
-    expect(resolveProvenance(map, "sector", 0)["Forward paths"]).toBe("Gallery");
+    expect(resolveProvenance(map, "sector", 0)["Forward paths"]).toBe(
+      "Gallery, Gallery → Mezzanine, Gallery → Mezzanine → Returns, Gallery → Stockroom, Gallery → Stockroom → Returns",
+    );
     expect(resolveProvenance(map, "thing", 0)["Patrol half-width"]).toBe(12);
     changed.render_plan.visibility.routes[0]!.path[0] = 2;
     expect(() => decodeCanonical(changed)).toThrow("portal route");
@@ -108,7 +112,13 @@ describe("canonical BSP viewer model", () => {
       showFrustum: true,
       scanline: 80,
     };
-    expect(traceRow(map, state)).toMatchObject({ sector: "Gallery", stack: "lane1 → lane0" });
+    expect(traceRow(map, state)).toMatchObject({ sector: "Gallery", stack: "lane1 → aisle" });
+    state.camera = { ...camera, y: 1.5, z: 39 };
+    expect(traceRow(map, state)).toMatchObject({ sector: "Stockroom" });
+    state.camera.y = 11.5;
+    expect(traceRow(map, state)).toMatchObject({ sector: "Mezzanine" });
+    state.camera.z = 52;
+    expect(traceRow(map, state)).toMatchObject({ sector: "Returns" });
     state.camera = { ...camera, y: 0, z: 4 };
     expect(traceRow(map, state)).toMatchObject({ sector: "Arcade", stack: "lane0 → lane1" });
     state.camera = { ...camera, y: 20, z: 40 };

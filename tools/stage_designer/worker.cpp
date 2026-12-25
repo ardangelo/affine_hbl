@@ -64,7 +64,7 @@ bool readCurve() {
 
 // Reconstruct the same run-up for every seek. This preserves stride, zoom,
 // follow damping and Handicam history when dragging the slider backwards.
-const void* crossing(Report& r, int x, int progress, int gait, int handheld, int reverse, int effect, unsigned branch) {
+const void* crossing(Report& r, int x, int progress, int gait, int handheld, int reverse, int effect, unsigned branch, unsigned selected) {
     using namespace shop;
     namespace path = shop::draft;
     static World world;
@@ -79,8 +79,15 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     namespace track = level::cameraPath;
     if (branch >= sizeof(track::routes)/sizeof(track::routes[0])) return nullptr;
     const auto& walk = track::routes[branch];
-    const auto& first = path::paths[walk.indices[0]];
-    const auto& last = path::paths[walk.indices[walk.size-1]];
+    auto curve = [&](unsigned i) -> const auto& { return path::paths[walk.indices[i]]; };
+    unsigned lo = 0;
+    while (lo < walk.size && walk.indices[lo] != selected) ++lo;
+    if (lo == walk.size) return nullptr;
+    unsigned hi = lo;
+    while (lo && curve(lo-1).end == curve(lo).start) --lo;
+    while (hi+1 < walk.size && curve(hi).end == curve(hi+1).start) ++hi;
+    const auto& first = curve(lo);
+    const auto& last = curve(hi);
     s.reset(world,profile::forks);
     world.cameraRoute = branch;
     auto& p = world.actor(playerSlot);
@@ -91,6 +98,14 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     p.sector = track::images[reverse ? last.exitImage : first.image].room;
     p.y = MapCoord::fromRaw(spatial::sample(p.sector,start,start).floor);
     if (!s.runner.bind(world,playerSlot,movement)) return nullptr;
+    if constexpr (profile::forks) {
+        // A clip can start halfway up a lift. Seed the follow spring on
+        // the same support the Free Run controller will use at this Z.
+        spatial::Point feet{x,p.y.raw(),start,p.sector};
+        if (!spatial::previewStep(feet,movement.body,0,0,walk.rooms)) return nullptr;
+        p.y = MapCoord::fromRaw(feet.y);
+        s.runner.ground = feet.y;
+    }
     play::RemoveMobj(world.actor(0));
     s.enemies[0].health = 0;
     s.phase = p.sector ? Gallery : Crossing;
@@ -162,8 +177,9 @@ int main() {
         }
 #ifdef SHOP_GAME
         else {
-            if (!readCurve()) return 1;
-            pixels = crossing(stats,a,b,c,d,e,f,mode-1);
+            unsigned selected;
+            if (std::scanf("%u", &selected) != 1 || !readCurve()) return 1;
+            pixels = crossing(stats,a,b,c,d,e,f,mode-1,selected);
         }
 #endif
         if (!pixels) stats.tic = -1;

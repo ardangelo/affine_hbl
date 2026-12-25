@@ -47,7 +47,7 @@ def replay(args, name, out):
 def stress(args, table, baseline):
     def trial(line):
         route = [tuple(map(int, pair.split(","))) for pair in line.split()]
-        return Counter(measure_route(args, table, [(0, 56), (12, 2), (0, 2)] + route, 76)["refreshIntervals"])
+        return Counter(measure_route(args, table, [(0, 96), (12, 2), (0, 2)] + route, 116)["refreshIntervals"])
 
     paths = Path("tools/wall_stress_inputs.txt").read_text().splitlines()
     with ThreadPoolExecutor(4) as pool:

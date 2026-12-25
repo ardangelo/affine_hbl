@@ -118,7 +118,7 @@ class Session:
             if self.ready:
                 self.status = "Ready"
         preview = self.scene.stage_camera
-        pose = preview.request() if preview.active else camera(eye)
+        pose = preview.request(handles["turn","Camera"]["index"]) if preview.active else camera(eye)
         if self.error:
             if self.failed_pose is None or self.failed_pose == pose or self.draft is None:
                 return changed
@@ -148,7 +148,7 @@ class Session:
                 if preview.branch >= len(routes) or index not in routes[preview.branch]["indices"]:
                     preview.branch = next(i for i,w in enumerate(routes) if index in w["indices"])
                     if preview.active:
-                        pose = preview.request()
+                        pose = preview.request(handles["turn","Camera"]["index"])
             self.live = None
             self.status = "Ready"
             self.pose = None

@@ -192,8 +192,10 @@ constexpr bool validateMap(const MapData& map) {
             if (edge.destination != InvalidId && edge.destination != i) {
                 if (sector.stackCount != 2 || edge.destination >= map.sectors.count) return false;
                 const auto& next = map.sectors[edge.destination];
-                if (next.stackOffset >= map.layerStacks.count ||
-                    map.layerStacks[next.stackOffset] != map.layerStacks[sector.stackOffset + 1])
+                // The second layer names the forward view. The destination
+                // may itself look into a third layer beyond this doorway.
+                if (!side && (next.stackOffset >= map.layerStacks.count ||
+                    map.layerStacks[next.stackOffset] != map.layerStacks[sector.stackOffset + 1]))
                     return false;
             }
         }

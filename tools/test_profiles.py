@@ -545,7 +545,7 @@ def build(root, doc, manifest, *, actors=CASTLE):
     (root / "map.json").write_text(json.dumps(doc))
     world, asset_data = compile_level(root / "map.json")
     banks, table = gen.allocate_banks(tiles, asset_data["tilemap"], world)
-    gen.allocate_portal_tiles(world, banks, table)
+    gen.allocate_portal_tiles(world, banks, table, surfaces)
     out = root / "game/generated"
     out.mkdir(parents=True, exist_ok=True)
     gen.write_header(

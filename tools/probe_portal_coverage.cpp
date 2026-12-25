@@ -177,6 +177,17 @@ int main() {
             auto b = renderLayer(frame, row, 1);
             const int v = b.Y >> 8;
             using namespace generated::assets;
+            if constexpr (!profile::compact && profile::pageTiles == 0) {
+                // At depth two the entire vista, including the opening, must
+                // resolve to opaque resident tiles without a DMA page.
+                assert(!obj.portal.tileCount() && light.rows[row].back.bank == 3);
+                assert(v >= profile::vistaStart && v < profile::vistaStart + 64);
+                for (int col = b.left; col < b.right; ++col) {
+                    const int u = (b.X + b.PA * col) >> 8;
+                    assert(unsigned(u) < 8 * affineMapSize && (texel(u, v) & 15));
+                }
+                continue;
+            }
             assert(obj.portal.tileCount());
             const auto hole = obj.portal.aperture();
             const auto& surface = level::renderSurfaces[obj.portal.view == PortalFrame::Terminal

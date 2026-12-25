@@ -1,6 +1,26 @@
 {
   "lighting": {
-    "cycle": {"material": "Arcade-gate", "rect": [30, 42, 36, 15], "marker": 15, "index": 127, "colors": [6253, 12479, 28607], "tics": [5, 7, 12]},
+    "cycle": {
+      "material": "Arcade-gate",
+      "rect": [
+        30,
+        42,
+        36,
+        15
+      ],
+      "marker": 15,
+      "index": 127,
+      "colors": [
+        6253,
+        12479,
+        28607
+      ],
+      "tics": [
+        5,
+        7,
+        12
+      ]
+    },
     "backdropRGB555": 2114,
     "nearBoost": 3,
     "horizontalBoost": 2,
@@ -116,11 +136,11 @@
       "kind": "gate",
       "rect": [
         0,
-        64,
+        0,
         96,
         64
       ],
-      "sheet": "station.png",
+      "sheet": "branches.png",
       "atlas": [
         96,
         0
@@ -182,15 +202,150 @@
       "id": "Gallery-rail",
       "kind": "gate",
       "rect": [
-        416,
-        64,
+        96,
+        0,
         96,
         64
       ],
-      "sheet": "station.png",
+      "sheet": "branches.png",
       "atlas": [
         288,
         0
+      ]
+    },
+    {
+      "id": "Stockroom-gate",
+      "kind": "gate",
+      "atlas": [
+        384,
+        0
+      ],
+      "sheet": "branches.png",
+      "rect": [
+        0,
+        64,
+        48,
+        64
+      ]
+    },
+    {
+      "id": "Stockroom-floor",
+      "kind": "floor",
+      "atlas": [
+        192,
+        64
+      ],
+      "sheet": "station.png",
+      "rect": [
+        128,
+        64,
+        48,
+        64
+      ]
+    },
+    {
+      "id": "Stockroom-ceiling",
+      "kind": "ceiling",
+      "atlas": [
+        192,
+        128
+      ],
+      "sheet": "station.png",
+      "rect": [
+        224,
+        64,
+        48,
+        64
+      ]
+    },
+    {
+      "id": "Mezzanine-gate",
+      "kind": "gate",
+      "atlas": [
+        432,
+        0
+      ],
+      "sheet": "branches.png",
+      "rect": [
+        48,
+        64,
+        48,
+        64
+      ]
+    },
+    {
+      "id": "Mezzanine-floor",
+      "kind": "floor",
+      "atlas": [
+        240,
+        64
+      ],
+      "sheet": "station.png",
+      "rect": [
+        96,
+        0,
+        48,
+        64
+      ]
+    },
+    {
+      "id": "Mezzanine-ceiling",
+      "kind": "ceiling",
+      "atlas": [
+        240,
+        128
+      ],
+      "sheet": "station.png",
+      "rect": [
+        192,
+        0,
+        48,
+        64
+      ]
+    },
+    {
+      "id": "Returns-gate",
+      "kind": "gate",
+      "atlas": [
+        480,
+        0
+      ],
+      "sheet": "branches.png",
+      "rect": [
+        96,
+        64,
+        32,
+        64
+      ]
+    },
+    {
+      "id": "Returns-floor",
+      "kind": "floor",
+      "atlas": [
+        288,
+        64
+      ],
+      "sheet": "station.png",
+      "rect": [
+        128,
+        64,
+        32,
+        64
+      ]
+    },
+    {
+      "id": "Returns-ceiling",
+      "kind": "ceiling",
+      "atlas": [
+        288,
+        128
+      ],
+      "sheet": "station.png",
+      "rect": [
+        224,
+        64,
+        32,
+        64
       ]
     }
   ]

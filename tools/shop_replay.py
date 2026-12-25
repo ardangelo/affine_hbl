@@ -43,15 +43,21 @@ local out = {json.dumps(str(out))}
         return groups
     # Diagnostics report Q8 travel from the start of the route. Require
     # uninterrupted turn pages across each join in both directions.
-    paths = chain or json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"]
-    for prev, path in zip(paths, paths[1:]):
-        if prev["end"] != path["start"]:
-            continue
-        seam = path["start"]-paths[0]["start"]
-        pairs = [(a[-1],b[-1]) for rows in groups.values() for a,b in zip(rows,rows[1:])
-                 if a[-1] and b[-1]]
-        assert any(a < seam <= b for a,b in pairs), "missing forward handoff"
-        assert any(b < seam <= a for a,b in pairs), "missing reverse handoff"
+    if chain:
+        walks = [("chain",chain)]
+    else:
+        world = json.loads(Path("game/generated/doorway.json").read_text())
+        walks = [(name,[world["camera_paths"][i] for i in walk["indices"]])
+                 for name,walk in zip(("free","upper"),world["camera_routes"],strict=True)]
+    for name,paths in walks:
+        rows = groups[name]
+        pairs = [(a[-1],b[-1]) for a,b in zip(rows,rows[1:]) if a[-1] and b[-1]]
+        for prev, path in zip(paths, paths[1:]):
+            if prev["end"] != path["start"]:
+                continue
+            seam = path["start"]-paths[0]["start"]
+            assert any(a < seam <= b for a,b in pairs), "missing forward handoff"
+            assert any(b < seam <= a for a,b in pairs), "missing reverse handoff"
     if chain:
         return groups["chain"]
     groups["clear"] = sum((groups[k] for k in ("arcade", "crossing", "gallery")), [])

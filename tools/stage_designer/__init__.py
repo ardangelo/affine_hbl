@@ -381,7 +381,14 @@ class StageTurn(Editing, bpy.types.Operator):
         select(find("rail","left.1"))
         current.playing = False
         z = sum(route[self.index]["travel"])/2
-        start, end = route[indices[0]]["travel"][0], route[indices[-1]]["travel"][1]
+        # Play contiguous turns together. A gap can contain a vault or combat.
+        first = last = indices.index(self.index)
+        spans = [route[i]["travel"] for i in indices]
+        while first and spans[first-1][1] == spans[first][0]:
+            first -= 1
+        while last+1 < len(spans) and spans[last][1] == spans[last+1][0]:
+            last += 1
+        start, end = spans[first][0], spans[last][1]
         if self.branch < 0 and start < end:
             progress = 100*(z-start)/(end-start)
             scene.stage_camera.progress = 100-progress if scene.stage_camera.reverse else progress
@@ -464,7 +471,7 @@ def draw_turn(ui, context):
                 op.index = old if old in turns else turns[min(pos,len(turns)-1)]
             if current.showing and d.get("duration"):
                 ui.label(text="Runner room · " + current.good.sectors[d["runner_room"]])
-        row = ui.row(align=True)
+        row = ui.grid_flow(columns=2, row_major=True, align=True)
         for i in indices:
             segment = route[i]
             name = segment.get("gate") or segment.get("room")

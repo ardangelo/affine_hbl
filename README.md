@@ -1,6 +1,10 @@
 # Affine HBlank · Last Copy
 
-Press **Start** for Free Run. Hold Up to cross both rooms and vault the counters automatically. Hold Down to return. Release Aim at counters. Guards cannot hurt you or stop you, and Handicam stays on by default.
+Press **Start** for Free Run. Hold **Up** to move and vault counters automatically. Release Aim at counters. Hold **L** to sprint on GBA. Handicam starts on and guards cannot hurt you or block you.
+
+- **Stockroom** — Run straight from the start through the Arcade and Gallery.
+- **Mezzanine** — Tap **Right** briefly before advancing, then run straight. Stay just right of center through the second counter.
+- Both aisles lead to **Returns**. Hold **Down** to retrace your route. Back past the Gallery counter to choose again.
 
 For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and sprint through the doorway. Two more guards are waiting in the gallery.
 
@@ -55,7 +59,7 @@ Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The 
 
 Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to select a bend, drag camera knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
 
-Try a [fork and merge in Stage Designer](docs/stage-designer.md#preview-a-fork). The example uses a separate four-room test map. The normal build still opens the DVD shop.
+In [Stage Designer](docs/stage-designer.md#preview-a-fork), choose **Stockroom** or **Mezzanine** and select the third or fourth bend on that route to preview the shop fork and merge.
 
 ## Inspect the map
 
