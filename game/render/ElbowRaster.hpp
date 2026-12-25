@@ -43,6 +43,26 @@ struct Ray {
 // coordinate wraps at 64 without a second mask in the inner loop.
 TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
                                                unsigned v,unsigned dv,int count) {
+#ifdef SYS_GBA
+    // Enter the unrolled group at its remainder. All samples, even a
+    // single lintel texel, use the same Q26 lookup as the host loop.
+    asm volatile(
+        "rsb ip,%[count],#0\n"
+        "and ip,ip,#7\n"
+        "add ip,ip,ip,lsl #1\n"
+        "add pc,pc,ip,lsl #2\n"
+        "nop\n"
+        "1:\n"
+        ".rept 8\n"
+        "ldrb ip,[%[src],%[v],lsr #26]\n"
+        "add %[v],%[v],%[dv]\n"
+        "strb ip,[%[dst]],#1\n"
+        ".endr\n"
+        "subs %[count],%[count],#8\n"
+        "bgt 1b"
+        : [dst] "+&r"(dst), [v] "+&r"(v), [count] "+&r"(count)
+        : [src] "r"(src), [dv] "r"(dv) : "ip","cc","memory");
+#else
     while (count>=8) {
 #pragma GCC unroll 8
         for (int j=0;j<8;++j,v+=dv) dst[j]=src[v>>26];
@@ -50,6 +70,7 @@ TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src
         count-=8;
     }
     for (int j=0;j<count;++j,v+=dv) dst[j]=src[v>>26];
+#endif
 }
 struct Column {
     const View& eye;
@@ -92,12 +113,12 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     Column col{eye,(inv*102+128)>>8,{}};
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     // Looking down the Gallery, rays inside the arch need no Arcade
-    // traversal once the lintel is above the viewport. The two counters
+    // traversal. Draw any visible lintel directly. The Arcade counters
     // are outside the triangle from this eye to the clear opening.
     const int crossing=wall-eye.x;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
-        eye.x>=counterX && eye.z>=nearJamb && eye.z<farJamb &&
-        col.projectY(gate.top,col.scale(crossing))==0;
+        eye.x>=counterX && eye.z>=nearJamb && eye.z<farJamb;
+    const int lintel=through ? col.projectY(gate.top,col.scale(crossing)) : 0;
     for (int i=0;i<120;++i) {
         const int q=((2*i-119)*inv)>>8;
         const int dx=(eye.sine*256+eye.cosine*q)>>12;
@@ -111,9 +132,17 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         trace::mark(i,0,80,trace::Plane,0);
 #endif
         int room=origin, start=0, gap=80;
-        int lookout=80;
+        int lookout=80, guards=80;
         unsigned seen=0;
         if (through && unsigned(eye.z+ray.zAt(crossing)-nearJamb)<unsigned(farJamb-nearJamb)) {
+            if (lintel) {
+                const int u=clamp((center+half-eye.z-ray.zAt(crossing))>>6,96);
+                col.face(arch[u],crossing,0,lintel);
+#ifdef STAGE_CAMERA
+                trace::mark(i,0,lintel,trace::Arch,crossing);
+#endif
+                start=lintel;
+            }
             room=1;
             seen=1;
         }
@@ -155,6 +184,47 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                                     trace::LowRail+room,d);
 #endif
                     }
+                }
+            }
+            // The Gallery guards stand between the rail and the end
+            // displays. Distant countertops cannot mask their feet.
+            if (room==1) guards=gap;
+            // Low stock displays along the south and east edges leave
+            // space for the camera behind the player's landing. Their
+            // equal-height tops meet, so only the first edge is visible.
+            if (room==1 && eye.x<eastRail+192 && dx>0) {
+                // From the arch both displays end at the wall, with
+                // their front edge clipped by the nearer vault rail.
+                const int entry=tx(eastRail+192);
+                if (entry<depth) {
+                    int d=tx(eastCounter);
+                    if (dz<0) d=limit(d,tz(south));
+                    if (d<entry || (eye.z<south && eye.z+ray.zAt(entry)<south)) d=entry;
+                    if (d<depth) {
+                        const int bottom=limit(gap,col.projectY(floorY,col.scale(d)));
+                        gap=limit(gap,col.projectY(floorY+512,scale));
+                        for(int j=gap;j<bottom;++j) col.data()[j]=3;
+#ifdef STAGE_CAMERA
+                        trace::mark(i,gap,bottom,trace::HighRail,d);
+#endif
+                    }
+                }
+            } else if (room==1 && eye.x>=eastRail+192) {
+                const int side=eye.z<south ? 0 : dz<0 ? tz(south) : depth;
+                const int end=eye.x>eastCounter ? 0 : dx>0 ? tx(eastCounter) : depth;
+                int d=limit(side,end);
+                int back=depth;
+                if (dx<0) back=limit(back,tx(eastRail+192));
+                if (eye.z<south && dz>0) back=limit(back,tz(south));
+                if (eye.x>eastCounter && dx<0) back=limit(back,tx(eastCounter));
+
+                if (d<back) {
+                    const int cut=dx<0 ? roomCut : gap;
+                    const int edge=col.counter(d,back,side<end ? eye.x+ray.xAt(d) : eye.z+ray.zAt(d),cut);
+                    gap=limit(edge,gap);
+#ifdef STAGE_CAMERA
+                    trace::mark(i,edge,limit(cut,col.projectY(floorY,col.scale(d))),trace::HighRail,d);
+#endif
                 }
             }
             // The lookout stands in front of the west return. Only
@@ -225,7 +295,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             start=lintel;
             room=next;
         }
-        sight[i]={uint8_t(start),uint8_t(gap),uint8_t(seen),uint8_t(dz>0 ? lookout : gap)};
+        sight[i]={uint8_t(start),uint8_t(guards),uint8_t(seen),uint8_t(dz>0 ? lookout : gap)};
         const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
 #pragma GCC unroll 10
         for (int j=0;j<10;++j) {

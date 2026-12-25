@@ -72,6 +72,8 @@ inline void reference() {
                 if (first<d && d<last && d<hit.depth) hit={d,id};
             }
         };
+        rail(wall+shop::secondExit-gate.z,east,center-half,south,HighRail);
+        rail(eastCounter,east,center-half,north,HighRail);
         rail(-half,counterX,counterZ,endWall,LowRail);
         rail(-half,wall,shop::firstRail,shop::firstRail+192,LowRail);
         rail(wall+shop::secondExit-gate.z-192,wall+shop::secondExit-gate.z,center-half,north,HighRail);

@@ -104,11 +104,13 @@ unsigned Status::controls(World& w,unsigned keys) {
     const unsigned next = h.leg-int(h.backward);
     if (!h.elapsed && !flipped && !runner.travel && (keys&Push) && !(keys&Back) &&
         next<level::cameraPath::count) {
-        const auto& pad = track::paths[next];
         const int z = w.actor(playerSlot).z.raw();
-        bool reached=z>=pad.start && z<=pad.end;
 #ifdef SHOP_ELBOW
-        if (!next) reached=h.backward ? z<=bend::pivot : z>=bend::center;
+        const int line=bend::trigger(next,h.backward);
+        const bool reached=h.backward ? z<=line : z>=line;
+#else
+        const auto& pad = track::paths[next];
+        const bool reached=z>=pad.start && z<=pad.end;
 #endif
         if (reached) {
             h.duration = level::cameraPath::pads[next].ticks;
@@ -118,7 +120,7 @@ unsigned Status::controls(World& w,unsigned keys) {
     if (h.elapsed) {
         keys &= ~(Action|Left|Right|Sprint);
 #ifdef SHOP_ELBOW
-        if (!next) keys &= ~(Push|Back);
+        keys &= ~(Push|Back);
 #endif
     }
     w.camera.reverse = h.backward;
@@ -142,12 +144,12 @@ void Status::advance(World& world,unsigned keys) {
     bool rebased=false;
     if (h.elapsed && ++h.elapsed >= h.duration) {
 #ifdef SHOP_ELBOW
-        if (h.leg==int(h.backward)) {
+        {
             auto& p=world.actor(playerSlot);
-            const auto local=bend::rebase(p.x.raw(),p.z.raw(),h.backward);
+            const auto local=bend::rebase(h.leg-int(h.backward),p.x.raw(),p.z.raw(),h.backward);
             p.x=WorldX::fromRaw(local.x);
             p.z=MapCoord::fromRaw(local.z);
-            p.sector=local.z>=gate.z;
+            p.sector=(local.z>=gate.z)+(local.z>=bend::shutter.z);
             rebased=true;
             // Display the exact endpoint before accepting movement.
             keys &= ~(Push|Left|Right|Action);
@@ -406,16 +408,17 @@ void Status::move(World& w,unsigned keys) {
     }
     const int z = w.actor(playerSlot).z.raw();
     const unsigned next = h.leg-int(h.backward);
-    if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
-    if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
 #ifdef SHOP_ELBOW
     if (!h.leg) cmd.forwardLimit=bend::farJamb-radius;
     if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
-    if (!next) {
-        if (!h.backward && z<bend::center) cmd.forwardLimit=bend::center;
-        if (h.backward && z>bend::pivot) cmd.rearLimit=bend::pivot;
-    } else
-#endif
+    if (next<level::cameraPath::count) {
+        const int line=bend::trigger(next,h.backward);
+        if (!h.backward && z<line) cmd.forwardLimit=line;
+        if (h.backward && z>line) cmd.rearLimit=line;
+    }
+#else
+    if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
+    if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
     if (next < level::cameraPath::count) {
         const auto& turn = track::paths[next];
         if (h.elapsed) {
@@ -424,6 +427,7 @@ void Status::move(World& w,unsigned keys) {
         } else if (h.backward && z>turn.end) cmd.rearLimit=turn.end;
         else if (!h.backward && z<turn.start) cmd.forwardLimit=turn.start;
     }
+#endif
 #endif
     if constexpr (profile::forks) {
         if (freeRun) {

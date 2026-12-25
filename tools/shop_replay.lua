@@ -130,8 +130,7 @@ local function corner(name)
     while travel()<7 do step(576) end
     shot(name)
     while travel()>0 do
-        local moving = name=="left-out" or name=="right-home"
-        assert((word(30)~=0)==moving, "unexpected gait at "..name)
+        assert(word(30)==0, "unexpected gait at "..name)
         step(576)
     end
 end

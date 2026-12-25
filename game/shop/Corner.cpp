@@ -312,11 +312,13 @@ bend::View localEye(World& w, bool turning) {
         cs=fromEast ? current.sine : current.cosine;
         sn=fromEast ? current.cosine : current.sine;
     }
-    const int shoulder=turning && current.index ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
-    int side=shoulder-p.x.raw();
-    if (turning && !current.index) {
-        const int inset=clamp(side,-bend::half+256-feet.x,bend::wall-256-feet.x);
-        const int exit=clamp(side,feet.z-bend::farJamb+64,feet.z-bend::nearJamb-64);
+    int side=c.x.raw()-p.x.raw();
+    if (turning) {
+        const int inset=current.index ?
+            clamp(side,feet.z-bend::north+64,feet.z-bend::nearJamb-64) :
+            clamp(side,-bend::half+256-feet.x,bend::wall-256-feet.x);
+        const int exit=current.index ? side :
+            clamp(side,feet.z-bend::farJamb+64,feet.z-bend::nearJamb-64);
         // Distribute the shoulder change over the entire pan, including
         // the slow first and last degrees of the eased yaw curve.
         const int t=udiv(h.elapsed*256,h.duration);
@@ -325,13 +327,6 @@ bend::View localEye(World& w, bool turning) {
     const int boom=p.z.raw()-c.z.raw();
     int x=feet.x+((side*cs-boom*sn+2048)>>12);
     int z=feet.z-((side*sn+boom*cs+2048)>>12);
-    if (turning && current.index) {
-        // Authored offset relative to the neutral four-unit operator path.
-        const auto neutral=turns::turnEye(h.duration==turns::steps ? h.elapsed : sdiv(h.elapsed*turns::steps,h.duration));
-        const int a=current.right-neutral.right, b=current.forward-neutral.forward;
-        x+=h.backward ? -a : b;
-        z+=h.backward ? -b : a;
-    }
     // The boom may extend through either opening, but never through
     // the adjoining solid panel. Keep an inset for grazing rays.
     if (!h.leg || (h.leg==1 && p.z.raw()<gate.z)) {
@@ -365,7 +360,7 @@ bend::View localEye(World& w, bool turning) {
     if (view.focal>limit) view.focal=limit;
     const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-gate.bottom)*view.focal,distance);
     if (view.horizon>horizon) view.horizon=horizon;
-    view.doubled=turning && !current.index;
+    view.doubled=turning;
     return view;
 }
 void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* cuts) {

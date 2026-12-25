@@ -86,7 +86,7 @@ def exercise_camera(s):
                 for progress in (0,25,50,75,100):
                     c.progress = progress
                     s.validate()
-                    duration = 16 if index else 10
+                    duration = 10
                     assert s.stats["duration"] == duration and s.stats["tic"] == (progress*duration+50)//100
                     assert bool(s.stats["turning"]) == (0 < progress < 100)
                     assert s.stats["runner_room"] == index

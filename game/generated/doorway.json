@@ -559,7 +559,7 @@
         7936,
         10496
       ],
-      "duration": 16,
+      "duration": 10,
       "end": 9824,
       "exit_image": 3,
       "exposure": 10752,
@@ -987,6 +987,10 @@
         1,
         2
       ],
+      "side_opening": {
+        "east_pocket": 1280,
+        "south_pocket": 1536
+      },
       "start": 8800
     }
   ],
@@ -1693,7 +1697,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 524221886,
+  "profile_hash": 951323331,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,

@@ -1,8 +1,9 @@
 #pragma once
 #include "Turn.hpp"
 #include "game/level/Level.hpp"
-
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+#include "game/shop/Layout.hpp"
+
 namespace turns::elbow {
 // The authored Z remains distance along the route for simulation. In the
 // local XZ chart the Arcade runs north, the Gallery runs east and the
@@ -18,7 +19,9 @@ inline constexpr auto& left = level::cameraPath::paths[1];
 inline constexpr auto& shutter = level::openings[1];
 constexpr int shutterCenter = wall + left.start - gate.z + reach;
 constexpr int north = center + reach + shutter.z - left.end;
-constexpr int east = shutterCenter + endWall - center;
+constexpr int east = shutterCenter + half;
+constexpr int eastCounter = shutterCenter + level::cameraPath::eastPocket;
+constexpr int south = center - level::cameraPath::southPocket;
 constexpr int stockEnd = north + profile::lastZ - shutter.z;
 static_assert(north >= farJamb && shutterCenter+shutter.right < east);
 // The two orthogonal coordinates describe the same floor in the
@@ -26,15 +29,29 @@ static_assert(north >= farJamb && shutterCenter+shutter.right < east);
 constexpr int pivot = gate.z-wall;
 constexpr int counterX = level::cameraPath::counterX, counterZ = level::cameraPath::counterZ;
 struct Point { int x,z; };
-constexpr Point rebase(int x,int z,bool returning) {
-    return returning ? Point{z-pivot,center-x} : Point{center-z,pivot+x};
+// Entry and exit planes through the same pivot in adjacent charts.
+constexpr int approach(int index) { return (index ? left : path).start+reach; }
+constexpr int departure(int index) { return (index ? left : path).end-reach; }
+constexpr int trigger(int index,bool returning) {
+    return returning ? departure(index) : approach(index);
+}
+constexpr Point rebase(int index,int x,int z,bool returning) {
+    const int sign=level::cameraPath::paths[index].mirror ? -1 : 1;
+    const int axis=returning ? -sign : sign;
+    return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
 }
 constexpr bool inLane(int leg,int x,int z,int radius) {
     if (!leg) return x<=wall-radius && z<=farJamb-radius &&
         (z<=counterZ-radius || x>=counterX+radius);
     if (leg==1) {
         if (z<gate.z) return z>=pivot+counterX+radius && x>=gate.left+radius && x<=gate.right-radius;
-        if (z<=left.start && x<center-north+radius) return false;
+        return x>=center-north+radius && (z<shop::secondExit || x<=center-south-radius) &&
+               z<=approach(1)+eastCounter-shutterCenter-radius;
+    }
+    if (leg==2 && z<shutter.z) {
+        // The Gallery rail and end wall bound the return landing.
+        return x>=shop::secondExit+radius-approach(1) && x<=eastCounter-shutterCenter-radius &&
+               z>=departure(1)+south-center+radius;
     }
     return true;
 }
@@ -68,22 +85,10 @@ inline void mark(int x,int lo,int hi,int id,int depth) {
 }
 #endif
 
-inline int advance(int q) {
-    if (q<=0) return 0;
-    if (q>=steps*64) return reach+q-steps*64;
-    const int i=q>>6;
-    return bend[i]+(((bend[i+1]-bend[i])*(q&63)+32)>>6);
-}
-
-inline Point position(int leg,int x,int z) {
+constexpr Point position(int leg,int x,int z) {
     if (!leg) return {x,z};
-    if (z<=left.start-3*256) return {z-pivot,center-x};
-    // The Stockroom still uses its original moving bend.
-    const int u=z-left.start, v=left.end-z;
-    if (v<=-3*256) return {shutterCenter+x,north+z-shutter.z};
-    const int a=u<0 ? 256-u : (v>0 ? v/4 : 0);
-    const int b=v<0 ? 256-v : (u>0 ? u/4 : 0);
-    return {shutterCenter-advance(v)+((x*b+512)>>10), center+advance(u)-((x*a+512)>>10)};
+    if (leg==1) return {z-pivot,center-x};
+    return {shutterCenter+x,north+z-shutter.z};
 }
 
 SpritePlan::Cut opening(int x,bool gallery);

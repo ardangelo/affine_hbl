@@ -124,7 +124,7 @@ void sweep() {
             }
         }
     }
-    assert(views==37701);
+    assert(views==36837);
     std::printf("%u camera views with the player admitted\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
@@ -327,6 +327,50 @@ void plantedLanes() {
         }
     }
 }
+void shutterLanes() {
+    namespace e=turns::elbow;
+    constexpr int duration=level::cameraPath::pads[1].ticks;
+    auto feet=[] { return e::position(world->heading.leg,player().x.raw(),player().z.raw()); };
+    for (bool back : {false,true}) for (int sign : {-1,1}) {
+        for (int release=1;release<=duration;++release) {
+            restart(1);
+            auto& h=world->heading;
+            // Start on the actual approach, with enough room for the
+            // full boom. Exercise both edges of the return aperture.
+            h.leg=back ? 2 : 1;
+            h.backward=back;
+            auto& p=player();
+            p.x=WorldX::fromRaw(sign*(back ? 384 : 1280));
+            p.z=MapCoord::fromRaw(e::trigger(1,back)+(back ? 896 : -896));
+            p.sector=1;
+            status.controls(*world,0);
+            assert(status.follow(*world,0,true));
+            playFor(Push|Sprint,8);
+            assert(!h.elapsed && p.z.raw()==e::trigger(1,back));
+            const auto planted=feet();
+            for (int tic=1;tic<=duration;++tic) {
+                playFor(tic<=release ? Push|Sprint : Left|Back,1);
+                assert(h.elapsed==tic%duration && status.runner.motion==play::Stand);
+                assert(feet().x==planted.x && feet().z==planted.z);
+                if (h.elapsed) {
+                    for (int y=0;y<160;y+=2)
+                        assert(!std::memcmp(pixels+y*240,pixels+(y+1)*240,240*sizeof(*pixels)));
+                }
+            }
+            assert(p.x.raw()==0 && h.leg==(back ? 1 : 2));
+            playFor(Push|Sprint,1);
+            assert(feet().x==planted.x-(back ? movement.sprint : 0));
+            assert(feet().z==planted.z+(back ? 0 : movement.sprint));
+        }
+    }
+    // Reproduce the old hidden shutter stop with real strafe input.
+    restart(1);
+    playFor(Push|Sprint,93);
+    playFor(Left,10);
+    assert(player().x.raw()==-640);
+    playFor(Push|Sprint,55);
+    assert(player().sector==2 && !player().x.raw());
+}
 void cameraCurve() {
     restart(1);
     playFor(0,3);
@@ -466,7 +510,7 @@ void freeRunTests() {
                 const auto& h=world->heading;
                 if (h.elapsed) {
                     assert(h.elapsed==elapsed+1 && !status.turnHint);
-                    assert((status.runner.motion==play::Stand)==(h.leg==int(h.backward)));
+                    assert(status.runner.motion==play::Stand);
                     ++elapsed;
                 } else if (elapsed) {
                     assert(elapsed==h.duration-1);
@@ -530,6 +574,7 @@ int main(int argc,char** argv) {
     freeRunTests();
     galleryZoom();
     plantedLanes();
+    shutterLanes();
     cameraCurve();
     operatorMotion();
     if (argc>1) {

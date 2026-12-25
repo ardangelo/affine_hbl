@@ -147,7 +147,14 @@ def compile_path(path, world):
                          round(math.sin(angle)*4096)])
         return rows
     extra = dict(duration=ticks, exposure=exposure) if timed else {}
-    if "side_opening" in path:
+    if "side_opening" in path and first==1:
+        side = path["side_opening"]
+        if (not isinstance(side,dict) or set(side) != {"east_pocket","south_pocket"} or
+                path["direction"] != "left" or ticks > 10 or end-start != 4*256):
+            raise ValueError("shutter requires a planted left turn, 8..10 tics and four-unit anchors")
+        extra["side_opening"] = dict(east_pocket=round(number(side["east_pocket"],3,5.125)*256),
+                                     south_pocket=round(number(side["south_pocket"],6,6.5)*256))
+    elif "side_opening" in path:
         side = path["side_opening"]
         if (not isinstance(side, dict) or set(side) != {"end_wall","counter_x","counter_z"} or first != 0 or
                 path["direction"] != "right" or ticks > 10 or end-start != 4*256):
@@ -249,7 +256,15 @@ def compile_route(doc, world):
             clearance = shutter["z"]-left["end"]+620
             arch = world["openings"][0]
             run = left["start"]-arch["z"]+620
-            east = baked[0]["side_opening"]["end_wall"]-baked[0]["start"]-620
+            if "side_opening" not in left:
+                raise ValueError("both shop turns must be planted")
+            east = left["side_opening"]["east_pocket"]
+            south = left["side_opening"]["south_pocket"]
+            rail = next(line for line in world["linedefs"] if line["id"]=="Gallery-bed1")
+            back = world["vertices"][rail["v1"]]["z"]
+            if (south < arch["right"] or left["end"]-620-south < back or
+                    left["start"]+620+east > shutter["z"]):
+                raise ValueError("shutter landing would overlap the rail, arch or shutter")
             if run <= rooms[1]["half"] or shutter["right"] >= east:
                 raise ValueError("Stockroom would intersect the arch or cut off the Gallery return")
             if (not left["mirror"] or left["end"]-left["start"] != 4*256 or
@@ -339,6 +354,8 @@ def emit_route(route, walks):
                     f'{{{p["duration"]}, {p["exposure"]}}}' for p in route) + "};"]
     if "side_opening" in route[0]:
         side = route[0]["side_opening"]
+        landing = route[1]["side_opening"]
+        out += [f'inline constexpr int eastPocket = {landing["east_pocket"]}, southPocket = {landing["south_pocket"]};']
         out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {side["end_wall"]};',
                 f'inline constexpr int counterX = {side["counter_x"]}, counterZ = {side["counter_z"]};']
     images, rails, names = {}, {}, {}

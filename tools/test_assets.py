@@ -378,7 +378,14 @@ class AssetTests(unittest.TestCase):
         baked, other = world["camera_paths"][:2]
         self.assertEqual([r["indices"] for r in world["camera_routes"]], [[0,1]])
         self.assertEqual(compile_route({"camera_paths":[path,second]},world),[baked,other])
-        self.assertEqual(baked["duration"],10)
+        self.assertEqual([baked["duration"],other["duration"]],[10,10])
+        for bad in (dict(duration=16),dict(side_opening={"south_pocket":6,"east_pocket":7}),
+                    dict(side_opening={"south_pocket":9,"east_pocket":5}),
+                    dict(side_opening={"extra":1})):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compile_route({"camera_paths":[path,{**second,**bad}]},world)
+        with self.assertRaisesRegex(ValueError, "both shop turns"):
+            compile_route({"camera_paths":[path,{k:v for k,v in second.items() if k!="side_opening"}]},world)
         self.assertEqual(baked["side_opening"]["end_wall"],25.5*256)
         with self.assertRaisesRegex(ValueError, "Arcade-bed1.*0.578125"):
             compile_path(dict(path,travel=[11,15],exposure=18),world)

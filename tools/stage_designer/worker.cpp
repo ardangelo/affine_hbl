@@ -103,9 +103,9 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     const int begin = first.start, end = last.end;
     int start = reverse ? end : begin;
 #ifdef SHOP_ELBOW
-    if (!selected) {
-        start=reverse ? turns::elbow::pivot : turns::elbow::center;
-        if (!turns::elbow::inLane(reverse,x,start,movement.body.radius)) return nullptr;
+    {
+        start=turns::elbow::trigger(selected,reverse);
+        if (!turns::elbow::inLane(selected+reverse,x,start,movement.body.radius)) return nullptr;
         const int pace=gait==2 ? movement.aim : gait==1 ? movement.sprint : movement.walk;
         start+=(reverse ? 1 : -1)*pace*8;
     }
@@ -147,8 +147,7 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     s.animate(world);
 #ifdef SHOP_ELBOW
     // Rebuild the approach, including the shoulder spring and aim zoom.
-    if (!selected)
-        for (int i=0;i<8;++i) s.advance(world,keys);
+    for (int i=0;i<8;++i) s.advance(world,keys);
 #endif
     for (int i=1; i<=r.tic; ++i) {
         if (i == r.duration/2) {

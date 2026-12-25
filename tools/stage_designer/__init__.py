@@ -570,7 +570,12 @@ def draw_turn(ui, context):
             segment = route[i]
             name = segment.get("gate") or segment.get("room")
             row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
-        if "end_wall" in root:
+        if "east_pocket" in root:
+            ui.label(text="Planted left turn")
+            ui.prop(root,'["duration"]',text="Turn tics")
+            ui.prop(root,'["east_pocket"]',text="East display offset")
+            ui.prop(root,'["south_pocket"]',text="South display offset")
+        elif "end_wall" in root:
             ui.label(text="Planted right turn")
             ui.prop(root,'["duration"]',text="Turn tics")
             ui.prop(root,'["counter_x"]',text="Counter edge X")
@@ -584,7 +589,7 @@ def draw_turn(ui, context):
             ui.prop(root,'["exposure"]',text="Exposure Z")
             draft = camera.export(handles)[root["index"]]
             safe = draft["exposure"]-draft["travel"][1]
-            if "end_wall" in root:
+            if "end_wall" in root or "east_pocket" in root:
                 ui.label(text=f"Center lane exit · {safe+620/256:.2f} units")
             else:
                 ui.label(text=f"Safe exit · {safe:.2f} units  /  {safe/0.4375:.1f} sprint tics")
@@ -600,7 +605,7 @@ def draw_turn(ui, context):
             box = ui.box()
             box.label(text="Knot  ·  " + ob["source"].title())
             row = box.row(align=True)
-            if "end_wall" in root:
+            if "end_wall" in root or "east_pocket" in root:
                 box.label(text="Planted turn uses yaw only")
                 row.enabled=False
             row.prop(ob, "stage_right",text="Right")
