@@ -55,3 +55,9 @@ Doorway reserves 570 static tiles (18,240 bytes) for the guards, player poses an
 ## Link contract
 
 Use freestanding C++17. Keep allocation static, construct into existing storage and use fixed-point math. Avoid dynamic project initialization, heap allocation, exceptions, RTTI, iostreams, floating-point runtime and 64-bit compiler helpers. The link audit verifies symbol placement and overlay load and run ranges. Read `iwramPeakBytes` for the actual occupied address range including resident data. `iwramBytes` accounts for code and the larger overlay.
+
+## Asset budgets
+
+Run `make generate` to see each packed stream, boot and live page overlap, common BG tile IDs, static OBJ tiles, both streams and the HUD. Only the boot bytes exceeding the live pages increase the union size, rounded to its alignment. Boot spare space expires at video initialization. The generator rejects OBJ overflow before linking. The GBA build checks the reported page size, HUD count and stream capacity against the engine.
+
+Use `make check-gba-link EWRAM_RESERVE=24576` to test the proposed 24 KiB audio allowance against the complete linked image. This budget leaves bytes free without allocating a placeholder buffer. The audit also checks the padded image and the peak IWRAM overlay independently.

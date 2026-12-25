@@ -28,6 +28,19 @@ MAP_WIDTH = MAP_HEIGHT = 128
 TILE_SIZE = 8
 MAX_TILES = 256
 MAX_OBJ_BYTES = 32 * 1024
+# Product counts are checked against the actual GBA layout at compile time.
+SHOP_PAGE_BYTES = 36412
+SHOP_HUD_TILES = 68
+STREAM_TILES = 2 * 192
+
+
+def obj_budget(static_bytes, shop):
+    hud = SHOP_HUD_TILES if shop else 0
+    remaining = MAX_OBJ_BYTES - static_bytes - (STREAM_TILES + hud) * 32
+    if remaining < 0:
+        raise ValueError(f"OBJ overflow by {-remaining} bytes with {static_bytes} static bytes, "
+                         f"{STREAM_TILES} stream tiles and {hud} HUD tiles")
+    return remaining // 32
 
 
 def artwork(manifest=None, art=ART):
@@ -738,7 +751,9 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     map_size, tilemap = compact_affine_map(tilemap)
     if map_size != 64:
         raise ValueError("physical affine tilemap must fit 64 by 64 cells")
-    if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
+    shop = world.get("camera_paths") and "side_opening" in world["camera_paths"][0]
+    if shop:
+        first_plane = max(map(len, banks[:3]))
         shop_planes(banks, tilemap, colors, world)
     tiles = [t for bank in banks[:3] for t in bank + [bytes(64)] * (256 - len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
@@ -763,8 +778,11 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     lines += emit_array("palette", "uint16_t", palette)
     lines.append(f"inline constexpr unsigned shadowTile = {len(obj_tiles) // 16};")
     append_shadow(obj_tiles)
-    if len(obj_tiles) * 2 + 2 * 6144 > MAX_OBJ_BYTES:
-        raise ValueError("static OBJ tiles leave insufficient streaming space")
+    free_tiles = obj_budget(len(obj_tiles) * 2, shop)
+    if shop:
+        lines += [f"inline constexpr unsigned shopPageBytes = {SHOP_PAGE_BYTES};",
+                  f"inline constexpr unsigned shopHudTiles = {SHOP_HUD_TILES};",
+                  f"inline constexpr unsigned streamTiles = {STREAM_TILES};"]
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     # Bank zero is for joined strips. Partition the rest at compile time.
     actors = obj_palette.copy()
@@ -790,8 +808,10 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     # A single initialized aggregate can share its storage with runtime
     # pages on multiboot without retaining copies of individual streams.
     lines.append("struct BootGraphics {")
+    packed = {}
     def stream(name, data):
         words = pack_vram(data)
+        packed[name] = 2 * len(words)
         array = emit_array(name, "uint16_t", words)
         array[0] = f"    uint16_t {name}[{len(words)}] = {{"
         lines.extend(array)
@@ -807,6 +827,17 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     ):
         stream(name, data)
     lines.append("};")
+    if shop:
+        total = sum(packed.values())
+        lines.append(f"static_assert(sizeof(BootGraphics) == {total});")
+        print("Boot streams (bytes)", " ".join(f"{k}={v}" for k,v in packed.items()))
+        print(f"Shared EWRAM boot={total} live={SHOP_PAGE_BYTES} "
+              f"charged={max(total, SHOP_PAGE_BYTES)} bootSpare={max(0, SHOP_PAGE_BYTES-total)} "
+              f"spill={max(0, total-SHOP_PAGE_BYTES)}")
+        print(f"OBJ tiles static={len(obj_tiles)//16} streams={STREAM_TILES} "
+              f"HUD={SHOP_HUD_TILES} free={free_tiles}")
+        print(f"BG common IDs authored={first_plane} planes={len(banks[0])-first_plane} "
+              f"free={MAX_TILES-len(banks[0])} CPU texture bytes={plan['textureBytes']}")
     lines.append("#ifndef SYS_GBA")
     lines.append("inline constexpr BootGraphics boot{};")
     lines.append("#endif")

@@ -1705,6 +1705,9 @@ inline constexpr uint16_t palette[] = {
     0, 2081, 5187, 7333, 10472, 14699, 19984, 28474, 12610, 20004, 29611, 31740, 9325, 12470, 19807, 23391,
 };
 inline constexpr unsigned shadowTile = 528;
+inline constexpr unsigned shopPageBytes = 36412;
+inline constexpr unsigned shopHudTiles = 68;
+inline constexpr unsigned streamTiles = 384;
 inline constexpr uint16_t objTiles[] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 43264, 0, 43688, 0, 61159, 4096, 61155, 8192, 17031, 0, 17048, 0, 4370,
     0, 0, 154, 0, 35498, 0, 12014, 0, 12014, 1, 30755, 1, 30995, 0, 8465, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -2290,6 +2293,7 @@ struct BootGraphics {
     8738, 33823, 1, 22915, 32799, 1, 40294, 32799, 1, 22836, 32799, 5, 17848, 34984, 34184, 33153, 19843, 45087, 43423, 2, 16705, 17729, 33279, 1, 9537, 43135, 16396, 4369, 1, 4529, 16391, 4369,
 };
 };
+static_assert(sizeof(BootGraphics) == 17330);
 #ifndef SYS_GBA
 inline constexpr BootGraphics boot{};
 #endif

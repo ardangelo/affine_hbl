@@ -9,6 +9,9 @@
 EWRAM_BSS RenderFrame frames::buffers[2]{};
 EWRAM_BSS LightingFrame frames::lightingBuffers[2]{};
 #ifdef SYS_GBA
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+static_assert(sizeof(frames::Pages) == generated::assets::shopPageBytes);
+#endif
 EWRAM_DATA frames::Storage frames::storage{{}};
 #else
 frames::Storage frames::storage{};

@@ -192,7 +192,13 @@ def audit(args: argparse.Namespace) -> list[str]:
     if end is None or not 0x02000000 <= end <= 0x02040000:
         errors.append("missing or out-of-range multiboot EWRAM end")
     else:
-        print(f"ewramBytes={end - 0x02000000} ewramFree={0x02040000 - end}")
+        free = 0x02040000 - end
+        print(f"ewramBytes={end - 0x02000000} ewramFree={free}")
+        reserve = getattr(args, "reserve", 0)
+        if reserve:
+            print(f"ewramReserve={reserve} afterReserve={free-reserve}")
+            if reserve < 0 or free < reserve:
+                errors.append(f"EWRAM reserve of {reserve} bytes invalid with {free} bytes free")
     print(f"iwramBytes={iwram}")
     return errors
 
@@ -201,6 +207,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--turn-overlay", action="store_true", help="require the cached turn renderer's third overlay")
     parser.add_argument("--crowd", action="store_true", help="verify crowd overlay and cold paths")
+    parser.add_argument("--reserve", type=int, default=0, help="require this many free EWRAM bytes")
     parser.add_argument("--rom", help="also verify the padded multiboot file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)

@@ -12,7 +12,7 @@ from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
     allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
-    gba_color, joined_palette, material_cells, shop_planes, software_textures,
+    gba_color, joined_palette, material_cells, obj_budget, shop_planes, software_textures,
 )
 
 from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
@@ -439,6 +439,13 @@ class AssetTests(unittest.TestCase):
         tiles, data = compose(faces, specs)
         banks, table = allocate_banks(tiles, data, world)
         self.assertEqual(allocate_portal_tiles(world,banks,table,faces),0)
+
+    def test_obj_budget_includes_shop_hud(self):
+        self.assertEqual(obj_budget(570*32, True), 2)
+        self.assertEqual(obj_budget(572*32, True), 0)
+        self.assertEqual(obj_budget(572*32, False), 68)
+        with self.assertRaisesRegex(ValueError, "overflow by 32 bytes"):
+            obj_budget(573*32, True)
 
     def test_shop_planes(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

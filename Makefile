@@ -107,8 +107,9 @@ main.gba: main.elf $(GB)/main.gba
 
 -include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
+EWRAM_RESERVE ?= 0
 check-gba-link: $(ROMNAME).gba
-	python3 tools/check_gba_link.py $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+	python3 tools/check_gba_link.py --reserve $(EWRAM_RESERVE) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
 generate:
 	python3 tools/generate_demo_assets.py

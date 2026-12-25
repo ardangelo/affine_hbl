@@ -63,6 +63,10 @@ struct Tiles {
 };
 constexpr Tiles tiles{};
 static_assert(base + Count <= 1024);
+#ifdef SHOP_ELBOW
+static_assert(Count == generated::assets::shopHudTiles);
+static_assert(base - FirstStreamTile == generated::assets::streamTiles);
+#endif
 
 // Ordinary 8x8 sprites cost eight cycles on each touched row. A prefix wins
 // OBJ priority. Only move the three attributes, keeping matrix slots fixed.
