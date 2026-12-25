@@ -3,83 +3,15 @@ from functools import lru_cache
 from pathlib import Path
 import sys
 
+from shopfront import shopfront
+
 sys.path.insert(0, str(Path.cwd()))
 from tools import generate_demo_assets as assets
 
 OUT = Path('build/wall-detail/atlas/game/generated/demo_assets.gen.hpp')
 
 
-def cabinet(x):
-    """One six-unit bay. Four rows of cases above a pair of rental terminals."""
-    col = bytearray([1]*128)
-
-    def band(y, end, ink):
-        col[y:end] = bytes([ink])*(end-y)
-
-    x %= 96
-    # Recessed light box, top lip and pull-down handles.
-    band(0, 4, 3)
-    band(5, 13, 8 if 6 <= x < 90 else 3)
-    if 8 <= x < 88:
-        band(6, 9, 10)
-        band(9, 11, 9)
-    band(13, 15, 5)
-    for row, y in enumerate((16, 36, 56, 76)):
-        band(y, y+3, 2)
-        # Pair texels on the spines so a two-texel step preserves the gap.
-        i = (x + (0, 12, 6, 18)[row]) % 48
-        n = i//6
-        base, label, shine = ((3, 6, 4), (8, 10, 9), (4, 7, 5), (2, 13, 4),
-                              (12, 14, 13), (4, 6, 5), (3, 5, 4), (2, 7, 3))[n]
-        start = y+(2, 0, 0, 3, 1, 0, 2, 1)[n]
-        if i%6 < 4:
-            # Narrow bevels carry the fine detail. Keep their contrast below
-            # the two-texel spine separators to limit shimmer on lateral moves.
-            band(start, y+15, shine if i%6 == 0 else base)
-            band(start+2, start+4, label)
-            if i%6 != 0:
-                band(start+5, y+10, shine)
-            band(y+12, y+14, shine)
-        band(y+15, y+16, 3)
-        band(y+16, y+18, 6)
-        band(y+18, y+19, 4)
-        if 18 <= x%48 < 30:
-            band(y+15, y+19, 2)
-            band(y+16, y+18, 9 if 20 <= x%48 < 28 else 4)
-
-    # Brushed metal return slots. Deep inset, contrasting indicator lights,
-    # receipt bezel and cooling fins in the toe kick.
-    k = x%48
-    band(96, 122, 3)
-    if 2 <= k < 46:
-        band(97, 120, 4)
-        band(97, 99, 5)
-    if 4 <= k < 44:
-        band(100, 118, 2)
-        band(117, 119, 6)
-    if 6 <= k < 42:
-        band(101, 117, 8)
-        band(102, 105, 10)
-        band(105, 106, 9)
-        band(107, 116, 3)
-        if 12 <= k < 30:
-            band(108, 114, 1)
-            band(109, 111, 5)
-            band(114, 115, 4)
-        if 31 <= k < 36:
-            band(109, 113, 13)
-            band(109, 111, 14)
-    if k%6 < 4:
-        band(123, 126, 3)
-    if x < 4 or x >= 92:
-        band(0, 122, (2, 4, 5, 2, 1, 2, 3, 3)[x-92 if x>=92 else x+4])
-        if x in (93,94):
-            band(6, 12, 9)
-            band(97, 103, 9)
-    return bytes(col)
-
-
-def portal(x, left, right, tint):
+def portal(x, left, right, tint, front):
     # Preserve the clear span and 6.25-unit headroom of the actual opening.
     edge = max(left-1-x, x-right)
     dark, mid, bright = tint
@@ -96,7 +28,7 @@ def portal(x, left, right, tint):
         c[107:117] = bytes([2]*10)
         return bytes(c)
     if edge >= 16:
-        return cabinet(x)
+        return front[x]
     c = bytearray([1]*128)
     if edge >= 0:
         ink = (1, 5, dark, mid, bright, bright, bright, bright, mid, dark, 3, 4, 4, 3, 2, 1)
@@ -130,60 +62,112 @@ def counter(x):
         if 6 <= k < 58:
             c[10:24] = bytes([8]*14)
             c[10:12] = bytes([9, 9])
-            if k%12 < 8:
-                c[14:24] = bytes([1]*10)
-                c[15:23] = bytes([4 if k<40 else 12]*8)
-                c[15:18] = bytes([6 if k<40 else 13]*3)
-                if k%12 == 1:
-                    c[18:23] = bytes([5 if k<40 else 13]*5)
+            c[14:24] = bytes([2]*10)
+            if x < 64:
+                if 8 <= k < 34:
+                    c[16:23] = bytes((5, 4, 4, 2, 8, 8, 8))
+                if 38 <= k < 52:
+                    c[14:23] = bytes([12, 13]+[12]*7)
+            elif 10 <= k < 52 and k%10 < 8:
+                c[15:23] = bytes([4 if k<32 else 3]*8)
+                c[15:18] = bytes([5 if k<32 else 8]*3)
     if k < 2:
         c[:30] = bytes([2]*30)
     return bytes(c)
 
 
+def distant(cols, rgb):
+    """Area-filter a 4×2 footprint with a one-texel feather on each edge."""
+    @lru_cache(None)
+    def choose(total):
+        return min(range(1,16), key=lambda i: sum((32*v-s)**2 for v,s in zip(rgb[i],total)))
+
+    def taps(i, n, weights):
+        return [(min(n-1,max(0,i+k)),w) for k,w in enumerate(weights, -1)]
+
+    for x in range(0,384,4):
+        col = bytearray()
+        us = taps(x,384,(1,1,2,2,1,1))
+        for y in range(0,128,2):
+            total = [0,0,0]
+            for v, b in taps(y,128,(1,1,1,1)):
+                for u, a in us:
+                    for k,c in enumerate(rgb[cols[u][v]]):
+                        total[k] += a*b*c
+            col.append(choose(tuple(total)))
+        yield bytes(col)
+
+
 def pack(offsets, data, palette, world):
-    # Store the row count in bit zero of each aligned column offset.
-    tables, placed = {}, {}
+    # Offsets are 64-byte aligned. Bits 0, 1 and 2 choose 128 rows,
+    # the upper nibble, and original inspection storage respectively.
+    tables = {}
     pool = bytearray()
 
-    def store(col):
-        if col in placed:
-            return placed[col]
-        if len(col) not in (64, 128) or not 1 <= min(col) <= max(col) <= 15:
-            raise ValueError('invalid wall stripe')
-        placed[col] = len(pool) | int(len(col)==128)
-        pool.extend(col)
-        return placed[col]
+    def bank(name, stripes, height):
+        start = len(pool)
+        ids = {}
+        for col in stripes:
+            if len(col) != height or not 1 <= min(col) <= max(col) <= 15:
+                raise ValueError(f'invalid {name} column')
+            if col not in ids:
+                upper = len(ids) & 1
+                base = len(pool) - upper*height
+                ids[col] = base | (upper<<1) | int(height==128)
+                if upper:
+                    for y, ink in enumerate(col):
+                        pool[base+y] |= ink << 4
+                else:
+                    pool.extend(col)
+        for col, addr in ids.items():
+            base = addr & ~7
+            decoded = bytes((i >> (4 if addr&2 else 0)) & 15 for i in pool[base:base+height])
+            if decoded != col or len(col) != 64<<(addr&1):
+                raise ValueError(f'{name} failed round trip')
+        print(name, len(ids), 'unique columns,', len(pool)-start, 'bytes')
+        return ids
 
     rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
 
-    @lru_cache(None)
-    def mean(a,b,c,d):
-        sums = tuple(map(sum, zip(rgb[a],rgb[b],rgb[c],rgb[d])))
-        return min(range(1,16), key=lambda i: sum((4*v-s)**2 for v,s in zip(rgb[i],sums)))
-
-    panels = {'terminal': [cabinet(x) for x in range(384)]}
+    panels = shopfront()
+    front = panels['terminal']
     for name, opening, tint in zip(('arch','door'), world['openings'], ((8,9,10),(12,13,14)), strict=True):
         l, r = (192 + opening[k]//16 for k in ('left','right'))
         if not (16 <= l < r <= 368) or any(opening[k]%16 for k in ('left','right')):
             raise ValueError('opening does not fit the panel grid')
         if opening['top']-opening['bottom'] != 1600:
             raise ValueError('door height changed')
-        panels[name] = [portal(x,l,r,tint) for x in range(384)]
+        panels[name] = [portal(x,l,r,tint,front) for x in range(384)]
+    mips = {name: list(distant(cols, rgb)) for name, cols in panels.items()}
+    near = bank('nearBase', (c for panel in panels.values() for c in panel), 128)
+    far = bank('mipBase', (c for panel in mips.values() for c in panel), 64)
     for name, cols in panels.items():
-        tables[name] = list(map(store, cols))
-    print('Full size', len(placed), 'unique stripes')
-    for name, cols in panels.items():
-        for a,b in zip(cols[::2],cols[1::2]):
-            tables[name].append(store(bytes(mean(a[i],a[i+1],b[i],b[i+1]) for i in range(0,128,2))))
-    print('With filtered mip', len(pool), 'bytes')
-    tables['railDetail'] = [store(counter(x)) for x in range(128)]
-    for name in ('elevation', 'farElevation'):
-        tables[name] = [store(data[i:i+64]) for i in offsets[name]]
+        if len(cols) != 384 or len(mips[name]) != 96:
+            raise ValueError('unexpected facing panel width')
+        tables[name] = [near[c] for c in cols] + [far[c] for c in mips[name]]
+
+    # The inspection renderer already owns the four unfiltered sides.
+    if world['render_plan']['textureBytes'] != 8192:
+        raise ValueError('incompatible inspection storage')
+    tables['elevation'] = []
+    for pair in world['render_plan']['elevations'][:2]:
+        for slot in pair:
+            if slot not in range(4):
+                raise ValueError('invalid inspection slot')
+            for x in range(64):
+                tables['elevation'].append((slot//2*4096+x*64) | ((slot&1)<<1) | 4)
+    sides = [data[i:i+64] for i in offsets['farElevation']]
+    side_ids = bank('sideMipBase', sides, 64)
+    tables['farElevation'] = [side_ids[c] for c in sides]
+
+    # The short rail uses a single byte per sample in the hot counter loop.
+    rails = {}
+    tables['railDetail'] = [rails.setdefault(counter(x), len(pool)+64*len(rails)) for x in range(128)]
+    if any(len(c) != 64 or min(c) < 1 or max(c) > 15 for c in rails):
+        raise ValueError('invalid counter column')
+    pool.extend(b''.join(rails))
     if len(pool)>65536:
         raise ValueError('wall column offset overflow')
-    for col, addr in placed.items():
-        assert pool[addr&~1:(addr&~1)+len(col)] == col
     return tables, pool
 
 

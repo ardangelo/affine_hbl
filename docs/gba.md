@@ -83,4 +83,4 @@ Before the player upgrade this left 23,292 bytes of persistent EWRAM after the a
 
 The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. The shared column sampler subsequently saved 192 bytes of code, leaving 6,604 bytes after the audio allowance. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 
-The separate [facing wall trial](../trials/wall-detail/README.md) uses the same player. Its 384×128 panels and 192×64 mip leave 2,092 bytes after the audio reserve.
+The separate [facing wall trial](../trials/wall-detail/README.md) uses the same player. The revised 384×128 panels and 96×64 distance mip use packed columns and reuse the inspection elevations. This leaves 9,276 bytes after the audio reserve.

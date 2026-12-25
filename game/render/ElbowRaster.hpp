@@ -41,7 +41,7 @@ struct Ray {
 };
 // Unsigned Q32 phase wraps at the end of a whole column. Keep the
 // row shift immediate in both the six- and seven-bit sampling kernels.
-template<int Shift>
+template<int Shift, int Nibble=-1>
 __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_t* src,
                                                      unsigned v,unsigned dv,int count) {
 #ifdef SYS_GBA
@@ -50,27 +50,42 @@ __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_
     asm volatile(
         "rsb ip,%[count],#0\n"
         "and ip,ip,#7\n"
+        ".if %c[nibble] < 0\n"
         "add ip,ip,ip,lsl #1\n"
         "add pc,pc,ip,lsl #2\n"
+        ".else\n"
+        "add pc,pc,ip,lsl #4\n"
+        ".endif\n"
         "nop\n"
         "1:\n"
         ".rept 8\n"
         "ldrb ip,[%[src],%[v],lsr #%c[shift]]\n"
+        ".if %c[nibble] == 0\n"
+        "and ip,ip,#15\n"
+        ".elseif %c[nibble] == 1\n"
+        "mov ip,ip,lsr #4\n"
+        ".endif\n"
         "add %[v],%[v],%[dv]\n"
         "strb ip,[%[dst]],#1\n"
         ".endr\n"
         "subs %[count],%[count],#8\n"
         "bgt 1b"
         : [dst] "+&r"(dst), [v] "+&r"(v), [count] "+&r"(count)
-        : [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift) : "ip","cc","memory");
+        : [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift), [nibble] "i"(Nibble) : "ip","cc","memory");
 #else
+    const auto sample=[&](unsigned phase) {
+        const unsigned pair=src[phase>>Shift];
+        if constexpr (Nibble==1) return pair>>4;
+        if constexpr (Nibble==0) return pair&15;
+        return pair;
+    };
     while (count>=8) {
 #pragma GCC unroll 8
-        for (int j=0;j<8;++j,v+=dv) dst[j]=src[v>>Shift];
+        for (int j=0;j<8;++j,v+=dv) dst[j]=sample(v);
         dst+=8;
         count-=8;
     }
-    for (int j=0;j<count;++j,v+=dv) dst[j]=src[v>>Shift];
+    for (int j=0;j<count;++j,v+=dv) dst[j]=sample(v);
 #endif
 }
 TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
@@ -78,19 +93,29 @@ TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src
     sampleRows<26>(dst,src,v,dv,count);
 }
 #ifdef WALL_DETAIL
-TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, const uint8_t* src,
+// Select both the row shift and nibble once per visible span. A packed
+// sample needs one extra ARM instruction, so its unrolled stride is 16 bytes.
+TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offset,
                                                    unsigned v,unsigned dv,int count) {
-    sampleRows<25>(dst,src,v,dv,count);
+    const auto* src=(offset&4 ? textures::pixels() : textures::column(0))+(offset&~7u);
+    if (offset&1) {
+        if (offset&2) sampleRows<25,1>(dst,src,v,dv,count);
+        else sampleRows<25,0>(dst,src,v,dv,count);
+    } else {
+        if (offset&2) sampleRows<26,1>(dst,src,v,dv,count);
+        else sampleRows<26,0>(dst,src,v,dv,count);
+    }
 }
-static_assert(sizeof(arch)==576*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &&
-              sizeof(terminal)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
+static_assert(sizeof(arch)==480*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &&
+              sizeof(terminal)==sizeof(arch) && sizeof(arcade)==sizeof(arch) &&
+              sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
 #endif
 inline int panelIndex(int u,[[maybe_unused]] int d,[[maybe_unused]] int focal) {
 #ifdef WALL_DETAIL
-    // The second part of each table holds a 192x64 box-filtered mip.
+    // The second part of each table holds a 96x64 area-filtered mip.
     // Switch below eight wall samples per world unit.
     const int x=clamp(u>>4,384);
-    return d>focal*16 ? 384+(x>>1) : x;
+    return d>focal*16 ? 384+(x>>2) : x;
 #else
     return clamp(u>>6,96);
 #endif
@@ -110,13 +135,10 @@ struct Column {
         const int step=(d*recip)>>8;
         const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
 #ifdef WALL_DETAIL
-        // The trial tags 128-row columns in bit zero of the aligned offset.
-        const auto* tex=textures::column(offset&~1u);
-        if (offset&1) return fineStripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
+        fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
 #else
-        const auto* tex=textures::column(offset);
+        stripe(data()+lo,textures::column(offset),unsigned(t)<<14,unsigned(step)<<15,hi-lo);
 #endif
-        stripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
     }
     __attribute__((always_inline)) int counter(int d,int back,int u,int cut) {
         const int frontScale=scale(d);
@@ -309,7 +331,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
 #ifdef WALL_DETAIL
-            const auto& shelves=terminal;
+            const auto& shelves=room==0 ? arcade : room==1 ? gallery : terminal;
 #else
             const auto& shelves=distant ? farTerminal : terminal;
 #endif

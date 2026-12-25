@@ -7,7 +7,7 @@ SHOP_GAME := 1
 include Makefile
 CXXFLAGS += -DWALL_DETAIL
 ATLAS := $(PROFILE_DIR)/game/generated/demo_assets.gen.hpp
-$(ATLAS): trials/wall-detail/compile.py tools/generate_demo_assets.py maps/doorway.json maps/demo-assets.json gfx/lava-castle/*.png
+$(ATLAS): trials/wall-detail/compile.py trials/wall-detail/shopfront.py tools/generate_demo_assets.py maps/doorway.json maps/demo-assets.json gfx/lava-castle/*.png
 	python3 $<
 $(GBA_OBJS): $(ATLAS) trials/wall-detail/Makefile
 .PHONY: trial

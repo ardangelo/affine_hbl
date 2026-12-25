@@ -24,19 +24,40 @@ FREE = [576]*200 + [0]*12 + [32]*24 + [16]*48 + [32]*24 + [0]*18
 
 def capture(rom, folder, handheld, keys):
     folder.mkdir(parents=True, exist_ok=True)
-    table = symbols(rom.with_suffix('.elf'))
+    elf = rom.with_suffix('.elf')
+    table = symbols(elf)
+    # Diagnostics describe the latest build, which can change while the
+    # previous frame is still displayed. Inspect the published pages instead.
+    addrs = subprocess.check_output([
+        'arm-none-eabi-gdb', '-nx', '-batch', '-ex',
+        'printf "%u,%u\\n", &frames::storage.live.objects[0].fragmentWords, '
+        '&frames::storage.live.objects[1].fragmentWords', str(elf)
+    ], text=True).splitlines()[-1]
+    pages = ','.join(str(int(addr)) for addr in addrs.split(','))
     lua = f"""
+local pages = {{{pages}}}
+local last = emu:read8({table['frames::displayIndex']})
+local frame, flip = 0, nil
 local function tic(keys)
     emu:setKeys(keys)
-    emu:runFrame()
-    emu:runFrame()
+    for j=1,2 do
+        emu:runFrame()
+        frame=frame+1
+        local page=emu:read8({table['frames::displayIndex']})
+        if frame>70 and page~=last then
+            assert(not flip or frame-flip==2, "missed publication at refresh "..frame)
+            flip=frame
+        end
+        last=page
+    end
 end
 for i=1,40 do tic(0) end
 {'' if handheld else 'tic(2) tic(2) tic(0) tic(0)'}
 tic({264 if keys is KEYS else 8})
 for i,keys in ipairs({{{','.join(map(str, [*keys, 0]))}}}) do
     tic(keys)
-    print("PROFILE|"..emu:read16({table['spriteDiagnostics']+12}))
+    local page = emu:read8({table['frames::displayIndex']})
+    print("PROFILE|"..(4*emu:read16(pages[page+1])))
     if i>1 then emu:screenshot("{folder}/"..(i-1)..".png") end
 end
 """
@@ -51,7 +72,7 @@ def compare(handheld, keys=KEYS):
     after = ROOT/mode/'after'
     prior_sizes = capture(Path('main.gba'), ROOT/mode/'before', handheld, keys)
     sizes = capture(ROOT/'release/main.gba', after, handheld, keys)
-    assert sizes == prior_sizes, 'actor fragments changed'
+    assert sizes == prior_sizes, 'published actor fragment sizes changed'
 
     def native(program):
         buf = subprocess.check_output([ROOT/program] + (['combat'] if keys is KEYS else []),
