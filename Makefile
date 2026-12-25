@@ -66,6 +66,15 @@ build/sdl/%.o: %.cpp Makefile game/core.sources
 $(ROMNAME)-sdl.exe: $(SDL_OBJS)
 	g++ $^ $(SDL_LDFLAGS) -o $@
 
+# Let the shop linker discard unused code and tables. The objcopy rules
+# below move a whole .text section, so keep those units unsplit.
+ifneq ($(strip $(SHOP_GAME)),)
+WHOLE_TEXT := $(GB)/game/render/Geometry.iwram.gba.o $(GB)/game/render/Sprites.gba.o \
+              $(GB)/math/division_benchmark.iwram.gba.o
+$(filter-out $(WHOLE_TEXT) %.asm.gba.o,$(GBA_OBJS)): GBA_CXXFLAGS += -ffunction-sections -fdata-sections
+GBA_LDFLAGS += -Wl,--gc-sections
+endif
+
 # Only local text belongs in the two overlays. Keep COMDAT helpers resident.
 $(GB)/game/render/Geometry.iwram.gba.o: OVERLAY = 0
 $(GB)/game/render/Sprites.gba.o: OVERLAY = 1
