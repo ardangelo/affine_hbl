@@ -1295,7 +1295,12 @@ static GBA_OPTIMIZE("O2") void drawSector(const View& view, Portal range, unsign
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
 uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
                        bsp::SectorId sectorId, RenderFrame& frame,
-                       LightingFrame& lighting, MapDepthFrame& depth, ObjFrame* objects) {
+                       LightingFrame& lighting, MapDepthFrame& depth,
+#ifdef TURN_STAGED
+                       ObjFrame* objects, DeferredView* deferred) {
+#else
+                       ObjFrame* objects) {
+#endif
 #ifdef RENDER_BENCHMARK
     beginRasterBenchmark();
 #endif
@@ -1361,6 +1366,12 @@ uint16_t rasterizeView(const bsp::MapData& map, const Camera& camera,
     const View ctx{map, camera, view, map.sectors[sectorId], frame, lighting, depth,
                    rejectedHits, run};
     drawSector(ctx, {sectorId, entered, 0, 159}, 0);
+#ifdef TURN_STAGED
+    if (deferred) {
+        *deferred = {run.span, run.wallRoot};
+        return rejectedHits;
+    }
+#endif
     if (objects) {
         if (!run.span.seamEnd)
             appendWalls(*objects, camera, run.wallRoot, run.span);

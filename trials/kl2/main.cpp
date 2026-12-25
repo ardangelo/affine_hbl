@@ -16,9 +16,14 @@ EWRAM_BSS volatile uint16_t shopCost[2][KL2_CHAIN ? 14 : 10];
 
 namespace {
 // Timer 2 runs at CPU/64. Leave room for the last row, publication and
-// interrupts within the 561,792-cycle pair. Geometry is indivisible, so
-// admit it only with the measured headroom for that sector.
-#ifdef KL2_LONG_ROUTE
+// interrupts within the 561,792-cycle pair. Measure the worst individual
+// phase and row costs again for each new set of sectors.
+#ifdef TURN_STAGED
+// Graph endpoints share the same scratch page for sectors, walls and
+// the portal image. Reserve the cost of the most expensive remaining row.
+constexpr unsigned rowDeadline = KL2_ROW_BUDGET/64;
+constexpr unsigned predictionDeadline = 306000/64;
+#elif defined(KL2_LONG_ROUTE)
 // The graph profiles have longer straights and more expensive endpoint work.
 constexpr unsigned rowDeadline = 457000/64;
 constexpr unsigned predictionDeadline = 292000/64;
@@ -116,8 +121,17 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     cost[7] = shopRoute.primed;
 #endif
     cost[8] = shopRoute.wide;
+#ifdef TURN_STAGED
+    // Scale fixtures use these slots for sprite admission instead of
+    // the four-shop-patrol coordinates.
+    cost[9] = game.world.spriteDiagnostics.droppedObjects;
+    cost[10] = game.world.spriteDiagnostics.admittedObjects;
+    cost[11] = game.world.spriteDiagnostics.maskedObjects;
+    cost[12] = game.world.spriteDiagnostics.fragmentBytes;
+#else
     for (int i = 0; i < (KL2_CHAIN ? 4 : 1); ++i)
         cost[9+i] = game.world.actor(i).x.raw();
+#endif
     if constexpr (KL2_CHAIN) cost[1] = elapsed(start) - rendered;
 }
 }
@@ -132,7 +146,16 @@ int main() {
     // The stair approach competes with cold raster work. Prepare only
     // the first pair during load, before the first timed publication.
     for (unsigned side = 0; side < 2; ++side) {
+#ifdef TURN_STAGED
+        while (shop::needsGeometry(side)) {
+            if (!shop::buildGeometry(shopRoute.reference,side)) {
+                ++shopFailures;
+                break;
+            }
+        }
+#else
         if (!shop::buildGeometry(shopRoute.reference,side)) ++shopFailures;
+#endif
         shop::beginSampling();
         const auto layers = shop::layers(side);
         while (shop::progress[side] < shop::complete) shop::sample(side, layers);

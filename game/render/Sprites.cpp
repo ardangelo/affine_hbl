@@ -155,6 +155,17 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         cy = (foot.yQ8 - height / 2 + 128) >> 8;
     }
     if (width <= 0 || height <= 0) return false;
+#ifdef TURN_CROWD
+    // Bound the projected patch to one double-size affine box. Keep
+    // the foot pivot at its projected height when limiting enlargement.
+    const int cap = size*320;
+    if (height > cap || width > cap) {
+        cy += int((int64_t(height - min(height, cap)) * (art.pivotY - size/2)) >> (shift + 8));
+        height = min(height, cap);
+        width = min(width, cap);
+        skew = 0;
+    }
+#endif
     int pa = fixedRatioQ16(size, width), pd = height == width ? pa : fixedRatioQ16(size, height);
     if (pa > 32767 || pd > 32767) return false;
     int pb = skew ? -scaled(pa, fixedRatioQ16(skew, height)) : 0;
@@ -847,6 +858,9 @@ GBA_OPTIMIZE("Os")
 void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobjs)[MaxMobjs],
                 const RenderFrame& bg, const LightingFrame& light, const MapDepthFrame& depth,
                 ObjFrame& out, SpriteDiagnostics& diag, bool shadows, SpritePlan plan) {
+#ifdef TURN_CROWD
+    shadows = false;
+#endif
     ::new (&scratch) workspace::Actors;
     diag = {};
     const int walls = out.entryCount - out.actorCount;

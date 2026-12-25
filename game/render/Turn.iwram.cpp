@@ -15,6 +15,11 @@ struct Pending {
     bool valid;
 };
 EWRAM_BSS Pending pending;
+#ifdef TURN_STAGED
+EWRAM_BSS DeferredView deferred{{0},0};
+enum Phase : unsigned { Sectors, Walls, Portals };
+EWRAM_BSS Phase phase;
+#endif
 }
 
 EWRAM_BSS unsigned progress[2];
@@ -37,7 +42,12 @@ GBA_COLD_CODE void request(const Camera& camera, MapCoord front, MapCoord back, 
         progress[i] = 0;
         built[i] = resume;
     }
-    if (changed) pending.valid = false;
+    if (changed) {
+        pending.valid = false;
+#ifdef TURN_STAGED
+        phase = Sectors;
+#endif
+    }
 }
 
 GBA_COLD_CODE bool raster(const Camera& current, int z) {
@@ -48,12 +58,40 @@ GBA_COLD_CODE bool raster(const Camera& current, int z) {
     if (sector == bsp::InvalidId) return false;
     auto& s = source[0];
     renderCode::geometry();
+#ifdef TURN_STAGED
+    // A job may span multiple simulation tics. Keep the private frame
+    // and span across overlay changes, never pointers into workspace.
+    static_assert(!generated::profile::compact);
+    if (phase == Sectors) {
+        if (rasterizeView(map, camera, sector, s.frame, s.light, scratchDepth,
+                          &s.page, &deferred)) return false;
+        phase = Walls;
+        return true;
+    }
+    if (phase == Walls && !deferred.span.seamEnd) {
+        appendWalls(s.page, camera, deferred.wallRoot, deferred.span);
+        if (deferred.span.end) {
+            phase = Portals;
+            return true;
+        }
+    }
+    if (deferred.span.end) drawGraphPortals(s.page, camera, s.frame);
+    phase = Sectors;
+    return true;
+#else
     return !rasterizeView(map, camera, sector, s.frame, s.light, scratchDepth, &s.page);
+#endif
 }
 
 GBA_COLD_CODE bool buildGeometry(const Camera& current, unsigned side) {
-    ++activeBuilds;
+#ifdef TURN_STAGED
+    if (phase == Sectors)
+#endif
+        ++activeBuilds;
     if (!raster(current,poses[side].z)) return false;
+#ifdef TURN_STAGED
+    if (phase != Sectors) return true;
+#endif
     built[!side] = false;
     built[side] = true;
     // Live rows can survive stepping away from a partially sampled endpoint.
@@ -89,7 +127,15 @@ GBA_COLD_CODE bool predict(const Camera& c, const Elbow& next) {
                   c.projection.pitch.raw(),c.projection.verticalFov.raw()};
         if (saved[slot][i].matches(pose)) continue;
         saved[slot][i] = {};
+#ifdef TURN_STAGED
+        // Forecasting can redirect before the first row is available.
+        if (!pending.pose.matches(pose)) phase = Sectors;
+        pending.pose = pose;
+#endif
         if (!raster(c,pose.z)) return false;
+#ifdef TURN_STAGED
+        if (phase != Sectors) return true;
+#endif
         pending = {pose,i,slot,0,true};
         break;
     }
@@ -108,7 +154,12 @@ TURN_CODE void predictRow() {
     }
 }
 
-GBA_COLD_CODE void cancelPrediction() { pending.valid = false; }
+GBA_COLD_CODE void cancelPrediction() {
+    pending.valid = false;
+#ifdef TURN_STAGED
+    if (ready()) phase = Sectors;
+#endif
+}
 GBA_COLD_CODE bool predicting() { return pending.valid; }
 
 TURN_CODE __attribute__((noinline)) void restore(uint8_t* dst, const uint8_t* packed) {

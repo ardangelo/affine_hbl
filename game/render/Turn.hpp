@@ -2,12 +2,6 @@
 #include "Renderer.hpp"
 #include "TurnTrack.hpp"
 
-// Opt in per compiled map, in its private include root. Builds without
-// this header allocate no turn storage and require no additional overlay.
-#if __has_include("turn_profile.hpp")
-#include "turn_profile.hpp"
-#endif
-
 namespace turns {
 constexpr unsigned bank = generated::profile::actorBase - 1;
 #ifdef TURN_CACHE_PADDING
@@ -27,6 +21,8 @@ extern unsigned activeBuilds;
 #endif
 inline bool ready() { return progress[0] == complete && progress[1] == complete; }
 void request(const Camera&, MapCoord front, MapCoord back, unsigned slot = 0);
+// Repeat while needsGeometry(side). A staged graph profile runs one
+// geometry phase per call. A true return means success, not completion.
 bool buildGeometry(const Camera&, unsigned side);
 struct Layers {
     const RenderFrame& frame;

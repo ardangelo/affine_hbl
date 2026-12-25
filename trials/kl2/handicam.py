@@ -8,11 +8,15 @@ from spacing import read
 
 def check():
     assert chain_mode
-    output = out/'handicam'
+    swing = '--swing' in sys.argv
+    output = out/('swing' if swing else 'handicam')
     profile = output/'profile'
     shutil.copytree(out/'profile', profile, dirs_exist_ok=True)
     with (profile/'turn_config.hpp').open('a') as header:
         header.write('\n#define KL2_HANDICAM 1\n')
+    if swing:
+        with (profile/'turn_profile.hpp').open('a') as header:
+            header.write('\n#define TURN_SWING 288\n')
     build_trial(output)
     starts, end = read()
     for wide in (0, 1):

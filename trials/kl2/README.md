@@ -123,7 +123,7 @@ Against `1246d03`, all 1,080 native turn captures and all 900 intermediate mGBA 
 
 Run `make -C trials/kl2 scale` to generate both longer routes from the engine's sloped vault fixtures. Each room has an urn and shared side materials. The tests use 2 texels per unit, eight-texel-high openings, a fixed eye at Y 4 and ten straight units between turns. They use 16,384 and 13,312 texture bytes respectively, far less than the shop. Both lenses completed both directions with no travel holds in 5,160 two-refresh intervals. The graph builds admit prediction below 292,000 cycles and rows below 457,000. The sixteen-room run has little time left for publication.
 
-The same room counts with taller openings missed publications when a live view coincided with endpoint geometry. A separate eight-room, 32-actor stress case fit in EWRAM but also missed the deadline. Budget visible area, actor coverage and the largest indivisible geometry job separately. The 16-byte elbow cost covers only the track record.
+Before splitting endpoint work, the same room counts with taller openings missed publications when a live view coincided with endpoint geometry. The 32-actor test also missed deadlines on straight sections. The following experiments keep the original control builds available.
 
 ### Handicam with rolling turns
 
@@ -142,6 +142,43 @@ The [trial adapter](Handicam.hpp) samples [CameraMotion](../../game/play/CameraM
 | Terrain | 26,020 | 12,952 | 543,616 |
 
 Each profile runs 66 cold boots covering walking, sprinting, both lenses, simultaneous camera edits, held yaw, settling and reversal at all 15 intermediate angles of the middle bend in both directions. The replays check actual position, publication and readiness. The round trips also check that pitch moves during yaw or stays at a control limit and that the active geometry build count never rises inside a bend.
+
+### Handicam swing-out
+
+```sh
+make -C trials/kl2 KL2_MODE=terrain swing-compare
+make -C trials/kl2 KL2_MODE=chain swing-compare
+```
+
+The `swing` target alone builds and tests the alternate camera. `swing-compare` also runs the rail control and produces `build/kl2/<mode>/swing/Comparison.mp4` from matching mGBA sprint inputs. It checks that every live frame outside yaw matches pixel for pixel. Open `swing/LastCopy.gba` for the alternate camera and `handicam/LastCopy.gba` for the rail. Both use the same gait, buttons, 16-tic turn, endpoint images and moving guards.
+
+The experiment models an operator swinging wide and catching up with the pan. It uses a designed curve. It does not reconstruct a measured camera path from the PC game. For turn fraction *t*, a lateral offset of 1.125 × 16*t*²(1−*t*)² world units follows the outside normal to the rail. The offset and its slope vanish at both anchors. The pan lags by up to 3° on entry and leads by up to 3° on exit. The camera travels 5.77 units instead of 4.00 in the same 0.54 seconds. Travel peaks near 0.41 units per tic at the apex. Reversing retraces the curve and the handheld gait keeps ticking. The offset is visual and performs no collision sweep. Allow space on the outside of the bend.
+
+`TURN_SWING` is the peak displacement in Q8, set to 288 in these builds. It costs 128 extra bytes of multiboot payload on the shop profiles and uses the same IWRAM allocation. The four-room swing suite completed 25,088 two-refresh intervals across 132 replays with a worst timed build of 543,936 cycles. The terrain ROM has 25,892 bytes of free EWRAM.
+
+### Full portal openings and crowds
+
+```sh
+make -C trials/kl2 production
+```
+
+The [production test](production.py) uses the original 16-texel-high apertures, twice the height of the earlier [scale control](scale.py). It runs both camera curves with both lenses, walking, sprinting, mixed pitch, strafe, height and lens input, plus reversals across recently visited turns. Sprint changes the gait and keeps route speed fixed. The straight between turns is ten units. Track position, cache readiness, actor drops and displayed page cadence are checked separately. ROMs are under `build/kl2/scale/<case>-swing/LastCopy.gba` and `<case>-rail/LastCopy.gba`.
+
+| Case | Rooms | Actors in map | Free EWRAM with swing | Free audited IWRAM | Peak cycles with swing |
+|---|---:|---:|---:|---:|---:|
+| `wide8` | 8 | 8 | 56,056 | 832 | 527,872 |
+| `wide16` | 16 | 16 | 53,976 | 796 | 528,512 |
+| `dense` | 8 | 32 | 44,352 | 2,352 | 542,976 |
+| `moving` | 8 | 32 | 44,352 | 2,352 | 542,016 |
+
+All 64 production replays finished at 29.86 FPS in mGBA. Every one of the 67,248 measured display intervals lasted two refreshes. The maximum timed build across both camera variants was 542,976 cycles. The remaining 18,816 cycles must also cover publication and interrupts. These are synthetic fixtures with shared artwork and 13,312–28,672 texture bytes, compared with 45,056 bytes in the shop.
+
+The two wide fixtures use the original sprite renderer. The two crowd fixtures distribute four actors per room. In `moving`, sentries and wraiths patrol laterally. Every active actor ticks. As on the shop route, the trial draws actors from the current source sector to avoid duplicates through the unfolded portals. Peak admission was four, even with 32 in the simulation.
+
+- **Scheduling.** `TURN_STAGED` spreads private sector projection, walls and portal images across tics. The live view still finishes every tic. Prediction starts a phase below 306,000 cycles. Row admission stops at 451,000 cycles on the wide fixtures and 466,000 on the crowd fixtures. The initial pair is prepared before the first publication.
+- **Crowd quality.** `TURN_CROWD` disables actor shadows, limits billboard enlargement to 1.25× native size and removes skew when capped. This bounds close-up size, which is most noticeable as the eye passes an actor. The level turn sampler clips the affine box once and reads resident or masked tiles directly. The regular shop builds keep their existing sprite scaling and shadows.
+- **Fidelity check.** The [native comparison](graph_check.cpp) keeps the same sprite settings and disables both staging and the fast sampler in the control. All 2,160 turn images matched byte for byte with both lenses and directions. This comparison isolates the optimizations from the deliberate sprite quality changes.
+- **Limits.** The `tight` diagnostic retains the older 2.5-unit gaps. It held at entrances while rows finished, even though page cadence stayed at two refreshes. The `packed` fixture places 16 of the 32 actors in the first room and exceeded the timer and sprite limits. Run `KL2_MODE=chain python3 trials/kl2/production.py tight` or substitute `packed` to reproduce the first failed check. These two negative cases are outside the passing suite.
 
 ## Terrain stress test
 

@@ -210,6 +210,40 @@ TURN_CODE void objects(uint8_t* dst, const ObjFrame& page, const uint32_t* fragm
         }
         const int dx = x0*2+1-left-w*scale/2;
         const auto* palette = remap.color + (o.attr2 >> 12)*16;
+#if defined(TURN_CROWD) && defined(TURN_STAGED)
+        // Level billboards have independent U and V. Trim the doubled
+        // affine box once. Both resident and masked patches use the same
+        // 1D tile order. The turn pass has no wall suffix in the stream.
+        const unsigned tile = o.attr2 & 1023;
+        const bool stored = tile < FirstStreamTile;
+        if (!pb && !pc && (stored || (!page.wallWordCount &&
+            (tile - FirstStreamTile)*8 + w*h/8 <= page.fragmentWords))) {
+            int lo = x0, hi = x1;
+            int startU = w*128 + pa*dx;
+            while (lo < hi && unsigned(startU) >= unsigned(w*256)) {
+                startU += 2*pa;
+                ++lo;
+            }
+            while (lo < hi && unsigned(startU+2*pa*(hi-lo-1)) >= unsigned(w*256)) --hi;
+            const auto* tiles = stored ? residentActorTiles() + tile*16 :
+                reinterpret_cast<const uint16_t*>(fragments + (tile - FirstStreamTile)*8);
+            int v = h*128 + pd*(y0*2+1-top-h*scale/2);
+            for (int y = y0; y < y1; ++y, v += 2*pd) {
+                if (unsigned(v) >= unsigned(h*256)) continue;
+                const auto* row = tiles + (v>>11)*(w*2) + ((v>>7)&14);
+                int u = startU;
+                for (int x = lo; x < hi; ++x, u += 2*pa) {
+                    const unsigned bits = row[(u>>11)*16 + ((u>>10)&1)];
+                    const unsigned index = (bits >> ((u>>6)&12)) & 15;
+                    if (!index) continue;
+                    auto& cell = dst[y*pitch+columnByte(x)];
+                    const unsigned shift = x&4;
+                    cell = (cell & ~(15u << shift)) | (palette[index] << shift);
+                }
+            }
+            continue;
+        }
+#endif
         for (int y = y0; y < y1; ++y) {
             int dy = y*2+1-top-h*scale/2;
             int u = w*128 + pa*dx + pb*dy, v = h*128 + pc*dx + pd*dy;
@@ -262,12 +296,27 @@ __attribute__((noinline)) TURN_CODE void copyRow(uint8_t* dst, const uint8_t* sr
 // between the two local axes. This keeps vertical magnification continuous
 // at the diagonal. Every pixel in a column uses the same transform.
 struct Warp { int zoom, shift; };
+#ifdef TURN_SWING
+// Boom travel in Q8. The quartic envelope and its derivative vanish at
+// both anchors. Resolve in the rail's moving frame before mirroring.
+static_assert(TURN_SWING > 0 && TURN_SWING <= 384);
+constexpr int swing(int step) {
+    const int arc = step * (steps-step);
+    return (TURN_SWING * arc * arc + 2048) >> 12;
+}
+static_assert(!swing(0) && !swing(steps) && swing(8) == TURN_SWING);
+#endif
 inline void makeWarps(Warp* warps, int step, int f) {
     constexpr int depth = 16*256; // Q8 world units
     // Q12 inverse zoom <= 1 + reach/depth. With the diagonal ray
     // factor of sqrt(2), the vertical step fits the overscan interval.
     static_assert(reach*6 <= depth);
-    const auto eye = turnEye(step);
+    auto eye = turnEye(step);
+#ifdef TURN_SWING
+    const int boom = swing(step);
+    eye.right -= (boom*sine[steps-step]+2048)>>12;
+    eye.forward += (boom*sine[step]+2048)>>12;
+#endif
     const int advance = eye.forward + reach;
     const int weight = (sine[step]*sine[step]) >> 12;
     const int dz = advance + (((eye.right-reach-advance)*weight + 2048)>>12);
@@ -280,7 +329,16 @@ __attribute__((noinline))
 [[maybe_unused]] TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
                        int sourceF, int origin, int dx) {
     const int step = turn.step;
-    const int c = sine[steps-step], s = sine[step];
+    int c = sine[steps-step], s = sine[step];
+#ifdef TURN_SWING
+    // The operator trails the pan, catches up and settles. Rotate both
+    // axes by a small signed Q12 angle, keeping the optical center fixed.
+    const int pan = swing(step)*(step-8)/3;
+    const int scale = 4096 - ((pan*pan+4096)>>13);
+    const int prior = c;
+    c = (c*scale - s*pan + 2048)>>12;
+    s = (s*scale + prior*pan + 2048)>>12;
+#endif
     Warp warps[2];
     makeWarps(warps, step, sourceF);
     // Reflect the ray into canonical turn space and the source coordinate
