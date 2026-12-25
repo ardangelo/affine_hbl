@@ -215,29 +215,39 @@ void cameraCurve() {
     namespace path = level::cameraPath;
     restart();
     auto eye = world->camera;
-    const int mid = (path::start+path::end)/2;
+    const auto& first = path::paths[0];
+    const auto& second = path::paths[1];
+    const int mid = (first.start+first.end)/2;
     turns::CurveView a{}, b{}, c{};
-    assert(!curveView(eye,path::start,a) && !curveView(eye,path::end,a));
+    assert(!curveView(eye,first.start,a) && !curveView(eye,second.end,a));
     eye.x = WorldX::fromInteger(-10);
     eye.y = MapCoord::fromInteger(3);
-    assert(curveView(eye,mid,a) && a.lateral == path::lane[0] && a.height == path::height[1]);
+    assert(curveView(eye,mid,a) && a.lateral == first.lane[0] && a.height == first.height[1]);
     eye.x = WorldX::fromInteger(10);
     eye.y = MapCoord::fromInteger(0);
-    assert(curveView(eye,mid,b) && b.lateral == path::lane[1] && b.height == path::height[0]);
+    assert(curveView(eye,mid,b) && b.lateral == first.lane[1] && b.height == first.height[0]);
     eye.x = WorldX{};
     assert(curveView(eye,mid,c) && a.right < c.right && c.right < b.right);
     eye.projection.setPitch(SignedAngle{0});
     eye.projection.setVerticalFov(angle90);
     assert(curveView(eye,mid,a));
-    eye.projection.setPitch(SignedAngle{int16_t(path::pitch[1])});
-    eye.projection.setVerticalFov(Angle{uint16_t(path::fov[1])});
+    eye.projection.setPitch(SignedAngle{int16_t(first.pitch[1])});
+    eye.projection.setVerticalFov(Angle{uint16_t(first.fov[1])});
     assert(curveView(eye,mid,b) && a.focal == b.focal && a.horizon == b.horizon);
-    int previous = 0;
-    for (int z=path::start+1; z<path::end; ++z) {
-        assert(curveView(eye,z,a) && a.sine >= previous);
-        previous = a.sine;
+    for (const auto& path : path::paths) {
+        int previous = 0;
+        for (int z=path.start+1; z<path.end; ++z) {
+            assert(curveView(eye,z,a) && a.sine >= previous && a.image == path.image);
+            previous = a.sine;
+        }
     }
     assert(curveView(eye,mid,b) && b.right == c.right && b.sine == c.sine);
+    const int seam = second.start;
+    assert(seam == first.end && curveView(eye,seam-1,a) && curveView(eye,seam,b));
+    assert(!a.left && b.left && a.image+1 == b.image && !b.sine && b.cosine == 4096);
+    eye.x = WorldX::fromInteger(7);
+    assert(curveView(eye,seam-1,a) && curveView(eye,seam,b) && curveView(eye,seam+1,c));
+    assert(a.lateral == second.lane[1] && a.lateral == b.lateral && b.lateral == c.lateral);
 
     auto& p = player();
     p.x = world->actor(1).x;
@@ -251,18 +261,30 @@ void cameraCurve() {
         assert(status.follow(*world,0,true));
         status.animate(*world);
         checkFrame();
-        assert(world->diagnostics.reserved == z-path::start);
+        assert(world->diagnostics.reserved == z-first.start);
     };
+    // Freeze the eye and compare actual output at the common anchor in
+    // both directions, including the guard stamps and wide-lens edges.
+    static uint32_t joined[240*160];
+    place(seam);
+    world->camera = eye;
+    checkFrame();
+    std::memcpy(joined,pixels,sizeof pixels);
+    for (int delta : {-1, 1, 0, -1}) {
+        p.z = MapCoord::fromRaw(seam+delta);
+        checkFrame();
+        assert(world->diagnostics.reserved && !std::memcmp(joined,pixels,sizeof pixels));
+    }
     place(mid);
     assert(curveView(world->camera,mid,a));
     status.recoil = 4;
     assert(status.follow(*world,HandCam,true));
     assert(curveView(world->camera,mid,b) && b.horizon != a.horizon);
     status.recoil = 0;
-    place(path::start+32);
+    place(first.start+32);
     playFor(Aim,1);
     assert(status.lock < 0 && !targetVisible(*world,1));
-    place(path::end-128);
+    place(second.end-128);
     playFor(Aim,8);
     assert(status.lock == 1 && targetVisible(*world,1));
     const auto g = status.enemies[1];

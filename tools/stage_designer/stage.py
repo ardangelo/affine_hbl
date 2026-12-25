@@ -215,8 +215,10 @@ def export_profile(doc, handles):
 
 def export(doc, handles):
     doc = export_profile(doc, handles)
-    if "camera_path" in doc:
-        camera.export(doc["camera_path"], handles)
+    if "camera_paths" in doc:
+        doc["camera_paths"] = camera.export(handles)
+    elif "camera_path" in doc:
+        doc["camera_path"] = camera.export(handles)[0]
     actors = sorted((v for (role, _), v in handles.items() if role == "things"),
                     key=lambda obj: obj["order"])
     things = layer_by_name(doc, "things")

@@ -83,6 +83,21 @@ def exercise_camera(s):
     assert s.validate() == mid
     print("Passed: Handicam comparison, scrubbing, playback, reverse, aim, sprint, impact", flush=True)
 
+    assert s.stats["turning"] == 2 and s.stats["heading"] == 90
+    ops.turn(index=1)
+    gallery = s.validate()
+    assert s.stats["turning"] == 2 and gallery != mid
+    addon.find("range","travel.0").stage_value = 20
+    addon.find("rail","right.1")["yaw"] = 20.0
+    ops.turn(index=0)
+    assert addon.find("range","travel.1").stage_value == 20
+    ops.turn(index=1)
+    assert addon.find("rail","right.1")["yaw"] == 20.0
+    addon.find("rail","right.1")["yaw"] = 16.0
+    addon.find("range","travel.0").stage_value = 19.75
+    ops.turn(index=0)
+    mid = s.validate()
+    assert s.stats["turning"] == 1 and s.draft == original
     bpy.ops.ed.undo_push(message="Original turn")
     ops.pick_knot(source="left.2")
     ob = bpy.context.object
@@ -98,19 +113,20 @@ def exercise_camera(s):
     assert bpy.context.object["source"] == "left.3"
     ops.knot(remove=True)
     addon.find("turn","Camera")["mirror"] = True
-    for key, value in [("travel.1",23.5), ("anchors.0",10.5), ("lane.1",4.75),
+    for key, value in [("travel.1",20), ("anchors.0",10.5), ("lane.1",4.75),
                        ("pitch.0",-17), ("height.0",1.2), ("fov.1",65)]:
         addon.find("range",key).stage_value = value
-    addon.find("range","travel.1").location.y = 23.49
+    addon.find("range","travel.1").location.y = 19.99
     bpy.ops.ed.undo_push(message="Edit rails")
     new = s.validate()
     doc = json.loads(s.draft)
-    path = doc.pop("camera_path")
+    path, second = doc.pop("camera_paths")
+    assert second["travel"] == [20,23.25]
     before = json.loads(original)
-    del before["camera_path"]
+    del before["camera_paths"]
     assert doc == before and new != mid and path["direction"] == "left"
     assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
-    assert path["anchors"] == [10.5,18.25] and path["travel"] == [16.25,23.5]
+    assert path["anchors"] == [10.5,18.25] and path["travel"] == [16.25,20]
     assert path["height"] == [1.2,2] and path["lane"] == [-5.5,4.75]
     assert path["pitch"] == [-17,-5] and path["fov"] == [50,65]
     bpy.ops.ed.undo()
@@ -127,10 +143,11 @@ def exercise_camera(s):
     ops.apply()
     assert s.draft == s.sources.map.read_bytes()
     saved = json.loads((s.sources.root / "game/generated/doorway.json").read_text())
-    assert saved["camera_path"]["mirror"] and saved["profile_hash"] == s.good.hash
+    assert saved["camera_paths"][0]["mirror"] and saved["profile_hash"] == s.good.hash
     reopened = addon.open_stage(root=s.sources.root)
     ops.camera()
     reopened.scene.stage_camera.gait = 'RUN'
+    reopened.scene.stage_camera.progress = 25
     assert reopened.validate() == new and reopened.draft == reopened.sources.map.read_bytes()
     ops.camera(active=False)
     assert reopened.validate() == initial and not reopened.comparison
@@ -233,26 +250,30 @@ def exercise(root):
     print("Passed: reimport and pixel-identical rebuild", flush=True)
 
 
-def alternate_map(root, *, fork=True):
+def alternate_map(root, *, fork=True, route=False):
     # Real compiler fixtures use their own indexed sheets, layers and material IDs.
-    pack = root / ("junction art" if fork else "small art")
+    pack = root / ("route art" if route else "junction art" if fork else "small art")
     pack.mkdir()
     script = """
 import json, sys
 from pathlib import Path
-from tools.test_profiles import fixture, fork
+from tools.test_profiles import camera_fixture, fixture, fork
 pack = Path(sys.argv[1])
-doc, spec = fork(pack) if sys.argv[2] == "fork" else fixture(pack, 1)
+doc, spec = camera_fixture(pack) if sys.argv[2] == "route" else fork(pack) if sys.argv[2] == "fork" else fixture(pack, 1)
 (pack / 'surfaces.json').write_text(json.dumps(spec))
 print(json.dumps(doc))
 """
     doc = json.loads(subprocess.check_output(
-        ["python3", "-c", script, pack, "fork" if fork else "single"], cwd=root))
+        ["python3", "-c", script, pack, "route" if route else "fork" if fork else "single"], cwd=root))
     actors = json.loads((root / "maps/actors.json").read_bytes())
     stage.put(actors, "obj_image", "cast.png")
     shutil.copyfile(root / "gfx/lava-castle/actors.png", pack / "cast.png")
     (pack / "actors.json").write_text(json.dumps(actors))
     stage.put(doc, "asset_map", pack.name + "/assets.json")
+    if route:
+        path = root / "route.json"
+        path.write_text(json.dumps(doc))
+        return path
     spawn = stage.layer(doc, "spawns")[0]
     del spawn["properties"]
     if fork:
@@ -269,6 +290,24 @@ print(json.dumps(doc))
     path = root / ("junction.json" if fork else "solo.json")
     path.write_text(json.dumps(doc))
     return path
+
+
+def exercise_route(root):
+    s = addon.open_stage(alternate_map(root, route=True), root=root)
+    ops.camera()
+    c = s.scene.stage_camera
+    for reverse in (False, True):
+        c.reverse = reverse
+        for z, turn, heading in [(13,0,0), (15,1,0), (19,2,90), (31,2,90), (33,0,180)]:
+            c.progress = 5*(33-z if reverse else z-13)
+            s.validate()
+            d = s.stats
+            assert (d["runner_z"], d["turning"], d["heading"]) == (z*256, turn, heading)
+            assert not any(d[k] for k in ("rejected", "conflicts", "dropped"))
+    ops.turn(index=1)
+    assert addon.find("range","travel.1").stage_value == 33
+    assert s.validate() and s.draft == s.sources.map.read_bytes()
+    print("Passed: three rooms, two gates, continuous heading in both directions", flush=True)
 
 
 def exercise_art_handoff(path):
@@ -407,6 +446,7 @@ if __name__ == "__main__":
             assert any(k.startswith("vault_") and gallery[k] == "both" for k in gallery.keys())
             print("Passed: DVD shop profile, native preview, cover and vault", flush=True)
             exercise_camera(current)
+            exercise_route(shop)
             exercise(root)
             exercise_levels(root)
             trial = root / "trials/sump07"

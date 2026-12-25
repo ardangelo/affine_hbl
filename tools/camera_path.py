@@ -24,15 +24,25 @@ def smooth(values, index, t):
 def compile_path(path, world):
     fields = {"gate", "direction", "anchors", "travel", "lane", "height", "pitch", "fov",
               "left", "right"}
+    if isinstance(path, dict) and "room" in path:
+        fields = fields - {"gate"} | {"room"}
     if not isinstance(path, dict) or set(path) != fields or path["direction"] not in ("left", "right"):
         raise ValueError("invalid camera path fields or direction")
-    gates = [g for g in world["openings"] if world["linedefs"][g["linedef"]]["id"] == path["gate"]]
-    if len(gates) != 1:
-        raise ValueError("camera path must name one opening")
-    gate = gates[0]
     rooms = world["render_plan"]["rooms"]
-    before = rooms[world["linedefs"][gate["linedef"]]["front_sector"]]
-    after = rooms[gate["next"]]
+    if "gate" in path:
+        gates = [g for g in world["openings"] if world["linedefs"][g["linedef"]]["id"] == path["gate"]]
+        if len(gates) != 1:
+            raise ValueError("camera path must name one opening")
+        gate = gates[0]
+        first = world["linedefs"][gate["linedef"]]["front_sector"]
+        last = gate["next"]
+    else:
+        ids = [i for i, s in enumerate(world["sectors"]) if s["id"] == path["room"]]
+        if len(ids) != 1:
+            raise ValueError("camera path must name one room")
+        first = last = ids[0]
+        gate = None
+    before, after = rooms[first], rooms[last]
 
     def pair(name, lo, hi, scale=256):
         v = path[name]
@@ -45,7 +55,9 @@ def compile_path(path, world):
 
     anchors = pair("anchors", -127, 127)
     start, end = pair("travel", -127, 127)
-    if not (before["start"] < anchors[0] < start < gate["z"] < anchors[1] < end < after["end"]):
+    if not (before["start"] < anchors[0] < start < anchors[1] < end < after["end"]):
+        raise ValueError("camera anchors and travel must alternate inside the selected rooms")
+    if gate and not start < gate["z"] < anchors[1]:
         raise ValueError("camera anchors and runner travel must straddle the gate in order")
     if (end-start) % 32 or not 512 <= end-start <= 4096:
         raise ValueError("camera path must span 2..16 units in eighth-unit increments")
@@ -54,7 +66,7 @@ def compile_path(path, world):
         raise ValueError("camera lane too narrow")
     limits = [pair("height", 0, 3), pair("pitch", -19, -3, 65536/360),
               pair("fov", 50, 75, 65536/360)]
-    if not (gate["bottom"] < limits[0][0] < limits[0][1] < gate["top"]):
+    if gate and not (gate["bottom"] < limits[0][0] < limits[0][1] < gate["top"]):
         raise ValueError("camera height exceeds gate")
     count = (end-start)//32
 
@@ -81,21 +93,71 @@ def compile_path(path, world):
             rows.append([round(x*256), round(z*256), round(math.cos(angle)*4096),
                          round(math.sin(angle)*4096)])
         return rows
-    return dict(gate=path["gate"], mirror=path["direction"]=="left", anchors=anchors,
+    return dict(rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
                 start=start, end=end, lane=lane, limits=limits,
                 left=bake(path["left"]), right=bake(path["right"]))
 
 
-def emit_path(path):
-    out = ["namespace cameraPath {", "struct Knot { int16_t right, forward, cosine, sine; };"]
-    for name in ("start", "end"):
-        out.append(f"inline constexpr int {name} = {path[name]};")
-    out.append("inline constexpr bool mirror = " + ("true;" if path["mirror"] else "false;"))
-    for name, pair in zip(("anchors", "lane", "height", "pitch", "fov"),
-                          (path["anchors"], path["lane"], *path["limits"])):
-        out.append(f"inline constexpr int {name}[] = {{{pair[0]}, {pair[1]}}};")
-    for side in ("left", "right"):
-        out.append(f"inline constexpr Knot {side}[] = {{")
-        out.extend("    {" + ", ".join(map(str,row)) + "}," for row in path[side])
-        out.append("};")
-    return "\n".join(out) + "\n}\n"
+def paths(doc):
+    if "camera_path" in doc:
+        if "camera_paths" in doc:
+            raise ValueError("declare only one camera route")
+        return [doc["camera_path"]]
+    return doc.get("camera_paths", [])
+
+
+def compile_route(doc, world):
+    source = paths(doc)
+    if not isinstance(source, list) or not source:
+        raise ValueError("expected a nonempty camera_paths array")
+    route = []
+    image = 0
+    for item in source:
+        path = compile_path(item, world)
+        if route:
+            prev = route[-1]
+            if path["start"] < prev["end"] or path["anchors"][0] < prev["anchors"][1]:
+                raise ValueError("camera paths must be ordered without overlap")
+            if path["start"] == prev["end"]:
+                if (path["anchors"][0] != prev["anchors"][1] or
+                        path["rooms"][0] != prev["rooms"][1]):
+                    raise ValueError("joined camera paths need a shared room and anchor")
+                for a, b in zip([prev["lane"], *prev["limits"]], [path["lane"], *path["limits"]]):
+                    if max(a[0], b[0]) >= min(a[1], b[1]):
+                        raise ValueError("joined camera ranges must overlap")
+            elif path["anchors"][0] != prev["anchors"][1]:
+                image += 1
+        path["image"] = image
+        image += 1
+        route.append(path)
+    if image >= 8:
+        raise ValueError("camera route exceeds the eight cached views available on GBA")
+    return route
+
+
+def emit_route(route):
+    out = ["namespace cameraPath {", "struct Knot { int16_t right, forward, cosine, sine; };",
+           "struct Path {",
+           "    int start, end, lane[2], height[2], pitch[2], fov[2];",
+           "    bool mirror;",
+           "    unsigned image;",
+           "    const Knot *left, *right;",
+           "};"]
+    images = {}
+    for i, path in enumerate(route):
+        for j, anchor in enumerate(path["anchors"]):
+            images[path["image"]+j] = (anchor, path["rooms"][j])
+        for side in ("left", "right"):
+            out.append(f"inline constexpr Knot {side}{i}[] = {{")
+            out.extend("    {" + ", ".join(map(str,row)) + "}," for row in path[side])
+            out.append("};")
+    out += [f"inline constexpr unsigned count = {len(route)}, imageCount = {len(images)};",
+            "struct Image { int z; unsigned room; };",
+            "inline constexpr Image images[] = {" + ", ".join(
+                f"{{{z}, {room}}}" for z,room in images.values()) + "};",
+            "inline constexpr Path paths[] = {"]
+    for i, path in enumerate(route):
+        pairs = ", ".join(f"{{{a}, {b}}}" for a,b in (path["lane"], *path["limits"]))
+        out.append(f'    {{{path["start"]}, {path["end"]}, {pairs}, '
+                   f'{str(path["mirror"]).lower()}, {path["image"]}, left{i}, right{i}}},')
+    return "\n".join(out) + "\n};\n}\n"

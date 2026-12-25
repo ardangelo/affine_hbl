@@ -5,7 +5,7 @@ import textwrap
 import time
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from mathutils import Euler, Vector
 
 from . import camera, overlay, stage
@@ -317,7 +317,7 @@ class StageCamera(Editing, bpy.types.Operator):
     active: BoolProperty(default=True)
 
     def execute(self, context):
-        if self.active and "camera_path" not in current.doc:
+        if self.active and not camera.paths(current.doc):
             self.report({'ERROR'}, "This map has no camera path")
             return {'CANCELLED'}
         current.playing = False
@@ -346,6 +346,33 @@ class StageCamera(Editing, bpy.types.Operator):
             else:
                 area.spaces.active.region_3d.view_rotation = Euler((0.68,0,0.24)).to_quaternion()
                 frame_profile(area,next(r.width for r in area.regions if r.type == 'UI'))
+        return {'FINISHED'}
+
+
+class StageTurn(Editing, bpy.types.Operator):
+    bl_idname = "stage.turn"
+    bl_label = "Edit Turn"
+    bl_options = {'UNDO'}
+    index: IntProperty(min=0)
+
+    def execute(self, context):
+        scene = context.scene
+        doc = stage.export(current.doc, stage.objects(scene))
+        route = camera.paths(doc)
+        if self.index >= len(route):
+            return {'CANCELLED'}
+        for ob in list(scene.objects):
+            if ob.get("role") in camera.ROLES:
+                scene.collection.objects.unlink(ob)
+        camera.populate(scene, doc, self.index)
+        camera.visible(scene, True)
+        select(find("rail","left.1"))
+        current.playing = False
+        z = sum(route[self.index]["travel"])/2
+        start, end = route[0]["travel"][0], route[-1]["travel"][1]
+        if start < end:
+            progress = 100*(z-start)/(end-start)
+            scene.stage_camera.progress = 100-progress if scene.stage_camera.reverse else progress
         return {'FINISHED'}
 
 
@@ -403,12 +430,17 @@ def draw_turn(ui, context):
     box.prop(preview,"effect",text="Impulse")
     d = current.stats
     if current.showing and d.get("duration"):
-        yaw = camera.yaw(d) if d["turning"] else (90 if bool(d["tic"]) != preview.reverse else 0)
+        yaw = d["heading"] + (-1 if d["mirror"] else 1)*camera.yaw(d)
         box.label(text=f"Tic {d['tic']} / {d['duration']}    Z {d['runner_z']/256:.2f}    Yaw {yaw:.1f}°")
         box.label(text=f"Pitch {d['pitch']*360/65536:.1f}°    FOV {d['fov']*360/65536:.1f}°    Horizon {d['horizon']}")
     try:
         handles = stage.objects(context.scene)
         root = handles["turn","Camera"]
+        route = camera.paths(current.doc)
+        row = ui.row(align=True)
+        for i, segment in enumerate(route):
+            name = segment.get("gate") or segment.get("room")
+            row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
         ui.prop(root,'["mirror"]',text="Mirror turn to left")
         for side in camera.SIDES:
             row = ui.row(align=True)
@@ -427,7 +459,7 @@ def draw_turn(ui, context):
             row = box.row(align=True)
             row.operator("stage.knot",text="Insert",icon='ADD')
             row.operator("stage.knot",text="Remove",icon='REMOVE').remove = True
-        ui.label(text="Ranges  ·  " + current.doc["camera_path"]["gate"])
+        ui.label(text="Ranges")
         for name in camera.RANGES:
             row = ui.row(align=True)
             row.label(text=name.title())
@@ -469,7 +501,7 @@ class StagePanel(bpy.types.Panel):
         row = ui.row()
         row.enabled = current.ready and current.draft != sources.inputs[sources.map]
         row.operator("stage.apply", text="Apply + Generate" if sources.product else "Apply to Map", icon='FILE_TICK')
-        if "camera_path" in current.doc:
+        if camera.paths(current.doc):
             active = context.scene.stage_camera.active
             row = ui.row(align=True)
             row.operator("stage.camera",text="Free Eye",icon='CAMERA_DATA',depress=not active).active = False
@@ -529,7 +561,7 @@ class StagePanel(bpy.types.Panel):
 
 
 CLASSES = (camera.Preview, StageOpen, StageSaveAs, StageMove, StageView, StageActor, StageSplit,
-           StageApply, StageCamera, StagePlay, StagePick, StageKnot, StagePanel)
+           StageApply, StageCamera, StageTurn, StagePlay, StagePick, StageKnot, StagePanel)
 
 
 def draw_overlay():

@@ -1,11 +1,12 @@
 """Turn controls in the unfolded map and a local, enlarged top view of the swing."""
+import json
 import math
 
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty
 
 from . import stage
-from ..camera_path import smooth
+from ..camera_path import paths, smooth
 
 SIDES = ("left", "right")
 SCALES = {"height": (0, 3), "pitch": (-19, -3), "fov": (50, 75)}
@@ -44,12 +45,16 @@ def scale_x(name, value):
     return 14 + 12*(value-low)/(high-low)
 
 
-def range_position(name, value, gate):
+def chart_z(ob, z):
+    return (z-ob["center"])*ob["scale_z"]+16
+
+
+def range_position(root, name, value, gate):
     if name in SCALES:
         return scale_x(name, value), 12 - 1.8*list(SCALES).index(name), 1
     if name == "lane":
-        return value, gate, 1
-    return -9 if name == "anchors" else 9, value, 1
+        return value, chart_z(root, gate), 1
+    return -9 if name == "anchors" else 9, chart_z(root, value), 1
 
 
 def range_value(ob):
@@ -57,11 +62,13 @@ def range_value(ob):
     if name in SCALES:
         low, high = SCALES[name]
         return low + (ob.location.x-14)*(high-low)/12
+    if name == "lane":
+        return ob.location.x
+    delta = (ob.location.y-ob["origin"][1])/ob["scale_z"]
     if name == "travel":
         # Span must stay an integer number of eighths, even on a free drag.
-        origin = ob["origin"][1]
-        return origin + round((ob.location.y-origin)*8)/8
-    return ob.location.x if name == "lane" else ob.location.y
+        delta = round(delta*8)/8
+    return ob["original_z"] + delta
 
 
 def set_range(ob, value):
@@ -71,7 +78,7 @@ def set_range(ob, value):
     elif name == "lane":
         ob.location.x = value
     else:
-        ob.location.y = value
+        ob.location.y = ob["origin"][1] + (value-ob["original_z"])*ob["scale_z"]
 
 
 def knot(scene, side, index, point):
@@ -86,15 +93,25 @@ def knot(scene, side, index, point):
     return ob
 
 
-def populate(scene, doc):
-    path = doc.get("camera_path")
-    if not path:
+def populate(scene, doc, index=0):
+    route = paths(doc)
+    if not route:
         return
-    gate = next((r for r in stage.layer(doc, "linedefs") if stage.identity(r) == path["gate"]), None)
-    if gate is None:
-        raise ValueError("Camera path needs an existing gate")
-    z = stage.point(gate, gate["polyline"][0])[0]
+    path = route[index]
+    if "gate" in path:
+        gate = next((r for r in stage.layer(doc, "linedefs") if stage.identity(r) == path["gate"]), None)
+        if gate is None:
+            raise ValueError("Camera path needs an existing gate")
+        z = stage.point(gate, gate["polyline"][0])[0]
+    else:
+        z = sum(path["travel"])/2
     root = stage.create(scene, "turn", "Camera")
+    # Fit the selected turn in the chart even far from the shop entrance.
+    low, high = path["anchors"][0], path["travel"][1]
+    root["center"] = 16.0 if low >= 8 and high <= 24 else (low+high)/2
+    root["scale_z"] = min(1.0, 16/max(1,high-low))
+    root["index"] = index
+    root["route"] = json.dumps(route)
     root["mirror"] = path["direction"] == "left"
     root.lock_location = (True, True, True)
     for side in SIDES:
@@ -103,7 +120,9 @@ def populate(scene, doc):
             knot(scene, side, i, point)
     for name in RANGES:
         for i, value in enumerate(path[name]):
-            ob = stage.create(scene, "range", f"{name}.{i}", range_position(name, value, z))
+            ob = stage.create(scene, "range", f"{name}.{i}", range_position(root, name, value, z))
+            ob["original_z"] = float(value)
+            ob["scale_z"] = root["scale_z"]
             ob.empty_display_type = 'CUBE'
             ob.empty_display_size = .22
             horizontal = name not in ("anchors", "travel")
@@ -126,8 +145,12 @@ def point(ob):
             ob["forward"] if y == oy else round((y-CY)/SCALE, 6), ob["yaw"]]
 
 
-def export(path, handles):
+def export(handles):
     root = handles["turn", "Camera"]
+    route = json.loads(root["route"])
+    index = root["index"]
+    path = route[index]
+    start, end = path["travel"]
     path["direction"] = "left" if root["mirror"] else "right"
     for side in SIDES:
         points = [point(handles["rail", f"{side}.{i}"]) for i in range(1, root[side]+1)]
@@ -137,6 +160,14 @@ def export(path, handles):
             ob = handles["range", f"{name}.{i}"]
             if tuple(ob.location) != tuple(ob["origin"]):
                 path[name][i] = round(range_value(ob), 5)
+
+    # A shared endpoint is a single edit even when viewed from the other bend.
+    for field in ("anchors", "travel"):
+        if index and route[index-1]["travel"][1] == start:
+            route[index-1][field][1] = path[field][0]
+        if index+1 < len(route) and route[index+1]["travel"][0] == end:
+            route[index+1][field][0] = path[field][1]
+    return route
 
 
 def resize(scene, ob, remove):

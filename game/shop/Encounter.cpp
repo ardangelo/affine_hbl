@@ -139,17 +139,19 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     }
     const int previous=world.camera.x.raw();
     if (!camera.update(world,runner,movement,view,snap)) return false;
-    // Both rooms have a flat X profile. Slide inward before reaching the
-    // jamb, then release the shoulder as the eye crosses the opening.
+    // Slide inward before each jamb and release the shoulder after crossing.
     auto& eye=world.camera;
     const auto& room=spatial::bounds(world.diagnostics.currentSector);
-    const int dz=eye.z.raw()-gate.z;
+    const auto& opening=level::openings[world.diagnostics.currentSector < profile::gates
+                                        ? world.diagnostics.currentSector : profile::gates-1];
+    const int dz=eye.z.raw()-opening.z;
     const int inset=320+(dz < -256 ? dz+256 : 0);
     int lo=room.left+256, hi=room.right-256;
     if (dz<=0) {
-        if (lo<gate.left+inset) lo=gate.left+inset;
-        if (hi>gate.right-inset) hi=gate.right-inset;
-    } else if (!snap) {
+        if (lo<opening.left+inset) lo=opening.left+inset;
+        if (hi>opening.right-inset) hi=opening.right-inset;
+    }
+    if (world.diagnostics.currentSector && !snap) {
         // Limit the catch-up step when the portal no longer clips X.
         if (lo<previous-128) lo=previous-128;
         if (hi>previous+128) hi=previous+128;
@@ -163,8 +165,11 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 namespace {
 constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 bool passage(int x,int z) {
-    return z>=profile::firstZ+minGap+64 && (z<gate.z-radius || z>gate.z+minGap ||
-           (x-radius>=gate.left && x+radius<=gate.right));
+    if (z<profile::firstZ+minGap+64) return false;
+    for (const auto& opening : level::openings)
+        if (z>=opening.z-radius && z<=opening.z+minGap &&
+            (x-radius<opening.left || x+radius>opening.right)) return false;
+    return true;
 }
 
 using play::stateNamed;

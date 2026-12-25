@@ -38,7 +38,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |
 
-The camera turns right as you cross the archway. Stop to hold the angle, strafe to change the swing, aim to tighten the view or back up to reverse the turn. The [camera curves](docs/maps.md#camera-path) live in the map.
+The camera turns right through the archway and swings left in the Gallery. Stop to hold the angle, strafe to change the swing, aim to tighten the view or back up to reverse the turn. The [camera curves](docs/maps.md#camera-path) live in the map.
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
@@ -50,7 +50,7 @@ Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The 
 
 ## Edit maps in Blender
 
-Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to drag camera knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
+Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to select a bend, drag camera knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
 
 ## Inspect the map
 

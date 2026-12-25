@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,996 bytes in total, including a 139,640-byte payload. The padded file is 139,648 bytes and 31,148 bytes of EWRAM remain free. The link audit measured 24,560 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 220,588 bytes in total, including a 139,232-byte payload. The padded file is 139,232 bytes and 41,556 bytes of EWRAM remain free. The link audit measured 24,560 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |

@@ -17,9 +17,8 @@ bool guardPoint(World&, int slot, int& x, int& y);
 // Only the rails and their bounds can be replaced between preview frames.
 namespace shop::draft {
 using level::cameraPath::Knot;
-using level::cameraPath::anchors;
-inline int start, end, lane[2], height[2], pitch[2], fov[2];
-inline bool mirror;
-inline Knot left[129], right[129]; // 16 units at 8 samples/unit plus the endpoint
+using level::cameraPath::count;
+inline level::cameraPath::Path paths[count];
+inline Knot rails[count][2][129]; // 16 units at 8 samples/unit plus the endpoint
 }
 #endif

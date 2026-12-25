@@ -18,16 +18,20 @@ The compiler validates the complete map in Python and emits `static_assert(bsp::
 
 ## Camera path
 
-Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curves and compare Handicam with Steady. **Apply + Generate** updates the product map and its matching assets together. You can also edit the top-level `camera_path` in [doorway.json](../maps/doorway.json) and run `make generate`.
+Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curves and compare Handicam with Steady. **Apply + Generate** updates the product map and its matching assets together. You can also edit the ordered `camera_paths` array in [doorway.json](../maps/doorway.json) and run `make generate`.
 
 | Field | Meaning |
 | --- | --- |
-| `gate`, `direction` | Name an opening and choose `left` or `right`. Mirroring changes the turn direction and preserves readable artwork. |
-| `anchors` | Two Z coordinates for the incoming and outgoing room images. Keep the gallery guards visible from the second anchor. |
-| `travel` | Start and end Z of the runner’s turn. Span 2 to 16 units in eighth-unit increments. Order the coordinates as incoming anchor, start, opening, outgoing anchor, end. |
+| `gate` or `room`, plus `direction` | Name one opening to cross or one room to stay inside. Choose `left` or `right`. Mirroring changes the turn direction and preserves readable artwork. |
+| `anchors` | Two Z coordinates for the incoming and outgoing room images. Keep the gallery guards visible from each Gallery anchor. |
+| `travel` | Start and end Z of the runner’s turn. Span 2 to 16 units in eighth-unit increments. Order the coordinates as incoming anchor, start, opening (if crossing), outgoing anchor, end. |
 | `lane` | Eye X at the left and right limits of the blend. Use a span of at least one unit within −12 to 12. |
 | `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Height must fit inside the opening and within 0 to 3. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
 | `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
+
+To add a turn, duplicate an entry in the array, choose its opening or room and set its travel interval. The shop follows an ordered chain of rooms. For a continuous handoff, start the next interval at the previous end and reuse its outgoing anchor as the new incoming anchor in the same room. Lane, height, pitch and FOV must each overlap across the join. In Doorway the runner changes turns at Z 19.75 and the shared image comes from Z 18.25. Leave a gap for a stretch of ordinary follow camera. Travel intervals may never overlap.
+
+A route can use up to eight distinct views, enough for seven connected turns. Each view takes 5,120 bytes of EWRAM. The total depends on the map, baked knots and guard coverage, so run the GBA link audit and check the route in preview. The compiler also reads older maps with one `camera_path` object.
 
 Both curves start at `[0, -2.421875, 0]` and end at `[2.421875, 0, 90]`, matching KL2’s 620-unit Q8 reach. Keep right offsets within −2 to 4, forward offsets within −4 to 2 and yaw nondecreasing. To widen the outside swing, reduce the middle right offset of the left curve. To delay the pan, reduce yaw at the early knots.
 

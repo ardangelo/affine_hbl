@@ -101,11 +101,12 @@ def audit(args: argparse.Namespace) -> list[str]:
     if turn:
         # The shop switches overlays twice per turn frame. The first
         # emitted copy of the inline loader must stay in resident IWRAM.
-        if any(name.startswith("shop::renderCorner(") for _, _, name in sym):
+        shop = any(name.startswith("shop::renderCorner(") for _, _, name in sym)
+        if shop:
             if not any(section == ".iwram" and name.startswith("renderCode::load(")
                        for _, section, name in sym):
                 errors.append("shop overlay loader missing from resident IWRAM")
-        for fn in ("sample", "predictRow", "(anonymous namespace)::span",
+        for fn in ("sample", "pack" if shop else "predictRow", "(anonymous namespace)::span",
                    "(anonymous namespace)::staticRow", "(anonymous namespace)::objects",
                    "(anonymous namespace)::project"):
             if not any(section == ".iwram2" and name.startswith("turns::" + fn + "(")

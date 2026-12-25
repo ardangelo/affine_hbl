@@ -11,13 +11,11 @@
 
 namespace shop {
 namespace {
+namespace route = level::cameraPath;
 #ifdef STAGE_CAMERA
 namespace path = draft;
 #else
-namespace path = level::cameraPath;
-static_assert(path::start < gate.z && path::end > gate.z);
-static_assert(sizeof(path::left) == sizeof(path::right));
-static_assert(sizeof(path::left)/sizeof(*path::left) == 1+(path::end-path::start)/32);
+namespace path = route;
 #endif
 constexpr bool stationary(const bsp::MapThing& guard) {
     return !guard.velocityXQ8 && !guard.velocityYQ8 && !guard.velocityZQ8 && !guard.patrolHalfQ8;
@@ -29,7 +27,8 @@ EWRAM_BSS Camera* reference;
 EWRAM_BSS Mobj foreground[MaxMobjs]{};
 EWRAM_BSS bool prepared;
 constexpr auto watch = play::stateNamed("watch"), reload = play::stateNamed("reload");
-EWRAM_BSS ProjectedPoint sights[3];
+EWRAM_BSS ProjectedPoint sights[route::imageCount][3];
+EWRAM_BSS bool visible[route::imageCount][3];
 EWRAM_BSS turns::CurveView current{};
 
 int clamp(int value, int low, int high) {
@@ -38,11 +37,27 @@ int clamp(int value, int low, int high) {
 int mix(int a, int b, int fraction) {
     return a + (((b-a)*fraction+128)>>8);
 }
-bool inside(int z) { return z > path::start && z < path::end; }
+// A guard may be present in both source rooms of a local bend. Pick the
+// visible projection nearest the optical axis for both the stamp and HUD.
+int guardImage(const turns::CurveView& v, int slot, int& x, int& y) {
+    int best = -1, distance = 241;
+    for (unsigned side=0; side<2; ++side) {
+        const auto image = v.image + side;
+        int u, w;
+        if (visible[image][slot] && turns::locate(v,side,*reference,sights[image][slot],u,w)
+            && __builtin_abs(u-120) < distance) {
+            distance = __builtin_abs(u-120);
+            x = u;
+            y = w;
+            best = side;
+        }
+    }
+    return best;
+}
 }
 
-// Only two static views in this profile. Finish both before the first
-// publication so a sprint, reversal or restart can never wait on the cache.
+// Bake each distinct view once. A reversal or a jump across a join only
+// changes the source pair, never the geometry or the follow state.
 void prepareCorner() {
     if (prepared) return;
     turns::initialize();
@@ -50,32 +65,25 @@ void prepareCorner() {
     reference->y = MapCoord::fromRaw(384);
     reference->projection.setVerticalFov(Angle{13653}); // 75 degrees
     reference->projection.setPitch(SignedAngle{-2731});
-    reference->z = MapCoord::fromRaw(path::anchors[1]);
-    turns::request(*reference, MapCoord::fromRaw(path::anchors[0]),
-                   MapCoord::fromRaw(path::anchors[1]));
-    for (unsigned side=0; side<2; ++side) {
-        if (turns::needsGeometry(side) && !turns::buildGeometry(*reference,side)) return;
-        turns::beginSampling();
-        while (turns::progress[side] < turns::complete)
-            turns::sample(side,turns::layers(side));
-    }
     play::SpawnMapThings(level::runtime,foreground);
     for (auto& actor : foreground) actor.active = false;
-    for (unsigned i=0; i<4; ++i) {
-        auto& guard = foreground[1+i/2];
-        guard.active = true;
-        play::SetMobjState(level::runtime,guard,(i&1) ? reload : watch);
-        const bool ok = turns::capturePose(i,*reference,foreground);
-        guard.active = false;
-        if (!ok) return;
-    }
-    // Project once with the actor overlay resident. Simulation can then
-    // check visibility even when a different overlay owns IWRAM.
-    renderCode::actors();
-    for (int i : {1,2}) {
-        const auto& guard = foreground[i];
-        if (!projectWorldPoint(*reference,guard.x,guard.y+MapCoord::fromRaw(targetHeight),
-                               guard.z,sights[i])) return;
+    for (unsigned image=0; image<route::imageCount; ++image) {
+        const auto& anchor = route::images[image];
+        reference->z = MapCoord::fromRaw(anchor.z);
+        if (!turns::prepareImage(image,*reference)) return;
+        for (int i : {1,2}) {
+            auto& guard = foreground[i];
+            if (guard.sector != anchor.room || guard.z <= reference->z) continue;
+            guard.active = true;
+            for (unsigned j=0; j<2; ++j) {
+                play::SetMobjState(level::runtime,guard,j ? reload : watch);
+                if (!turns::capturePose(image,2*(i-1)+j,*reference,foreground)) return;
+            }
+            guard.active = false;
+            renderCode::actors();
+            visible[image][i] = projectWorldPoint(*reference,guard.x,
+                guard.y+MapCoord::fromRaw(targetHeight),guard.z,sights[image][i]);
+        }
     }
     prepared = true;
 }
@@ -83,36 +91,64 @@ void prepareCorner() {
 // Signed travel is sampled directly. A hold, reversal or missed refresh
 // needs no special timeline state. Both rails include their two anchors.
 bool curveView(const Camera& eye, int z, turns::CurveView& out) {
-    if (!inside(z)) return false;
-    const int offset = z-path::start;
-    const int i = offset>>5, t = (offset&31)*8;
-    const int x = clamp(eye.x.raw(),path::lane[0],path::lane[1]);
-    const int lane = udiv((x-path::lane[0])*256, path::lane[1]-path::lane[0]);
+    unsigned index = 0;
+    while (index < path::count && z >= path::paths[index].end) ++index;
+    if (index == path::count) return false;
+    const auto& p = path::paths[index];
+    const int offset = z-p.start;
+    if (offset < 0 || (!offset && (!index || path::paths[index-1].end != z))) return false;
+    const int i = offset>>5;
+    int t = (offset&31)*8;
+    // Preserve the zero tangent of the authored cubic between the last
+    // two baked samples. Linear interpolation leaves a residual yaw step.
+    if (!i) t = (t*t)>>8;
+    else if (p.end-z <= 32) t = 256-(((256-t)*(256-t))>>8);
+    // Ease each envelope into the intersection over the last/first unit.
+    // Clamp the live eye only after mixing so neither side can exceed its bounds.
+    const auto* neighbor = &p;
+    int weight = 0;
+    if (offset < 256 && index && path::paths[index-1].end == p.start) {
+        neighbor = &path::paths[index-1];
+        weight = 256-offset;
+    } else if (p.end-z < 256 && index+1 < path::count && path::paths[index+1].start == p.end) {
+        neighbor = &path::paths[index+1];
+        weight = 256-(p.end-z);
+    }
+    weight = (weight*weight*(768-2*weight)+32768)>>16;
+    auto limit = [&](int value, int (route::Path::*field)[2]) {
+        const auto& a = p.*field;
+        const auto& b = neighbor->*field;
+        const int low = a[0] < b[0] ? mix(a[0],b[0],weight) : a[0];
+        const int high = a[1] > b[1] ? mix(a[1],b[1],weight) : a[1];
+        return clamp(value,low,high);
+    };
+    const int x = limit(eye.x.raw(),&route::Path::lane);
+    const int lane = udiv((x-p.lane[0])*256, p.lane[1]-p.lane[0]);
     auto sample = [&](int16_t path::Knot::*field) {
-        const int left = mix(path::left[i].*field,path::left[i+1].*field,t);
-        const int right = mix(path::right[i].*field,path::right[i+1].*field,t);
+        const int left = mix(p.left[i].*field,p.left[i+1].*field,t);
+        const int right = mix(p.right[i].*field,p.right[i+1].*field,t);
         return mix(left,right,lane);
     };
     // Apply the live lens, pitch and Handicam offsets within the authored
     // envelope. Never feed the warped eye back into collision or damping.
     auto lens = eye.projection;
-    const int pitch = clamp(lens.pitch.raw(),path::pitch[0],path::pitch[1]);
-    const int fov = clamp(lens.verticalFov.raw(),path::fov[0],path::fov[1]);
+    const int pitch = limit(lens.pitch.raw(),&route::Path::pitch);
+    const int fov = limit(lens.verticalFov.raw(),&route::Path::fov);
     if (pitch != lens.pitch.raw()) lens.setPitch(SignedAngle{int16_t(pitch)});
     if (fov != lens.verticalFov.raw()) lens.setVerticalFov(Angle{uint16_t(fov)});
     out = {sample(&path::Knot::right), sample(&path::Knot::forward),
            sample(&path::Knot::cosine), sample(&path::Knot::sine), x,
-           clamp(eye.y.raw(),path::height[0],path::height[1]),
-           (lens.focalDistance+128)>>8, lens.horizon, path::mirror};
+           limit(eye.y.raw(),&route::Path::height),
+           (lens.focalDistance+128)>>8, lens.horizon, p.mirror, index, p.image};
     return true;
 }
 
 bool targetVisible(World& w, int slot) {
     turns::CurveView view;
     if (!prepared || !curveView(w.camera,w.actor(playerSlot).z.raw(),view)) return true;
-    int x, y;
+    int x = 0, y = 0;
     // Allow for this tic's follow and aim adjustment at the frame edges.
-    return slot && turns::locate(view,*reference,sights[slot],x,y) &&
+    return guardImage(view,slot,x,y) >= 0 &&
            x >= 8 && x < 232 && y >= 8 && y < 152;
 }
 
@@ -120,7 +156,7 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
     const auto& actor = w.actor(slot);
     if (!actor.active) return false;
     if (w.diagnostics.reserved)
-        return slot && turns::locate(current,*reference,sights[slot],x,y);
+        return guardImage(current,slot,x,y) >= 0;
     ProjectedPoint point{};
     if (!projectWorldPoint(w.camera,actor.x,actor.y+MapCoord::fromRaw(targetHeight),
                            actor.z,point)) return false;
@@ -137,12 +173,19 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
         const auto& g = w.actor(id);
         return g.active ? 2*id-1 + (g.state == reload) : 0;
     };
-    turns::showPoses(pose(1),pose(2));
+    unsigned poses[2][2]{};
+    for (int id : {1,2}) {
+        int x = 0, y = 0;
+        const int side = guardImage(current,id,x,y);
+        if (side >= 0) poses[side][id-1] = pose(id);
+    }
+    for (unsigned side=0; side<2; ++side)
+        turns::showPoses(current.image+side,poses[side][0],poses[side][1]);
     turns::backdrop(current,*reference,page);
-    page.root = gate.next;
+    page.root = w.actor(playerSlot).sector;
     for (auto& e : page.entrances) e = {};
     auto& d = w.diagnostics;
-    d.reserved = z-path::start;
+    d.reserved = z-path::paths[0].start;
     d.primaryHits = 160;
     d.secondaryHits = d.emptyRows = d.rejectedHits = d.compositionConflicts = 0;
     // An opaque OBJ image owns the entire row. Disable both background
@@ -155,7 +198,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     }
     auto& player = foreground[playerSlot];
     player = w.actor(playerSlot);
-    player.sector = gate.next;
+    player.sector = page.root;
     auto plan = w.spritePlan;
     plan.foreground = true;
     renderCode::actors();

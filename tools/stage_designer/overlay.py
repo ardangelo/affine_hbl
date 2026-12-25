@@ -53,8 +53,9 @@ def draw(session):
         return
     try:
         handles = stage.objects(ctx.scene)
-        path = session.doc["camera_path"]
-        camera.export(path, handles)
+        root = handles["turn","Camera"]
+        index = root["index"]
+        path = camera.export(handles)[index]
     except (KeyError, ValueError):
         return
     shader = gpu.shader.from_builtin('UNIFORM_COLOR')
@@ -122,7 +123,7 @@ def draw(session):
             frame(-1,frames[1-active],"HANDICAM"+suffix,active)
             frame(18,frames[active],"STEADY"+suffix,not active)
         paint('TRI_FAN', [at(p) for p in [(-12,7.3),(12,7.3),(12,26.9),(-12,26.9)]],DARK)
-        label((0,26.1),"GATE    /    " + path["gate"].upper(), WHITE, size=13)
+        label((0,26.1),f"TURN {index+1}    /    " + (path.get("gate") or path.get("room")).upper(), WHITE, size=13)
         for x in range(-10,11,2):
             line([(x,8),(x,25)],(.14,.17,.21,1),1)
         for y in range(8,26,2):
@@ -147,7 +148,7 @@ def draw(session):
         label((23.5,24.9), "RIGHT RAIL", AMBER)
         label(camera.xy(0,-2.421875), "IN", WHITE, dy=-12)
         label(camera.xy(2.421875,0), "OUT", WHITE, dx=20)
-        if stats.get("turning"):
+        if stats.get("turning") == index+1:
             p = camera.xy(stats["right"]/256,stats["forward"]/256)
             arrow(p,camera.yaw(stats),1.45,WHITE)
             dot(p,WHITE,5)
@@ -172,14 +173,16 @@ def draw(session):
                 lo, hi = path[name]
                 dot((camera.scale_x(name,min(hi,max(lo,value))),y),WHITE,4)
         if stats:
-            eye = stats["eye_x"]/256, stats["eye_z"]/256
-            feet = stats["runner_x"]/256, stats["runner_z"]/256
+            def depth(key):
+                return min(24.5,max(8,camera.chart_z(root,stats[key]/256)))
+            eye = stats["eye_x"]/256, depth("eye_z")
+            feet = stats["runner_x"]/256, depth("runner_z")
             line([eye,feet],WHITE,1)
             dot(eye,WHITE)
             dot(feet,AMBER)
             label(eye,"EYE",dx=22)
             label(feet,"RUNNER",dx=36)
-            if stats["turning"]:
+            if stats["turning"] == index+1:
                 dot((stats["lateral"]/256,handles["range","lane.0"].location.y),WHITE)
     finally:
         blf.disable(0,blf.SHADOW)

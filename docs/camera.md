@@ -2,7 +2,7 @@
 
 [Follow](../game/play/Follow.hpp) keeps a damped anchor and velocity independent of the player's feet. Give each view its own state. Snap after binding or teleporting, then update once per gameplay tic after movement and combat. Doorway uses a right-shoulder follow camera during play and a free camera in inspection mode. The viewer and Stage Designer use explicit probe placement.
 
-The two presets describe a trailing eye looking along +Z. Distances, offsets and lag limits use Q8. Angles use 65,536 units per turn. Positive shoulder offsets move the eye right. Pitch and FOV remain subject to the engine projection limits. The physical eye remains aligned with +Z. The shop adds yaw in the rendered view at the archway.
+The two presets describe a trailing eye looking along +Z. Distances, offsets and lag limits use Q8. Angles use 65,536 units per turn. Positive shoulder offsets move the eye right. Pitch and FOV remain subject to the engine projection limits. The physical eye remains aligned with +Z. The shop adds yaw in the rendered view on each authored bend.
 
 | Default | Moving | Aiming |
 | --- | ---: | ---: |
@@ -20,11 +20,13 @@ The boom searches backward through incoming openings, preferring the closest ver
 
 ## Turning into the gallery
 
-[Corner.cpp](../game/shop/Corner.cpp) evaluates the [map curves](maps.md#camera-path) after the normal follow update. The runner’s Z selects progress between 16.25 and 23.25. A straight sprint covers this distance in 16 tics, a walk in 28 and aimed movement in 56. Stopping holds progress. Backing up retraces the curve. Neither depends on rendering frequency.
+[Corner.cpp](../game/shop/Corner.cpp) evaluates the [map curves](maps.md#camera-path) after the normal follow update. The runner’s Z selects a right turn from 16.25 to 19.75 and a left turn from 19.75 to 23.25. A straight sprint covers this distance in 16 tics, a walk in 28 and aimed movement in 56. Stopping holds progress. Backing up retraces both bends. Neither depends on rendering frequency.
 
 The damped eye’s X blends a wide swing on the left with a tighter path on the right. Aiming changes the shoulder, pitch and lens over the usual eight tics. Handicam still moves the eye and responds to hits and recoil. Height, lateral displacement, pitch and FOV are clamped for the room image. The runner draws at native resolution with the live follow camera. Physical collision, cover, projectiles and movement continue along the unfolded level.
 
-The turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and the editor’s Free Eye show the underlying profile. [Stage → Turn](stage-designer.md#turn-preview) previews the rendered crossing. The current shop supports one quarter turn and two stationary gallery guards.
+Adjacent turns share an image and meet with zero local slope. The view eases each limit toward the intersection of the two allowed ranges over one world unit on either side. This preserves input, stride, follow velocity and Handicam impulses across the join. At the shared point the next bend owns the view, even when backing up.
+
+Each turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and the editor’s Free Eye show the underlying profile. [Stage → Turn](stage-designer.md#turn-preview) previews the rendered crossing. The shop uses three cached views and two stationary gallery guards.
 
 ## Optional camera motion
 

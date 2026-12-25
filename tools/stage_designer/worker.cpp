@@ -18,7 +18,7 @@ namespace {
 struct Report {
     int sector, rejected, conflicts, admitted, dropped, pitch, fov;
     int tic, duration, runnerX, runnerZ, eyeX, eyeY, eyeZ;
-    int turning, right, forward, cosine, sine, lateral, height, horizon;
+    int turning, heading, mirror, right, forward, cosine, sine, lateral, height, horizon;
     void inspect(const RendererDiagnostics& d, const SpriteDiagnostics& s) {
         sector = d.currentSector;
         rejected = d.rejectedHits;
@@ -29,26 +29,36 @@ struct Report {
         fov = d.verticalFov;
     }
 };
-static_assert(sizeof(Report) == 22*sizeof(int32_t));
+static_assert(sizeof(Report) == 24*sizeof(int32_t));
 
 #ifdef SHOP_GAME
 // The editor sends the same baked Q8/Q12 values as the map compiler.
 // Geometry changes (including either room anchor) always require a new worker.
-bool readCurve() {
-    namespace path = shop::draft;
+bool readSegment(unsigned index) {
+    auto& path = shop::draft::paths[index];
+    auto& rails = shop::draft::rails[index];
+    path = level::cameraPath::paths[index];
+    path.left = rails[0];
+    path.right = rails[1];
     int mirror;
-    if (std::scanf("%d%d%d",&path::start,&path::end,&mirror) != 3) return false;
-    path::mirror = mirror;
-    const int span = path::end-path::start;
+    if (std::scanf("%d%d%d",&path.start,&path.end,&mirror) != 3) return false;
+    path.mirror = mirror;
+    const int span = path.end-path.start;
     if (span < 512 || span > 4096 || span%32) return false;
-    for (auto pair : {path::lane,path::height,path::pitch,path::fov})
+    for (auto pair : {path.lane,path.height,path.pitch,path.fov})
         if (std::scanf("%d%d",pair,pair+1) != 2 || pair[0] >= pair[1]) return false;
-    for (auto rail : {path::left,path::right}) {
+    for (auto& rail : rails) {
         for (int i=0; i<=span/32; ++i) {
             auto& p = rail[i];
             if (std::scanf("%hd%hd%hd%hd",&p.right,&p.forward,&p.cosine,&p.sine) != 4) return false;
         }
     }
+    return true;
+}
+
+bool readCurve() {
+    for (unsigned i=0; i<shop::draft::count; ++i)
+        if (!readSegment(i)) return false;
     return true;
 }
 
@@ -68,10 +78,12 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     Status s{};
     s.reset(world);
     auto& p = world.actor(playerSlot);
-    const int start = reverse ? path::end : path::start;
+    const int begin = path::paths[0].start, end = path::paths[path::count-1].end;
+    const int start = reverse ? end : begin;
     p.x = WorldX::fromRaw(x);
     p.z = MapCoord::fromRaw(start);
-    p.sector = start >= shop::gate.z;
+    p.sector = 0;
+    for (const auto& gate : level::openings) if (start >= gate.z) p.sector = gate.next;
     p.y = MapCoord::fromRaw(spatial::sample(p.sector,start,start).floor);
     if (!s.runner.bind(world,playerSlot,movement)) return nullptr;
     play::RemoveMobj(world.actor(0));
@@ -83,7 +95,7 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     if (gait == 1) keys |= Sprint;
     if (gait == 2) keys |= Aim;
     const int speed = gait == 2 ? movement.aim : gait == 1 ? movement.sprint : movement.walk;
-    r.duration = (path::end-path::start+speed-1)/speed;
+    r.duration = (end-begin+speed-1)/speed;
     r.tic = (progress*r.duration+5000)/10000;
     if (!s.follow(world,keys,true)) return nullptr;
     s.animate(world);
@@ -107,10 +119,13 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     r.eyeY = world.camera.y.raw();
     r.eyeZ = world.camera.z.raw();
     r.horizon = world.camera.projection.horizon;
+    for (const auto& segment : path::paths)
+        if (r.runnerZ >= segment.end) r.heading += segment.mirror ? -90 : 90;
     turns::CurveView view{};
     if (curveView(world.camera,r.runnerZ,view)) {
         if (!world.diagnostics.reserved) return nullptr;
-        r.turning = 1;
+        r.turning = view.index+1;
+        r.mirror = view.left;
         r.right = view.right;
         r.forward = view.forward;
         r.cosine = view.cosine;

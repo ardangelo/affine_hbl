@@ -3,13 +3,17 @@ from collections import Counter
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 from types import SimpleNamespace
 
 from PIL import Image
-from profile_renderer import run, symbols, percentile
+if __package__:
+    from .profile_renderer import run, symbols, percentile
+else:
+    from profile_renderer import run, symbols, percentile
 
 
-def replay(rom, out, handheld):
+def replay(rom, out, handheld, chain=None):
     elf = rom.with_suffix(".elf")
     table = symbols(elf)
     status = int(subprocess.check_output([
@@ -17,6 +21,7 @@ def replay(rom, out, handheld):
         'printf "%u\\n", &((Game*)gameStorage)->session.status', str(elf)
     ], text=True).splitlines()[-1])
     script = f"""
+local chain = {json.dumps(chain is not None)}
 local handheld = {json.dumps(handheld)}
 local display = {table["frames::displayIndex"]}
 local status = {status}
@@ -26,12 +31,26 @@ local cost = {table.get("frameCost", "nil")}
 local out = {json.dumps(str(out))}
 """ + Path(__file__).with_suffix(".lua").read_text()
     lines = run(SimpleNamespace(rom=rom), script)
-    assert lines[-1] == "PROFILE|END|4|3|7|299", lines[-1]
+    expected = "PROFILE|CHAIN" if chain else "PROFILE|END|4|3|7|299"
+    assert lines[-1] == expected, lines[-1]
     groups = {}
     for line in lines[:-1]:
         _, kind, stage, *fields = line.split("|")
         assert kind == ("COST" if "frameCost" in table else "FLIP")
         groups.setdefault(stage, []).append(tuple(map(int, fields)))
+    # Diagnostics report Q8 travel from the start of the route. Require
+    # uninterrupted turn pages across each join in both directions.
+    paths = chain or json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"]
+    for prev, path in zip(paths, paths[1:]):
+        if prev["end"] != path["start"]:
+            continue
+        seam = path["start"]-paths[0]["start"]
+        pairs = [(a[-1],b[-1]) for rows in groups.values() for a,b in zip(rows,rows[1:])
+                 if a[-1] and b[-1]]
+        assert any(a < seam <= b for a,b in pairs), "missing forward handoff"
+        assert any(b < seam <= a for a,b in pairs), "missing reverse handoff"
+    if chain:
+        return groups["chain"]
     groups["clear"] = sum((groups[k] for k in ("arcade", "crossing", "gallery")), [])
     groups["turn"] = [r for k, rows in groups.items() if k != "clear" for r in rows if r[-1]]
     return groups
@@ -70,6 +89,25 @@ def measure(handheld):
     assert all(set(r["intervals"]) == {2} and r["peak"] < 561792 for r in report.values())
 
 
+def check_chain():
+    from .profile_graphs import link
+    from .test_profiles import build, camera_fixture, gen
+
+    out = Path("build/shop/chain").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as folder:
+        root = Path(folder)
+        world = build(root, *camera_fixture(root), actors=gen.ROOT)
+        args, _, _ = link(root, False, shop=True)
+        rows = replay(args.rom, out, True, world["camera_paths"])
+        gaps = Counter(b[0]-a[0] for a,b in zip(rows,rows[1:]))
+        turns = sum(bool(a[-1] and b[-1]) for a,b in zip(rows,rows[1:]))
+        print("Three rooms, two gates", gaps, "in-turn intervals", turns)
+        assert set(gaps) == {2} and turns >= 90
+
+
 if __name__ == "__main__":
     measure(True)
     measure(False)
+    if __package__:
+        check_chain()

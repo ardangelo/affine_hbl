@@ -24,16 +24,18 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 ### Last Copy on mGBA 0.10.5
 
-The release ROM first displayed the shop at refresh 29. Both modes cleared the encounter in 299 tics with three health points and seven shots. All 1,368 measured intervals per mode took two refreshes, including 248 intervals with both pages inside the curve. The test covers sprinting, walking, stopping, strafing, aiming, killing a guard during the turn, reversing, re-entering, pausing and retrying.
+The release ROM first displayed the shop at refresh 34. Both modes cleared the encounter in 299 tics with three health points and seven shots. All 1,368 measured intervals per mode took two refreshes, including 248 intervals with both pages inside the turns. The replay requires forward and reverse handoffs without a straight frame between bends. The test covers sprinting, walking, stopping, strafing, aiming, killing a guard during the turn, reversing, re-entering, pausing and retrying.
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Turn | 417,344 | 452,480 | 504,384 |
-| Steady | Turn | 411,520 | 449,600 | 499,264 |
-| Handicam | Full clear | 333,376 | 435,264 | 491,072 |
-| Steady | Full clear | 277,568 | 431,168 | 488,896 |
+| Handicam | Turn | 435,904 | 497,216 | 522,880 |
+| Steady | Turn | 430,912 | 490,944 | 517,760 |
+| Handicam | Full clear | 333,760 | 441,216 | 499,904 |
+| Steady | Full clear | 277,824 | 435,840 | 495,104 |
 
-Across all routes, preparation peaked at 542,848 cycles with Handicam and 541,120 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 66 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,054 row cycles. The turn and clear samples overlap.
+Across all routes, preparation peaked at 543,232 cycles with Handicam and 541,376 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 66 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,062 row cycles. The turn and clear samples overlap.
+
+The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
 The host sweep admitted the player in 29,754 follow views. The separate unrestricted inspection probe recorded a sprite drop in 33 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
@@ -41,7 +43,7 @@ The host sweep admitted the player in 29,754 follow views. The separate unrestri
 
 Run `make stage-test` with the [editor prerequisites](stage-designer.md). The test runs Blender in the background on a disposable checkout. It checks engine pixels and guide meshes, camera changes, actor and geometry edits, undo and redo, stale drafts, save conflicts and deterministic regeneration. It also opens a fork and a single room with their own art packs and checks that saving them leaves the product outputs unchanged.
 
-The shop tests compare the two camera modes at a shared tic, seek in both directions, change gait and impulse, and check that playback and scrubbing leave the draft unchanged. They verify that live edits match the rebuilt frame, invalid yaw blocks saving and the authored rails and ranges survive undo, redo and reopening.
+A disposable three-room map checks successive right turns through two openings, including the shared frame and the return trip. The shop tests compare the two camera modes at a shared tic, seek in both directions, change gait and impulse, and check that playback and scrubbing leave the draft unchanged. They verify that live edits match the rebuilt frame, invalid yaw blocks saving and the authored rails and ranges survive undo, redo and reopening.
 
 The [art handoff test](../tests/stage_designer.py) replaces indexed actor and surface sheets separately and reopens the map. It covers the file boundary. Use the [manual art review](stage-art.md) for character consistency, palette quality and readability in motion.
 

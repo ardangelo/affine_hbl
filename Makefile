@@ -34,7 +34,8 @@ endif
 
 CORE := $(shell cat game/core.sources)
 ENTRY ?= main.cpp
-ifeq ($(strip $(PROFILE_DIR)),)
+SHOP_GAME ?= $(if $(PROFILE_DIR),,1)
+ifneq ($(strip $(SHOP_GAME)),)
 CXXFLAGS += -DSHOP_GAME
 SHOP_HUD := system/Hud.cpp
 endif
@@ -48,7 +49,7 @@ GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
 # Even an empty ARM object changes linker stub ordering. Preserve the
 # original multiboot image for profiles that do not enable cached turns.
-TURN_PROFILE := $(if $(PROFILE_DIR),$(wildcard $(PROFILE_DIR)/turn_profile.hpp),shop)
+TURN_PROFILE := $(if $(SHOP_GAME),shop,$(wildcard $(PROFILE_DIR)/turn_profile.hpp))
 ifeq ($(TURN_PROFILE),)
 GBA_OBJS := $(filter-out $(GB)/game/render/Turn.iwram.gba.o,$(GBA_OBJS))
 endif
@@ -151,7 +152,7 @@ stage-test:
 .PHONY: shop-mgba
 shop-mgba: main.gba check-gba-link
 	$(MAKE) BENCHMARK=1 build/gba-bench/main.gba
-	python3 tools/shop_replay.py
+	python3 -m tools.shop_replay
 
 .PHONY: play play-test
 play:

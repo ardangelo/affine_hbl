@@ -10,7 +10,7 @@ from tools import profile_renderer as meter
 from tools.test_profiles import build, dense, fixture, fork, recessed_fork
 
 
-def link(root, benchmark):
+def link(root, benchmark, *, shop=False):
     out = root / ("benchmark" if benchmark else "release")
     subprocess.run(
         [
@@ -19,6 +19,7 @@ def link(root, benchmark):
             "-j4",
             f"GB={out}",
             f"PROFILE_DIR={root}",
+            f"SHOP_GAME={1 if shop else ''}",
             f"BENCHMARK={int(benchmark) if benchmark else ''}",
             str(out / "main.gba"),
         ],
@@ -29,6 +30,7 @@ def link(root, benchmark):
         [
             "python3",
             "tools/check_gba_link.py",
+            *(["--turn-overlay"] if shop else []),
             "--rom",
             str(out / "main.gba"),
             "--elf",

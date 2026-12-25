@@ -7,7 +7,7 @@ import zlib
 from pathlib import Path
 from PIL import Image
 
-from tools.camera_path import compile_path
+from tools.camera_path import compile_path, compile_route
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
@@ -374,8 +374,23 @@ class AssetTests(unittest.TestCase):
     def test_shop_camera_path(self):
         source = PRODUCT / "maps/doorway.json"
         world = compile_map(source)
-        path = json.loads(source.read_text())["camera_path"]
-        baked = world["camera_path"]
+        path, second = json.loads(source.read_text())["camera_paths"]
+        baked, other = world["camera_paths"]
+        self.assertEqual(compile_route({"camera_path": path}, world), [baked])
+        self.assertEqual(other["image"], baked["image"]+1)
+        for bad in (dict(room="Arcade"), dict(room="missing"), dict(anchors=[18.5,20.25]),
+                    dict(travel=[19.5,23.25]), dict(lane=[6,8]), dict(height=[2,3])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compile_route({"camera_paths":[path, {**second, **bad}]}, world)
+        gap = dict(second, anchors=[18.75,20.75], travel=[20,23.25])
+        self.assertEqual(compile_route({"camera_paths":[path, gap]}, world)[1]["image"], 2)
+        bends = [dict(second, anchors=[18.25+2*i,20.25+2*i], travel=[19+2*i,21+2*i])
+                 for i in range(8)]
+        self.assertEqual(compile_route({"camera_paths":bends[:7]}, world)[-1]["image"], 6)
+        for bad in ({"camera_paths":bends}, {"camera_paths":[]},
+                    {"camera_path":path, "camera_paths":[second]}):
+            with self.assertRaises(ValueError):
+                compile_route(bad, world)
         self.assertFalse(baked["mirror"])
         self.assertEqual(baked["left"][0], [0, -620, 4096, 0])
         self.assertEqual(baked["right"][-1], [620, 0, 0, 4096])

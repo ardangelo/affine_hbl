@@ -187,6 +187,33 @@ def fixture(root, count, joined=False, density=4, long=False):
     return doc, dict(lighting=lighting, faces=faces[::-1])
 
 
+def camera_fixture(root):
+    """Two successive right turns through different openings, with shop actors."""
+    doc, spec = fixture(root, 3)
+    shop = json.loads((gen.ROOT / "maps/doorway.json").read_text())
+    path = shop["camera_paths"][0]
+    doc["camera_paths"] = [
+        dict(path, direction="right", gate="exit0", anchors=[9, 17], travel=[13, 19], height=[0.25, 1.75]),
+        dict(path, direction="right", gate="exit1", anchors=[17, 32], travel=[19, 33], height=[0.25, 1.75])]
+    # The fixture shares vertex objects between linedefs and sector polygons.
+    for sector in doc["layers"][1]["objects"]:
+        for v in sector["polygon"]:
+            v["y"] = 3 if v["y"] > 0 else -7
+    things = next(layer for layer in shop["layers"] if layer["name"] == "things")
+    for actor, z in zip(things["objects"], (11, 42, 45, 7)):
+        actor["x"] = z
+    doc["layers"][5] = things
+    # Retain the encounter's two trigger names on the corresponding floors.
+    for i, name in enumerate(("Arcade-bed1", "Gallery-bed1")):
+        key = f"vault{i}base"
+        next(line for line in doc["layers"][2]["objects"] if line["name"] == key)["name"] = name
+        for side in doc["layers"][3]["objects"]:
+            for prop in side["properties"]:
+                if prop["name"] == "linedef" and prop["value"] == key:
+                    prop["value"] = name
+    return doc, spec
+
+
 def dense(root, *, spread=False):
     """Eight vaults with indexed product artwork and a full actor pool."""
     doc, spec = fixture(root, 8, long=True, density=2)
@@ -474,11 +501,11 @@ def riser(root):
     return doc, spec
 
 
-def build(root, doc, manifest):
+def build(root, doc, manifest, *, actors=CASTLE):
     surfaces, mats, colors = gen.artwork(manifest, root)
     tiles, data = gen.compose(surfaces, mats)
-    assets = json.loads((CASTLE / "maps/actors.json").read_text())
-    assets["properties"] = props(obj_image=str(ART / "actors.png"))
+    assets = json.loads((actors / "maps/actors.json").read_text())
+    assets["properties"] = props(obj_image=str(actors / "gfx/lava-castle/actors.png"))
     assets["render_profile"] = gen.profile_data(manifest, surfaces)
     assets["layers"][:0] = [
         dict(type="tilelayer", name="affine-map", width=128, height=128, data=data),
@@ -518,6 +545,11 @@ class Profiles(unittest.TestCase):
         tread["properties"].append(prop("landing", 0.0001))
         with self.assertRaisesRegex(MapError, "cover distance"):
             build(self.root, doc, spec)
+
+    def test_three_room_camera(self):
+        route = build(self.root, *camera_fixture(self.root), actors=gen.ROOT)["camera_paths"]
+        self.assertEqual([p["rooms"] for p in route], [[0, 1], [1, 2]])
+        self.assertEqual([p["image"] for p in route], [0, 1])
 
     def test_routes(self):
         for n, joined, density in CASES:

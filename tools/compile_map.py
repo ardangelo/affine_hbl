@@ -11,13 +11,13 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .camera_path import compile_path, emit_path
+    from .camera_path import compile_route, emit_route
     from .render_plan import balance_flats, compile_profile
     from .portal_views import specialize
     from .visibility import analyze, resources
     from .graph_plan import specialize_graph
 else:
-    from camera_path import compile_path, emit_path
+    from camera_path import compile_route, emit_route
     from render_plan import balance_flats, compile_profile
     from portal_views import specialize
     from visibility import analyze, resources
@@ -837,8 +837,8 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             visibility_plan = analyze(world)
             world["render_plan"] = compile_profile(world, asset_data, [properties(o) for o in objects], visibility_plan)
             world["render_plan"]["visibility"] = visibility_plan
-            if "camera_path" in doc:
-                world["camera_path"] = compile_path(doc["camera_path"], world)
+            if "camera_paths" in doc or "camera_path" in doc:
+                world["camera_paths"] = compile_route(doc, world)
             balance_flats(world, asset_data["tilemap"])
             if not world["render_plan"]["compact"]:
                 specialize_graph(world)
@@ -917,8 +917,8 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         f"{x['type']}, {x['angle']}, {x['sector']}, {x['patrol_half_q8']}}}"
         for x in data["map_things"]]))
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
-    if "camera_path" in data:
-        p.append(emit_path(data["camera_path"]))
+    if "camera_paths" in data:
+        p.append(emit_route(data["camera_paths"]))
     if "profile_hash" in data:
         p.append(f'inline constexpr uint32_t profileHash = {data["profile_hash"]}u;\n')
     h = int(data["asset_hash"][:8], 16)

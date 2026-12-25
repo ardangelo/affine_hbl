@@ -54,6 +54,10 @@ constexpr int pitch = cached ? 64 : width;
 // low nibbles, columns 4..7 the high ones. A column uses a constant shift.
 constexpr unsigned columnByte(unsigned x) { return (x>>3)*4 + (x&3); }
 struct alignas(4) Surface { uint8_t pixels[(height + 2*storedPadding)*pitch]; };
+struct Band { int first, end; };
+#ifdef SHOP_GAME
+EWRAM_BSS Surface view[level::cameraPath::imageCount];
+#else
 EWRAM_BSS Surface view[2];
 struct Pose {
     int x, y, z, pitch, fov;
@@ -63,8 +67,8 @@ struct Pose {
     }
 };
 EWRAM_BSS Pose poses[2];
-struct Band { int first, end; };
 EWRAM_BSS Band dirty[2];
+#endif
 
 // Palette zero would punch a hole in the overlay. Reserve it for the source.
 struct Remap {
@@ -98,7 +102,9 @@ struct Source {
 // With caching enabled only one job owns the raster workspace at a time.
 EWRAM_BSS Source source[cached ? 1 : 2]{};
 EWRAM_BSS MapDepthFrame scratchDepth;
+#ifndef SHOP_GAME
 EWRAM_BSS bool built[2];
+#endif
 
 TURN_CODE __attribute__((noinline)) void span(uint8_t* row, const AffineLayerLine& line,
                                   unsigned block, const PortalFrame& portal) {
@@ -358,6 +364,12 @@ inline void makeWarps(Warp* warps, Turn turn, int f) {
     warps[1] = {zoom, f*(-eye.forward*4096/depth)};
 }
 
+// Wide lenses can see beyond 45 degrees. Slide the cut to the edge
+// at either anchor so adjoining bends sample only their shared image.
+constexpr int planeCut(int c, int s, int f) {
+    return (c-s)*(f < 120 ? 120-f : 0);
+}
+
 [[maybe_unused]] __attribute__((noinline))
 TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
                        int sourceF, int origin, int dx) {
@@ -394,10 +406,17 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
     const int bottom = fixedRatioQ16(((height+2*padding)<<12)-1-origin, (159-horizon)<<15);
     const int limit = top < bottom ? top : bottom;
 #endif
+#ifdef SHOP_GAME
+    const int cut = planeCut(c,s,f);
+    const Surface* pair = view + turn.curve->image;
+#else
+    constexpr int cut = 0;
+    const Surface* pair = view;
+#endif
     for (int x = 0; x < 120; ++x) {
         int q = hand*(2*x+1-120);
         int X = c*q + s*f, Z = c*f - s*q;
-        bool side = X > Z;
+        bool side = X-Z > cut;
         int d = side ? X : Z;
         int ray = fixedRatioQ16(sourceF<<8, d);
         int lateral = (hand*(side ? -Z : X)) >> 8;
@@ -410,7 +429,7 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
         const int scale = slope;
 #endif
         const unsigned column = clamp(col,120);
-        auto* src = view[side].pixels + (cached ? columnByte(column) : column);
+        auto* src = pair[side].pixels + (cached ? columnByte(column) : column);
         const auto pixel = [=](int row) -> uint32_t {
             if constexpr (cached) return (src[row*pitch] >> (column&4)) & 15;
             return src[row*pitch];

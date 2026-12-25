@@ -9,11 +9,11 @@ import struct
 import subprocess
 import tempfile
 
-from ..camera_path import compile_path
+from ..camera_path import compile_route, paths as camera_paths
 
 FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov",
           "tic", "duration", "runner_x", "runner_z", "eye_x", "eye_y", "eye_z",
-          "turning", "right", "forward", "cosine", "sine", "lateral", "height", "horizon")
+          "turning", "heading", "mirror", "right", "forward", "cosine", "sine", "lateral", "height", "horizon")
 REPORT = struct.Struct(f"<{len(FIELDS)}i")
 
 
@@ -40,11 +40,19 @@ def replace(path, data):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def curve_data(path):
+def segment_data(path):
     fields = [path["start"], path["end"], int(path["mirror"]), *path["lane"]]
     for row in (*path["limits"], *path["left"], *path["right"]):
         fields.extend(row)
     return " ".join(map(str, fields))
+
+
+def curve_data(route):
+    return " ".join(map(segment_data, route))
+
+
+def layout(doc):
+    return {k:v for k,v in doc.items() if k not in ("camera_path", "camera_paths")}
 
 
 class Build:
@@ -55,10 +63,10 @@ class Build:
         self.worker = None
         doc = json.loads(draft)
         groups = {layer["name"]: layer.get("objects", []) for layer in doc["layers"]}
-        self.crossing = ("camera_path" in doc and len(groups["sectors"]) == 2 and
+        self.crossing = (bool(camera_paths(doc)) and len(groups["sectors"]) >= 2 and
                          [o.get("name") for o in groups["things"]] ==
                          ["Lookout", "Mechanic", "Chief", "Runner"])
-        self.layout = {k:v for k,v in doc.items() if k != "camera_path"}
+        self.layout = layout(doc)
         paths = sources.stage(self.path, draft)
         self.asset_map = paths[1]
         for folder in ("tools/bsp-viewer/src", "game/generated", "maps"):
@@ -84,7 +92,7 @@ class Build:
         world = json.loads((self.path / "game/generated/doorway.json").read_text())
         if self.crossing:
             self.world = world
-            self.curve = curve_data(world["camera_path"])
+            self.curve = curve_data(world["camera_paths"])
         self.sectors = [s["id"] for s in world["sectors"]]
         self.worker = subprocess.Popen([self.path / "preview"], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, bufsize=0)
@@ -105,11 +113,13 @@ class Build:
         return bytes(data)
 
     def live_curve(self, doc):
-        if not self.crossing or self.layout != {k:v for k,v in doc.items() if k != "camera_path"}:
+        if not self.crossing or self.layout != layout(doc):
             return None
-        path = compile_path(doc["camera_path"], self.world)
-        if path["anchors"] == self.world["camera_path"]["anchors"]:
-            return curve_data(path)
+        route = compile_route(doc, self.world)
+        def views(items):
+            return [(p["rooms"], p["anchors"], p["image"]) for p in items]
+        if views(route) == views(self.world["camera_paths"]):
+            return curve_data(route)
         return None
 
     def render(self, pose, live=None):

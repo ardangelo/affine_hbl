@@ -66,6 +66,22 @@ local function untilTick(keys,n)
 end
 
 hold(0,80)
+if chain then
+    -- Disposable three-room fixture. Clear the lookout, recenter, then
+    -- sprint across both gates and return through the same two bends.
+    route="chain"
+    hold(8,4)
+    hold(32,24)
+    hold(257,30)
+    hold(16,24)
+    hold(576,139)
+    assert(emu:read16(diag+2)==2 and travel()==0, "missed last room")
+    shot("exit")
+    hold(640,140)
+    assert(emu:read16(diag+2)==0 and travel()==0, "missed return")
+    print("PROFILE|CHAIN")
+    return
+end
 if not handheld then
     hold(2,4)
     hold(0,4)

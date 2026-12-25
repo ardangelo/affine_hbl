@@ -4,6 +4,7 @@
 namespace turns {
 namespace {
 constexpr int stride = 60;
+#ifndef SHOP_GAME
 struct alignas(4) Image { uint8_t pixels[height * stride]; };
 EWRAM_BSS Image base[2][2];
 EWRAM_BSS Pose saved[2][2];
@@ -20,8 +21,10 @@ EWRAM_BSS DeferredView deferred{{0},0};
 enum Phase : unsigned { Sectors, Walls, Portals };
 EWRAM_BSS Phase phase;
 #endif
+#endif
 }
 
+#ifndef SHOP_GAME
 EWRAM_BSS unsigned progress[2];
 EWRAM_BSS unsigned activeBuilds;
 GBA_COLD_CODE void request(const Camera& camera, MapCoord front, MapCoord back, unsigned slot) {
@@ -49,6 +52,8 @@ GBA_COLD_CODE void request(const Camera& camera, MapCoord front, MapCoord back, 
 #endif
     }
 }
+
+#endif
 
 GBA_COLD_CODE bool raster(const Camera& current, int z) {
     auto camera = current;
@@ -83,6 +88,7 @@ GBA_COLD_CODE bool raster(const Camera& current, int z) {
 #endif
 }
 
+#ifndef SHOP_GAME
 GBA_COLD_CODE bool buildGeometry(const Camera& current, unsigned side) {
 #ifdef TURN_STAGED
     if (phase == Sectors)
@@ -109,6 +115,8 @@ GBA_COLD_CODE Layers layers(unsigned) {
     return {s.frame, s.light, s.page};
 }
 
+#endif
+
 TURN_CODE __attribute__((noinline)) void pack(uint8_t* row, const uint8_t* target) {
     auto* packed = reinterpret_cast<uint32_t*>(row);
     const auto* pixels = reinterpret_cast<const uint32_t*>(target);
@@ -116,6 +124,7 @@ TURN_CODE __attribute__((noinline)) void pack(uint8_t* row, const uint8_t* targe
         packed[i] = pixels[2*i] | (pixels[2*i+1] << 4);
 }
 
+#ifndef SHOP_GAME
 // While both active views are complete the raster workspace is idle.
 // Write only the other slot's static rows. Never touch the live
 // projection surfaces, and publish a saved key only after the last row.
@@ -208,7 +217,23 @@ GBA_COLD_CODE void refresh(bool side, const ObjFrame& page, const uint32_t* frag
     objects(dst, page, fragments, 0, page.actorCount, &band);
 }
 
-#ifdef SHOP_GAME
+#else
+TURN_CODE __attribute__((noinline)) void sample(unsigned image, const Layers& src) {
+    alignas(4) uint8_t pixels[width];
+    for (unsigned y=0; y<imageRows; ++y) {
+        staticRow(pixels, 2*y+1, src);
+        pack(view[image].pixels + y*pitch, pixels);
+    }
+}
+
+GBA_COLD_CODE bool prepareImage(unsigned image, const Camera& camera) {
+    if (!raster(camera,camera.z.raw())) return false;
+    const auto& src = source[0];
+    loadTurn();
+    sample(image,{src.frame,src.light,src.page});
+    return true;
+}
+
 namespace {
 // The two gallery guards stay at their authored feet. Cache the two
 // clipped poses of each independently, with zero for transparent pixels.
@@ -217,21 +242,23 @@ struct Patch {
     uint32_t bits, keep, original;
 };
 struct Stamp {
-    unsigned count;
-    Patch patches[128];
+    unsigned first, count;
 };
 EWRAM_BSS Surface scratch;
-EWRAM_BSS Stamp stamps[4];
-EWRAM_BSS unsigned selected;
+EWRAM_BSS Stamp stamps[level::cameraPath::imageCount][4];
+EWRAM_BSS unsigned selectedPose[level::cameraPath::imageCount];
+EWRAM_BSS Patch patches[768];
+EWRAM_BSS unsigned used;
 }
 
-GBA_COLD_CODE bool capturePose(unsigned slot, const Camera& camera, const Mobj (&pool)[MaxMobjs]) {
+GBA_COLD_CODE bool capturePose(unsigned image, unsigned slot, const Camera& camera, const Mobj (&pool)[MaxMobjs]) {
     auto& src = source[0];
     const auto matrices = src.page.matrixCount;
     SpriteDiagnostics diag{};
     renderCode::actors();
     emitActors(level::runtime,camera,pool,src.frame,src.light,scratchDepth,src.page,diag,false);
-    auto& stamp = stamps[slot];
+    auto& stamp = stamps[image][slot];
+    stamp.first = used;
     Band rows{height,0};
     loadTurn();
     objects(scratch.pixels,src.page,actorFragments(src.page),0,src.page.actorCount,&rows);
@@ -243,28 +270,30 @@ GBA_COLD_CODE bool capturePose(unsigned slot, const Camera& camera, const Mobj (
         uint32_t bits, original;
         __builtin_memcpy(&bits,scratch.pixels+i,4);
         if (!bits) continue;
-        if (stamp.count == sizeof(stamp.patches)/sizeof(Patch)) return false;
+        if (used == sizeof(patches)/sizeof(Patch)) return false;
         __builtin_memset(scratch.pixels+i,0,4);
-        __builtin_memcpy(&original,view[1].pixels+i,4);
+        __builtin_memcpy(&original,view[image].pixels+i,4);
         uint32_t mask = bits | (bits>>2);
         mask = ((mask | (mask>>1)) & 0x11111111u)*15;
-        stamp.patches[stamp.count++] = {unsigned(i),bits,~mask,original};
+        patches[used++] = {unsigned(i),bits,~mask,original};
     }
+    stamp.count = used-stamp.first;
     return stamp.count > 0;
 }
 
 // Restore both old silhouettes before overlaying the new pair far to near.
-GBA_COLD_CODE void showPoses(unsigned nearPose, unsigned farPose) {
+GBA_COLD_CODE void showPoses(unsigned image, unsigned nearPose, unsigned farPose) {
+    auto& selected = selectedPose[image];
     const unsigned key = nearPose + 8*farPose;
     if (selected == key) return;
-    auto* dst = view[1].pixels;
+    auto* dst = view[image].pixels;
     const unsigned ids[] = {selected/8, selected%8, farPose, nearPose};
     for (unsigned k=0; k<4; ++k) {
         const unsigned id = ids[k];
         if (!id) continue;
-        const auto& stamp = stamps[id-1];
+        const auto& stamp = stamps[image][id-1];
         for (unsigned i=0; i<stamp.count; ++i) {
-            const auto& p = stamp.patches[i];
+            const auto& p = patches[stamp.first+i];
             uint32_t word = p.original;
             if (k >= 2) {
                 __builtin_memcpy(&word,dst+p.offset,4);
@@ -276,21 +305,26 @@ GBA_COLD_CODE void showPoses(unsigned nearPose, unsigned farPose) {
     selected = key;
 }
 
-// Inverse of the outgoing column transform for reticles and guard timers.
+// Inverse of the active column transform for reticles and guard timers.
 // Convert the source point into a ray on the same plane as project().
-GBA_COLD_CODE bool locate(const CurveView& v, const Camera& reference,
+GBA_COLD_CODE bool locate(const CurveView& v, bool outgoing, const Camera& reference,
                            const ProjectedPoint& point, int& x, int& y) {
     const int hand = v.left ? -1 : 1;
     const int f = (reference.projection.focalDistance+128)>>8;
     Warp warp[2];
     makeWarps(warp,{0,false,false,v.left,&v},f);
-    const int zoom = warp[1].zoom;
-    const int u = hand*((point.xQ8-120*256)*16 - f*v.lateral) - warp[1].shift;
+    const int zoom = warp[outgoing].zoom;
+    const int u = hand*((point.xQ8-120*256)*16 - f*v.lateral) - warp[outgoing].shift;
     const int ratio = fixedRatioQ16(u,zoom*f)>>4;
-    const int depth = v.sine - ((ratio*v.cosine)>>12);
-    if (depth < 1024 || ratio < -4096) return false;
-    const int side = v.cosine + ((ratio*v.sine)>>12);
-    x = 120 + hand*sdiv(side*v.focal,depth);
+    const int depth = outgoing ? v.sine - ((ratio*v.cosine)>>12)
+                               : v.cosine + ((ratio*v.sine)>>12);
+    if (depth < 1024) return false;
+    const int side = outgoing ? v.cosine + ((ratio*v.sine)>>12)
+                              : ((ratio*v.cosine)>>12) - v.sine;
+    const int q = sdiv(side*v.focal,depth);
+    const int cut = planeCut(v.cosine,v.sine,v.focal);
+    if (outgoing != ((v.cosine+v.sine)*q + (v.sine-v.cosine)*v.focal > cut)) return false;
+    x = 120 + hand*q;
     const int dy = point.yQ8 - reference.projection.horizon*256
                    + ((v.height-reference.y.raw())*f>>4);
     y = v.horizon + sdiv(dy*v.focal, (f*((zoom*depth+128)>>8)+128)>>8);
@@ -316,6 +350,7 @@ GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjF
 }
 #endif
 
+#ifndef SHOP_GAME
 GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCamera, ObjFrame& page, uint32_t* fragments) {
     if (!ready() || unsigned(turn.step) > steps) return false;
     const unsigned side = turn.outgoing;
@@ -340,5 +375,6 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
     project(turn, focal, p.horizon, fragments, sourceF, origin, camera.x.raw() - pose.x);
     return true;
 }
+#endif
 }
 #endif

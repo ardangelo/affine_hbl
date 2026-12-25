@@ -57,6 +57,7 @@ struct CurveView {
     int right, forward, cosine, sine;
     int lateral, height, focal, horizon;
     bool left;
+    unsigned index, image;
 };
 #endif
 
