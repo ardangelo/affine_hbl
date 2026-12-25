@@ -118,7 +118,8 @@ def draw(session):
         # offsets, also for mirrored turns, so edits keep the same sign in JSON.
         review = session.review if session.ready else None
         if review:
-            suffix = "    /    RED ERRORS" if review.samples else ""
+            fault = next((i for i in session.good.issues if i[:2]==review[:2]), None)
+            suffix = "    /    RED ERRORS" if review.samples or (fault and fault.flags & 1536) else ""
             frame(-1, review.game, f"GAME    /    TIC {review.tic}{suffix}", True)
             frame(18, review.reference, "EXPECTED SURFACES", False)
             def seek(tic):
@@ -161,37 +162,41 @@ def draw(session):
                 if j<len(route):
                     heading += radians(-90 if route[j]["direction"]=="left" else 90)
             paint('TRI_FAN', [at(p) for p in [(-12,-4),(12,-4),(12,7),(-12,7)]], DARK)
-            if "side_opening" in route[0] and session.good:
+            planted = "side_opening" in route[0] and session.good
+            bounds = []
+            if planted:
                 # Use the same physical XZ chart as the traversal worker.
-                # Route Z alone overstates the distance through a rounded bend.
+                # The two charts overlap at each planted turn.
                 gate, shutter = session.good.world["openings"]
                 reach = 620/256
                 center = route[0]["travel"][0]+reach
                 wall = gate["z"]/256-route[0]["travel"][1]+reach
                 turn = wall+route[1]["travel"][0]-gate["z"]/256+reach
                 points = [(0,0),(0,center),(turn,center),(turn,center+reach+stops[-1]-route[1]["travel"][1])]
-            xs,ys = zip(*points)
+                north = center+reach+shutter["z"]/256-route[1]["travel"][1]
+                display = route[1]["side_opening"]
+                south = center-display["south_pocket"]
+                east = turn+display["east_pocket"]
+                bounds = [(-12,0),(turn+12,south-6)]
+            xs,ys = zip(*points,*bounds)
             scale = min(14/max(1,max(xs)-min(xs)),7/max(1,max(ys)-min(ys)))
             def point(p):
                 return (scale*(p[0]-(min(xs)+max(xs))/2),2+scale*(p[1]-(min(ys)+max(ys))/2))
             for j,(a,b) in enumerate(zip(points,points[1:])):
                 line([point(a),point(b)], MINT if j==index+1 else BLUE, 3)
-                if "side_opening" in route[0] and session.good and j:
+                if planted and j:
                     if j==1:
                         dot(point((wall,center)),AMBER)
                     else:
-                        dot(point((turn,center+reach+shutter["z"]/256-route[1]["travel"][1])),AMBER)
+                        dot(point((turn,north)),AMBER)
                 elif j:
                     f = (route[j-1]["exposure"]-stops[j])/(stops[j+1]-stops[j])
                     dot(point((a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f)),AMBER)
-            if "side_opening" in route[0] and session.good:
-                # Project the physical wall into the folded route inset.
-                # One gap, at the compiled portal width, faces the Gallery.
-                gate = session.good.world["openings"][0]
-                z0, z1 = route[0]["travel"]
-                reach = 620/256
-                wall = gate["z"]/256-z1+reach
-                center = z0+reach
+            if planted:
+                # Both walls have real gaps at the compiled portal widths.
+                line([point((wall,north)),point((turn+shutter["left"]/256,north))],AMBER)
+                line([point((turn+shutter["right"]/256,north)),point((turn+12,north)),
+                      point((turn+12,south-6)),point((wall,south-6))],AMBER)
                 connector = route[0]["side_opening"]
                 end = connector["end_wall"]
                 cx, cz = connector["counter_x"], connector["counter_z"]
@@ -205,7 +210,9 @@ def draw(session):
                         line([point((-12,z)),point((wall,z))],DIM,3)
                     elif edge["id"]=="Gallery-bed1":
                         x = wall+z-gate["z"]/256
-                        line([point((x,center-12)),point((x,center+12))],DIM,3)
+                        back = wall+world["vertices"][edge["v1"]]["z"]/256-gate["z"]/256
+                        line([point((x,south-6)),point((x,north))],DIM,3)
+                        line([point((back,south)),point((east,south)),point((east,north))],DIM,3)
             label(point(points[0]),"START",BLUE,dx=-32)
             label(point(points[-1]),"END",MINT,dx=25)
             pivot = point(points[index+1])
@@ -220,6 +227,14 @@ def draw(session):
             if not review and session.showing and session.stats.get("duration"):
                 stats = session.stats
                 angle = stats["heading"] + (-1 if stats["mirror"] else 1)*camera.yaw(stats)
+                if planted:
+                    reverse = ctx.scene.stage_camera.reverse
+                    leg = index + (reverse != (stats["tic"] == stats["duration"]))
+                    x,z = stats["runner_x"]/256,stats["runner_z"]/256
+                    physical = [(x,z), (wall+z-gate["z"]/256,center-x),
+                                (turn+x,north+z-shutter["z"]/256)]
+                    pivot = point(physical[leg])
+                    dot(pivot,MINT,6)
                 arrow(pivot,angle,1.4,WHITE)
             legend = "MINT RUNNER    /    WHITE EYE" if review else "ROUTE    /    WHITE HEADING    /    GOLD EXPOSURE"
             label((0,-3),legend,WHITE)

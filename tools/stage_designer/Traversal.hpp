@@ -45,9 +45,9 @@ inline void reference() {
         face(true,-half,0,endWall,ArcadeWall);
         face(false,0,-half,wall,ArcadeWall);
         face(false,endWall,-half,wall,ArcadeWall);
-        face(true,wall,0,std::max(north,endWall),Arch);
-        face(false,center-half,wall,east,GalleryWall);
-        face(true,east,center-half,north,GalleryWall);
+        face(true,wall,std::min(0,southWall),std::max(north,endWall),Arch);
+        face(false,southWall,wall,east,GalleryWall);
+        face(true,east,southWall,north,GalleryWall);
         face(false,north,wall,shutterCenter+half,Door);
         for (int x:{shutterCenter-half,shutterCenter+half}) face(true,x,north,stockEnd,StockWall);
         face(false,stockEnd,shutterCenter-half,shutterCenter+half,StockWall);
@@ -72,11 +72,11 @@ inline void reference() {
                 if (first<d && d<last && d<hit.depth) hit={d,id};
             }
         };
-        rail(wall+shop::secondExit-gate.z,east,center-half,south,HighRail);
-        rail(eastCounter,east,center-half,north,HighRail);
+        rail(wall+shop::secondExit-gate.z,east,southWall,south,HighRail);
+        rail(eastCounter,east,southWall,north,HighRail);
         rail(-half,counterX,counterZ,endWall,LowRail);
         rail(-half,wall,shop::firstRail,shop::firstRail+192,LowRail);
-        rail(wall+shop::secondExit-gate.z-192,wall+shop::secondExit-gate.z,center-half,north,HighRail);
+        rail(wall+shop::secondExit-gate.z-192,wall+shop::secondExit-gate.z,southWall,north,HighRail);
     }
 }
 
@@ -114,6 +114,49 @@ inline Difference compare(const ObjFrame& page) {
 }
 
 namespace traversal {
+// Check the affine result at the exposed ends of every span. Affine
+// error is linear within a row, so bounds and phase at both ends
+// constrain every intermediate sample. The hardware truncates PA/PC
+// to Q8, introducing up to 60/256 texel at either edge.
+inline int planes(const RenderFrame& frame,const LightingFrame& lights,const MapDepthFrame& depths) {
+    int flags=0;
+    for(int y=0;y<160;++y) {
+        const int source=eye.doubled ? y&~1 : y;
+        const int dy=source-eye.horizon;
+        const bool roof=dy<0;
+        const int height=roof ? gate.bottom+2560-eye.y : eye.y-gate.bottom;
+        const double step=double(height)/std::max(1,std::abs(dy));
+        const auto& a=frame.affine[y];
+        const auto& line=lights.rows[y];
+        const int base=(roof ? 256 : 0);
+        const double u=4*(eye.x+eye.sine*step*eye.focal/4096.);
+        const double v=4*(eye.z+eye.cosine*step*eye.focal/4096.);
+        const double pa=step*eye.cosine/1024., pc=-step*eye.sine/1024.;
+        const bool badDepth=std::abs(depths.rows[y].frontQ16/256.-step*eye.focal)>8;
+        const int factor=line.front.bank ? 1 : 2;
+        const int expectedBank=step>=32 ? 0 : step>=23 ? 2-roof : 1+roof;
+        const bool wrongBank=line.front.bank!=expectedBank &&
+            std::min(std::abs(step-32),std::abs(step-23))>.1;
+        for(int i=0;i<120;++i) {
+            if(owner[y/2][i]!=Plane) continue;
+            if(i>0 && i<119 && owner[y/2][i-1]==Plane && owner[y/2][i+1]==Plane) continue;
+            for(int column : {2*i,2*i+1}) {
+                const int x=eye.doubled ? column&~3 : column;
+                const int tu=a.bg2X+a.bg2Pa*x,tv=a.bg2Y+a.bg2Pc*x;
+                const bool sample=wrongBank || (tu>>8)<base || (tu>>8)>=base+256 ||
+                                  (tv>>8)<320 || (tv>>8)>=512;
+                const bool projection=!dy || badDepth ||
+                    std::abs(std::remainder(tu*factor-u-pa*(x-120),8192.))>160 ||
+                    std::abs(std::remainder(tv*factor-v-pc*(x-120),8192.))>160;
+                if(projection || sample) {
+                    flags|=(projection ? 512 : 0)|(sample ? 1024 : 0);
+                    errors[y/2][i]=true;
+                }
+            }
+        }
+    }
+    return flags;
+}
 // One deterministic trip per lane, pace and camera. The review command
 // reconstructs the exact tic rather than teleporting to a saved camera.
 inline int run(int route,int review) {
@@ -129,7 +172,7 @@ inline int run(int route,int review) {
     Status s{};
     s.reset(world,true);
     const int lane=route<18 ? (route/6)%3 : 0, gait=route<20 ? (route/2)%3 : 0;
-    int strafe=0,lastX=0;
+    int strafe=0,lastX=0,stopped=0;
     View lastEye{};
     const unsigned camera=route%2 ? HandCam : 0;
     int peak=0,steps=0,turnsSeen=0,delay=0;
@@ -149,9 +192,21 @@ inline int run(int route,int review) {
                   (z>=left.start-768 && z<=shutter.z+1024))) keys|=Aim;
         // Enter the return at either jamb. Cross to that lane under
         // player input after the vault, with no camera or body resets.
-        if (route>=20 && reversed && world.heading.leg==1 && z<shop::gate.z &&
+        if (route>=20 && route<24 && reversed && world.heading.leg==1 && z<shop::gate.z &&
             strafe<22 && !world.heading.elapsed) {
             keys=route<22 ? Right : Left;
+            ++strafe;
+        }
+        // Reach the second landing from both edges and the former
+        // stuck lane. Strafe only after the second vault has landed.
+        if (route>=24 && route<30 && !reversed && world.heading.leg==1 &&
+            z>secondExit && !s.runner.travel && strafe<(route<26 ? 10 : route<28 ? 21 : 34)) {
+            keys=route<28 ? Left : Right;
+            ++strafe;
+        }
+        if (route>=30 && reversed && world.heading.leg==2 && z<shutter.z-256 &&
+            !world.heading.elapsed && strafe<6) {
+            keys=route<32 ? Right : Left;
             ++strafe;
         }
         if ((route==18 || route==19) && world.heading.elapsed==5 && !delay) {
@@ -162,16 +217,17 @@ inline int run(int route,int review) {
         const auto& h=world.heading;
         const int leg=h.leg;
         const auto before=position(leg,p.x.raw(),z);
-        const bool wasTurning=h.elapsed && leg==int(h.backward);
+        const bool wasTurning=h.elapsed;
         s.advance(world,keys|camera);
         const auto feet=position(h.leg,p.x.raw(),p.z.raw());
-        const bool planting=wasTurning || (h.elapsed && h.leg==int(h.backward));
+        const bool planting=wasTurning || h.elapsed;
         if (world.heading.elapsed==1) ++turnsSeen;
         if (!world.heading.elapsed) delay=0;
         if (review>=0 && review!=tic) continue;
         world.Render(frame,lights,depth,&page);
         reference();
         auto diff=compare(page);
+        const int sampling=planes(frame,lights,depth);
         const auto& diag=world.spriteDiagnostics;
         peak=std::max(peak,int(diag.peakCycles));
         ++steps;
@@ -191,18 +247,22 @@ inline int run(int route,int review) {
             std::fwrite(pixels,sizeof pixels,1,stdout);
             return 0;
         }
-        int flags=(diag.droppedObjects ? 1 : 0) | (!diag.admittedObjects ? 2 : 0) |
+        if (!planting && keys&Push && !s.runner.travel && !s.runner.canVault &&
+            before.x==feet.x && before.z==feet.z) ++stopped;
+        else stopped=0;
+        int flags=(stopped>=3 ? 2048 : 0) | sampling | (diag.droppedObjects ? 1 : 0) | (!diag.admittedObjects ? 2 : 0) |
             (world.diagnostics.rejectedHits ? 4 : 0) | (world.diagnostics.compositionConflicts ? 8 : 0);
         if (wrongPanel) flags|=16;
-        if (p.z.raw()<left.start-3*256 && z<left.start-3*256) {
-            // First connector only. Compare physical distances across a
-            // chart change, never the two unrelated route Z coordinates.
+        {
+            // Compare physical coordinates across the change of chart.
             const int dx=feet.x-before.x,dz=feet.z-before.z;
             if (planting ? dx || dz || s.runner.motion!=play::Stand :
-                !(keys&(Left|Right)) && (leg==0 ? dx : dz)) flags|=32;
+                !(keys&(Left|Right)) && (leg==1 ? dz : dx)) flags|=32;
             const auto pt=eye.relative(feet);
-            if (pt.z<viewConfig.minimum-4 || eye.x<=-half ||
-                (eye.x<wall && (eye.z<=0 || eye.z>=endWall))) flags|=64;
+            const bool inside=eye.x<wall ? eye.x>-half && eye.z>0 && eye.z<endWall :
+                eye.z<north ? eye.x<east && eye.z>southWall :
+                eye.z<stockEnd && std::abs(eye.x-shutterCenter)<half;
+            if (pt.z<viewConfig.minimum-4 || !inside) flags|=64;
             if (pt.z>0) {
                 const int sx=120+int(std::round(double(pt.x)*eye.focal/pt.z));
                 const int sy=eye.horizon+int(std::round(double(eye.y-p.y.raw()-world.spritePlan.subjectLiftQ8)*eye.focal/pt.z));
@@ -211,7 +271,7 @@ inline int run(int route,int review) {
                 if (planting && lastEye.focal) {
                     const int cross=lastEye.cosine*eye.sine-lastEye.sine*eye.cosine;
                     const int dot=lastEye.cosine*eye.cosine+lastEye.sine*eye.sine;
-                    if ((h.backward ? -cross : cross)<0 || dot<15500000 ||
+                    if ((leg==1 ? -cross : cross)<0 || dot<15500000 ||
                         std::abs(sx-lastX)>20) flags|=256;
                 }
                 lastX=sx;

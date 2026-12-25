@@ -497,7 +497,9 @@ def draw_audit(ui):
         box.operator("stage.review", text="Review traversal").action = "OPEN"
         return
     route,tic = review[:2]
-    lane = ("Center","Left","Right")[route//6] if route<18 else ("Recoil","Return left","Return right")[(route-18)//2]
+    lane = ("Center","Left","Right")[route//6] if route<18 else (
+        "Recoil","Arch return left","Arch return right","Shutter offset","Shutter left",
+        "Shutter right","Shutter return left","Shutter return right")[(route-18)//2]
     gait = ("Walk","Run","Aim")[route//2%3] if route<20 else "Walk"
     camera = "Handicam" if route%2 else "Steady"
     box.operator("stage.review", text=f"{route+1} · {lane} {gait} · {camera}  ›").action = "ROUTE"
@@ -518,7 +520,8 @@ def draw_audit(ui):
                 box.label(text=f"{SURFACES[i.actual]} → expected {SURFACES[i.expected]}")
             for n,label in enumerate(("Actor dropped","No actors","Rejected hit","Composition conflict",
                                       "Terminal texture", "Uncommanded movement", "Camera clearance",
-                                      "Sprite projection", "Turn discontinuity")):
+                                      "Sprite projection", "Turn discontinuity", "Plane depth or texture phase",
+                                      "Atlas bounds or filter band", "Forward motion stalled")):
                 if i.flags & (1<<n):
                     box.label(text=label, icon="ERROR")
             break

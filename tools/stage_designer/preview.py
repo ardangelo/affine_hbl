@@ -131,7 +131,7 @@ class Build:
                 routes[int(values[0])] = Route(*map(int, values[1:]))
             elif kind == "issue":
                 issues.append(Issue(*map(int, values)))
-        if set(routes) != set(range(24)):
+        if set(routes) != set(range(34)):
             raise ValueError("Incomplete traversal report")
         self.routes, self.issues = routes, issues
         self.audit = None

@@ -51,7 +51,7 @@ def exercise_camera(s):
     c.gait = 'RUN'
     mid = s.validate()
     still = s.comparison
-    assert len(worker.routes)==24 and all(r.complete for r in worker.routes.values())
+    assert len(worker.routes)==34 and all(r.complete for r in worker.routes.values())
     assert not worker.issues, worker.issues[:3]
     assert ops.review() == {'FINISHED'}
     view = s.review
@@ -76,8 +76,13 @@ def exercise_camera(s):
     for index in [1,0]:
         ops.turn(index=index)
         if index:
-            c.runner = 3
-            s.validate()
+            assert all(addon.find("rail","left.2").lock_location)
+            landing = addon.find("turn","Camera")
+            assert landing["east_pocket"] == 5 and landing["south_pocket"] == 9.5
+            for x in (-2.5,3):
+                c.runner = x
+                s.validate()
+                assert s.stats["runner_x"] == round(x*256) and s.stats["runner_z"] == round(36.796875*256)
             c.runner = 0
         for gait in ['AIM','WALK','RUN']:
             c.gait = gait
@@ -117,6 +122,7 @@ def exercise_camera(s):
     bpy.ops.ed.undo_push(message="Original turn")
     ops.pick_knot(source="left.2")
     ob = bpy.context.object
+    assert all(ob.lock_location)
     ob.stage_right = -1.25
     ob.stage_forward = 0.75
     ob["yaw"] = 36.0
@@ -126,7 +132,7 @@ def exercise_camera(s):
     live = s.pixels
     assert s.validate() == live
     ops.knot()
-    assert bpy.context.object["source"] == "left.3"
+    assert bpy.context.object["source"] == "left.3" and all(bpy.context.object.lock_location)
     ops.knot(remove=True)
     root["end_wall"] = 26.0
     root["counter_z"] = 11.25
@@ -178,13 +184,16 @@ def exercise_leak(root):
     checkout(root, castle=False)
     raster = root / "game/render/ElbowRaster.hpp"
     source = raster.read_text().replace("if (room!=2)", "if (gap==80 && room!=2)")
-    source = source.replace("panel=terminal[clamp((half+u)>>6,96)];",
-                            "panel=room==1 ? elevation[1][dz<0][0] : terminal[clamp((half+u)>>6,96)];")
+    source = source.replace("panel=shelves[clamp((half+u)>>6,96)];",
+                            "panel=room==1 ? elevation[1][dz<0][0] : shelves[clamp((half+u)>>6,96)];")
+    source = source.replace("maxStride=192*256", "maxStride=40*256")
+    source = source.replace("bank=far ? 0 :", "bank=far ? 1 :")
     raster.write_text(source)
     encounter = root / "game/shop/Encounter.cpp"
     encounter.write_text(encounter.read_text().replace(
-        "if (!next) keys &= ~(Push|Back);",
-        "if (!next) keys = h.elapsed==3 ? Right : 0;"))
+        "keys &= ~(Push|Back);",
+        "keys = h.elapsed==3 ? Right : 0;").replace(
+        "keys = controls(world,keys);", "keys = controls(world,keys); if (ticks>=28 && ticks<=32) keys=0;"))
     sprites = root / "game/render/Sprites.cpp"
     sprites.write_text(sprites.read_text().replace(
         "    if (flip) {\n        pa = -pa;",
@@ -197,6 +206,11 @@ def exercise_leak(root):
     assert any(i.flags & 16 for i in defects)
     assert any(i.flags & 32 for i in defects)
     assert any(i.flags & 128 for i in defects)
+    assert any(i.flags & 512 for i in defects)
+    assert any(i.flags & 1024 for i in defects)
+    assert any(i.flags & 2048 for i in defects)
+    projection = next(i for i in defects if i.flags & 512 and not i.samples)
+    assert bytes.fromhex("ff3232ff") in s.good.review(projection.route,projection.tic).game
     expect_error(s.check_preview, "Traversal failed")
     assert ops.review() == {'FINISHED'} and s.review[:2] == defects[0][:2]
     assert s.review.samples == defects[0].samples and s.review.z == defects[0].z

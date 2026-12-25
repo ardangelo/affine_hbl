@@ -214,7 +214,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         if (!readCurve()) return 1;
         const int route=std::atoi(argv[1]), review=std::atoi(argv[2]);
         if (route>=0) return traversal::run(route,review);
-        for (int i=0;i<24;++i) traversal::run(i,-1);
+        for (int i=0;i<34;++i) traversal::run(i,-1);
         return 0;
     }
 #endif
