@@ -49,6 +49,8 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |
 
+The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. Floors, ceilings, actors and the HUD use the full 240 × 160 display.
+
 Each [quarter turn](docs/camera.md#turning-into-the-gallery) takes 16 simulation tics, about 0.54 seconds. A sprint slows to a walk through the bend. You can stop during the animation. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.

@@ -7,6 +7,7 @@ void initializeFrameConstants(RenderFrame& frame) {
         frame.window[0].win1V == 0x00a0)
         return;
     for (uint16_t row = 0; row < 160; ++row) {
+        frame.affine[row].bg2Pc = 0;
         frame.window[row].win0V = 0x00a0;
         frame.window[row].win1V = 0x00a0;
     }

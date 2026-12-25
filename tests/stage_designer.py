@@ -123,7 +123,7 @@ def exercise_camera(s):
     doc = json.loads(s.draft)
     path, second, *arms = doc.pop("camera_paths")
     assert arms == json.loads(original)["camera_paths"][2:]
-    assert second["travel"] == [35,39] and s.stats["duration"] == 16
+    assert second["travel"] == [34.375,38.375] and s.stats["duration"] == 16
     before = json.loads(original)
     del before["camera_paths"]
     assert doc == before and new != mid and path["side_opening"]["end_wall"] == 22

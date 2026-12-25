@@ -679,6 +679,19 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     map_size, tilemap = compact_affine_map(tilemap)
     if map_size != 64:
         raise ValueError("physical affine tilemap must fit 64 by 64 cells")
+    if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
+        # Two 256x192 wrap pads for the yawed BG2 plane. Repeat cell IDs
+        # only, sharing the original 32x32 patches and character blocks.
+        for col, name in enumerate(("Gallery-bed0", "Gallery-lid")):
+            line = next(line for line in world["linedefs"] if line["id"] == name)
+            material = world["render_surfaces"][line["sidedef_offset"]]
+            u, v = material["material_u0"] // 8, material["material_v0"] // 8
+            for y in range(24):
+                for x in range(32):
+                    dest = (40+y)*64+col*32+x
+                    if tilemap[dest]:
+                        raise ValueError("shop affine floor overlaps the atlas")
+                    tilemap[dest] = tilemap[(v+y%4)*64+u+(4 if not col else 0)+x%4]
     tiles = [t for bank in banks[:3] for t in bank + [bytes(64)] * (256 - len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
     palette = [gba_color(rgb) for rgb in colors]

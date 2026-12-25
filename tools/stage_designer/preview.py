@@ -118,7 +118,7 @@ class Build:
         route = compile_route(doc, self.world)
         def views(items):
             return [(p["rooms"], p["anchors"], p["image"], p["exit_image"], p.get("duration"), p.get("exposure"), p.get("side_opening"),
-                     p["start"] if p.get("side_opening") else None) for p in items]
+                     p["start"] if items[0].get("side_opening") else None) for p in items]
         if views(route) == views(self.world["camera_paths"]):
             return curve_data(route)
         return None

@@ -534,14 +534,14 @@ struct Image { int z; unsigned room; };
 inline constexpr Image images[] = {{1792, 0}, {4352, 0}, {7936, 1}, {10496, 1}};
 inline constexpr Path paths[] = {
     {2816, 3840, {-1536, 1536}, {128, 704}, {-3277, -910}, {9102, 12197}, false, 0, 1, left0, right0},
-    {8960, 9984, {-1536, 1536}, {128, 704}, {-3277, -910}, {9102, 12197}, true, 2, 3, left1, right1},
+    {8800, 9824, {-1536, 1536}, {128, 704}, {-3277, -910}, {9102, 12197}, true, 2, 3, left1, right1},
 };
 struct Route { uint16_t rooms; uint8_t size, indices[count]; };
 inline constexpr Route routes[] = {
     {7, 2, {0, 1}},
 };
 }
-inline constexpr uint32_t profileHash = 1910867940u;
+inline constexpr uint32_t profileHash = 4043288779u;
 inline constexpr bsp::MapData map = {{vertices, 16}, {materials, 11}, {layers, 3}, {authored, 18}, {linedefs, 18}, {sidedefs, 20}, {renderSurfaces, 20}, {segs, 18}, {nodes, 17}, {sectors, 3}, {polygonVertices, 20}, {boundaryLinedefs, 20}, {visibilityChains, 20}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 19}, {spriteStates, 19}, {thingTypes, 3}, {mapThings, 4}, {probes, 7}, 0, 0x553c8a97u};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

@@ -297,7 +297,7 @@ constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 bool passage(int x,int z) {
     if (z<profile::firstZ+minGap+64) return false;
 #ifdef SHOP_ELBOW
-    if (z<=turns::elbow::path.start && x>turns::elbow::wall-radius) return false;
+    if (!turns::elbow::inLane(x,z,radius)) return false;
 #endif
 #ifdef SHOP_FOLDED
     if (z>profile::lastZ-minGap-64) return false;

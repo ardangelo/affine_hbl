@@ -4,6 +4,7 @@
 #include "game/level/Reverse.hpp"
 
 namespace turns {
+#if !defined(SHOP_ELBOW) || !defined(SHOP_GAME)
 namespace {
 constexpr int stride = 60;
 #ifndef SHOP_GAME
@@ -355,17 +356,6 @@ void clearBackdrop(RenderFrame& frame,LightingFrame& lights,MapDepthFrame& depth
     }
 }
 
-GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
-    static_assert(WallWordCapacity == 12*128);
-    page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
-    page.matrixCount = page.actorCount = page.entryCount = 0;
-    page.portal.view = PortalFrame::Empty;
-    publish(page);
-    for (int i=0; i<page.entryCount; ++i) page.oam[i].attr2 |= 0x400;
-    page.wallWordCount = page.fragmentWords;
-    page.actorCount = page.fragmentWords = 0;
-    page.wallCycles = 4 * objCycles(64);
-}
 GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjFrame& page) {
     beginBackdrop(page);
     const auto& p = reference.projection;
@@ -401,6 +391,20 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
     if (!publish(page)) return false;
     project(turn, focal, p.horizon, fragments, sourceF, origin, camera.x.raw() - pose.x);
     return true;
+}
+#endif
+#endif
+#ifdef SHOP_GAME
+GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
+    static_assert(WallWordCapacity == 12*128);
+    page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
+    page.matrixCount = page.actorCount = page.entryCount = 0;
+    page.portal.view = PortalFrame::Empty;
+    publish(page);
+    for (int i=0; i<page.entryCount; ++i) page.oam[i].attr2 |= 0x400;
+    page.wallWordCount = page.fragmentWords;
+    page.actorCount = page.fragmentWords = 0;
+    page.wallCycles = 4 * objCycles(64);
 }
 #endif
 }

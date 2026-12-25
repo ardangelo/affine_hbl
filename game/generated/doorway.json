@@ -558,7 +558,7 @@
         10496
       ],
       "duration": 16,
-      "end": 9984,
+      "end": 9824,
       "exit_image": 3,
       "exposure": 10752,
       "image": 2,
@@ -985,7 +985,7 @@
         1,
         2
       ],
-      "start": 8960
+      "start": 8800
     }
   ],
   "camera_routes": [
@@ -1691,7 +1691,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 1910867940,
+  "profile_hash": 4043288779,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,

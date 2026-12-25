@@ -43,6 +43,11 @@ GBA_COLD_CODE bool publish(ObjFrame& page) {
     return true;
 }
 
+inline int clamp(int value, int limit) {
+    return value < 0 ? 0 : value >= limit ? limit-1 : value;
+}
+
+#if !defined(SHOP_ELBOW) || !defined(SHOP_GAME)
 // 120 visible samples. A power-of-two stride keeps the vertical fetch cheap.
 // base contains static layers. view adds the live actor pass.
 constexpr int width = 128, height = imageRows;
@@ -56,11 +61,7 @@ constexpr unsigned columnByte(unsigned x) { return (x>>3)*4 + (x&3); }
 struct alignas(4) Surface { uint8_t pixels[(height + 2*storedPadding)*pitch]; };
 struct Band { int first, end; };
 #ifdef SHOP_GAME
-EWRAM_BSS Surface view[level::cameraPath::imageCount
-#ifdef SHOP_ELBOW
-    - 4
-#endif
-];
+EWRAM_BSS Surface view[level::cameraPath::imageCount];
 #else
 EWRAM_BSS Surface view[2];
 struct Pose {
@@ -316,9 +317,6 @@ TURN_CODE void objects(uint8_t* dst, const ObjFrame& page, const uint32_t* fragm
 // Q12 sin(pi/2 * smoothstep(i/16)). All angles share the same pair of views.
 constexpr int16_t sine[] = {0,72,276,592,995,1459,1953,2443,2896,3288,3600,3827,3973,4053,4087,4095,4096};
 static_assert(sizeof(sine)/sizeof(sine[0]) == steps+1);
-inline int clamp(int value, int limit) {
-    return value < 0 ? 0 : value >= limit ? limit-1 : value;
-}
 #ifndef TURN_CACHE_PADDING
 // Each cache row is word aligned, including its 8 spare columns.
 __attribute__((noinline)) TURN_CODE void copyRow(uint8_t* dst, const uint8_t* src) {
@@ -471,6 +469,7 @@ TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
         }
     }
 }
+#endif
 }
 
 } // namespace turns

@@ -93,7 +93,8 @@ struct Candidate {
 // displacement to an integral source offset on both axes. Thus all
 // pieces sample the same image, even across a pitched seam.
 GBA_OPTIMIZE("Os")
-bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c, int lift) {
+bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c, int lift,
+             [[maybe_unused]] int boxes) {
     auto& type = map.thingTypes[m.type];
     const int dz = m.z.raw() - camera.z.raw();
     const auto& p = camera.projection;
@@ -167,7 +168,19 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         const int d = min(128, max(4, (pd + 2) & ~3));
         const int b = max(a - 128, min(128 - a, (pb + 2) & ~3));
 #else
-        const int a = max(4, (pa + 2) & ~3), d = max(4, (pd + 2) & ~3), b = (pb + 2) & ~3;
+        const int d = max(4, (pd + 2) & ~3);
+        int a = max(4, (pa + 2) & ~3), b = (pb + 2) & ~3;
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        // With both guards in view the four remaining hardware boxes
+        // per row are shared 2:1:1. Fit the opaque width, dropping skew
+        // first. A zero skew gives exact bounds at the 64px boundary.
+        if (boxes) {
+            const int span=(art.right-art.left)*(boxes==2 ? 2 : 4);
+            const int minimum=(span+3)&~3;
+            if (a<minimum+2*__builtin_abs(b)+4) b=0;
+            a=max(a,minimum);
+        }
+#endif
 #endif
         // Preserve the center ray as the slope is rounded. An offscreen
         // pivot otherwise amplifies a 1/256 step into a large jump.
@@ -709,9 +722,12 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     if (!(used & mask(min(min(a, e), min(f, h)), max(max(a, e), max(f, h)) + 1))) return Result::Ok;
     if (!masked && !du && !dv && patch.size == 32)
         return w.add(x - 32, y - 32, 32, true, patch.tileIndex, c.transform);
+    // The OBJ restarts at the piece center. Subtracting two rounded
+    // source positions can skip the first tile row at a fractional pivot.
+    auto tileRow = [&](int dy) { return (16*256 + c.transform.pd*dy) >> 11; };
     const int first =
-        min(int((w.nextTile() - FirstStreamTile) / 4), max(0, (c.v(max(0, y - 32)) - dv) >> 3));
-    const int end = min(4, ((c.v(min(159, y + 31)) - dv) >> 3) + 1);
+        min(int((w.nextTile() - FirstStreamTile) / 4), max(0, tileRow(max(-y, -32))));
+    const int end = min(4, tileRow(min(159-y, 31)) + 1);
     if (first >= end) return Result::Ok;
     const unsigned words = (end - first) * 32;
     if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
@@ -1219,8 +1235,13 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         pending &= ~bit;
 #endif
         Candidate c;
+        const bool subject=scratch.ids[i]==plan.subject;
+        int boxes=0;
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        if (plan.cuts && n>=3) boxes=subject ? 2 : 1;
+#endif
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
-                     scratch.ids[i] == plan.subject ? plan.subjectLiftQ8 : 0)) continue;
+                     subject ? plan.subjectLiftQ8 : 0, boxes)) continue;
         ++diag.visibleObjects;
 #ifdef TURN_CROWD
         const int nx = ((c.right - 1 - c.cx + 32) >> 6) - ((c.left - c.cx + 32) >> 6) + 1;
@@ -1246,11 +1267,6 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 #endif
         bool masked = false;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        // When a close shoulder occupies three boxes on a row, use
-        // screen tiles for the nearer Gallery guard. Leave enough room
-        // for the second guard alongside the 4-strip panorama.
-        const bool tiles=plan.cuts && scratch.ids[i]==1 && out.actorCount>=5;
-        masked=tiles;
         if (plan.cuts && scratch.ids[i]!=plan.subject &&
             !cutGuard(c,plan.cuts[scratch.ids[i]],masked)) continue;
 #endif
@@ -1262,7 +1278,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = tiles ? boundary(w,c,true) : emit(w,c,masked,plan.cuts);
+        auto result = emit(w,c,masked,plan.cuts);
 #else
         auto result = emit(w,c,masked,false);
 #endif

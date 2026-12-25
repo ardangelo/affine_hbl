@@ -5,8 +5,8 @@
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 namespace turns::elbow {
 // The authored Z remains distance along the route for simulation. In the
-// local XZ chart the Arcade runs north and the Gallery runs east. The
-// same jamb therefore has one position from either side of the bend.
+// local XZ chart the Arcade runs north, the Gallery runs east and the
+// Stockroom runs north. Each jamb has one position from either side.
 inline constexpr auto& path = level::cameraPath::paths[0];
 inline constexpr auto& gate = level::openings[0];
 constexpr int center = path.start + reach;
@@ -14,6 +14,19 @@ constexpr int wall = gate.z - path.end + reach;
 constexpr int endWall = level::cameraPath::endWall;
 constexpr int nearJamb = center - gate.right, farJamb = center - gate.left;
 constexpr int half = -level::layers[0].xOffset;
+inline constexpr auto& left = level::cameraPath::paths[1];
+inline constexpr auto& shutter = level::openings[1];
+constexpr int shutterCenter = wall + left.start - gate.z + reach;
+constexpr int north = center + reach + shutter.z - left.end;
+constexpr int east = shutterCenter + endWall - center;
+constexpr int stockEnd = north + profile::lastZ - shutter.z;
+static_assert(north >= farJamb && shutterCenter+shutter.right < east);
+// Where the folded side walls cut into the unfolded BSP lanes.
+constexpr bool inLane(int x,int z,int radius) {
+    if (z<=path.start && x>wall-radius) return false;
+    if (z>=gate.z && z<=left.start && x<center-north+radius) return false;
+    return true;
+}
 struct Point { int x,z; };
 struct View {
     int x,z,cosine,sine;
@@ -34,16 +47,21 @@ inline int advance(int q) {
 inline Point position(int x,int z) {
     // Ease wide lanes inward on the approaches. A full shoulder offset on
     // the inside of a tight turn would take the feet through the jamb.
-    const int u=z-path.start, v=path.end-z;
-    if (u<=-3*256) return {x,z};
-    if (v<=-3*256) return {wall+z-gate.z,center-x};
+    const bool second=z>=left.start-3*256;
+    const auto& turn=second ? left : path;
+    const int u=z-turn.start, v=turn.end-z;
+    if (u<=-3*256 && !second) return {x,z};
+    if (v<=-3*256) return second ? Point{shutterCenter+x,north+z-shutter.z}
+                                 : Point{wall+z-gate.z,center-x};
     const int a=u<0 ? 256-u : (v>0 ? v/4 : 0);
     const int b=v<0 ? 256-v : (u>0 ? u/4 : 0);
-    return {advance(u)+((x*a+512)>>10), center-advance(v)-((x*b+512)>>10)};
+    const int in=(x*a+512)>>10, out=(x*b+512)>>10;
+    if (second) return {shutterCenter-advance(v)+out, center+advance(u)-in};
+    return {advance(u)+in, center-advance(v)-out};
 }
 
 SpritePlan::Cut opening(int x,bool gallery);
 void prepare();
-void draw(const View&, ObjFrame&);
+void draw(const View&, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

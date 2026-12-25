@@ -78,7 +78,7 @@ To test on mGBA, run `make shop-mgba` and load `build/shop/fork/release/main.gba
 
 ### Live updates
 
-With the layout and anchors unchanged, **Live draft** shows the compiler’s new curve samples immediately. A private build verifies the draft before saving. Changing a room anchor or geometry requires the full build to refresh the cached room images. Wait for **Ready** before applying. If the runner cannot cross, check the travel interval, runner position and guard visibility from each Gallery anchor.
+With the layout and anchors unchanged, **Live draft** shows the compiler’s new curve samples immediately. A private build verifies the draft before saving. Changing a room anchor, either travel interval or the end wall triggers a rebuild so the projected openings follow the edited route. Wait for **Ready** before applying. If the runner cannot cross, check the travel interval, runner position and guard visibility from each Gallery anchor.
 
 ## Saving a preview
 

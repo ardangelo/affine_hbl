@@ -390,6 +390,9 @@ class AssetTests(unittest.TestCase):
                     dict(anchors=[6,19]),dict(travel=[7,11]),dict(gate="shutter")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compile_route({"camera_paths":[{**path,**bad}, second]}, world)
+        for bad in (dict(direction="right"),dict(travel=[35,39]),dict(travel=[34,38.375])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compile_route({"camera_paths":[path, {**second,**bad}]}, world)
         for bad in ({"camera_paths":[path]}, {"camera_paths":[]},
                     {"camera_path":path, "camera_paths":[second]}):
             with self.assertRaises(ValueError):

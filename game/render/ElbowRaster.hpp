@@ -1,6 +1,6 @@
 #pragma once
 // Included by the turn overlay only. The local projection shares the BSP
-// gate, rails, room elevations and OBJ stream with the straight renderer.
+// gates, rails, room elevations and OBJ stream with the inspection view.
 #include "Elbow.hpp"
 #include "game/assets/SurfaceTextures.hpp"
 #include "game/shop/Layout.hpp"
@@ -9,17 +9,17 @@
 namespace turns::elbow {
 namespace {
 constexpr int floorY=gate.bottom, ceilingY=floorY+10*256;
-constexpr int farWall=wall+profile::ends[1]-gate.z;
 constexpr int northRail=shop::firstRail, eastRail=wall+shop::secondExit-gate.z-192;
 constexpr auto& jamb=level::renderSurfaces[level::linedefs[gate.linedef].sidedefOffset];
+constexpr auto& surround=level::renderSurfaces[level::linedefs[shutter.linedef].sidedefOffset];
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
 static_assert(nearJamb>northRail && farJamb<endWall);
 
-// The opening's transparent rectangle is the compiled portal. Keep the
-// transposed jamb columns and one repeating patch of the actual floor.
-EWRAM_BSS uint8_t arch[96][64], terminal[96][64], rail[32][8], floorTile[32*32], roofTile[32*32];
-struct Sight { uint8_t top,bottom; bool gallery; };
-EWRAM_BSS Sight sight[90];
+// Both openings use the compiled portal rectangles. Unpack their panels
+// into columns once so the inner stripe loop reads sequential bytes.
+EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][8], elevation[2][2][64][64];
+struct Sight { uint8_t top,bottom; uint8_t rooms; };
+EWRAM_BSS Sight sight[120];
 struct Tables {
     int inverse[513]{};
     uint16_t scale[1537]{};
@@ -30,156 +30,140 @@ struct Tables {
 };
 constexpr Tables table{};
 constexpr int limit(int a,int b) { return a<b ? a : b; }
-inline int bound(int x) { return x<0 ? 0 : limit(x,60); }
+inline int bound(int x) { return x<0 ? 0 : limit(x,80); }
 inline int rayLength(int delta,int ray) {
     return ray ? (delta*table.inverse[__builtin_abs(ray)]+128)>>8 : 65535;
 }
 struct Ray {
-    int dx,dz,tx;
+    int dx,dz;
     int xAt(int d) const { return (dx*d)>>8; }
     int zAt(int d) const { return (dz*d)>>8; }
 };
-struct SurfaceHit {
-    int d;
-    const uint8_t* tex;
-    int shift;
-};
+// The high six bits select the row. Incrementing an unsigned Q26
+// coordinate wraps at 64 without a second mask in the inner loop.
+TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src,
+                                               unsigned v,unsigned dv,int count) {
+    while (count>=8) {
+#pragma GCC unroll 8
+        for (int j=0;j<8;++j,v+=dv) dst[j]=src[v>>26];
+        dst+=8;
+        count-=8;
+    }
+    for (int j=0;j<count;++j,v+=dv) dst[j]=src[v>>26];
+}
 struct Column {
     const View& eye;
-    const int* distance;
-    alignas(4) uint8_t samples[72];
-    uint8_t* pixels=samples+4;
+    int recip;
+    uint32_t samples[20];
+    uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
     // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
     int projectY(int y,int scale) const {
         return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
     }
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
-    __attribute__((always_inline)) void face(SurfaceHit hit, int lo, int hi) {
-        // 64 vertical texels over 10 units, addressed top-down.
-        const int step=(hit.d*recip)>>8;
-        int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
-        const int inc=2*step;
-        for (int j=lo;j<hi;++j,t+=inc) {
-            int k=(unsigned(t)>>12)&63;
-            pixels[j]=(hit.tex[k]>>hit.shift)&15;
-        }
+    void face(const uint8_t* tex,int d,int lo,int hi) {
+        if (lo>=hi) return;
+        const int step=(d*recip)>>8;
+        const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
+        stripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
     }
-    int recip;
-    __attribute__((always_inline)) void flat(const Ray& ray,int start,int stop,const uint8_t* tile) {
-        const int x=eye.x, z=eye.z;
-        for (int j=start;j<stop;++j) {
-            const int d=distance[j];
-            const int u=(x+ray.xAt(d))>>6, v=(z+ray.zAt(d))>>6;
-            pixels[j]=tile[((v&31)<<5)+(u&31)];
-        }
-    }
-    __attribute__((always_inline)) int counter(const Ray& ray,int d,int back,int u) {
+    __attribute__((always_inline)) int counter(int d,int back,int u) {
         const int frontScale=scale(d);
         const int top=projectY(floorY+512,frontScale);
         const int bottom=projectY(floorY,frontScale);
         int a=projectY(floorY+512,scale(back));
         // Reuse the indexed counter face, with its turquoise top edge.
         const uint8_t* texture=rail[(u>>6)&31];
-        for (int i=a;i<top;++i) pixels[i]=3;
+        for (int i=a;i<top;++i) data()[i]=3;
         int t=0, step=(d*recip*5)>>10;
-        for (int i=top;i<bottom;++i,t+=step) pixels[i]=texture[limit(t>>12,7)];
-        flat(ray,bottom,60,floorTile);
+        for (int i=top;i<bottom;++i,t+=step) data()[i]=texture[limit(t>>12,7)];
+
         return a;
     }
 };
 
 GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out) {
-    // The pitch approximation is the same shifted horizon used by KL2.
-    // Compute planar floor distances once, shared across all columns.
-    int distance[60];
     const int inv=fixedRatioQ16(1,eye.focal);
-    const int r=(inv*102+128)>>8;
-    for (int j=0;j<60;++j) {
-        const int y=2*j+1-eye.horizon;
-        const int dy=y<0 ? ceilingY-eye.y : eye.y-floorY;
-        const int a=__builtin_abs(y);
-        distance[j]=a<5 ? 65535 : (dy*eye.focal*(table.inverse[a]>>4))>>12;
-    }
-    Column col{eye,distance,{},nullptr,r};
-    col.pixels=col.samples+4;
-    const bool gallery=eye.x>=wall;
-    for (int i=0;i<90;++i) {
-        const int q=((2*i-89)*inv)>>8;
+    Column col{eye,(inv*102+128)>>8,{}};
+    const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
+    for (int i=0;i<120;++i) {
+        const int q=((2*i-119)*inv)>>8;
         const int dx=(eye.sine*256+eye.cosine*q)>>12;
         const int dz=(eye.cosine*256-eye.sine*q)>>12;
+        const Ray ray{dx,dz};
         const auto tx=[&](int x){return rayLength(__builtin_abs(x-eye.x),dx);};
         const auto tz=[&](int z){return rayLength(__builtin_abs(z-eye.z),dz);};
-        Ray ray{dx,dz,tx(wall)};
-        int open=-1, u=0;
-        bool room=gallery;
-        // Intersect the shared partition first. Only rays inside its XZ
-        // aperture continue into the perpendicular room. The lintel is
-        // projected at this near depth even when the far room is visible.
-        if (gallery ? dx<0 : dx>0) {
-            const int z=eye.z+ray.zAt(ray.tx);
-            if (z>=(gallery ? center-half : 0) && z<(gallery ? center+half : endWall)) {
-                u=(center+half-z)>>6;
-                if (gallery) u=95-u;
-                open=ray.tx;
-                if (z>=nearJamb && z<farJamb) room=!room;
+#pragma GCC unroll 20
+        for (int j=0;j<20;++j) col.samples[j]=0;
+        int room=origin, start=0, gap=80;
+        unsigned seen=0;
+        // Walk strictly forward through the two possible partitions.
+        // The same face and texture coordinate are used from either side.
+        for (;;) {
+            seen|=1u<<room;
+            const int xEnd=room==0 ? (dx>0 ? wall : -half) :
+                           room==1 ? (dx>0 ? east : wall) :
+                           shutterCenter+(dx>0 ? half : -half);
+            const int zEnd=room==0 ? (dz>0 ? endWall : 0) :
+                           room==1 ? (dz>0 ? north : center-half) :
+                           (dz>0 ? stockEnd : north);
+            const int xd=tx(xEnd), zd=tz(zEnd);
+            const bool alongX=xd<zd;
+            const int depth=alongX ? xd : zd;
+            const int coord=alongX ? eye.z+ray.zAt(depth) : eye.x+ray.xAt(depth);
+            const int scale=col.scale(depth);
+            const int top=col.projectY(ceilingY,scale);
+            const int bottom=col.projectY(floorY,scale);
+            const int first=top>start ? top : start;
+            // The nearest rail owns the lower edge of the view.
+            if (gap==80 && room!=2) {
+                const int rail=room ? eastRail : northRail;
+                const int sign=room ? dx : dz;
+                const int from=room ? eye.x : eye.z;
+                if (sign>0 ? from<rail : from>rail+192) {
+                    const int front=rail+(sign<0 ? 192 : 0);
+                    const int back=rail+(sign>0 ? 192 : 0);
+                    const int d=room ? tx(front) : tz(front);
+                    if (d<depth) gap=col.counter(d,room ? tx(back) : tz(back),
+                                           room ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d));
+                }
             }
-        }
-        const int endX=room ? farWall : -half;
-        const int endZ=room ? center+(dz>0 ? half : -half) : dz>0 ? endWall : 0;
-        const int dX=tx(endX), dZ=tz(endZ);
-        const bool solid=open>=0 && gallery==room;
-        const bool alongX=dX<dZ && (room ? dx>0 : dx<0);
-        const int depth=solid ? open : alongX ? dX : dZ;
-        const int side=room ? dz<0 : !alongX;
-        const int coord=alongX ? eye.z+ray.zAt(depth) : eye.x+ray.xAt(depth);
-        const int along=room ? coord-wall : coord;
-        const auto* src=textures::elevation(room,side)+(((along*(room ? 683 : 780))>>16)&63)*64;
-        int gap=60;
-        // Occlude the distant floor at the two authored cover rails.
-        if (room && dx>0 && eye.x<eastRail) {
-            const int d=tx(eastRail);
-            if (d<depth) gap=col.counter(ray,d,tx(eastRail+192),eye.z+ray.zAt(d));
-        }
-        if (dz && ((dz>0 && eye.z<northRail) || (dz<0 && eye.z>northRail+192))) {
-            const int d=tz(northRail+(dz<0 ? 192 : 0));
-            if (d<depth && (gallery || open<0 || d<open) && eye.x+ray.xAt(d)<wall)
-                gap=col.counter(ray,d,tz(northRail+(dz>0 ? 192 : 0)),eye.x+ray.xAt(d));
-        }
-        const int scale=col.scale(depth);
-        const int top=col.projectY(ceilingY,scale), bottom=col.projectY(floorY,scale);
-        int start=0;
-        if (open>=0) {
-            const int front=solid ? scale : col.scale(open);
-            const int lintel=col.projectY(ceilingY,front);
-            start=solid ? bottom : col.projectY(gate.top,front);
-            col.face({open,arch[clamp(u,96)],0},lintel,limit(gap,start));
-            col.flat(ray,0,lintel,roofTile);
-        } else {
-            col.flat(ray,0,top,roofTile);
-        }
-        sight[i]={uint8_t(open<0 || solid ? 0 : start),uint8_t(gap),room};
-        if (!solid) {
-            if (start<top) {
-                if (open>=0) col.flat(ray,start,top,roofTile);
-                start=top;
+            const uint8_t* panel;
+            int next=-1;
+            if (alongX && xEnd==wall) {
+                const int u=clamp((center+half-coord)>>6,96);
+                panel=arch[u];
+                if (coord>=nearJamb && coord<farJamb) next=1-room;
+            } else if (!alongX && zEnd==north && coord>=shutterCenter-half) {
+                const int u=clamp((coord-shutterCenter+half)>>6,96);
+                panel=door[u];
+                if (coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
+                    next=3-room;
+            } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
+                const int u=zEnd ? coord-shutterCenter : -coord;
+                panel=terminal[clamp((half+u)>>6,96)];
+            } else {
+                const int side=room==1 ? dz<0 : dx>0;
+                const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
+                panel=elevation[room==1][side][((along*(room==1 ? 683 : 780))>>16)&63];
             }
-            const bool cap=(room && alongX) || (!room && !alongX && dz<0);
-            const auto* panel=cap ? terminal[clamp((half+(room ? center : 0)-coord)>>6,96)] : src;
-            col.face({depth,panel,cap ? 0 : int(textures::shift(room,side))},start,limit(bottom,gap));
-        }
-        col.flat(ray,bottom,gap,floorTile);
-        const int x=i+4+8*((i*171)>>12);
-        const int offset=(x>>5)*128+((x>>3)&3)*32+(x&7);
-        for (int row=0;row<3;++row) {
-            for (int k=0;k<4;++k) {
-                unsigned a,b;
-                const uint8_t* src=col.samples+row*24+k*8;
-                __builtin_memcpy(&a,src,4);
-                __builtin_memcpy(&b,src+4,4);
-                a=(a|(a>>4))&0x00ff00ff;
-                b=(b|(b>>4))&0x00ff00ff;
-                out[offset+row*512+k*8]=((a|(a>>8))&65535)|((b|(b>>8))<<16);
+            if (next<0) {
+                col.face(panel,depth,first,limit(bottom,gap));
+                break;
             }
+            const int lintel=col.projectY(gate.top,scale);
+            col.face(panel,depth,first,limit(lintel,gap));
+            start=lintel;
+            room=next;
+        }
+        sight[i]={uint8_t(start),uint8_t(gap),uint8_t(seen)};
+        const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
+#pragma GCC unroll 10
+        for (int j=0;j<10;++j) {
+            auto a=col.samples[j*2], b=col.samples[j*2+1];
+            a=(a|(a>>4))&0x00ff00ff;
+            b=(b|(b>>4))&0x00ff00ff;
+            out[offset+(j>>2)*512+(j&3)*8]=((a|(a>>8))&65535)|((b|(b>>8))<<16);
         }
     }
 }
@@ -188,16 +172,21 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 // Clip the actor against the projected jamb and the counter at its feet.
 // X bounds follow the actual rays. Sample the vertical limits at the pivot.
 TURN_CODE SpritePlan::Cut opening(int x,bool gallery) {
-    int i=clamp((x*3)>>3,90);
+    int i=clamp(x>>1,120);
     int lo=i, hi=i;
-    if (sight[i].gallery!=gallery) return {};
-    while (lo>0 && sight[lo-1].gallery==gallery) --lo;
-    while (hi<90 && sight[hi].gallery==gallery) ++hi;
-    auto screen=[](int n){ return uint8_t(((n*8+1)*21846)>>16); };
+    const int mask=gallery ? 2 : 1;
+    if (!(sight[i].rooms&mask)) return {};
+    while (lo>0 && (sight[lo-1].rooms&mask)) --lo;
+    while (hi<120 && (sight[hi].rooms&mask)) ++hi;
+    auto screen=[](int n){ return uint8_t(n*2); };
     return {screen(lo),screen(hi),screen(sight[i].top),screen(sight[i].bottom)};
 }
 
 GBA_COLD_CODE void prepare() {
+    for (int room=0;room<2;++room)
+        for (int side=0;side<2;++side)
+            for (int i=0;i<4096;++i)
+                elevation[room][side][i/64][i%64]=(textures::elevation(room,side)[i]>>textures::shift(room,side))&15;
     const auto* tiles=cellData();
 
     auto texel=[&](int u,int v) {
@@ -209,28 +198,55 @@ GBA_COLD_CODE void prepare() {
     for (int u=0;u<96;++u)
         for (int v=0;v<64;++v) {
             arch[u][v]=texel(jamb.materialU0+u,jamb.materialV0+63-v);
+            door[u][v]=texel(surround.materialU0+u,surround.materialV0+63-v);
             terminal[u][v]=texel(level::renderSurfaces[profile::surface].materialU0+u,63-v);
         }
-    constexpr auto& floor=level::renderSurfaces[level::linedefs[play::findNamed(level::runtime.linedefs,"Gallery-bed0")].sidedefOffset];
-    constexpr auto& ceiling=level::renderSurfaces[level::linedefs[play::findNamed(level::runtime.linedefs,"Gallery-lid")].sidedefOffset];
     constexpr auto& counter=level::renderSurfaces[level::linedefs[play::findNamed(level::runtime.linedefs,"Gallery-front")].sidedefOffset];
     for (int u=0;u<32;++u)
         for (int v=0;v<8;++v) rail[u][v]=texel(counter.materialU0+u,counter.materialV1-1-v);
-    for (int t=0;t<1024;++t) {
-        floorTile[t]=texel(floor.materialU0+48-(t>>5),floor.materialV0+(t&31));
-        roofTile[t]=texel(ceiling.materialU0+32-(t>>5),ceiling.materialV0+(t&31));
-    }
 }
 
-GBA_COLD_CODE void draw(const View& eye,ObjFrame& page) {
+// Transparent wall samples reveal a full-resolution affine floor or
+// ceiling. Transform each scanline once, using the same rays as the OBJ
+// pass. Rebase by a whole texture period to stay inside the atlas.
+TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
+                                              LightingFrame& lights,MapDepthFrame& depth) {
+    for(int y=0;y<160;++y) {
+        const int dy=y-v.horizon;
+        const bool roof=dy<0;
+        const int height=roof ? ceilingY-v.y : v.y-floorY;
+        const int r=__builtin_abs(dy);
+        // Q8 world units per screen pixel. The clamp affects only
+        // hidden rows very close to the horizon. At the maximum stride,
+        // the half-span is 75 texels plus at most 32 texels of phase.
+        const int stride=r ? limit(40*256,(height*table.inverse[r]+128)>>8) : 40*256;
+        const int d=(stride*v.focal)>>8;
+        const int u=4*(v.x+((v.sine*d)>>12));
+        const int w=4*(v.z+((v.cosine*d)>>12));
+        const int pa=(stride*v.cosine+131072)>>18;
+        const int pc=(-stride*v.sine+131072)>>18;
+        auto& a=frame.affine[y];
+        a.bg2Pa=pa;
+        a.bg2Pc=pc;
+        a.bg2X=(roof ? 368 : 112)*256+(u&8191)-120*pa;
+        a.bg2Y=400*256+(w&8191)-120*pc;
+        // WIN0 is unused. Its disabled vertical range also makes the
+        // inspector restore the page's unrotated BG2 constants on entry.
+        frame.window[y]={0,240,0,160,0x3400};
+        frame.flags[y]=1;
+        lights.rows[y]={{0,uint8_t(1+roof),1,31},{InvalidLightingGroup,0,0,0}};
+        depth.rows[y]={d*256,0};
+    }
+    frame.affine[160]={};
+    frame.window[160]={};
+    frame.flags[160]=0;
+}
+
+GBA_COLD_CODE void draw(const View& eye,ObjFrame& page,RenderFrame& frame,
+                        LightingFrame& lights,MapDepthFrame& depth) {
     loadTurn();
-    // 24x24 samples inside each doubled 32x32 OBJ. The unused border
-    // stays outside the 64-pixel hardware box on both display pages.
-    page.oam[1].affine=page.oam[2].affine=96;
-    auto reduced=eye;
-    reduced.focal=(eye.focal*3+2)>>2;
-    reduced.horizon=(eye.horizon*3+2)>>2;
-    rasterElbow(reduced,page.words);
+    planes(eye,frame,lights,depth);
+    rasterElbow(eye,page.words);
 }
 }
 #endif

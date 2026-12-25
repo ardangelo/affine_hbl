@@ -25,15 +25,15 @@ The shop follows a north, east, north route. The route is drawn folded in Stage 
 | Outbound turn | Turn area Z | Door Z | Return turn |
 | --- | --- | --- | --- |
 | Right toward the Gallery | 11–15 | 18 | Left |
-| Left toward the Stockroom | 35–39 | 42 | Right |
+| Left toward the Stockroom | 34.375–38.375 | 42 | Right |
 
 Forward input at the near end commits a single 16-tic pan. Holding forward moves the runner four units through the bend. Sprint resumes on the following tic. Aiming halves the stride. The pan finishes even if the player stops or backs up. A reverse crossing requires facing back and moving forward. Each bend ends at least three units before exposure. The Gallery guards only start their countdown when the runner reaches the archway.
 
 B + Down reverses the local axes and snaps the trailing camera to the opposite side of the runner. The player stays at the same coordinates. A press during a quarter turn queues the reversal for the end. A second press cancels it.
 
-[Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw and camera offsets](maps.md#camera-path) by elapsed tics. The first bend maps the runner’s actual distance onto the KL2 track. The shoulder and boom rotate with the eye. A side opening in the Arcade leads east. The two jambs, lintel, Gallery counter and live guards are in the same coordinate system throughout the approach and turn.
+[Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw and camera offsets](maps.md#camera-path) by elapsed tics. Both bends map the runner’s actual distance onto the KL2 track. The shoulder and boom rotate with the eye. A side opening in the Arcade leads east. The two jambs, lintel, Gallery counter and live guards are in the same coordinate system throughout the approach and turn.
 
-The local scenery uses a 90 × 60 projection and full-resolution sprites. The ordinary renderer takes over on the way through the doorway, so detail changes there. The shutter still uses a 120 × 80 projection from two cached views and can shift at the join. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
+The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling rotate at 240 × 160 under the wall layer. The runner and guards stay at native resolution. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
 
 ## Optional camera motion
 

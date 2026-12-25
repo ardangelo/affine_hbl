@@ -26,15 +26,17 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 | `anchors` | Two eye Z positions in the approach room, one per facing. On cached bends each eye supplies both ends of its animation. |
 | `travel` | Minimum and maximum Z of the turn area. Span 2 to 4 units in eighth-unit increments. |
 | `duration` | Integer count of simulation tics from 8 to 24, including the live exit frame. |
-| `side_opening.end_wall` | Optional Z of the Arcade end wall. The first right bend uses the archway’s actual width, height and material. This projection requires a four-unit track, 16 tics and the shop cross section and counters. |
+| `side_opening.end_wall` | Optional Z of the Arcade end wall. The first right bend uses the archway’s actual width, height and material. The shop requires a four-unit track at each bend, 16 tics on the first, a left turn on the second and matching cross sections and counters. |
 | `exposure` | First exposed Z. Place both eyes and the whole turn area before this line. Order the coordinates as first eye, start, end, second eye, exposure, then gate. Exposure may coincide with the gate. |
 | `lane` | Eye X at the left and right limits of the blend. Use a span of at least one unit within −12 to 12. |
 | `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Doorway uses world Y from 0 to 3. Stacked fixtures use 0 to 8 units above the floor. Keep the full interval inside the opening. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
 | `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
 
-Use one timed turn per gate in a linear shop of up to three matching room cross sections. Center each aperture. Keep the pad and exit level, clear of actors and vault landings, with at least three units between the turn stop and exposure. Allow a five-unit boom when choosing the eyes. The two ends of the pad are valid stationary starting positions. Check both in the editor. Only the shutter uses cached views in Doorway, four at 5,120 bytes each.
+Use one timed turn per gate in a linear shop of up to three matching room cross sections. Center each aperture. Keep the pad and exit level, clear of actors and vault landings, with at least three units between the turn stop and exposure. Allow a five-unit boom when choosing the eyes. The two ends of the pad are valid stationary starting positions. Check both in the editor.
 
 The Arcade track advances 620/256 units on each axis. The center of the side opening is at Z `travel[0] + 620/256`. Its wall is at X `gate.z - travel[1] + 620/256`. Leave at least half a unit of wall after the far jamb. The approach, return and turn use this same opening.
+
+The shutter wall sits `shutter.z - travel[1] + 620/256` units north of the Gallery centerline, using the second bend’s travel. This distance must clear the far arch jamb. The shop’s second bend runs from 34.375 to 38.375, leaving 6.046875 units to the wall. The folded wall limits lateral movement in the Gallery just as the arch wall limits movement in the Arcade.
 
 ### Continuous test profiles
 

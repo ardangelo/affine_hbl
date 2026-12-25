@@ -229,6 +229,14 @@ def compile_route(doc, world):
         if any((r["half"],r["low"],r["high"]) !=
                (rooms[0]["half"], rooms[0]["low"], rooms[0]["high"]) for r in rooms):
             raise ValueError("two-way turns require matching room cross sections")
+        if "side_opening" in baked[0]:
+            left = baked[1]
+            shutter = world["openings"][1]
+            clearance = shutter["z"]-left["end"]+620
+            if (not left["mirror"] or left["end"]-left["start"] != 4*256 or
+                    not world["openings"][0]["right"] <= clearance < rooms[1]["half"] or
+                    shutter["bottom"] != rooms[1]["low"] or shutter["top"]-shutter["bottom"] != 1600):
+                raise ValueError("Gallery needs a four-unit left bend and room for both openings")
         for p in baked:
             for actor in world.get("map_things", []):
                 if p["start"] <= actor["z_q8"] <= p["exposure"]:

@@ -16,7 +16,6 @@ int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
 GBA_OPTIMIZE("Os")
 void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
                    ObjFrame* objects, GeometryReuse* reuse, bool shadowsEnabled) {
-    initializeFrameConstants(frame);
     ++diagnostics.frame;
     diagnostics.currentSector = currentSector_;
     diagnostics.reserved = 0;
@@ -30,6 +29,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         return;
     }
 #endif
+    initializeFrameConstants(frame);
 #if defined(SHOP_FOLDED) && defined(SHOP_GAME)
     Camera local = camera.reverse ? shop::reversed(camera) : camera;
     const auto& scene = local.reverse ? reverseView::map : level::runtime;

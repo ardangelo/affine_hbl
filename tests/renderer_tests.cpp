@@ -24,6 +24,12 @@ void capture(const char* name) {
 void checkFrame() {
     paint();
     ++count;
+    // Both straights and bends must keep the same doubled wall grid
+    // and the native-resolution BG2 plane, including either gate plane.
+    assert(objects.wallWordCount==WallWordCapacity && objects.wallCycles==4*objCycles(64));
+    assert(objects.oam[1].affine==128 && objects.oam[2].affine==128);
+    for (int y=0;y<160;++y)
+        assert(frame.flags[y]==1 && frame.window[y].win1H==240);
     if (status.drops || status.rejects || status.conflicts) {
         auto& d=world->spriteDiagnostics;
         std::printf("tic %d (%d,%d) eye %d %d pose %d line %d tile %d entries %d matrices %d total %d row %d rejected %d conflicts %d\n",
@@ -91,7 +97,8 @@ void sweep() {
         if (spatial::sample(z-128>=shop::gate.z,z-128,z-128).floor!=status.runner.ground ||
             spatial::sample(z+128>=shop::gate.z,z+128,z+128).floor!=status.runner.ground)
             continue;
-        for (int x=-2944;x<=2944;x+=128) {
+        for (int x=-2944;x<=2944;x+=64) {
+            if (!turns::elbow::inLane(x,z,movement.body.radius)) continue;
             if (z>=shop::gate.z-128 && z<=shop::gate.z+768 && __builtin_abs(x)>1408)
                 continue;
             p.z=MapCoord::fromRaw(z);
@@ -117,7 +124,7 @@ void sweep() {
             }
         }
     }
-    assert(views==29754);
+    assert(views==49950);
     std::printf("%u camera views with the player admitted\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
@@ -133,6 +140,7 @@ void facingSweep() {
             p.sector=(z>=level::openings[0].z)+(z>=level::openings[1].z);
             if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
             for (int x : {-2944,-1536,-832,-384,0,384,832,1536,2944}) {
+                if (!turns::elbow::inLane(x,z,movement.body.radius)) continue;
                 if (leg && __builtin_abs(z-level::openings[leg-1].z)<=viewConfig.minimum &&
                     __builtin_abs(x)>level::openings[leg-1].right-movement.body.radius) continue;
                 p.x=WorldX::fromRaw(x);
@@ -257,6 +265,22 @@ void movingCamera() {
         checkFrame();
     }
 }
+// Zooming from an off-center approach used to exhaust OBJ rows when
+// both Gallery guards shared the line with the raised weapon.
+void galleryZoom() {
+    restart();
+    cameraMode=HandCam;
+    playFor(Left,12);
+    playFor(Aim|Action,14);
+    playFor(0,8);
+    playFor(Action,1);
+    playFor(0,27);
+    playFor(Push|Right,29);
+    playFor(Push|Sprint,49);
+    playFor(Aim,8);
+    assert(world->spriteDiagnostics.admittedObjects==3);
+    cameraMode=0;
+}
 void cameraCurve() {
     restart(1);
     playFor(0,3);
@@ -289,12 +313,14 @@ void cameraCurve() {
         const int x=point.x-prev.x,z=point.z-prev.z;
         assert(x>=0 && z>=0 && x*x+z*z>=62*62 && x*x+z*z<=66*66);
         if (i==8) {
+            assert(frame.affine[130].bg2Pa>0 && frame.affine[130].bg2Pc<0);
             capture("turn");
             assert(visible(1)+visible(2)>0);
         }
         prev=point;
     }
     assert(status.bearing==1 && player().z.raw()==elbow::path.end && gate.z-elbow::path.end>=768);
+    assert(frame.affine[130].bg2Pa==0 && frame.affine[130].bg2Pc<0);
     playFor(Back,12);
     assert(status.bearing==1 && !world->heading.elapsed);
     playFor(Reload|Back,1);
@@ -429,6 +455,8 @@ void freeRunTests() {
 
 void wallHistory() {
     World editor;
+    frame.window[0].win0V=0;
+    frame.affine[130].bg2Pc=-32;
     static uint32_t first[240*160];
     auto check=[&](int x,int y,int z,int pitch,Angle fov) {
         editor.SetView(WorldX::fromRaw(x),MapCoord::fromRaw(y),MapCoord::fromRaw(z),
@@ -436,6 +464,7 @@ void wallHistory() {
         for (int pass=0;pass<2;++pass) {
             std::memset(objects.words,pass ? 0x11 : 0,sizeof(objects.words));
             editor.Render(frame,lights,depth,&objects);
+            for (int y=0;y<160;++y) assert(frame.affine[y].bg2Pc==0);
             buildLightingOutput(lights,palette);
             renderSoftwareFrame(frame,palette,objects,pass ? pixels : first);
         }
@@ -463,6 +492,7 @@ void designerFrames() {
 int main(int argc,char** argv) {
     sessionTests();
     freeRunTests();
+    galleryZoom();
     cameraCurve();
     operatorMotion();
     if (argc>1) {
@@ -525,6 +555,12 @@ int main(int argc,char** argv) {
     assert(status.ammo==3);
     playFor(Action,10);
     sample("vault");
+    // The shifted top piece must never sample an unwritten tile row.
+    uint32_t vault[240*160];
+    std::memcpy(vault,pixels,sizeof vault);
+    std::memset(objects.words,0x77,sizeof objects.words);
+    checkFrame();
+    assert(!std::memcmp(vault,pixels,sizeof vault));
     playFor(0,10);
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
     playFor(Push,4);

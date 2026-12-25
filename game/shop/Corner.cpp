@@ -24,8 +24,10 @@ constexpr bool stationary(const bsp::MapThing& guard) {
 }
 static_assert(stationary(level::mapThings[1]) && stationary(level::mapThings[2]));
 static_assert(level::mapThings[1].zQ8 < level::mapThings[2].zQ8);
+#ifndef SHOP_ELBOW
 alignas(Camera) EWRAM_BSS uint8_t storage[sizeof(Camera)];
 EWRAM_BSS Camera* reference;
+#endif
 EWRAM_BSS Mobj foreground[MaxMobjs]{};
 EWRAM_BSS bool prepared;
 #ifndef SHOP_FOLDED
@@ -85,11 +87,14 @@ Pool& reversedActors(World& w) {
 }
 #endif
 
-// Bake each distinct view once. A reversal or a jump across a join only
-// changes the source pair, never the geometry or the follow state.
+// Prepare the shop's transposed panels or the private profiles' source
+// images once, independently of follow state and direction.
 void prepareCorner() {
     if (prepared) return;
     turns::initialize();
+#ifdef SHOP_ELBOW
+    turns::elbow::prepare();
+#else
     reference = new (storage) Camera{};
     reference->y = MapCoord::fromRaw(384);
     reference->projection.setVerticalFov(Angle{13653}); // 75 degrees
@@ -97,26 +102,16 @@ void prepareCorner() {
     play::SpawnMapThings(level::runtime,foreground);
     for (auto& actor : foreground) actor.active = false;
 #ifdef SHOP_FOLDED
-#ifdef SHOP_ELBOW
-    turns::elbow::prepare();
-#endif
     // Each cached pad has four views. In either direction the two
     // endpoint images share an eye, with a different visible straight.
     for (unsigned i=0; i<route::count; ++i) {
-#ifdef SHOP_ELBOW
-        if (!i) continue;
-#endif
         const auto& p = route::paths[i];
         for (unsigned back=0; back<2; ++back) {
             reference->reverse = back;
             const int z = route::images[back ? p.exitImage : p.image].z;
             reference->z = MapCoord::fromRaw(back ? -z : z);
             for (unsigned side=0; side<2; ++side) {
-                const unsigned image = 4*i+2*back+side
-#ifdef SHOP_ELBOW
-                    -4
-#endif
-                    ;
+                const unsigned image = 4*i+2*back+side;
                 reference->passage = int(i)+(back ? 1-int(side) : int(side))-1;
                 if (reference->passage < 0) reference->passage = profile::gates;
                 if (!turns::prepareImage(image,*reference)) return;
@@ -151,6 +146,7 @@ void prepareCorner() {
     // Each stacked plane was baked relative to its own floor. Project
     // both with a common floor-relative offset, including at the merge.
     if constexpr (profile::forks) reference->y = MapCoord::fromRaw(viewConfig.normal.eye);
+#endif
 #endif
     prepared = true;
 }
@@ -243,9 +239,6 @@ bool curveView(World& w, turns::CurveView& out) {
     if (!curveView(eye,sample,out)) return false;
     out.left ^= h.backward;
     out.image = 4*i+2*h.backward;
-#ifdef SHOP_ELBOW
-    if (i) out.image-=4;
-#endif
     out.exitImage = out.image+1;
     return true;
 #else
@@ -292,18 +285,6 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 #ifdef SHOP_ELBOW
 namespace {
 namespace bend = turns::elbow;
-bool insideBend(World& w) {
-    const auto& h=w.heading;
-    if (h.elapsed) return h.leg==int(h.backward);
-    // Free placement probes can be outside the local corridor.
-    const auto& p=w.actor(playerSlot);
-    if (p.z.raw()<bend::path.start && p.x.raw()>bend::wall-movement.body.radius) return false;
-    if (h.leg==0) return true;
-    if (h.leg!=1) return false;
-    return h.backward ? w.camera.z.raw()<secondExit-192 :
-                        w.camera.z.raw()<gate.z-3*256;
-}
-
 // Follow the feet around the integrated KL2 track. The follow boom and
 // shoulder rotate in the same local chart as the walls and billboards.
 bend::View localEye(World& w, bool turning) {
@@ -311,10 +292,11 @@ bend::View localEye(World& w, bool turning) {
     const auto& p=w.actor(playerSlot);
     const auto& c=w.camera;
     const auto feet=bend::position(p.x.raw(),p.z.raw());
-    int cs=h.leg ? 0 : 4096, sn=4096-cs;
+    int cs=h.leg==1 ? 0 : 4096, sn=4096-cs;
     if (turning) {
-        cs=h.backward ? current.sine : current.cosine;
-        sn=h.backward ? current.cosine : current.sine;
+        const bool fromEast=h.leg==1;
+        cs=fromEast ? current.sine : current.cosine;
+        sn=fromEast ? current.cosine : current.sine;
     }
     const int shoulder=turning ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
     const int side=shoulder-p.x.raw();
@@ -323,15 +305,35 @@ bend::View localEye(World& w, bool turning) {
     int z=feet.z-((side*sn+boom*cs+2048)>>12);
     if (turning) {
         // Authored offset relative to the neutral four-unit operator path.
-        const auto neutral=turns::turnEye(h.elapsed);
+        const auto neutral=turns::turnEye(h.duration==turns::steps ? h.elapsed : sdiv(h.elapsed*turns::steps,h.duration));
         const int a=current.right-neutral.right, b=current.forward-neutral.forward;
-        x+=h.backward ? -b : a;
-        z+=h.backward ? -a : b;
+        if (!current.index) {
+            x+=h.backward ? -b : a;
+            z+=h.backward ? -a : b;
+        } else {
+            x+=h.backward ? -a : b;
+            z+=h.backward ? -b : a;
+        }
     }
-    x=clamp(x,-bend::half+64,bend::wall+12*256);
-    if (x>=bend::wall-64 && (z<bend::nearJamb+64 || z>bend::farJamb-64) &&
-        p.z.raw()<gate.z) x=bend::wall-64;
-    z=clamp(z,64,bend::endWall-64);
+    // The boom may extend through either opening, but never through
+    // the adjoining solid panel. Keep an inset for grazing rays.
+    if (p.z.raw()<gate.z && h.leg==0) {
+        x=clamp(x,-bend::half+64,bend::wall+6*256);
+        if (z<bend::nearJamb+64 || z>bend::farJamb-64)
+            x=clamp(x,-bend::half+64,bend::wall-64);
+        z=clamp(z,64,bend::endWall-64);
+    } else if (h.leg==1) {
+        if ((x<bend::wall) != (p.z.raw()<gate.z))
+            z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
+        const bool door=__builtin_abs(x-bend::shutterCenter)<bend::shutter.right;
+        const bool arch=z>=bend::nearJamb && z<bend::farJamb;
+        x=clamp(x,arch || x<bend::wall ? -bend::half+64 : bend::wall+64,bend::east-64);
+        z=clamp(z,bend::center-bend::half+64,door ? bend::stockEnd-64 : bend::north-64);
+    } else {
+        x=clamp(x,bend::shutterCenter-bend::half+64,bend::shutterCenter+bend::half-64);
+        if ((z<bend::north) != (p.z.raw()<bend::shutter.z))
+            x=clamp(x,bend::shutterCenter-bend::shutter.right+64,bend::shutterCenter+bend::shutter.right-64);
+    }
     return {x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
             turning ? current.height : c.y.raw(),
             turning ? current.focal : (c.projection.focalDistance+128)>>8,
@@ -344,7 +346,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* c
     eye.y=MapCoord::fromRaw(v.y);
     if (w.heading.elapsed) {
         auto& lens=eye.projection;
-        const auto& p=path::paths[0];
+        const auto& p=path::paths[current.index];
         const int pitch=clamp(lens.pitch.raw(),p.pitch[0],p.pitch[1]);
         const int fov=clamp(lens.verticalFov.raw(),p.fov[0],p.fov[1]);
         if (pitch!=lens.pitch.raw()) lens.setPitch(SignedAngle{int16_t(pitch)});
@@ -378,14 +380,9 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     if (!prepared) return false;
     const bool turning=curveView(w,current);
 #ifdef SHOP_ELBOW
-    const bool local=insideBend(w);
-    if (!local && !turning) return false;
-    bend::View view{};
-    if (local) {
-        view=localEye(w,turning);
-        turns::beginBackdrop(page);
-        bend::draw(view,page);
-    }
+    const auto view=localEye(w,turning);
+    turns::beginBackdrop(page);
+    bend::draw(view,page,frame,lights,depth);
 #else
     if (!turning) return false;
 #endif
@@ -403,10 +400,9 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (unsigned side=0; side<2; ++side)
         turns::showPoses(side ? current.exitImage : current.image,poses[side][0],poses[side][1]);
 #endif
-#ifdef SHOP_ELBOW
-    if (!local)
+#ifndef SHOP_ELBOW
+    turns::backdrop(current,*reference,page);
 #endif
-        turns::backdrop(current,*reference,page);
     page.root = w.actor(playerSlot).sector;
     for (auto& e : page.entrances) e = {};
     auto& d = w.diagnostics;
@@ -418,9 +414,9 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #endif
     d.primaryHits = 160;
     d.secondaryHits = d.emptyRows = d.rejectedHits = d.compositionConflicts = 0;
-    // An opaque OBJ image owns the entire row. Disable both background
-    // windows and invalidate the old depth and lighting on this page.
+#ifndef SHOP_ELBOW
     turns::clearBackdrop(frame,lights,depth);
+#endif
     auto& player = foreground[playerSlot];
     player = w.actor(playerSlot);
     player.sector = page.root;
@@ -431,18 +427,16 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     auto eye = w.camera;
 #ifdef SHOP_ELBOW
     SpritePlan::Cut cuts[playerSlot]{};
-    if (local) {
-        transformActors(w,view,eye,cuts);
-        plan.cuts=cuts;
-        plan.overlayCycles=elbowHudCycles;
-    }
-    else
-#endif
+    transformActors(w,view,eye,cuts);
+    plan.cuts=cuts;
+    plan.overlayCycles=elbowHudCycles;
+#else
     if (w.heading.backward) {
         eye = reversed(eye);
         player = reversed(player);
         page.root = player.sector;
     }
+#endif
 #else
     const auto& eye = w.camera;
 #endif
