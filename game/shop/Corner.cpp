@@ -340,7 +340,8 @@ bend::View localEye(World& w, bool turning) {
         const bool door=__builtin_abs(x-bend::shutterCenter)<bend::shutter.right;
         const bool arch=z>=bend::nearJamb && z<bend::farJamb;
         x=clamp(x,arch || x<bend::wall ? -bend::half+64 : bend::wall+64,bend::east-64);
-        z=clamp(z,bend::southWall+64,door ? bend::stockEnd-64 : bend::north-64);
+        const int edge=x<bend::recess+64 ? bend::aisle : bend::southWall;
+        z=clamp(z,edge+64,door ? bend::stockEnd-64 : bend::north-64);
     } else {
         x=clamp(x,bend::shutterCenter-bend::half+64,bend::shutterCenter+bend::half-64);
         // Cut away the wall behind a reversed view. Only the drawing
@@ -389,7 +390,6 @@ void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* c
         m.sector=w.actor(playerSlot).sector;
         if (i==playerSlot) {
             m.facing=Angle{};
-            cuts[i].bottom=bend::runnerBottom(v,w.heading.leg,a.z);
         } else if (a.z>0) {
             const int sx=120+sdiv(a.x*v.focal,a.z);
             cuts[i]=bend::opening(sx,i!=0);
@@ -407,7 +407,9 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #ifdef SHOP_ELBOW
     const auto& view=displayed=localEye(w,turning);
     turns::beginBackdrop(page);
-    bend::draw(view,page,frame,lights,depth);
+    const auto& p=w.actor(playerSlot);
+    const auto feet=bend::position(w.heading.leg,p.x.raw(),p.z.raw());
+    bend::draw(view,view.relative(feet).z,page,frame,lights,depth);
 #else
     if (!turning) return false;
 #endif
@@ -451,7 +453,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (int i=0;i<3;++i) foreground[i].active = false;
     auto eye = w.camera;
 #ifdef SHOP_ELBOW
-    SpritePlan::Cut cuts[playerSlot+1]{};
+    SpritePlan::Cut cuts[playerSlot]{};
     transformActors(w,view,eye,cuts);
     plan.cuts=cuts;
     plan.overlayCycles=elbowHudCycles;
@@ -477,6 +479,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
             o.attr1&=~1u;
         }
     }
+    bend::finishRunner(page);
 #endif
     return true;
 }

@@ -39,7 +39,7 @@ local function step(keys)
     emu:setKeys(keys)
     emu:runFrame()
     frame = frame + 1
-    assert(frame < 7000, "encounter timeout")
+    assert(frame < 7600, "encounter timeout")
     local index = emu:read8(display)
     if cost and sequence ~= emu:read16(cost+2) then
         sequence = emu:read16(cost+2)
@@ -180,6 +180,25 @@ else
         route=nil
         hold(0,4)
     end
+    -- Pass behind the arch, press against the solid return, then
+    -- walk out, vault and brush the long face of the next display.
+    hold(8,4)
+    route="cover"
+    untilTick(up+L,58)
+    untilTick(right,82)
+    shot("jamb")
+    untilTick(right,108)
+    untilTick(down,122)
+    shot("hidden")
+    untilTick(left,168)
+    untilTick(up+L,205)
+    untilTick(right,245)
+    untilTick(0,253)
+    shot("display")
+    untilTick(left,289)
+    assert(phase()==3 and emu:read16(diag+2)==1, "missed cover strafe")
+    route=nil
+    hold(0,4)
     -- Reproduce the old stuck lane, 2.5 units left after the Gallery vault.
     hold(8,4)
     route="offset"

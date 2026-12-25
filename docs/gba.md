@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 229,652 bytes in total, including a 179,056-byte payload. The file is already aligned and 32,492 bytes of EWRAM remain free. The link audit measured 28,608 bytes of peak IWRAM, leaving 64 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,968 bytes in total, including a 179,876-byte payload. The file pads to 179,888 bytes and 31,176 bytes of EWRAM remain free. The link audit measured 28,584 bytes of peak IWRAM, leaving 88 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -16,7 +16,8 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 229,65
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
 | Shop columns | 20,608 | Packed facing panels, filtered sides and a 512-byte counter. |
 | Column offsets | 6,080 | 3,040 halfword offsets in the payload. The stage checker retains logical panel identity even when the samples match. |
-| Visibility | 480 | Lintel, separate counter limits and room mask for each of 120 rays. |
+| Visibility | 720 | Guard limits and room mask (480), plus a pair of player row limits per ray (240). |
+| Runner cache | 260 | Two banks of 64 tile IDs and the bank selector. |
 | Projected sectors | 1,056 | Compiled edge pool and three cache records. Each slot reserves the longest boundary that can occupy it. |
 | `workspace::storage` | 1,616 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
 
@@ -71,21 +72,23 @@ Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128
 
 The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Another 11,536 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 10 common tile IDs, leaving 51 available.
 
-| Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) |
-| --- | ---: | ---: |
-| Multiboot file | 172,640 | 179,056 |
-| Payload before alignment | 172,628 | 179,056 |
-| Zero-fill | 58,336 | 50,596 |
-| Total EWRAM | 230,964 | 229,652 |
-| Free after 24 KiB audio allowance | 6,604 | 7,916 |
-| Peak IWRAM | 28,592 | 28,608 |
+| Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) | Current with cover clipping |
+| --- | ---: | ---: | ---: |
+| Multiboot file | 172,640 | 179,056 | 179,888 |
+| Payload before alignment | 172,628 | 179,056 | 179,876 |
+| Zero-fill | 58,336 | 50,596 | 51,092 |
+| Total EWRAM | 230,964 | 229,652 | 230,968 |
+| Free after 24 KiB audio allowance | 6,604 | 7,916 | 6,600 |
+| Peak IWRAM | 28,592 | 28,608 | 28,584 |
 
-The larger file still saves 1,312 bytes of live EWRAM. The instrumented build leaves 7,444 bytes above the audio allowance and 12 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
+The general clipping pass adds 1,316 bytes of live EWRAM compared with the adopted walls. The instrumented build leaves 5,720 bytes above the audio allowance and 36 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
 
 ### Gameplay player
 
 The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 
-Both vault rails span their aisle and have a horizontal top edge in the straight view. When the rail lies between the runner and the eye, the renderer projects the far edge of its tread using the same rounding as the wall raster. It converts the first blocked screen row to a source row after applying the aim crop and affine scale. The remaining rows of the player tile stream are transparent.
+Each of the 120 scenery rays records the visible vertical interval at the player's depth. A nearer wall closes the interval, a lintel lowers its upper edge and a counter raises its lower edge. If the counter extends behind the player, only the tread up to the player plane can mask it. The method supports floor-connected cover and overhead lintels with a single unobstructed interval per ray.
 
-Each OBJ bank remembers both the pose and the number of visible source rows. Compare tile IDs above the cut, refresh the tiles crossed by a moving edge and leave fully hidden rows transparent. This preserves the single player OBJ and the 2,048-byte maximum upload. The regular mGBA replay recorded 259 writes totaling 224,544 bytes with Handicam and 224,416 bytes with Steady, excluding the separate direct combat run.
+After actor sorting and mosaic alignment, the renderer reloads the turn overlay and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. A magnified source texel touching an occluded pixel is hidden. This conservative rounding can trim an extra texel along an edge. The overlay remains loaded for the next scenery pass. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
+
+The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary ID. Partially masked tiles must be rewritten. The maximum remains 2,048 bytes per frame. The regular replay including the cover route recorded uploads on 977 frames totaling 772,640 bytes with Handicam and 980 frames totaling 772,448 bytes with Steady. Both modes peaked at 1,664 bytes and 21,952 cycles for the tile stream. These totals exclude the separate direct combat run.

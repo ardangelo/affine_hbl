@@ -17,6 +17,9 @@ inline constexpr uint16_t WallShadowColor = generated::profile::backdropRGB555;
 inline constexpr unsigned MaxWallStrips = 8;
 inline constexpr unsigned MaxWallEntries = MaxWallStrips * 5;
 static_assert(MaxWallEntries <= MaxObjEntries && MaxWallStrips <= MaxObjAffineMatrices);
+// The first two 64-square banks of player art are reserved in gameplay.
+// Before upload the tile number in this range carries the requested pose.
+inline constexpr unsigned RunnerTile = 256;
 inline constexpr unsigned FirstStreamTile = sizeof(generated::assets::objTiles) / 32;
 constexpr int objCycles(int width, bool affine = true) {
     return affine ? 10 + 2 * width : width;

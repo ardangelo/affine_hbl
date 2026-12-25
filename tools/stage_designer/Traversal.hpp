@@ -45,8 +45,10 @@ inline void reference() {
         face(true,-half,0,endWall,ArcadeWall);
         face(false,0,-half,wall,ArcadeWall);
         face(false,endWall,-half,wall,ArcadeWall);
-        face(true,wall,std::min(0,southWall),std::max(north,endWall),Arch);
-        face(false,southWall,wall,east,GalleryWall);
+        face(true,wall,std::min(0,aisle),std::max(north,endWall),Arch);
+        face(false,aisle,wall,recess,GalleryWall);
+        face(true,recess,southWall,aisle,GalleryWall);
+        face(false,southWall,recess,east,GalleryWall);
         face(true,east,southWall,north,GalleryWall);
         face(false,north,wall,shutterCenter+half,Door);
         for (int x:{shutterCenter-half,shutterCenter+half}) face(true,x,north,stockEnd,StockWall);
@@ -74,11 +76,11 @@ inline void reference() {
                 if (first<d && d<last && d<hit.depth) hit={d,id};
             }
         };
-        rail(wall+shop::secondExit-gate.z,east,southWall,south,HighRail);
+        rail(recess,east,southWall,south,HighRail);
         rail(eastCounter,east,southWall,north,HighRail);
         rail(-half,counterX,counterZ,endWall,LowRail);
         rail(-half,wall,shop::firstRail,shop::firstRail+192,LowRail);
-        rail(wall+shop::secondExit-gate.z-192,wall+shop::secondExit-gate.z,southWall,north,HighRail);
+        rail(recess-192,recess,aisle,north,HighRail);
     }
 }
 
@@ -264,7 +266,7 @@ inline int run(int route,int review) {
             const bool cutaway=h.leg==2 && h.backward && eye.cosine==-4096 &&
                 eye.z==feet.z+viewConfig.minimum && world.camera.z.raw()<profile::lastZ;
             const bool inside=eye.x<wall ? eye.x>-half && eye.z>0 && eye.z<endWall :
-                eye.z<north ? eye.x<east && eye.z>southWall :
+                eye.z<north ? eye.x<east && eye.z>(eye.x<recess ? aisle : southWall) :
                 (eye.z<stockEnd || cutaway) && std::abs(eye.x-shutterCenter)<half;
             if (pt.z<viewConfig.minimum-4 || !inside) flags|=64;
             if (pt.z>0) {

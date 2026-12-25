@@ -6,6 +6,8 @@ Both corners now use the same ten-tic stop and turn on the way out and back. The
 
 Start Free Run and sprint over the first two rails. As soon as you land in the Gallery, move left for ten walking tics, about a third of a second. Continue straight. This puts you 2.5 units left of center on the approach that used to bog down. The shutter should be visible on the left, then straight ahead. Repeat from the other side and stop during the pan. Walk into the Stockroom, turn around and hold Up to retrace the route.
 
+To check cover, stop just beyond the first doorway with the camera still in the Arcade. Walk right. The jamb should hide the player progressively, then completely. Walking backward should stop at the wall. Return to the opening, vault the next rail and walk beside the long display. Its near edge should hide just the part of the player behind it.
+
 Watch the floor grid behind the Gallery guards and through the shutter. The rows should recede toward the wall, even when you move sideways. The low L-shaped displays mark the limits of the Gallery landing. Their top and front edges stay visible across the vault. Some shimmer remains possible at high-contrast edges and across distance bands on the indexed display.
 
 ## Why the old view broke
@@ -23,13 +25,13 @@ The production ROM held two refreshes per game frame on mGBA 0.10.5, or 29.86 FP
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 477,760 | 476,032 |
-| Gallery → Stockroom | 446,080 | 435,968 |
-| Stockroom → Gallery | 447,808 | 446,144 |
-| Gallery → Arcade | 433,472 | 431,552 |
+| Arcade → Gallery | 479,616 | 477,760 |
+| Gallery → Stockroom | 422,464 | 415,552 |
+| Stockroom → Gallery | 427,840 | 422,720 |
+| Gallery → Arcade | 399,744 | 395,648 |
 
-The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,104 intervals in each camera mode. Across all routes the highest preparation cost was 540,800 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
+The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,391 intervals in each camera mode. Across all routes the highest preparation cost was 496,832 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
 
-The [parity replay](../trials/turn-tiled/parity.py) matched all 668 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 19,850 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
+The [parity replay](../trials/turn-tiled/parity.py) matched all 1,106 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 19,850 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
 
-The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 32,492 bytes of EWRAM and 64 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.
+The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 31,176 bytes of EWRAM and 88 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.

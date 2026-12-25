@@ -12,7 +12,10 @@ from tools.profile_renderer import run
 
 # Free Run. Sprint until planted, exit, turn about, then retrace.
 SPRINT = 64 + 512
-KEYS = [SPRINT] * 160 + [128 + 2] + [0] * 13 + [SPRINT] * 160
+# Match the production cover replay before continuing the round trip.
+KEYS = ([SPRINT]*58 + [16]*50 + [128]*14 + [32]*46 +
+        [SPRINT]*37 + [16]*40 + [0]*8 + [32]*36 +
+        [SPRINT]*90 + [128+2] + [0]*13 + [SPRINT]*160)
 ROM = Path('main.gba')
 if sys.argv[1:]:
     raise SystemExit('usage: parity.py')

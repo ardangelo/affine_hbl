@@ -176,8 +176,10 @@ def draw(session):
                 north = center+reach+shutter["z"]/256-route[1]["travel"][1]
                 display = route[1]["side_opening"]
                 south = center-display["south_pocket"]
+                south_wall = south-6
+                aisle = center-session.good.world["render_plan"]["rooms"][1]["half"]/256
                 east = turn+display["east_pocket"]
-                bounds = [(-12,0),(turn+12,south-6)]
+                bounds = [(-12,0),(turn+12,south_wall)]
             xs,ys = zip(*points,*bounds)
             scale = min(14/max(1,max(xs)-min(xs)),7/max(1,max(ys)-min(ys)))
             def point(p):
@@ -196,7 +198,7 @@ def draw(session):
                 # Both walls have real gaps at the compiled portal widths.
                 line([point((wall,north)),point((turn+shutter["left"]/256,north))],AMBER)
                 line([point((turn+shutter["right"]/256,north)),point((turn+12,north)),
-                      point((turn+12,south-6)),point((wall,south-6))],AMBER)
+                      point((turn+12,south_wall))],AMBER)
                 connector = route[0]["side_opening"]
                 end = connector["end_wall"]
                 cx, cz = connector["counter_x"], connector["counter_z"]
@@ -211,7 +213,9 @@ def draw(session):
                     elif edge["id"]=="Gallery-bed1":
                         x = wall+z-gate["z"]/256
                         back = wall+world["vertices"][edge["v1"]]["z"]/256-gate["z"]/256
-                        line([point((x,south-6)),point((x,north))],DIM,3)
+                        line([point((turn+12,south_wall)),point((back,south_wall)),
+                              point((back,aisle)),point((wall,aisle))],AMBER)
+                        line([point((x,aisle)),point((x,north))],DIM,3)
                         line([point((back,south)),point((east,south)),point((east,north))],DIM,3)
             label(point(points[0]),"START",BLUE,dx=-32)
             label(point(points[-1]),"END",MINT,dx=25)

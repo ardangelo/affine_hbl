@@ -22,7 +22,11 @@ constexpr int north = center + reach + shutter.z - left.end;
 constexpr int east = shutterCenter + half;
 constexpr int eastCounter = shutterCenter + level::cameraPath::eastPocket;
 constexpr int south = center - level::cameraPath::southPocket;
-constexpr int southWall = south - 6*256;
+// The open aisle ends at the collision layer. Behind the vault the
+// display fills a deeper recess that also clears the turning camera.
+constexpr int aisle = center-half;
+constexpr int recess = wall+shop::secondExit-gate.z;
+constexpr int southWall = south-6*256;
 constexpr int stockEnd = north + profile::lastZ - shutter.z;
 static_assert(north >= farJamb && shutterCenter+shutter.right < east);
 // The two orthogonal coordinates describe the same floor in the
@@ -93,7 +97,10 @@ constexpr Point position(int leg,int x,int z) {
 }
 
 SpritePlan::Cut opening(int x,bool gallery);
-int runnerBottom(const View&,int leg,int depth);
-void draw(const View&, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
+// Visible, half-open range of doubled rows at the billboard plane.
+struct Span { uint8_t top,bottom; };
+extern Span runner[120];
+void finishRunner(ObjFrame&);
+void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

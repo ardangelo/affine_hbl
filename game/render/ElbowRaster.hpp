@@ -6,10 +6,12 @@
 #include "game/shop/Layout.hpp"
 
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+#include "system/RunnerTiles.hpp"
 namespace turns::elbow {
+EWRAM_BSS Span runner[120];
 namespace {
 constexpr int floorY=gate.bottom, ceilingY=floorY+10*256;
-constexpr int northRail=shop::firstRail, eastRail=wall+shop::secondExit-gate.z-192;
+constexpr int northRail=shop::firstRail, eastRail=recess-192;
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
 static_assert(nearJamb>northRail+192 && farJamb<endWall);
 
@@ -119,6 +121,7 @@ struct Column {
     const View& eye;
     int recip;
     uint32_t samples[20];
+    int subjectDepth, subjectEdge, visible;
     uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
     // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
     int projectY(int y,int scale) const {
@@ -135,7 +138,12 @@ struct Column {
         const int frontScale=scale(d);
         const int top=limit(cut,projectY(floorY+512,frontScale));
         const int bottom=limit(cut,projectY(floorY,frontScale));
-        int a=limit(cut,projectY(floorY+512,scale(back)));
+        const int edge=projectY(floorY+512,scale(back));
+        // Only the portion in front of the billboard can mask it.
+        // A tread extending behind it intersects at the subject plane.
+        if (d<subjectDepth)
+            visible=limit(visible,back<=subjectDepth ? edge : subjectEdge);
+        int a=limit(cut,edge);
         const auto* texture=textures::column(railDetail[(u>>4)&127]);
         constexpr int shift=16;
         for (int i=a;i<top;++i) data()[i]=3;
@@ -146,12 +154,12 @@ struct Column {
     }
 };
 
-TURN_CODE __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
+TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
                                                  int roomCut,int gap,[[maybe_unused]] int i) {
     const auto& eye=col.eye;
     const auto dx=ray.dx,dz=ray.dz;
-    const auto tx=[&](int x){return rayLength(__builtin_abs(x-eye.x),dx);};
-    const auto tz=[&](int z){return rayLength(__builtin_abs(z-eye.z),dz);};
+    const auto tx=[&](int x) TURN_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
+    const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
     // The boom can pass above one display while looking
     // across the aisle at the other. Draw both intervals.
     const int edge=eastRail+192;
@@ -159,7 +167,7 @@ TURN_CODE __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
     const int end=dx<0 ? limit(depth,tx(edge)) : depth;
     if (begin<end) {
         int cut=dx<0 ? roomCut : gap;
-        auto display=[&](int a,int b,int u) {
+        auto display=[&](int a,int b,int u) TURN_CODE {
             if (a>=b) return;
             const int line=col.counter(a,b,u,cut);
 #ifdef STAGE_CAMERA
@@ -181,14 +189,15 @@ TURN_CODE __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
     return gap;
 }
 
-GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out) {
+GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,uint32_t* out) {
 #ifdef STAGE_CAMERA
     trace::eye=eye;
     trace::subject={};
     trace::wrongPanel=false;
 #endif
     const int inv=fixedRatioQ16(1,eye.focal);
-    Column col{eye,(inv*102+128)>>8,{}};
+    Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80};
+    col.subjectEdge=col.projectY(floorY+512,col.scale(subjectDepth));
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     // Looking down the Gallery, rays inside the arch need no Arcade
     // traversal. Draw any visible lintel directly. The Arcade counters
@@ -204,13 +213,15 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         const int dx=(eye.sine*256+eye.cosine*q)>>12;
         const int dz=(eye.cosine*256-eye.sine*q)>>12;
         const Ray ray{dx,dz};
-        const auto tx=[&](int x){return rayLength(__builtin_abs(x-eye.x),dx);};
-        const auto tz=[&](int z){return rayLength(__builtin_abs(z-eye.z),dz);};
+        const auto tx=[&](int x) TURN_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
+        const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
 #pragma GCC unroll 20
         for (int j=0;j<20;++j) col.samples[j]=0;
 #ifdef STAGE_CAMERA
         trace::mark(i,0,80,trace::Plane,0);
 #endif
+        col.visible=80;
+        int above=0;
         int room=origin, start=0, gap=80;
         int lookout=80, guards=80;
         unsigned seen=0;
@@ -221,6 +232,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #ifdef STAGE_CAMERA
                 trace::mark(i,0,lintel,trace::Arch,crossing);
 #endif
+                if (crossing<subjectDepth) above=lintel;
                 start=lintel;
             }
             room=1;
@@ -230,12 +242,20 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         // The same face and texture coordinate are used from either side.
         for (;;) {
             seen|=1u<<room;
-            const int xEnd=room==0 ? (dx>0 ? wall : -half) :
+            int xEnd=room==0 ? (dx>0 ? wall : -half) :
                            room==1 ? (dx>0 ? east : wall) :
                            shutterCenter+(dx>0 ? half : -half);
-            const int zEnd=room==0 ? (dz>0 ? endWall : 0) :
+            int zEnd=room==0 ? (dz>0 ? endWall : 0) :
                            room==1 ? (dz>0 ? north : southWall) :
                            (dz>0 ? stockEnd : north);
+            // The two exposed sides of the step into the display
+            // recess meet at (recess,aisle). Test the ray against
+            // that corner before selecting a terminal face.
+            if (room==1) {
+                const int cross=(eye.z-aisle)*dx-(eye.x-recess)*dz;
+                if (eye.x>=recess && dx<0 && cross>0) xEnd=recess;
+                else if (dz<0 && (dx<0 || (eye.x<recess && cross<=0))) zEnd=aisle;
+            }
             const int xd=tx(xEnd), zd=tz(zEnd);
             const bool alongX=xd<zd;
             const int depth=alongX ? xd : zd;
@@ -287,7 +307,10 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #endif
                     }
                 }
-            } else if (room==1) {
+            } else if (room==1 && (dx>0 || eye.x>eastCounter || eye.z<south ||
+                       (eye.x>recess && dz<0 && (eye.x-recess)*dz<(eye.z-south)*dx))) {
+                // A ray leaving the displays' depth range before
+                // reaching their side cannot see any part of them.
                 gap=displays(col,ray,depth,roomCut,gap,i);
             }
             // The lookout stands in front of the west return. Only
@@ -355,14 +378,17 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                         surface,depth);
 #endif
             if (next<0) {
+                if (depth<subjectDepth) col.visible=0;
                 col.face(*panel,depth,first,limit(bottom,gap));
                 break;
             }
             const int lintel=col.projectY(gate.top,scale);
             col.face(*panel,depth,first,limit(lintel,gap));
+            if (depth<subjectDepth) above=lintel;
             start=lintel;
             room=next;
         }
+        runner[i]={uint8_t(above),uint8_t(col.visible)};
         sight[i]={uint8_t(start),uint8_t(guards),uint8_t(seen),uint8_t(dz>0 ? lookout : gap)};
         const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
 #pragma GCC unroll 10
@@ -379,19 +405,6 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         }
     }
 }
-}
-
-// Each vault tread spans its aisle perpendicular to the straight view.
-// Use the same far edge and row rounding as Column::counter. A rail past
-// the runner, behind the eye or off the bottom cannot cover the sprite.
-TURN_CODE int runnerBottom(const View& eye,int leg,int depth) {
-    if (eye.doubled || leg>1) return 160;
-    const int rail=leg ? eastRail : northRail;
-    const int from=leg ? eye.x : eye.z;
-    const int back=(leg ? eye.sine : eye.cosine)>0 ? rail+192-from : from-rail;
-    if (back<=192 || back>depth) return 160;
-    const Column col{eye,0,{}};
-    return 2*col.projectY(floorY+512,col.scale(back));
 }
 
 // Clip the actor against the projected jamb and the counter at its feet.
@@ -440,7 +453,13 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;
         // WIN0 is unused. Its disabled vertical range also makes the
         // inspector restore the page's unrotated BG2 constants on entry.
-        frame.window[y]={0,240,0,160,0x3400};
+        // Assign halfwords directly. A ten-byte aggregate copy would
+        // call the external memcpy routine on every scanline.
+        auto& window=frame.window[y];
+        window.win0H=window.win0V=0;
+        window.win1H=240;
+        window.win1V=160;
+        window.winIn=0x3400;
         frame.flags[y]=1;
         lights.rows[y]={{0,uint8_t(bank),1,31},{InvalidLightingGroup,0,0,
                       uint8_t(v.doubled ? FrontMosaic : 0)}};
@@ -459,11 +478,33 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
     frame.flags[160]=0;
 }
 
-GBA_COLD_CODE void draw(const View& eye,ObjFrame& page,RenderFrame& frame,
+// Actor sorting and mosaic alignment are complete. Use the hardware
+// origin and matrix so the mask follows even a shifted or magnified pose.
+// Leave the turn overlay loaded for the following scenery pass.
+GBA_COLD_CODE void finishRunner(ObjFrame& page) {
+    for (unsigned i=0;i<page.actorCount;++i) {
+        auto& o=page.oam[i];
+        const unsigned pose=(o.attr2&1023)-RunnerTile;
+        if (pose>=sizeof(runner64::ids)/sizeof(runner64::ids[0]) || (o.attr1>>14)!=3) continue;
+        const int x=o.attr1&511, y=o.attr0&255;
+        const auto* matrix=page.oam+4*((o.attr1>>9)&31);
+        RunnerClip clip;
+        loadTurn();
+        projectClip(clip,x+64-(x>=256 ? 512 : 0),y+64-(y>=160 ? 256 : 0),
+                    matrix[0].affine,matrix[3].affine);
+        o.attr2=(o.attr2&~1023u)|streamRunner(page,pose,clip);
+        return;
+    }
+#if defined(SYS_GBA) && defined(RENDER_BENCHMARK)
+    runnerUpload[0]=runnerUpload[1]=0;
+#endif
+}
+
+GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
                         LightingFrame& lights,MapDepthFrame& depth) {
     loadTurn();
     planes(eye,frame,lights,depth);
-    rasterElbow(eye,page.words);
+    rasterElbow(eye,subjectDepth,page.words);
 }
 }
 #endif

@@ -351,6 +351,10 @@ bool passage(int x,int z) {
 #ifdef SHOP_FOLDED
     if (z>stockContact) return false;
 #endif
+    // The folded scene clips the player behind jambs, so spatial::step
+    // only needs clearance for the swept body. Keep the extra camera
+    // clearance on profiles without that visibility information.
+#ifndef SHOP_ELBOW
     // At a split spatial::step tests only the aperture the body occupies.
     for (const auto& opening : level::openings) {
         if constexpr (profile::forks)
@@ -364,6 +368,7 @@ bool passage(int x,int z) {
         if (z>=opening.z-approach && z<=opening.z+minGap &&
             (x-radius<opening.left || x+radius>opening.right)) return false;
     }
+#endif
     return true;
 }
 

@@ -21,19 +21,38 @@ void capture(const char* name) {
     assert(f && std::fwrite(pixels,sizeof pixels,1,f)==1);
     std::fclose(f);
 }
+// An actor outside the aperture may also leave the field of view.
+// Never allow a missing runner in an unobstructed follow shot.
+bool behindJamb() {
+    const auto& p=player();
+    const auto& eye=world->camera;
+    for (const auto& g : level::openings) {
+        if ((eye.z.raw()<g.z)==(p.z.raw()<g.z)) continue;
+        const int dz=__builtin_abs(eye.z.raw()-p.z.raw());
+        const int cross=eye.x.raw()*dz+(p.x.raw()-eye.x.raw())*__builtin_abs(eye.z.raw()-g.z);
+        if (cross<g.left*dz || cross>=g.right*dz) return true;
+        // At grazing incidence the pivot can leave the screen before
+        // the eye clears the opening, even when a ray fits the jamb.
+        if ((p.x.raw()<g.left || p.x.raw()>g.right) &&
+            __builtin_abs(eye.x.raw()-p.x.raw())*eye.projection.focalDistance>120*256*dz) return true;
+    }
+    return false;
+}
 void checkFrame() {
     paint();
     ++count;
-    assert(objects.portal.view==PortalFrame::Runner && !objects.portal.tileCount());
+    assert(!objects.portal.tileCount());
+    const bool culled=objects.portal.view!=PortalFrame::Runner;
+    if (culled) assert(behindJamb());
     int runnerEntries=0;
     for (int i=0;i<objects.actorCount;++i) {
         const auto& o=objects.oam[i];
-        if ((o.attr2&1023)!=objects.portal.firstTile) continue;
+        if (culled || (o.attr2&1023)!=objects.portal.firstTile) continue;
         ++runnerEntries;
         assert((o.attr0&0xc300)==0x300 && o.attr1>>14==3);
         assert(bool(o.attr0&0x1000)==bool(world->heading.elapsed));
     }
-    assert(runnerEntries==1);
+    assert(runnerEntries==!culled);
     // Both straights and bends must keep the same doubled wall grid
     // and the native-resolution BG2 plane, including either gate plane.
     assert(objects.wallWordCount==WallWordCapacity && objects.wallCycles==4*objCycles(64));
@@ -53,7 +72,7 @@ void checkFrame() {
     const int sign = world->heading.backward ? -1 : 1;
     const int gap = sign*(player().z.raw()-world->camera.z.raw());
     assert(player().active && gap > ObjNearDepthQ8);
-    assert(world->spriteDiagnostics.admittedObjects);
+    assert(world->spriteDiagnostics.admittedObjects || culled);
     const auto& span = spatial::bounds(player().sector);
     assert(span.start <= player().z.raw() && player().z.raw() <= span.end);
     assert(level::cameraPath::routes[world->cameraRoute].rooms & (1u<<player().sector));
@@ -77,13 +96,17 @@ void playFor(unsigned keys,int n) {
         assert(std::fwrite(pixels,sizeof pixels,1,framesOut)==1);
     }
 }
-int visible(int slot, int* lastRow=nullptr) {
+int visible(int slot, int* lastRow=nullptr, bool checkClip=false) {
     uint32_t before[240*160];
     std::memcpy(before,pixels,sizeof pixels);
     world->actor(slot).active=false;
     paint();
     int changed=0;
     for (unsigned i=0;i<240*160;++i) if (before[i]!=pixels[i]) {
+        if (checkClip) {
+            const auto span=turns::elbow::runner[i%240/2];
+            assert(i/240>=2u*span.top && i/240<2u*span.bottom);
+        }
         ++changed;
         if (lastRow) *lastRow=i/240;
     }
@@ -112,7 +135,7 @@ void sweep() {
             continue;
         for (int x=-2944;x<=2944;x+=64) {
             if (!turns::elbow::inLane(z>turns::elbow::center,x,z,movement.body.radius)) continue;
-            if (z>=shop::gate.z-128 && z<=shop::gate.z+768 && __builtin_abs(x)>1408)
+            if (__builtin_abs(z-gate.z)<movement.body.radius && __builtin_abs(x)>gate.right-movement.body.radius)
                 continue;
             p.z=MapCoord::fromRaw(z);
             p.x=WorldX::fromRaw(x);
@@ -132,13 +155,13 @@ void sweep() {
                        !world->diagnostics.compositionConflicts);
                 for (int j=0;j<3;++j) world->actor(j).active=0;
                 world->Render(frame,lights,depth,&objects);
-                assert(world->spriteDiagnostics.admittedObjects==1);
+                assert(world->spriteDiagnostics.admittedObjects==1 || behindJamb());
                 ++views;
             }
         }
     }
-    assert(views==37341);
-    std::printf("%u camera views with the player admitted\n",views);
+    assert(views==39717);
+    std::printf("%u camera views including occluded lanes\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
 // on the exact portal plane and a short boom outside either jamb.
@@ -154,7 +177,7 @@ void facingSweep() {
             if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
             for (int x : {-2944,-1536,-832,-384,0,384,832,1536,2944}) {
                 if (!turns::elbow::inLane(leg,x,z,movement.body.radius)) continue;
-                if (leg && __builtin_abs(z-level::openings[leg-1].z)<=viewConfig.minimum &&
+                if (leg && __builtin_abs(z-level::openings[leg-1].z)<movement.body.radius &&
                     __builtin_abs(x)>level::openings[leg-1].right-movement.body.radius) continue;
                 p.x=WorldX::fromRaw(x);
                 p.z=MapCoord::fromRaw(z);
@@ -169,13 +192,14 @@ void facingSweep() {
                         status.animate(*world);
                         world->Render(frame,lights,depth,&objects);
                         assert(!world->spriteDiagnostics.droppedObjects && !world->diagnostics.rejectedHits &&
-                               !world->diagnostics.compositionConflicts && world->spriteDiagnostics.admittedObjects);
+                               !world->diagnostics.compositionConflicts && (world->spriteDiagnostics.admittedObjects || behindJamb()));
                         ++views;
                     }
                 }
             }
         }
     }
+    assert(views==11142);
     std::printf("%u two-way follow views\n",views);
 }
 void operatorMotion() {
@@ -349,7 +373,7 @@ void deepPlanes() {
                      e::View{2668,1760,0,4096,384,135,29},
                      e::View{5911,3039,4096,0,384,135,29}}) {
         turns::beginBackdrop(objects);
-        e::draw(eye,objects,frame,lights,depth);
+        e::draw(eye,0,objects,frame,lights,depth);
         for (int row=0;row<160;++row) {
             const int dy=row-eye.horizon;
             if (__builtin_abs(dy)<16) continue;
@@ -554,6 +578,47 @@ void vaultClipping() {
     }
 }
 
+void doorwayClipping() {
+    namespace e=turns::elbow;
+    // Walk a real input path through the arch. Stop inside the old
+    // three-unit camera exclusion zone and slide all the way to the wall.
+    restart(1);
+    playFor(Push|Sprint,58);
+    auto& p=player();
+    const int z=p.z.raw();
+    assert(p.sector==1 && z>=gate.z+movement.body.radius && z<gate.z+viewConfig.minimum);
+    const int clear=visible(playerSlot,nullptr,true);
+    assert(clear>2000);
+    playFor(Right,24);
+    const int partial=visible(playerSlot,nullptr,true);
+    assert(partial>0 && partial<clear && p.x.raw()==gate.right);
+    playFor(Right,6);
+    assert(!visible(playerSlot,nullptr,true) && behindJamb());
+    playFor(Right,20);
+    assert(p.x.raw()==spatial::bounds(p.sector).right-movement.body.radius && p.z.raw()==z);
+    playFor(Back,14);
+    assert(p.z.raw()>=gate.z+movement.body.radius && p.z.raw()<gate.z+movement.body.radius+32);
+    assert(!visible(playerSlot,nullptr,true));
+    playFor(Left,46);
+    assert(!p.x.raw() && visible(playerSlot,nullptr,true)>2000);
+    playFor(Back,6);
+    assert(p.sector==0);
+
+    // The lengthwise display hides only the side of the runner that
+    // reaches over it. Pixels above its top and beside it stay visible.
+    restart(1);
+    playFor(Push|Sprint,93);
+    playFor(Right,40);
+    playFor(0,8);
+    assert(p.x.raw()==e::center-e::south-movement.body.radius);
+    int last=0;
+    const int near=visible(playerSlot,&last,true);
+    assert(last>140 && near>0);
+    playFor(Left,16);
+    playFor(0,8);
+    // The same settled pose in the open must recover substantial area.
+    assert(visible(playerSlot,nullptr,true)*4>near*5);
+}
 void stockroomApproach() {
     constexpr int parked=stockFocus-5*256;
     for (unsigned pace : {0u,unsigned(Sprint)}) {
@@ -687,6 +752,7 @@ void designerFrames() {
 int main(int argc,char** argv) {
     sessionTests();
     vaultClipping();
+    doorwayClipping();
     stockroomApproach();
     freeRunTests();
     galleryZoom();

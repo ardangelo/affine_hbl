@@ -5,6 +5,13 @@
 
 namespace play {
 namespace {
+// Folded scenery can mask a subject through a doorway. Other profiles
+// still require the entire line from the camera to be unobstructed.
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+constexpr bool clippedFollow=true;
+#else
+constexpr bool clippedFollow=false;
+#endif
 int clamp(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 void damp(int target, int& current, int& velocity, int gain, int limit, bool snap) {
@@ -38,7 +45,7 @@ void retreat(spatial::Point& eye, spatial::Point subject, const FollowConfig& cf
             eye.z = spatial::bounds(eye.sector).start + cfg.margin;
             break;
         }
-        if (subject.z-best->z > cfg.minimum &&
+        if ((clippedFollow ? eye.z==best->z : subject.z-best->z > cfg.minimum) &&
             (subject.x < best->left || subject.x > best->right)) {
             eye.z = best->z+1;
             break;
@@ -65,6 +72,7 @@ bool position(spatial::Point& eye, spatial::Point target, int margin, int sign) 
     if (low > high) return false;
     eye.x = clamp(eye.x,r.left+margin,r.right-margin);
     eye.y = clamp(eye.y,low,high);
+    if (clippedFollow && eye.sector!=target.sector) return true;
     return spatial::clearSegment(eye,target);
 }
 } // namespace
@@ -106,7 +114,7 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
             const int gate = level::sectors[m.sector].opening;
             if (gate == w.camera.passage && gate < profile::gates) {
                 const auto& g = level::openings[gate];
-                if (g.z-target.z > cfg.minimum && (target.x < g.left || target.x > g.right))
+                if (!clippedFollow && g.z-target.z > cfg.minimum && (target.x < g.left || target.x > g.right))
                     eye.z = g.z-1;
                 else {
                     eye.sector = g.next;
