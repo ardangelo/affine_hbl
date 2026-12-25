@@ -96,6 +96,8 @@ A fork must be in one of the two live affine depths for every possible eye secto
 - Each software opening can span up to 64 columns. Simultaneous views share 48 writable tiles in total. Static surrounds, trim, blank tile and the largest writable page share 192 tiles in character block 3. Only compact chains of up to four rooms use reduced views and joined strips. The reduced view needs 16-texel alignment and a nonoverlapping half-scale surround. Otherwise the renderer uses the full view. A joined strip requires the jamb to meet the next side plane.
 - Tile and palette capacity also depend on art. The compiler shares byte-identical oriented elevations across names. Two ordinary 4-bit elevations can share one 4,096-byte block. Joined strips need their own remapped colors and compact software samples can reserve the low nibble. Full-height opaque risers use a static trim copy just like partial risers. Check `python3 tools/renderer_budget.py` and the [link audit](gba.md) after any change. Successful compilation alone cannot establish the frame rate.
 
+The [gameplay wall art](../gfx/lava-castle/README.md#gameplay-walls) uses a 16-texel grid per world unit across the 24-unit aisle. Align both aperture edges to that grid, keep a unit free for each jamb and retain 6.25 units of headroom. The generator rejects mismatched dimensions. The Stockroom needs clear walking space to the last half-unit before the wall for the [camera stop](camera.md#stockroom-end-wall).
+
 The shop Runner uses a separate [64×64 gameplay sheet](../gfx/lava-castle/README.md#gameplay-runner). Keep its 32×32 bindings and the cover spawn for inspection.
 
 ## Place an existing actor

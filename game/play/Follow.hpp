@@ -11,9 +11,7 @@ struct FollowConfig {
     ViewPreset aim{832,400,1192,-1459,angle60.raw()-1456,14,32,32};
     int minimum = 768, margin = 64, targetHeight = 768;
     int lagY = 128, gainY = 6;
-#ifdef WALL_DETAIL
     int focusOffsetZ = 0;
-#endif
 };
 struct Follow {
     int x{}, y{}, z{}, vx{}, vy{}, vz{};

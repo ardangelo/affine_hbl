@@ -123,74 +123,6 @@ if not handheld then
     hold(2,4)
     hold(0,4)
 end
-shot("ready")
--- Default start. Wait exposed, then pass every live guard in both directions.
-hold(8,4)
-route="free"
-untilTick(256,280)
-assert(word(1)==3 and word(6)==0 and word(9)==0, "free run damage")
--- One uninterrupted forward input across both automatic bends.
-local function corner(name)
-    while travel()<7 do step(576) end
-    shot(name)
-    while travel()>0 do
-        assert(word(30)==0, "unexpected gait at "..name)
-        step(576)
-    end
-end
-untilTick(576,305)
-shot("side")
-corner("right-out")
-corner("left-out")
-untilTick(576,520)
-assert(phase()==3 and emu:read16(diag+2)==2, "missed stockroom")
-shot("stockroom")
-shot("free-run")
-untilTick(130,525)
-shot("about-face")
-untilTick(0,527)
-corner("right-home")
-corner("left-home")
-untilTick(576,774)
-assert(phase()==0 and emu:read16(diag+2)==0 and word(17)==2 and word(21)==2 and word(25)==3, "free run return")
-route=nil
-hold(0,4)
--- Sprint into the arch from the two sides of the entrance.
-for _,lane in ipairs({"west","east"}) do
-    hold(8,4)
-    route=lane
-    untilTick(lane=="west" and 32 or 16,19)
-    untilTick(576,184)
-    assert(phase()==3 and emu:read16(diag+2)==2, "blocked "..lane)
-    route=nil
-    hold(0,4)
-end
--- Reproduce the old stuck lane, 2.5 units left after the Gallery vault.
-hold(8,4)
-route="offset"
-untilTick(576,93)
-untilTick(32,103)
-corner("offset-left")
-untilTick(576,158)
-assert(phase()==3 and emu:read16(diag+2)==2, "blocked off-center approach")
-route=nil
-hold(0,4)
-startCombat()
-hold(0,8)
-hold(4,4)
-hold(0,6)
-local paused=ticks()
-assert(paused>0)
-shot("paused")
-hold(1,4)
-hold(0,4)
-assert(ticks()==paused, "pause")
-hold(4,4)
-hold(0,8)
-shot("clean")
-startCombat()
-hold(0,4)
-assert(ticks()<paused+5 and word(1)==3,"reset")
 local A,B,R,L,up,down,left,right=1,2,256,512,64,128,32,16
 local function retry()
     startCombat()
@@ -201,18 +133,92 @@ local function die()
     while phase()~=5 do step(R) end
     hold(0,8)
 end
-route="exposed"
-untilTick(down+L,30)
-shot("rear")
-untilTick(R,58)
-shot("hit")
-untilTick(R,268)
-die()
-shot("down")
-assert(word(1)==0, "loss")
+-- The first aim after boot has a different player tile upload history.
+-- Exercise both starts with identical combat inputs.
+if direct then
+    hold(R+8,2)
+else
+    shot("ready")
+    -- Default start. Wait exposed, then pass every live guard in both directions.
+    hold(8,4)
+    route="free"
+    untilTick(256,280)
+    assert(word(1)==3 and word(6)==0 and word(9)==0, "free run damage")
+    -- One uninterrupted forward input across both automatic bends.
+    local function corner(name)
+        while travel()<7 do step(576) end
+        shot(name)
+        while travel()>0 do
+            assert(word(30)==0, "unexpected gait at "..name)
+            step(576)
+        end
+    end
+    untilTick(576,305)
+    shot("side")
+    corner("right-out")
+    corner("left-out")
+    untilTick(576,520)
+    assert(phase()==3 and emu:read16(diag+2)==2, "missed stockroom")
+    shot("stockroom")
+    shot("free-run")
+    untilTick(130,525)
+    shot("about-face")
+    untilTick(0,527)
+    corner("right-home")
+    corner("left-home")
+    untilTick(576,774)
+    assert(phase()==0 and emu:read16(diag+2)==0 and word(17)==2 and word(21)==2 and word(25)==3, "free run return")
+    route=nil
+    hold(0,4)
+    -- Sprint into the arch from the two sides of the entrance.
+    for _,lane in ipairs({"west","east"}) do
+        hold(8,4)
+        route=lane
+        untilTick(lane=="west" and 32 or 16,19)
+        untilTick(576,184)
+        assert(phase()==3 and emu:read16(diag+2)==2, "blocked "..lane)
+        route=nil
+        hold(0,4)
+    end
+    -- Reproduce the old stuck lane, 2.5 units left after the Gallery vault.
+    hold(8,4)
+    route="offset"
+    untilTick(576,93)
+    untilTick(32,103)
+    corner("offset-left")
+    untilTick(576,158)
+    assert(phase()==3 and emu:read16(diag+2)==2, "blocked off-center approach")
+    route=nil
+    hold(0,4)
+    startCombat()
+    hold(0,8)
+    hold(4,4)
+    hold(0,6)
+    local paused=ticks()
+    assert(paused>0)
+    shot("paused")
+    hold(1,4)
+    hold(0,4)
+    assert(ticks()==paused, "pause")
+    hold(4,4)
+    hold(0,8)
+    shot("clean")
+    startCombat()
+    hold(0,4)
+    assert(ticks()<paused+5 and word(1)==3,"reset")
+    route="exposed"
+    untilTick(down+L,30)
+    shot("rear")
+    untilTick(R,58)
+    shot("hit")
+    untilTick(R,268)
+    die()
+    shot("down")
+    assert(word(1)==0, "loss")
 
+    retry()
+end
 -- Same input boundaries as renderer_tests.cpp and replay.mjs.
-retry()
 route="arcade"
 untilTick(left,12)
 untilTick(0,56)
@@ -272,6 +278,8 @@ hold(0,8)
 shot("clear")
 local result = "PROFILE|END|"..phase().."|"..word(1).."|"..word(9).."|"..ticks()
 assert(phase()==4 and word(1)==3 and word(9)==7, "perfect clear")
+
+if direct then print(result) return end
 
 local function setup()
     retry()

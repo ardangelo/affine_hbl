@@ -18,6 +18,12 @@ The boom searches behind the runner through incoming openings, or through the ou
 
 `World::FollowView` preserves frame and stack transition counters. `World::SetView` resets diagnostic history. Camera placement never moves the actor. Last Copy separately constrains the rear stop, passage and approach to the nearest live guard in its [command adapter](../game/shop/Encounter.cpp).
 
+## Stockroom end wall
+
+The runner can move to within one body radius (0.5 units) of the shelves. At normal zoom the camera settles 8.25 units from the wall. [The encounter](../game/shop/Encounter.hpp) eases the follow target over four units of runner travel from 5.25 to 1.25 units of runner clearance. Tracking speed falls linearly with clearance. Walking backward reverses the curve. The spring follows this target and Handicam gait fades with the tracking speed. Aim and strafe remain available.
+
+Use the eased focus for the horizon and lens limits. Use the real feet for collision, visibility and sprite projection. On B + Down at the shelves, the physical eye stays inside the room. The drawing eye can look through the back of the end wall to keep at least three units of viewing distance. This cutaway applies only near the end wall. Applying it during the return turn shifts the aimed runner sideways as the camera rotates.
+
 ## Turning into the gallery
 
 The shop follows a north, east, north route. The route is drawn folded in Stage Designer. The BSP stores the forward coordinate on the active straight as Z. X is lateral position and Y is elevation. The Arcade, Gallery and Stockroom floors are all at Y −3. The runner changes rooms by crossing a gate on foot.

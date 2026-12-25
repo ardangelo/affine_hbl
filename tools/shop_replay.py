@@ -13,7 +13,7 @@ else:
     from profile_renderer import run, symbols, percentile
 
 
-def replay(rom, out, handheld, chain=None, *, fork=False):
+def replay(rom, out, handheld, chain=None, *, fork=False, direct=False):
     elf = rom.with_suffix(".elf")
     table = symbols(elf)
     status = int(subprocess.check_output([
@@ -21,6 +21,7 @@ def replay(rom, out, handheld, chain=None, *, fork=False):
         'printf "%u\\n", &((Game*)gameStorage)->session.status', str(elf)
     ], text=True).splitlines()[-1])
     script = f"""
+local direct = {json.dumps(direct)}
 local fork = {json.dumps(fork)}
 local chain = {json.dumps(chain is not None)}
 local handheld = {json.dumps(handheld)}
@@ -58,7 +59,7 @@ local out = {json.dumps(str(out))}
         walks = []
         # A fast following build can replace live diagnostics by the time
         # Lua observes a page flip. The timer sequence samples every build.
-        if "frameCost" in table:
+        if not direct and "frameCost" in table:
             paths = world["camera_paths"]
             expected = [i for p in paths + paths[::-1] for i in range(1, p["duration"])]
             assert [r[-1] for r in groups["free"] if r[-1]] == expected, "incomplete committed turn"
@@ -94,6 +95,10 @@ def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
         assert count(23,(255,74,99)) == hp, name
         assert count(213,(255,189,90)) == ammo, name
     timing = replay(timer, out, handheld)
+    cold = out / "direct"
+    cold.mkdir(exist_ok=True)
+    frames["direct"] = replay(release, cold, handheld, direct=True)["clear"]
+    timing["direct"] = replay(timer, cold, handheld, direct=True)["clear"]
     # The combat crossing contains only the first elbow. Include the
     # exit build, whose elapsed clock already reads zero again.
     crossing = timing["crossing"]
@@ -119,7 +124,7 @@ def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
     report = {}
     for name, rows in frames.items():
         if name == "turn":
-            gaps = Counter(b[0]-a[0] for k, route in frames.items() if k not in ("turn", "clear")
+            gaps = Counter(b[0]-a[0] for k, route in frames.items() if k not in ("turn", "clear", "direct")
                            for a, b in zip(route, route[1:]) if a[-1] and b[-1])
         else:
             gaps = Counter(b[0]-a[0] for a, b in zip(rows, rows[1:]))

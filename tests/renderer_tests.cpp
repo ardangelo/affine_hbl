@@ -522,7 +522,6 @@ void sessionTests() {
     assert(pixels[8*240 + 23] == 0xff624affu);
 }
 
-#ifdef WALL_DETAIL
 void stockroomApproach() {
     constexpr int parked=stockFocus-5*256;
     for (unsigned pace : {0u,unsigned(Sprint)}) {
@@ -570,7 +569,6 @@ void stockroomApproach() {
         assert(!world->heading.backward && world->camera.z.raw()==parked);
     }
 }
-#endif
 
 void freeRunTests() {
     restart(1);
@@ -656,9 +654,7 @@ void designerFrames() {
 
 int main(int argc,char** argv) {
     sessionTests();
-#ifdef WALL_DETAIL
     stockroomApproach();
-#endif
     freeRunTests();
     galleryZoom();
     plantedLanes();

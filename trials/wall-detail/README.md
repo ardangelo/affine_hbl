@@ -1,16 +1,20 @@
 # Phase 4 · Facing walls
 
-The opt-in build keeps the 64×64 player, planted turns, original geometry and 120×80 wall raster on the 240×160 screen. Near art is 384×128 and the visible counter period is 128×32. Production still uses the 96×64 facing panels. Both columns below are **trial** builds at matching Handicam tics 30, 111 and 206.
+The trial at `b4c3df1` kept the 64×64 player, planted turns, original geometry and 120×80 wall raster on the 240×160 screen. Near art is 384×128 and the visible counter period is 128×32. The production comparison at that commit used 96×64 facing panels. Both columns below are **trial** builds at matching Handicam tics 30, 111 and 206.
 
 ![Previous and revised shelves in the Arcade, Gallery and Stockroom](comparison.png)
 
+## Production build
+
+The regular game now includes these panels and the damped Stockroom approach. The wall cutaway is confined to the end wall so it no longer moves the runner sideways during an aimed return turn. Run `make generate`, `make main.gba check-gba-link`, `make play-test` and `make shop-mgba`. See the [current memory budget](../../docs/gba.md#shop-columns) and [timings](../../docs/testing.md). The following measurements describe the original trial.
+
 ## Art and motion
 
-The [shop elevation](shopfront.py) uses the existing opaque palette. A CRT, grouped cases, horizontal stacks, face-out covers, a return kiosk and a framed sunset replace the repeated cabinet. The three end walls arrange the bays differently. The sunset appears only in the Stockroom. The counter alternates two displays under a continuous cyan edge. The arch and shutter keep their bright jambs and the same openings.
+The [shop elevation](../../tools/shopfront.py) uses the existing opaque palette. A CRT, grouped cases, horizontal stacks, face-out covers, a return kiosk and a framed sunset replace the repeated cabinet. The three end walls arrange the bays differently. The sunset appears only in the Stockroom. The counter alternates two displays under a continuous cyan edge. The arch and shutter keep their bright jambs and the same openings.
 
-The [compiler](compile.py) filters in RGB555, then selects the nearest opaque palette entry. The distant level is 96×64. A six-by-four weighted footprint averages fine detail before the four-by-two reduction. Sampling switches below eight samples per world unit on the wall layer, or 6.4 on the Stockroom end wall. The new distant art is intentionally softer. A hard distance threshold remains, so some changes in sharpness are still possible while approaching the wall.
+The [compiler](../../tools/shop_walls.py) filters in RGB555, then selects the nearest opaque palette entry. The distant level is 96×64. A six-by-four weighted footprint averages fine detail before the four-by-two reduction. Sampling switches below eight samples per world unit on the wall layer, or 6.4 on the Stockroom end wall. The new distant art is intentionally softer. A hard distance threshold remains, so some changes in sharpness are still possible while approaching the wall.
 
-The [motion probe](motion.py) compares matched Free Run crops above the player, below the HUD. It samples each wall pixel once and measures mean absolute change in 8-bit luma between consecutive frames. Smaller values mean less activity at fixed screen positions. This includes camera motion and contrast changes. It does not isolate aliasing.
+The motion probe compares matched Free Run crops above the player, below the HUD. It samples each wall pixel once and measures mean absolute change in 8-bit luma between consecutive frames. Smaller values mean less activity at fixed screen positions. This includes camera motion and contrast changes. It does not isolate aliasing.
 
 | mGBA crop | Tics | Previous trial | Revised | Reduction |
 | --- | ---: | ---: | ---: | ---: |
@@ -28,7 +32,7 @@ The runner can walk to within one body radius (0.5 units) of the shelves. The ca
 
 B+Down works at contact. The physical eye stays inside the room, while the reversed rendering treats the wall behind the player as a cutaway to preserve a three-unit minimum viewing distance. The trial adds 640 bytes of live EWRAM over `cb266ad`. The production ROM remains byte-identical.
 
-A separate 352-tic Handicam Free Run replay matched native RGB555 output throughout. After the initial sprint, the Stockroom walk peaked at 382,080 cycles, backing away at 380,352, sprinting back to the shelves at 394,048 and turning around and leaving at 381,504. To repeat with [the capture helper](compare.py), pass the following raw input sequence as `keys` to `capture` with Handicam enabled.
+A separate 352-tic Handicam Free Run replay matched native RGB555 output throughout. After the initial sprint, the Stockroom walk peaked at 382,080 cycles, backing away at 380,352, sprinting back to the shelves at 394,048 and turning around and leaving at 381,504. To repeat with the trial capture helper, pass the following raw input sequence as `keys` to `capture` with Handicam enabled.
 
 ```python
 keys = ([576]*169 + [64]*44 + [0]*18 + [128]*36 + [0]*10 +
@@ -72,26 +76,10 @@ mGBA 0.10.5 showed two refreshes per game frame (29.86 FPS). The release replay 
 | Handicam direct combat start peak | 535,040 | 540,416 |
 | Steady direct combat start peak | 533,248 | 538,496 |
 
-The direct combat route starts after 80 idle refreshes. An intermediate version using byte indices missed a flip during the first aiming transition on this route. Precomputed 16-bit offsets restored cadence. The [comparison replay](compare.py) checks every page change after warmup and reads fragment counts from the displayed page. The highest measured preparation cost leaves 21,376 cycles of the 561,792-cycle period for other work including publication. The audio reserve covers memory only. No mixer, hardware timing or physical cable transfer was tested.
+The direct combat route starts after 80 idle refreshes. An intermediate version using byte indices missed a flip during the first aiming transition on this route. Precomputed 16-bit offsets restored cadence. The comparison replay checks every page change after warmup and reads fragment counts from the displayed page. The highest measured preparation cost leaves 21,376 cycles of the 561,792-cycle period for other work including publication. The audio reserve covers memory only. No mixer, hardware timing or physical cable transfer was tested.
 
 Both 6,070-frame sanitizer runs passed. Wasm matched 712 native combat frames. The round trip matched 560 mGBA frames at RGB555 precision including the paired grid on 72 turn interiors. The comparison checked both ROMs against native on 712 combat and 326 Free Run frames. The pre-existing guard facing discrepancy on Steady tic 194 remains confined to the same 457 pixels. The test checks every disagreement position and at least one unchanged color there, allowing the exposed wall color to change.
 
-## Reproduce
+## Reproduce the original comparison
 
-Run from the repository root with the [production toolchain](../../docs/testing.md). The review step uses FFmpeg with drawtext and Fontconfig.
-
-```sh
-make generate
-make main.gba check-gba-link
-make -f trials/wall-detail/Makefile -j8 profile stress parity compare
-make -f trials/wall-detail/Makefile verify
-sh trials/wall-detail/review.sh
-```
-
-Under `build/wall-detail/`, use `release/main.gba`, `build/shop/LastCopy.html`, the two camera performance reports and `comparison.mp4` for the production comparison. To reproduce the previous-trial comparison, run the compare target in a separate checkout at `ed4660c` and pass its output directory to the current review script.
-
-```sh
-sh trials/wall-detail/review.sh /path/to/previous/build/wall-detail
-```
-
-This prints the motion measurements and builds `shelves.png` and `shelves.mp4`. The 682-frame video includes both turns, a close strafe and the combat clear.
+The standalone trial scripts and reference inputs are preserved at `b4c3df1`. In a checkout of that commit use the commands in its README. The earlier art comparison uses captures from `ed4660c`.

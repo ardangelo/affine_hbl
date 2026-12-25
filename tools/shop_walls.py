@@ -1,14 +1,10 @@
-"""Doorway trial. Draw opaque indexed panels and share repeated columns."""
+"""Compile the shop's facing panels and side elevations for the column sampler."""
 from functools import lru_cache
-from pathlib import Path
-import sys
 
-from shopfront import shopfront
-
-sys.path.insert(0, str(Path.cwd()))
-from tools import generate_demo_assets as assets
-
-OUT = Path('build/wall-detail/atlas/game/generated/demo_assets.gen.hpp')
+if __package__:
+    from .shopfront import shopfront
+else:
+    from shopfront import shopfront
 
 
 def portal(x, left, right, tint, front):
@@ -98,7 +94,16 @@ def distant(cols, rgb):
         yield bytes(col)
 
 
-def pack(offsets, data, palette, world):
+def filter_side(col, rgb):
+    """Nearest opaque RGB555 match to a three-row mean with clamped edges."""
+    def mean(a, b, c):
+        total = tuple(map(sum, zip(rgb[a], rgb[b], rgb[c])))
+        return min(range(1, 16), key=lambda i: sum((3*v-s)**2 for v, s in zip(rgb[i], total)))
+
+    return bytes(mean(a, b, c) for a, b, c in zip(col[:1]+col, col, col[1:]+col[-1:]))
+
+
+def shop_columns(palette, software, world):
     # Offsets are 64-byte aligned. Bits 0, 1 and 2 choose 128 rows,
     # the upper nibble, and original inspection storage respectively.
     tables = {}
@@ -147,16 +152,22 @@ def pack(offsets, data, palette, world):
         tables[name] = [near[c] for c in cols] + [far[c] for c in mips[name]]
 
     # The inspection renderer already owns the four unfiltered sides.
-    if world['render_plan']['textureBytes'] != 8192:
+    plan = world['render_plan']
+    if plan['textureBytes'] != 8192 or len(software) != 8192:
         raise ValueError('incompatible inspection storage')
+    slots = [slot for pair in plan['elevations'][:2] for slot in pair]
+    if len(slots) != 4 or any(slot not in range(4) for slot in slots):
+        raise ValueError('invalid inspection slots')
     tables['elevation'] = []
-    for pair in world['render_plan']['elevations'][:2]:
-        for slot in pair:
-            if slot not in range(4):
-                raise ValueError('invalid inspection slot')
-            for x in range(64):
-                tables['elevation'].append((slot//2*4096+x*64) | ((slot&1)<<1) | 4)
-    sides = [data[i:i+64] for i in offsets['farElevation']]
+    sides = []
+    for slot in slots:
+        for x in range(64):
+            base = slot//2*4096+x*64
+            tables['elevation'].append(base | ((slot&1)<<1) | 4)
+            col = bytes((i >> (4*(slot&1))) & 15 for i in software[base:base+64])
+            if not all(col):
+                raise ValueError('shop side elevations must be opaque')
+            sides.append(filter_side(col, rgb))
     side_ids = bank('sideMipBase', sides, 64)
     tables['farElevation'] = [side_ids[c] for c in sides]
 
@@ -169,13 +180,3 @@ def pack(offsets, data, palette, world):
     if len(pool)>65536:
         raise ValueError('wall column offset overflow')
     return tables, pool
-
-
-if __name__ == '__main__':
-    world, data = assets.compile_level(assets.ROOT/'maps/doorway.json', assets.ASSET_MAP)
-    faces, specs, colors = assets.artwork()
-    tiles, _ = assets.compose(faces, specs)
-    banks, tilemap = assets.allocate_banks(tiles, data['tilemap'], world)
-    assets.allocate_portal_tiles(world, banks, tilemap, faces)
-    OUT.parent.mkdir(parents=True,exist_ok=True)
-    assets.write_header(banks,tilemap,colors,*assets.load_obj_assets(data),faces,world,OUT,wall_pack=pack)

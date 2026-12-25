@@ -265,13 +265,11 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     view.normal.distance = 5*256;
 #ifdef SHOP_ELBOW
     view.aim.shoulder = 544;
-#ifdef WALL_DETAIL
     if (world.heading.leg==2 && !world.heading.backward)
         view.focusOffsetZ=-stockOverrun(p.z.raw());
     // Leave a valid in-room eye for line tests even when facing away
     // with just the body's radius between the runner and the shelves.
-    if (world.heading.leg==2 && world.heading.backward) view.margin=32;
-#endif
+    if (world.heading.backward && p.z.raw()>=bend::shutter.z) view.margin=32;
 #endif
 #else
     // Bring the eye through the archway before the runner settles at the
@@ -287,7 +285,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #endif
         const int rearSpace=roomBehind-view.normal.distance-view.normal.lagZ-view.margin-16;
         int tracking=256;
-#if defined(SHOP_ELBOW) && defined(WALL_DETAIL)
+#ifdef SHOP_ELBOW
         if (view.focusOffsetZ) tracking=p.z.raw()>=easeEnd ? 0 : (easeEnd-p.z.raw())>>2;
 #endif
         handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace,tracking);
@@ -422,9 +420,7 @@ void Status::move(World& w,unsigned keys) {
 #ifdef SHOP_ELBOW
     if (!h.leg) cmd.forwardLimit=bend::farJamb-radius;
     if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
-#ifdef WALL_DETAIL
     if (h.leg==2) cmd.forwardLimit=stockContact;
-#endif
     if (next<level::cameraPath::count) {
         const int line=bend::trigger(next,h.backward);
         if (!h.backward && z<line) cmd.forwardLimit=line;

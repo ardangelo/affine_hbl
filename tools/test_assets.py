@@ -10,9 +10,10 @@ from PIL import Image
 from tools.camera_path import compile_path, compile_route
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
+from tools.shop_walls import shop_columns, shopfront, distant, counter, filter_side
 from tools.generate_demo_assets import (
     allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
-    gba_color, joined_palette, material_cells, obj_budget, shop_columns, shop_planes, software_textures,
+    gba_color, joined_palette, material_cells, obj_budget, shop_planes, software_textures,
 )
 
 from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
@@ -449,31 +450,50 @@ class AssetTests(unittest.TestCase):
 
     def test_shop_column_pool(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
-        faces, specs, colors = read_artwork()
-        banks, table = allocate_banks(*compose(faces, specs), world)
-        _, table = compact_affine_map(table)
+        faces, _, colors = read_artwork()
         palette = list(map(gba_color, colors))
         pixels, _ = software_textures(faces, world, joined_palette(palette, faces, world)[1])
-        offsets, data = shop_columns(banks, table, palette, pixels, world)
-        indices = [i for row in offsets.values() for i in row]
-        self.assertEqual(len(indices), 896)
-        self.assertEqual(set(indices), set(range(0, len(data)-512, 64)))
-        self.assertLess(len(set(indices)), len(indices))
-        self.assertEqual(len(set(data[i:i+64] for i in indices)), len(set(indices)))
-        # Check the authored orientation independently of nibble packing.
+        offsets, data = shop_columns(palette, pixels, world)
+
+        def decode(i):
+            source = pixels if i & 4 else data
+            base, height = i & ~7, 64 << (i & 1)
+            self.assertEqual(base % 64, 0)
+            self.assertLessEqual(base + height, len(source))
+            return bytes((v >> (4 if i & 2 else 0)) & 15 for v in source[base:base+height])
+
+        # Check every address in the order consumed by the two stripe loops.
+        rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
+        for name, near in shopfront().items():
+            self.assertEqual(list(map(decode, offsets[name][:384])), near)
+            self.assertEqual(list(map(decode, offsets[name][384:])), list(distant(near, rgb)))
+        for name in ("arch", "door"):
+            self.assertEqual(len(offsets[name]), 480)
+            self.assertTrue(all(len(decode(i)) == (128 if x < 384 else 64)
+                                for x, i in enumerate(offsets[name])))
+        self.assertEqual(len(offsets["railDetail"]), 128)
+        for x, i in enumerate(offsets["railDetail"]):
+            self.assertEqual(data[i:i+64], counter(x))
         for room, spec in enumerate(world["render_plan"]["rooms"][:2]):
             for side, name in enumerate(spec["walls"]):
                 for x in range(64):
-                    i = offsets["elevation"][128*room+64*side+x]
-                    self.assertEqual(data[i:i+64], bytes(faces[name].getpixel(
-                        (63-x if side else x, y)) for y in range(64)))
-        # A synthetic red ramp makes the edge clamp and transparent taps exact.
-        slot = world["render_plan"]["elevations"][0][0]
-        start, shift = (slot // 2)*4096, (slot & 1)*4
-        pixels[start:start+64] = bytes(i << shift for i in [3, 6, 0, 9]+[6]*59+[9])
-        offsets, data = shop_columns(banks, table, list(range(16)), pixels, world)
-        i = offsets["farElevation"][0]
-        self.assertEqual(data[i:i+64], bytes([4, 0, 0, 0, 7]+[6]*57+[7, 8]))
+                    index = 128*room + 64*side + x
+                    source = bytes(faces[name].getpixel((63-x if side else x, y)) for y in range(64))
+                    self.assertEqual(decode(offsets["elevation"][index]), source)
+                    self.assertEqual(decode(offsets["farElevation"][index]), filter_side(source, rgb))
+        # No transparent holes are allowed in the backdrop.
+        pixels[0] = 0
+        with self.assertRaisesRegex(ValueError, "opaque"):
+            shop_columns(palette, pixels, world)
+
+    def test_shop_filters(self):
+        rgb = [(r, 0, 0) for r in range(16)]
+        self.assertEqual(filter_side(bytes([3, 6, 9, 6]), rgb), bytes([4, 6, 7, 7]))
+        # At the corner the 6x4 kernel clamps four of its 32 taps to (0,0).
+        panel = [bytes([1]*128)]*384
+        panel[0] = bytes([15]+[1]*127)
+        first = next(distant(panel, rgb))
+        self.assertEqual(first, bytes([3]+[1]*63))
 
     def test_runner_atlas(self):
         from tools.runner_art import compile_sheet

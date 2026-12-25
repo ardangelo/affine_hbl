@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,964 bytes in total, including a 172,628-byte payload. The padded file occupies 172,640 bytes and 31,180 bytes of EWRAM remain free. The link audit measured 28,592 bytes of peak IWRAM, leaving 80 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 228,852 bytes in total, including a 178,256-byte payload. The file is already aligned and 33,292 bytes of EWRAM remain free. The link audit measured 28,592 bytes of peak IWRAM, leaving 80 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -14,8 +14,8 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,96
 | `frames::storage` | 36,412 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| Shop columns | 28,352 | 435 unique 64-byte columns plus a 512-byte counter. Includes 145 additional filtered columns. |
-| Column offsets | 1,792 | 896 halfword offsets in the payload. The stage checker retains logical panel identity even when the samples match. |
+| Shop columns | 20,608 | Packed facing panels, filtered sides and a 512-byte counter. |
+| Column offsets | 6,080 | 3,040 halfword offsets in the payload. The stage checker retains logical panel identity even when the samples match. |
 | Visibility | 480 | Lintel, separate counter limits and room mask for each of 120 rays. |
 | Projected sectors | 1,056 | Compiled edge pool and three cache records. Each slot reserves the longest boundary that can occupy it. |
 | `workspace::storage` | 1,616 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
@@ -30,7 +30,7 @@ The geometry build slot and display slot alternate. If lighting matches the disp
 
 The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The trig tables reside in EWRAM. The shop keeps `appendWalls` resident to reduce the cost of pitched views near doors. The actor overlay contains the sprite writer and calls the resident scanline allocator. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
 
-The [shop turn](architecture.md#shop-turn) and profiles using [rolling turns](architecture.md#optional-rolling-turns-in-private-fixtures) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The shop prepares texture columns at startup. A 4 KiB constant table maps each triple of vertical palette indices to the nearest opaque wall color. The additional plane tiles use free slots in character blocks 0 to 2 with common tile IDs. They require no extra VRAM or per-frame uploads. Both bends, all three rooms and the live actors use the same projection every frame. Rolling turns can also sample the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
+The [shop turn](architecture.md#shop-turn) and profiles using [rolling turns](architecture.md#optional-rolling-turns-in-private-fixtures) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The shop prepares texture columns at startup. The asset compiler filters distant colors in RGB555 before packing the columns. The additional plane tiles use free slots in character blocks 0 to 2 with common tile IDs. They require no extra VRAM or per-frame uploads. Both bends, all three rooms and the live actors use the same projection every frame. Rolling turns can also sample the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
 
 The optional `TURN_CROWD` profile runs sprite classification in the actor overlay. Portal clipping, path setup and screen-tile repair run from `.ewram.slow` and remain callable while the overlay is live. Pass `--crowd` to the link audit to verify these placements. Admission history belongs to the view and advances across alternating pages. The [crowd tests](../trials/kl2/README.md#sixteen-actors-in-the-first-room) measure intentional omissions separately from hardware drops.
 
@@ -63,24 +63,25 @@ Run `python3 tools/renderer_budget.py` for a read-only report or `make generate`
 
 The product target `make check-gba-link` requires 24 KiB free for future audio. Set `EWRAM_RESERVE` in bytes to test another allowance. Private profiles default to zero. This budget leaves bytes free without allocating a placeholder buffer. The audit also checks the padded image and the peak IWRAM overlay independently.
 
-### Multiboot savings with the existing artwork
+### Shop columns
 
-| Release build | Before (50691bc) | Shared columns | Bytes saved |
-| --- | ---: | ---: | ---: |
-| Padded file | 159,504 | 155,952 | 3,552 |
-| Payload before alignment | 159,504 | 155,940 | 3,564 |
-| Zero-fill | 87,844 | 58,336 | 29,508 |
-| Total EWRAM | 247,348 | 214,276 | 33,072 |
-| Peak IWRAM | 28,528 | 28,528 | 0 |
+The [wall compiler](../tools/shop_walls.py) shares repeated vertical strips across panels. Five 384×128 panels use 184 unique columns (11,776 bytes). Their 96×64 filtered versions use 114 (3,648 bytes). Unfiltered side walls share the 8,192-byte inspection storage. The three-row side filter produces 145 unique columns (4,672 bytes including one unused nibble per row in the final pair). The hot counter loop uses another 512 unpacked bytes. Together both distance filters cost 9,792 bytes including 736 offsets.
 
-The compiler filters the terminal and side elevations vertically, then shares identical columns across all faces and distances. It preserves all 64 sample positions. Each extra distinct column costs 64 live bytes. Each logical column costs two bytes for its offset. The far band now adds 9,280 bytes of samples and 704 bytes of offsets. Previously it required 22,528 sample bytes and a 4,096-byte filter table. The floor and ceiling still use 10 common IDs, leaving 51 available.
+Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128 rows, the upper nibble and inspection storage respectively. The unfiltered and distant facing addresses are consecutive in each panel table. Filtering starts below eight wall samples per unit, or below 6.4 at the Stockroom end. There is no per-frame decompression.
 
-The boot decoder unpacks the columns and counter directly into their final storage. Their 6,372-byte stream brings packed graphics to 23,702 bytes. Another 12,710 bytes of startup data fit before the union grows. Only assets consumed before video initialization can use that space. The compressed size depends on the art.
+The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Another 11,536 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 10 common tile IDs, leaving 51 available.
 
-Before the player upgrade this left 23,292 bytes of persistent EWRAM after the audio allowance. The 32 KiB OBJ area has only two spare tiles after 570 static tiles, 384 stream tiles and 68 HUD tiles. The 64×64 player reuses existing slots. The reserve covers memory only. Recheck timing when adding a mixer or new uploads.
+| Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) |
+| --- | ---: | ---: |
+| Multiboot file | 172,640 | 178,256 |
+| Payload before alignment | 172,628 | 178,256 |
+| Zero-fill | 58,336 | 50,596 |
+| Total EWRAM | 230,964 | 228,852 |
+| Free after 24 KiB audio allowance | 6,604 | 8,716 |
+| Peak IWRAM | 28,592 | 28,592 |
+
+The larger file still saves 2,112 bytes of live EWRAM. The instrumented build leaves 7,908 bytes above the audio allowance and 28 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
 
 ### Gameplay player
 
-The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. The shared column sampler subsequently saved 192 bytes of code, leaving 6,604 bytes after the audio allowance. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
-
-The separate [facing wall trial](../trials/wall-detail/README.md) uses the same player. The revised 384×128 panels and 96×64 distance mip use packed columns and reuse the inspection elevations. This leaves 9,276 bytes after the audio reserve.
+The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.

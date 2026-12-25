@@ -50,7 +50,9 @@ inline void reference() {
         face(true,east,southWall,north,GalleryWall);
         face(false,north,wall,shutterCenter+half,Door);
         for (int x:{shutterCenter-half,shutterCenter+half}) face(true,x,north,stockEnd,StockWall);
-        face(false,stockEnd,shutterCenter-half,shutterCenter+half,StockWall);
+        // The terminal wall is one-sided. At contact an about-face
+        // keeps the drawing eye behind it and looks back into the shop.
+        if (v.cosine>0) face(false,stockEnd,shutterCenter-half,shutterCenter+half,StockWall);
         auto rail=[&](int x0,int x1,int z0,int z1,int id) {
             double first=0,last=1e9;
             auto slab=[&](int a,int b,int pos,double dir) {
@@ -182,7 +184,7 @@ inline int run(int route,int review) {
         int z=p.z.raw();
         unsigned keys=Push;
         if (lane && tic<19) keys=lane==1 ? Left : Right;
-        else if (!reversed && z>=profile::lastZ-6*256) {
+        else if (!reversed && z==stockContact) {
             keys=Reload|Back;
             reversed=true;
         } else if (reversed && z<firstRail) break;
@@ -259,9 +261,11 @@ inline int run(int route,int review) {
             if (planting ? dx || dz || s.runner.motion!=play::Stand :
                 !(keys&(Left|Right)) && (leg==1 ? dz : dx)) flags|=32;
             const auto pt=eye.relative(feet);
+            const bool cutaway=h.leg==2 && h.backward && eye.cosine==-4096 &&
+                eye.z==feet.z+viewConfig.minimum && world.camera.z.raw()<profile::lastZ;
             const bool inside=eye.x<wall ? eye.x>-half && eye.z>0 && eye.z<endWall :
                 eye.z<north ? eye.x<east && eye.z>southWall :
-                eye.z<stockEnd && std::abs(eye.x-shutterCenter)<half;
+                (eye.z<stockEnd || cutaway) && std::abs(eye.x-shutterCenter)<half;
             if (pt.z<viewConfig.minimum-4 || !inside) flags|=64;
             if (pt.z>0) {
                 const int sx=120+int(std::round(double(pt.x)*eye.focal/pt.z));

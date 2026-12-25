@@ -19,7 +19,7 @@ struct Guard {
     int x, y, health, untilShot;
 };
 inline constexpr play::FollowConfig viewConfig{};
-#if defined(SHOP_ELBOW) && defined(WALL_DETAIL)
+#ifdef SHOP_ELBOW
 inline constexpr int stockContact=profile::lastZ-movement.body.radius;
 // Keep the old framing at rest. Over four units the tracking rate falls
 // linearly from full speed to zero. Integrate it for a reversible position

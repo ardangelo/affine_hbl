@@ -92,7 +92,6 @@ TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src
                                                unsigned v,unsigned dv,int count) {
     sampleRows<26>(dst,src,v,dv,count);
 }
-#ifdef WALL_DETAIL
 // Select both the row shift and nibble once per visible span. A packed
 // sample needs one extra ARM instruction, so its unrolled stride is 16 bytes.
 TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offset,
@@ -109,18 +108,12 @@ TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offse
 static_assert(sizeof(arch)==480*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &&
               sizeof(terminal)==sizeof(arch) && sizeof(arcade)==sizeof(arch) &&
               sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
-#endif
-inline int panelIndex(int u,[[maybe_unused]] int d,[[maybe_unused]] int focal,
-                      [[maybe_unused]] bool stock=false) {
-#ifdef WALL_DETAIL
+inline int panelIndex(int u,int d,int focal,bool stock=false) {
     // The second part of each table holds a 96x64 area-filtered mip.
     // Keep detail down to 6.4 wall samples per unit on the Stockroom
     // end wall. Keep the busier approaches filtered below eight.
     const int x=clamp(u>>4,384);
     return d>focal*(stock ? 20 : 16) ? 384+(x>>2) : x;
-#else
-    return clamp(u>>6,96);
-#endif
 }
 struct Column {
     const View& eye;
@@ -136,24 +129,15 @@ struct Column {
         if (lo>=hi) return;
         const int step=(d*recip)>>8;
         const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
-#ifdef WALL_DETAIL
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
-#else
-        stripe(data()+lo,textures::column(offset),unsigned(t)<<14,unsigned(step)<<15,hi-lo);
-#endif
     }
     __attribute__((always_inline)) int counter(int d,int back,int u,int cut) {
         const int frontScale=scale(d);
         const int top=limit(cut,projectY(floorY+512,frontScale));
         const int bottom=limit(cut,projectY(floorY,frontScale));
         int a=limit(cut,projectY(floorY+512,scale(back)));
-#ifdef WALL_DETAIL
         const auto* texture=textures::column(railDetail[(u>>4)&127]);
         constexpr int shift=16;
-#else
-        constexpr int shift=14;
-        const uint8_t* texture=textures::column(bytes-512+((u>>6)&31)*16);
-#endif
         for (int i=a;i<top;++i) data()[i]=3;
         const unsigned step=(d*recip*5)>>10;
         if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top);
@@ -332,11 +316,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // 6.4 source texels per world unit, sampled every two
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
-#ifdef WALL_DETAIL
             const auto& shelves=room==0 ? arcade : room==1 ? gallery : terminal;
-#else
-            const auto& shelves=distant ? farTerminal : terminal;
-#endif
             const uint16_t* panel;
             int next=-1;
             if (alongX && xEnd==wall) {
