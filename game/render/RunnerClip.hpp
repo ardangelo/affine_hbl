@@ -1,6 +1,6 @@
 #pragma once
 #include "Elbow.hpp"
-#include "game/generated/runner_art.gen.hpp"
+#include "RunnerArt.hpp"
 #include "system/ActorTiles.hpp"
 #include "system/Optimize.hpp"
 
@@ -47,13 +47,15 @@ static void projectClip(RunnerClip& clip,int x,int y,int a,int d) {
 __attribute__((target("thumb")))
 #endif
 TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
-static void repairRunner(ObjFrame& page,unsigned pose,const RunnerClip& clip,
+static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerClip& clip,
                          int x,int y,int a,int d,int step,unsigned reserved) {
     // High byte holds the tile column plus one. Low byte indexes the
     // shared fragment stream. Allocate only for nontransparent ink.
     static_assert(FragmentWords/8<=256);
     uint16_t slots[160/8]{};
     auto* words=actorFragments(page);
+    unsigned lastTile=~0u;
+    uint16_t source[16];
     for (int sx=x<64 ? 0 : x-64; sx<x+64 && sx<240; sx+=step) {
         const int u=32+(((sx-x)*a)>>8);
         if (unsigned(u)>=64) continue;
@@ -68,8 +70,13 @@ static void repairRunner(ObjFrame& page,unsigned pose,const RunnerClip& clip,
                 const int v=32+(((sy-y)*d)>>8);
                 if (edge ? v<clip.bottom[u] : v>=clip.top[u]) break;
                 if (unsigned(v)>=64) continue;
-                const auto tile=runner64::ids[pose][(v/8)*8+u/8];
-                unsigned ink=(runner64::tiles[tile][(v&7)*2+((u&7)>>2)]>>((u&3)*4))&15;
+                const auto tile=map.tile[(v/8)*8+u/8];
+                if (!tile) continue;
+                if (tile!=lastTile) {
+                    runner64::unpack(tile,source);
+                    lastTile=tile;
+                }
+                unsigned ink=(source[(v&7)*2+((u&7)>>2)]>>((u&3)*4))&15;
                 if (!ink) continue;
                 const unsigned tag=(sx/8+1)<<8;
                 auto& slot=slots[sy/8];

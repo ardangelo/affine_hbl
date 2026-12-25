@@ -224,7 +224,7 @@ inline int run(int route,int review) {
         const bool wasTurning=h.elapsed;
         s.advance(world,keys|camera);
         const auto feet=position(h.leg,p.x.raw(),p.z.raw());
-        const bool planting=wasTurning || h.elapsed;
+        const bool turning=wasTurning || h.elapsed;
         if (world.heading.elapsed==1) ++turnsSeen;
         if (!world.heading.elapsed) delay=0;
         if (review>=0 && review!=tic) continue;
@@ -251,7 +251,7 @@ inline int run(int route,int review) {
             std::fwrite(pixels,sizeof pixels,1,stdout);
             return 0;
         }
-        if (!planting && keys&Push && !s.runner.travel && !s.runner.canVault &&
+        if (!turning && keys&Push && !s.runner.travel && !s.runner.canVault &&
             before.x==feet.x && before.z==feet.z) ++stopped;
         else stopped=0;
         int flags=(stopped>=3 ? 2048 : 0) | sampling | (diag.droppedObjects ? 1 : 0) | (!diag.admittedObjects ? 2 : 0) |
@@ -260,8 +260,15 @@ inline int run(int route,int review) {
         {
             // Compare physical coordinates across the change of chart.
             const int dx=feet.x-before.x,dz=feet.z-before.z;
-            if (planting ? dx || dz || s.runner.motion!=play::Stand :
-                !(keys&(Left|Right)) && (leg==1 ? dz : dx)) flags|=32;
+            if (turning && h.duration==10) {
+                // Both components may advance through a moving bend. A
+                // release or the inside rail can bring the runner to rest.
+                const int incoming=(leg==1 ? dx : dz)*(h.backward ? -1 : 1);
+                const int outgoing=(leg==1 ? -dz : dx)*(leg==int(h.backward) ? 1 : -1);
+                if (incoming<0 || outgoing<0 || dx*dx+dz*dz>128*128 ||
+                    ((dx || dz) && s.runner.motion==play::Stand)) flags|=32;
+            } else if (turning ? dx || dz || s.runner.motion!=play::Stand :
+                       !(keys&(Left|Right)) && (leg==1 ? dz : dx)) flags|=32;
             const auto pt=eye.relative(feet);
             const bool cutaway=h.leg==2 && h.backward && eye.cosine==-4096 &&
                 eye.z==feet.z+viewConfig.minimum && world.camera.z.raw()<profile::lastZ;
@@ -274,7 +281,7 @@ inline int run(int route,int review) {
                 const int sy=eye.horizon+int(std::round(double(eye.y-p.y.raw()-world.spritePlan.subjectLiftQ8)*eye.focal/pt.z));
                 if (!subject.valid || subject.shear || std::abs(subject.x-sx)>1 ||
                     std::abs(subject.y-sy)>1 || (!s.runner.zoom && sy>155)) flags|=128;
-                if (planting && lastEye.focal) {
+                if (turning && lastEye.focal) {
                     const int cross=lastEye.cosine*eye.sine-lastEye.sine*eye.cosine;
                     const int dot=lastEye.cosine*eye.cosine+lastEye.sine*eye.sine;
                     if ((leg==1 ? -cross : cross)<0 || dot<15500000 ||

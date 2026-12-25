@@ -20,4 +20,12 @@ Run `make generate` and check `make main.gba check-gba-link` after editing. Repe
 
 The 17 poses in `runner64.png` follow the Runner patch order in `maps/actors.json`. They use 64×64 cells, eight across, transparent zero and the first 16 colors of `actors.png`. The 32×32 poses remain the projection and inspection bindings. Inspection must spawn in cover, outside OBJ tiles 256–383 used by the two gameplay banks.
 
-The indexed atlas is the build input. To rebake from the original Blender master, run `blender -b --factory-startup --python trials/sump07/player_model.py`, then `python3 gfx/lava-castle/bake_runner.py` and `make generate`. The compiler centers the raised gun and generates two additional crops for close zoom.
+The [compiler](../../tools/runner_art.py) reads three additional indexed sheets with the same palette and transparent index. Keep all cells 64×64.
+
+| Sheet | Size | Cell order |
+| --- | --- | --- |
+| `turn64.png` | 256×192 | Left rear, straight back and right profile. The outer rows supply two walk and two sprint phases. Only the two sprint cells of the middle row are used. |
+| `motion64.png` | 256×320 | One row for each view 4–8 in [runnerView](../../game/shop/Corner.cpp), with two walk then two sprint phases. |
+| `idle64.png` | 64×448 | Standing views 1, 2 and 4–8. View 0 uses the original idle. View 3 is sprint only. |
+
+Run `make generate` after editing any sheet. The four PNGs are the build inputs. To rebake the base sheet from the original Blender master, run `blender -b --factory-startup --python trials/sump07/player_model.py`, then `python3 gfx/lava-castle/bake_runner.py` and `make generate`. The compiler centers the raised gun and generates two additional crops for close zoom.

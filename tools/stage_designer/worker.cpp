@@ -147,7 +147,9 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     s.animate(world);
 #ifdef SHOP_ELBOW
     // Rebuild the approach, including the shoulder spring and aim zoom.
-    for (int i=0;i<8;++i) s.advance(world,keys);
+    // The moving bend commits four strides before the trigger line.
+    const int runup = r.duration==10 ? 4 : 8;
+    for (int i=0;i<runup;++i) s.advance(world,keys);
 #endif
     for (int i=1; i<=r.tic; ++i) {
         if (i == r.duration/2) {

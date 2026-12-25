@@ -1,6 +1,7 @@
 #include "Hud.hpp"
 #ifdef SYS_GBA
 #include "system/GBA.hpp"
+#include "system/System.hpp"
 #endif
 #include "system/Optimize.hpp"
 
@@ -61,7 +62,29 @@ struct Tiles {
                 }
     }
 };
+#ifdef SYS_GBA
+// HUD glyphs reuse many identical four-byte rows. Index them at compile
+// time and expand once on upload, leaving the runtime OBJ layout intact.
+struct HudRows {
+    uint32_t rows[64]{}; // 60 distinct rows in this font
+    uint8_t ids[Count*8]{};
+    constexpr HudRows() {
+        const Tiles src{};
+        unsigned used=0;
+        for (unsigned i=0;i<Count*8;++i) {
+            const auto* pair=src.data[i/8]+2*(i%8);
+            const unsigned row=pair[0] | (unsigned(pair[1])<<16);
+            unsigned j=0;
+            while (j<used && rows[j]!=row) ++j;
+            if (j==used) rows[used++]=row;
+            ids[i]=j;
+        }
+    }
+};
+constexpr HudRows glyphs{};
+#else
 constexpr Tiles tiles{};
+#endif
 static_assert(base + Count <= 1024);
 #ifdef SHOP_ELBOW
 static_assert(Count == generated::assets::shopHudTiles);
@@ -76,7 +99,11 @@ struct Overlay {
     unsigned size, rowLimit;
     uint8_t rows[160];
 
-    __attribute__((noinline)) void put(int x, int y, int tile, unsigned flip=0) {
+    // Keep a single resident copy instead of specializing each label.
+#if defined(SYS_GBA) && defined(SHOP_ELBOW)
+    IWRAM_CODE __attribute__((noipa))
+#endif
+    GBA_OPTIMIZE("Os") void put(int x, int y, int tile, unsigned flip=0) {
         if (x<=-8 || x>=240 || y<=-8 || y>=160 || size>=hudEntries) return;
         const int start=y<0 ? 0 : y;
         const int end=y>152 ? 160 : y+8;
@@ -98,6 +125,9 @@ struct Overlay {
         for (int i=0; i<width; ++i, amount-=8)
             put(x+8*i,y,kind + (amount<0 ? 0 : amount>8 ? 8 : amount));
     }
+#if defined(SYS_GBA) && defined(SHOP_ELBOW)
+    IWRAM_CODE __attribute__((noipa))
+#endif
     void publish(ObjFrame& page) const {
         if (page.entryCount + size > MaxObjEntries) return;
         for (int i=page.entryCount-1; i>=0; --i) {
@@ -118,15 +148,18 @@ struct Overlay {
         page.entryCount += size;
     }
 };
-EWRAM_BSS Overlay overlay;
+
 }
 
 void load() {
 #ifdef SYS_GBA
     for (unsigned i=0; i<sizeof(palette)/2; ++i) GBA::objPalette()[i] = palette[i];
-    for (unsigned t=0; t<Count; ++t)
-        for (unsigned i=0; i<16; ++i)
-            GBA::objVram()[(base+t)*16+i] = tiles.data[t][i];
+    auto* dst=GBA::objVram()+base*16;
+    for (auto id:glyphs.ids) {
+        const auto row=glyphs.rows[id];
+        *dst++=uint16_t(row);
+        *dst++=uint16_t(row>>16);
+    }
 #endif
 }
 
@@ -138,7 +171,10 @@ uint16_t sample(unsigned word, unsigned shift) {
 }
 #endif
 
-static void labels(Overlay& h, const Session& session) {
+#if defined(SYS_GBA) && defined(SHOP_ELBOW)
+IWRAM_CODE __attribute__((noipa))
+#endif
+GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     const auto& s = session.status;
     const auto mode = session.mode;
     if (mode!=Ready) h.text(6,5,s.freeRun ? "FREE" : "HP");
@@ -217,9 +253,11 @@ static void labels(Overlay& h, const Session& session) {
     }
 }
 
-void draw(ObjFrame& page, const Session& session) {
+GBA_OPTIMIZE("Os") void draw(ObjFrame& page, const Session& session) {
     if (session.hideHud && session.mode == Running && session.status.phase < Won) return;
-    auto& h = overlay;
+    // Transient scratch only. Publishing copies attributes into the build
+    // page before this call returns, including on a paused frame.
+    Overlay h;
     h.size = 0;
     h.rowLimit = page.wallCycles==4*objCycles(64) ? elbowHudCycles/8 : hudCycles/8;
     for (auto& cost : h.rows) cost=0;

@@ -1,7 +1,8 @@
 #include "tools/play/host.cpp"
 #include "game/shop/Layout.hpp"
 #include "game/render/Elbow.hpp"
-#include "game/generated/runner_art.gen.hpp"
+#include "game/play/PlayerAnimation.hpp"
+#include "game/render/RunnerArt.hpp"
 #include "system/Hud.hpp"
 #include <cassert>
 #include <cstdio>
@@ -123,6 +124,7 @@ void checkVisibleTexels() {
     const auto& map=level::runtime;
     const auto& art=map.spriteFrames[map.spriteStates[player().state].frame];
     unsigned pose=(map.spritePatches[art.patches[0]].tileIndex-RunnerTile)/16;
+    pose=SpritePlan::runnerPose(pose,shop::runnerView(*world));
     ObjFrame uncut=objects;
     for (int i=0;i<objects.actorCount;++i) {
         const auto& o=objects.oam[i];
@@ -131,8 +133,12 @@ void checkVisibleTexels() {
         if (pose==13) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
         break;
     }
-    for (unsigned i=0;i<64;++i)
-        std::memcpy(uncut.portal.words+8*i,runner64::tiles[runner64::ids[pose][i]],32);
+    const runner64::Pose source(pose);
+    for (unsigned i=0;i<64;++i) {
+        uint16_t tile[16];
+        runner64::unpack(source.tile[i],tile);
+        std::memcpy(uncut.portal.words+8*i,tile,32);
+    }
     uint32_t full[240*160];
     renderSoftwareFrame(frame,palette,uncut,full);
     for (int x=0;x<240;++x) {
@@ -288,35 +294,136 @@ void operatorMotion() {
         };
         // Include every relative phase of the tic and stride clocks.
         constexpr int period=16384;
-        int power=0, change=0, last=0, lateral=0, vertical=0, forward=0;
+        long long power=0, change=0, lateral=0, vertical=0, forward=0, lensPower=0;
+        int last=0;
         for (int t=1;t<=period;++t) {
             runner.stride=t*(sprint ? movement.sprint : movement.walk)&1023;
             const int v=offset(t);
             lateral+=x*x;
             vertical+=y*y;
             forward+=z*z;
-            if (!sprint) assert(__builtin_abs(x)<=14 && __builtin_abs(y)<=3 && !z && !fov);
-            else assert(__builtin_abs(x)<=82 && __builtin_abs(y)<=52 &&
-                        __builtin_abs(z)<=48 && __builtin_abs(fov)<=30);
+            assert(__builtin_abs(x)<=(sprint ? 160 : 52));
+            assert(__builtin_abs(y)<=(sprint ? 104 : 26));
+            assert(__builtin_abs(z)<=(sprint ? 48 : 0));
+            assert(__builtin_abs(fov)<=(sprint ? 896 : 416));
+            lensPower+=fov*fov;
             power+=v*v;
             change+=(v-last)*(v-last);
             last=v;
         }
-        // Walk ~0.34 degrees RMS, sprint ~0.67. Bound rapid oscillation
-        // separately so the former stride-driven nod fails this check.
-        assert(power/period>(sprint ? 115*115 : 57*57));
-        assert(power/period<(sprint ? 130*130 : 65*65));
-        assert(change<(sprint ? power/4 : power/32));
-        if (sprint) {
-            assert(lateral>period*18*18 && vertical>period*12*12);
-            assert(forward>period*10*10);
-        } else {
-            assert(lateral>period && vertical>period);
-        }
+        // Stronger long arcs without a return to a stride-driven nod.
+        assert(power/period>(sprint ? 265*265 : 120*120));
+        assert(power/period<(sprint ? 400*400 : 180*180));
+        assert(change<(sprint ? power/14 : power/26));
+        assert(lensPower/period>(sprint ? 340*340 : 160*160));
+        assert(lateral/period>(sprint ? 42*42 : 18*18));
+        assert(vertical/period>(sprint ? 26*26 : 10*10));
+        if (sprint) assert(forward>period*10*10);
         runner.motion=play::Stand;
         for (int t=1;t<=8;++t) offset(t);
         assert(offset(9)==0 && !motion.gait.gain && !x && !y && !z && !fov);
     }
+    // Check a world contact after final framing. A positive pitch alone
+    // can be swallowed entirely by the foot limit in this aimed view.
+    for (int mode : {0,int(HandCam)}) {
+        restart();
+        auto sight=[&](int keys,int tics) {
+            for (int i=0;i<tics;++i) advance(keys|mode);
+            checkFrame();
+            assert(status.lock==0);
+            return status.aimY;
+        };
+        for (int i=0;i<12;++i) advance(Left|mode);
+        for (int i=0;i<44;++i) advance(mode);
+        const int rest=sight(Aim,8);
+        const int attack=sight(Aim|Action,1)-rest;
+        assert(mode ? attack>=7 && attack<=14 : !attack);
+        const int bounce=sight(Aim,2)-rest;
+        assert(mode ? bounce<0 && bounce>=-5 : !bounce);
+        assert(sight(Aim,2)==rest);
+    }
+    // The fixed-point chase responds to changes, then settles even
+    // when a constant velocity or a blocked direction persists.
+    Handheld op{};
+    auto coast=[&](int x,int z,int n) {
+        for (int i=0;i<n;++i) op.chase(x,z);
+    };
+    auto quiet=[&]() {
+        for (auto axis : {op.side,op.forward,op.effort})
+            assert(!axis.offset && !axis.velocity);
+    };
+    coast(0,64,4);
+    assert(op.forward.offset>35 && op.effort.offset>35);
+    coast(0,64,24);
+    quiet();
+    coast(0,112,4);
+    assert(op.forward.offset>25 && op.effort.offset>60);
+    coast(0,112,24);
+    quiet();
+    coast(0,0,4);
+    assert(op.forward.offset<-70 && op.effort.offset<-100);
+    coast(0,0,24);
+    quiet();
+    op.resetLag(true);
+    coast(112,0,1);
+    quiet();
+    coast(-112,0,4);
+    assert(op.side.offset<-100 && !op.effort.offset);
+    coast(-112,0,24);
+    quiet();
+
+    restart(1);
+    for (int t=0;t<4;++t) advance(Left|Sprint|HandCam);
+    assert(status.handicam.side.offset<0);
+    advance(Left|Sprint);
+    assert(!status.handicam.side.offset && !status.handicam.side.filtered);
+    for (int t=0;t<60;++t) advance(Left|Sprint|HandCam);
+    assert(status.runner.motion==play::Stand && !status.handicam.side.offset &&
+           !status.handicam.effort.offset);
+    restart(1);
+    advance(Reload|Back|HandCam);
+    assert(world->heading.backward && !status.handicam.forward.offset);
+    advance(HandCam);
+    for (int t=0;t<4;++t) advance(Right|HandCam);
+    assert(status.handicam.side.offset>0);
+
+    // Both bends lean into the new heading and correct once. With a
+    // stationary test subject the pan retains its entry intensity.
+    for (int pace : {15,32}) {
+        Handheld base{}, left{}, right{};
+        base.gait.gain=left.gait.gain=right.gait.gain=pace;
+        play::Player standing{};
+        for (int t=1;t<=18;++t) {
+            auto c=viewConfig,l=c,r=c;
+            const int pan=t>=10 ? 0 : t;
+            base.apply(c,standing,t,0,0,0);
+            left.apply(l,standing,t,0,0,0,256,256,-pan);
+            right.apply(r,standing,t,0,0,0,256,256,pan);
+            assert(l.normal.fov==r.normal.fov);
+            const int drift=c.normal.shoulder-r.normal.shoulder;
+            assert(drift==l.normal.shoulder-c.normal.shoulder);
+            if (t==4) assert(drift>=(pace==15 ? 50 : 100));
+            if (t==5) assert(r.normal.fov-c.normal.fov>=(pace==15 ? 400 : 800));
+            if (t==8) assert(drift<0);
+            if (t==10) assert(drift<0 && r.normal.fov>c.normal.fov);
+            if (t==13) assert(drift>0);
+            if (t==18) assert(!drift && r.normal.eye==c.normal.eye &&
+                r.normal.pitch==c.normal.pitch && r.normal.fov==c.normal.fov);
+        }
+    }
+    // Hesitation before the trigger must not commit or replay a turn.
+    restart(1);
+    for (int i=0;i<28;++i) advance(Push|Sprint|HandCam);
+    assert(status.handicam.approach>0 && !world->heading.elapsed);
+    for (int i=0;i<8;++i) advance(HandCam);
+    assert(!status.handicam.approach && !status.handicam.carry && !world->heading.elapsed);
+    for (int i=0;i<2;++i) advance(Push|Sprint|HandCam);
+    assert(world->heading.elapsed==1);
+    for (int i=0;i<9;++i) advance(HandCam);
+    assert(!world->heading.elapsed && status.handicam.carry);
+    advance(Back|Reload|HandCam);
+    assert(world->heading.backward && !status.handicam.carry);
+
     // A sprint into the rear stop must leave the clearance lens alone.
     int lens[16];
     for (int mode : {0,int(HandCam)}) {
@@ -381,25 +488,86 @@ void galleryZoom() {
     assert(world->spriteDiagnostics.admittedObjects==3);
     cameraMode=0;
 }
-void plantedLanes() {
+void directionalGait() {
+    for (int reverse=0;reverse<=1;++reverse) {
+        restart(1);
+        playFor(Push|Sprint,156);
+        playFor(Back,22);
+        if (reverse) {
+            playFor(Reload|Back,1);
+            playFor(0,1);
+        }
+        auto& h=world->heading;
+        assert(h.backward==reverse);
+        for (int pace : {0,int(Sprint)}) {
+            const int start=h.body;
+            playFor(0,1);
+            assert(h.body==start);
+            // Equal displacement in opposing directions returns to center.
+            const int signs[]={Right,Left,Back,Push,Right|Push,Left|Back,Left|Push,Right|Back};
+            const int headings[]={4,12,8,0,2,10,14,6};
+            for (unsigned j=0;j<8;++j) {
+                for (int k=0;k<8;++k) {
+                    const int before=h.body, stride=h.spin ? h.gait : status.runner.stride;
+                    playFor(signs[j]|pace,1,true);
+                    const int delta=((h.body-before+8)&15)-8;
+                    assert(__builtin_abs(delta)<=(pace ? 2 : 1));
+                    assert(((h.gait-stride)&1023)>=(pace ? 108 : 61));
+                    if (pace) assert(player().state==play::stateNamed("runL") ||
+                                     player().state==play::stateNamed("runR"));
+                }
+                assert(h.body==headings[j]);
+                const auto view=runnerView(*world);
+                if (j==0) assert(view==2 || view==4);
+                if (j==1) assert(view==8 || view==7);
+                if (j==2) assert(view==5 || view==6);
+                const int gait=h.gait, spin=h.spin;
+                playFor(0,20,true);
+                assert(player().state==play::stateNamed("idle"));
+                assert(h.body==headings[j] && h.gait==gait && h.spin==spin);
+                const auto rest=runnerView(*world);
+                const auto pose=SpritePlan::runnerPose(0,rest);
+                assert(!rest ? pose==0 : pose>=49 && pose<runner64::poseCount);
+            }
+            // Stop partway through the turn and resume in the same sense.
+            playFor(Push|pace,1,true);
+            const int midway=h.body;
+            assert(midway==6-(pace ? 2 : 1));
+            playFor(0,12,true);
+            assert(h.body==midway);
+            playFor(Push|pace,1,true);
+            assert(h.body==midway-(pace ? 2 : 1));
+            playFor(0,3,true);
+            playFor(Aim|Sprint|Right,8,true);
+            assert(!h.spin && !h.body && !runnerView(*world) && status.runner.aiming);
+            playFor(Left,7,true);
+            assert(!h.spin && !h.body && !runnerView(*world) && status.runner.zoom==1);
+            playFor(Left,1,true);
+            assert(h.spin && h.body);
+        }
+        restart(1);
+        assert(!world->heading.body && !world->heading.spin);
+    }
+}
+
+void movingLanes() {
     namespace e=turns::elbow;
     auto feet=[] { return e::position(world->heading.leg,player().x.raw(),player().z.raw()); };
-    // Release Up at every possible intermediate pose. Moving to the
-    // outgoing chart must conserve both coordinates, even off centre.
+    // Every release point must exit in the right lane without teleporting.
     for (int side : {Left,Right}) {
-        for (int release=1;release<level::cameraPath::pads[0].ticks;++release) {
+        for (int release=1;release<=10;++release) {
             restart(1);
             playFor(side,19);
-            const int x=player().x.raw();
-            while (player().z.raw()<e::center && status.ticks<80) {
-                playFor(Push|Sprint,1);
-                assert(feet().x==x);
-            }
-            assert(feet().z==e::center);
-            for (int i=0;i<=level::cameraPath::pads[0].ticks;++i) {
-                playFor(i<release ? Push : 0,1);
-                assert(feet().x==x && feet().z==e::center);
-                assert(status.runner.motion==play::Stand);
+            playFor(Push|Sprint,29);
+            const int x=feet().x;
+            assert(!world->heading.elapsed && feet().z<e::center);
+            for (int t=1;t<=10;++t) {
+                const auto prev=feet();
+                playFor(t<=release ? Push|Sprint : 0,1);
+                const int dx=feet().x-prev.x,dz=feet().z-prev.z;
+                assert(dx>=0 && dz>=0 && dx*dx+dz*dz<=128*128);
+                assert(world->heading.elapsed==t%10);
+                if (t<=release) assert(status.runner.motion==play::Run && dx+dz>0);
                 if (world->heading.elapsed) {
                     for (int y=0;y<160;y+=2) for (int u=0;u<240;u+=2) {
                         const auto* pixel=pixels+240*y+u;
@@ -407,9 +575,10 @@ void plantedLanes() {
                     }
                 }
             }
-            assert(status.bearing==1);
+            assert(status.bearing==1 && feet().x>x && feet().z==e::center);
+            const auto exit=feet();
             playFor(Push,1);
-            assert(feet().x==x+movement.walk && feet().z==e::center);
+            assert(feet().x==exit.x+movement.walk && feet().z==e::center);
         }
     }
     // Strafe across the rear stop and through guard admission changes.
@@ -548,7 +717,8 @@ void combatGeometry() {
         playFor(Action,10);
         playFor(0,10);
         playFor(Push,4);
-        playFor(Push|Sprint,21);
+        playFor(Push|Sprint,8);
+        playFor(0,13);
         assert(!world->heading.elapsed && !status.alerted);
         playFor(Right,12);
         playFor(Aim,8);
@@ -610,27 +780,30 @@ void shutterLanes() {
             p.sector=1;
             status.controls(*world,0);
             assert(status.follow(*world,0,true));
-            playFor(Push|Sprint,8);
-            assert(!h.elapsed && p.z.raw()==e::trigger(1,back));
-            const auto planted=feet();
+            playFor(Push|Sprint,4);
+            assert(!h.elapsed && __builtin_abs(p.z.raw()-e::trigger(1,back))==448);
             for (int tic=1;tic<=duration;++tic) {
+                const auto before=feet();
                 playFor(tic<=release ? Push|Sprint : Left|Back,1);
-                assert(h.elapsed==tic%duration && status.runner.motion==play::Stand);
-                assert(feet().x==planted.x && feet().z==planted.z);
+                assert(h.elapsed==tic%duration);
+                const int dx=feet().x-before.x,dz=feet().z-before.z;
+                assert(dx*dx+dz*dz<=128*128);
+                if (tic<=release) assert(status.runner.motion==play::Run && (dx || dz));
                 if (h.elapsed) {
                     for (int y=0;y<160;y+=2)
                         assert(!std::memcmp(pixels+y*240,pixels+(y+1)*240,240*sizeof(*pixels)));
                 }
             }
             assert(p.x.raw()==0 && h.leg==(back ? 1 : 2));
+            const auto exitFeet=feet();
             playFor(Push|Sprint,1);
-            assert(feet().x==planted.x-(back ? movement.sprint : 0));
-            assert(feet().z==planted.z+(back ? 0 : movement.sprint));
+            assert(feet().x==exitFeet.x-(back ? movement.sprint : 0));
+            assert(feet().z==exitFeet.z+(back ? 0 : movement.sprint));
         }
     }
     // Reproduce the old hidden shutter stop with real strafe input.
     restart(1);
-    playFor(Push|Sprint,93);
+    playFor(Push|Sprint,81);
     playFor(Left,10);
     assert(player().x.raw()==-640);
     playFor(Push|Sprint,55);
@@ -654,8 +827,8 @@ void cameraCurve() {
     restart(1);
     // The same side opening is visible before yaw, not on the terminal wall.
     namespace elbow = turns::elbow;
-    while (player().z.raw()<elbow::center && status.ticks<50) playFor(Push|Sprint,1);
-    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::center);
+    playFor(Push|Sprint,29);
+    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()<elbow::center);
     // Rebuild the scenery in isolation before the runner upload
     // reclaims portal scratch. Only the side rays enter the Gallery.
     auto approachView=elbow::View{world->camera.x.raw(),world->camera.z.raw(),4096,0,
@@ -671,15 +844,17 @@ void cameraCurve() {
         playFor(Push|Sprint,1);
         const int t=i%duration;
         assert(world->heading.elapsed==t && world->diagnostics.reserved==t);
-        assert(status.runner.motion==play::Stand && !status.turnHint);
-        assert(feet().x==prev.x && feet().z==prev.z);
+        assert(status.runner.motion==play::Run && !status.turnHint);
+        assert(feet().x>prev.x && feet().z>=prev.z);
+        prev=feet();
         if (i==duration/2) {
+            assert(shop::runnerView(*world)==2);
             assert(frame.affine[130].bg2Pa>0 && frame.affine[130].bg2Pc<0);
             capture("turn");
             assert(visible(1)+visible(2)>0);
         }
     }
-    assert(status.bearing==1 && player().z.raw()==elbow::pivot);
+    assert(status.bearing==1 && player().z.raw()==elbow::pivot+prev.x && prev.z==elbow::center);
     assert(frame.affine[130].bg2Pa==0 && frame.affine[130].bg2Pc<0);
     playFor(0,4);
     playFor(Push,1);
@@ -688,12 +863,12 @@ void cameraCurve() {
     assert(status.bearing==1 && !world->heading.elapsed);
     playFor(Reload|Back,1);
     assert(status.bearing==3 && !world->heading.elapsed);
-    playFor(Push,1);
+    for (int i=0;i<15 && !world->heading.elapsed;++i) playFor(Push,1);
     assert(world->heading.elapsed==1);
     playFor(Reload|Back,1);
     playFor(0,duration-2);
     assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
-    assert(feet().x==prev.x && feet().z==prev.z);
+    assert(!feet().x && feet().z<prev.z);
     restart();
     status.ammo=1;
     playFor(Reload,2);
@@ -792,7 +967,7 @@ void doorwayClipping() {
     // Walk a real input path through the arch. Stop inside the old
     // three-unit camera exclusion zone and slide all the way to the wall.
     restart(1);
-    playFor(Push|Sprint,58,true);
+    playFor(Push|Sprint,46,true);
     auto& p=player();
     const int z=p.z.raw();
     assert(p.sector==1 && z>=gate.z+movement.body.radius && z<gate.z+viewConfig.minimum);
@@ -816,7 +991,7 @@ void doorwayClipping() {
     // The lengthwise display hides only the side of the runner that
     // reaches over it. Pixels above its top and beside it stay visible.
     restart(1);
-    playFor(Push|Sprint,93,true);
+    playFor(Push|Sprint,81,true);
     playFor(Right,40,true);
     playFor(0,8,true);
     assert(p.x.raw()==e::center-e::south-movement.body.radius);
@@ -832,7 +1007,7 @@ void stockroomApproach() {
     constexpr int parked=stockFocus-5*256;
     for (unsigned pace : {0u,unsigned(Sprint)}) {
         restart(1);
-        playFor(Push|Sprint,165);
+        playFor(Push|Sprint,141);
         assert(world->heading.leg==2 && player().z.raw()<easeStart);
         const int speed=pace ? movement.sprint : movement.walk;
         // The runner keeps full stride. The steady eye slows independently
@@ -899,7 +1074,7 @@ void freeRunTests() {
                 const auto& h=world->heading;
                 if (h.elapsed) {
                     assert(h.elapsed==elapsed+1 && !status.turnHint);
-                    assert(status.runner.motion==play::Stand);
+                    assert(status.runner.motion==(pace ? play::Run : play::Walk));
                     ++elapsed;
                 } else if (elapsed) {
                     assert(elapsed==h.duration-1);
@@ -966,7 +1141,8 @@ int main(int argc,char** argv) {
     stockroomApproach();
     freeRunTests();
     galleryZoom();
-    plantedLanes();
+    directionalGait();
+    movingLanes();
     deepPlanes();
     sceneClipping();
     combatGeometry();
@@ -1041,11 +1217,12 @@ int main(int argc,char** argv) {
     assert(!std::memcmp(vault,pixels,sizeof vault));
     playFor(0,10);
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
+    playFor(0,10);
     playFor(Push,4);
     sample("walk");
-    playFor(Push|Sprint,8);
+    playFor(Push|Sprint,6);
     sample("run");
-    playFor(Push|Sprint,21);
+    playFor(Push|Sprint,13);
     playFor(0,6);
     assert(player().sector==1 && world->diagnostics.currentSector==0);
     sample("portal");
@@ -1117,7 +1294,7 @@ int main(int argc,char** argv) {
     playFor(Aim|Action,14);
     playFor(0,8);
     playFor(Action,20);
-    playFor(Push,25);
+    playFor(Push,20);
     playFor(0,16);
     playFor(Left|Sprint,18);
     playFor(Left|Push|Sprint,26);

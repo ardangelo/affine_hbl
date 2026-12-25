@@ -577,12 +577,12 @@ def draw_turn(ui, context):
             name = segment.get("gate") or segment.get("room")
             row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
         if "east_pocket" in root:
-            ui.label(text="Planted left turn")
+            ui.label(text="Left turn")
             ui.prop(root,'["duration"]',text="Turn tics")
             ui.prop(root,'["east_pocket"]',text="East display offset")
             ui.prop(root,'["south_pocket"]',text="South display offset")
         elif "end_wall" in root:
-            ui.label(text="Planted right turn")
+            ui.label(text="Right turn")
             ui.prop(root,'["duration"]',text="Turn tics")
             ui.prop(root,'["counter_x"]',text="Counter edge X")
             ui.prop(root,'["counter_z"]',text="Counter start Z")
@@ -612,7 +612,7 @@ def draw_turn(ui, context):
             box.label(text="Knot  ·  " + ob["source"].title())
             row = box.row(align=True)
             if "end_wall" in root or "east_pocket" in root:
-                box.label(text="Planted turn uses yaw only")
+                box.label(text="Edit camera yaw only")
                 row.enabled=False
             row.prop(ob, "stage_right",text="Right")
             row.prop(ob, "stage_forward",text="Fwd")

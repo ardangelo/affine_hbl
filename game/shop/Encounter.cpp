@@ -129,6 +129,7 @@ unsigned Status::controls(World& w,unsigned keys) {
     if (flip) h.pendingFlip = !h.pendingFlip;
     if (!h.elapsed && h.pendingFlip) {
         h.backward = !h.backward;
+        handicam.approach=handicam.carry=handicam.coast=0;
         h.pendingFlip = false;
         flipped = true;
     }
@@ -140,7 +141,14 @@ unsigned Status::controls(World& w,unsigned keys) {
         const int z = w.actor(playerSlot).z.raw();
 #ifdef SHOP_ELBOW
         const int line=bend::trigger(next,h.backward);
-        const bool reached=h.backward ? z<=line : z>=line;
+        const int gap=h.backward ? z-line : line-z;
+        const int pace=keys&Aim ? movement.aim : keys&Sprint ? movement.sprint : movement.walk;
+        const bool arc=level::cameraPath::pads[next].ticks==10;
+        const bool reached=gap<=(arc ? 4*pace : 0);
+        if (reached) {
+            turnGap=gap>0 ? gap : 0;
+            turnSpeed=arc ? pace : 0;
+        }
 #else
         const auto& pad = track::paths[next];
         const bool reached=z>=pad.start && z<=pad.end;
@@ -169,16 +177,56 @@ unsigned Status::controls(World& w,unsigned keys) {
     return keys;
 }
 
+#ifdef SHOP_ELBOW
+// Integrate the bend in the incoming chart. The transverse component
+// becomes outgoing travel after rebase. Release brakes along that axis
+// while the remaining approach closes on the centre of the aperture.
+int Status::roundCorner(World& w,unsigned keys) {
+    const auto& h=w.heading;
+    if (h.duration!=10) return 0;
+    const int i=h.leg-int(h.backward), t=h.elapsed-1;
+    const int sign=h.backward ? -1 : 1;
+    const int axis=track::paths[i].mirror ? -1 : 1;
+    constexpr uint8_t remaining[]={192,132,80,40,14,3,0,0,0,0};
+    constexpr uint8_t travel[]={32,98,160,202,232,248,255,255,255,255};
+    auto& p=w.actor(playerSlot);
+    const int target=!(keys&Push) || (keys&Back) ? 0 :
+                     keys&Aim ? movement.aim : keys&Sprint ? movement.sprint : movement.walk;
+    if (turnSpeed>target) turnSpeed=turnSpeed-target>32 ? turnSpeed-32 : target;
+    if (turnSpeed<target) turnSpeed=target-turnSpeed>32 ? turnSpeed+32 : target;
+    const int x=p.x.raw(), z=p.z.raw();
+    const int dz=turnGap ? bend::trigger(i,h.backward)-z-sign*((turnGap*remaining[t]+128)>>8) : 0;
+    int next=x+axis*((turnSpeed*travel[t]+128)>>8);
+    // On a tight inside return the outgoing rail can be closer than a
+    // full arc. Stop the body one radius short, as in the straight sweep.
+    if (h.backward) {
+        const int stop=i ? secondExit+movement.body.radius-bend::approach(1) :
+                           bend::center-bend::northRail-bend::northWidth-movement.body.radius;
+        if (axis*(next-stop)>0) next=stop;
+    }
+    turnX=next-x;
+    p.x=WorldX::fromRaw(next);
+    p.z=MapCoord::fromRaw(z+dz);
+    const int a=__builtin_abs(next-x), b=__builtin_abs(dz);
+    return a>b ? a+3*b/8 : b+3*a/8;
+}
+#endif
+
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase>=Won) return;
     ++ticks;
 #ifdef SHOP_FOLDED
     auto& h = world.heading;
     bool rebased=false;
+#ifdef SHOP_ELBOW
+    const unsigned intent=keys;
+    int arcStep=0;
+#endif
     if (h.elapsed && ++h.elapsed >= h.duration) {
 #ifdef SHOP_ELBOW
         {
             auto& p=world.actor(playerSlot);
+            arcStep=roundCorner(world,intent);
             const auto local=bend::rebase(h.leg-int(h.backward),p.x.raw(),p.z.raw(),h.backward);
             p.x=WorldX::fromRaw(local.x);
             p.z=MapCoord::fromRaw(local.z);
@@ -203,7 +251,17 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (reload && !--reload) ammo=magazine;
     if (!runner.travel && (keys&Reload) && ammo<magazine && !reload && !recoil) reload=reloadTime;
 
+#ifdef SHOP_ELBOW
+    if (h.elapsed) arcStep=roundCorner(world,intent);
+#endif
     move(world,keys);
+#ifdef SHOP_ELBOW
+    if (arcStep) {
+        runner.stride=(runner.stride+arcStep)&1023;
+        runner.motion=turnSpeed>movement.walk ? Run : play::Walk;
+        runner.side=0;
+    }
+#endif
     const auto& p=world.actor(playerSlot);
     if (freeRun) {
         phase=p.z.raw()>=gate.z ? Gallery : p.z.raw()>firstRail ? Crossing : Arcade;
@@ -229,7 +287,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     for (int i=0;i<h.leg;++i) bearing += track::paths[i].mirror ? -1 : 1;
     bearing &= 3;
     // A completed pan unlocks aiming immediately. Only enemy reaction
-    // waits for exposure or a shot. The planted pan suspends both.
+    // waits for exposure or a shot. The moving turn suspends both.
 #ifdef SHOP_ELBOW
     if (!freeRun && h.leg==1 && !h.elapsed && p.z.raw()>=level::cameraPath::pads[0].exposure)
         alerted=true;
@@ -332,6 +390,9 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     view.normal.distance = 5*256;
 #ifdef SHOP_ELBOW
     view.aim.shoulder = 544;
+    // As the camera yaws, lateral travel in the old chart becomes
+    // depth. Do not charge it to the shoulder spring until rebase.
+    if (world.heading.elapsed) view.normal.lagX=view.aim.lagX=0;
     if (world.heading.leg==2 && !world.heading.backward)
         view.focusOffsetZ=-stockOverrun(p.z.raw());
     // Leave a valid in-room eye for line tests even when facing away
@@ -355,11 +416,24 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #ifdef SHOP_ELBOW
         if (view.focusOffsetZ) tracking=p.z.raw()>=easeEnd ? 0 : (easeEnd-p.z.raw())>>2;
 #endif
-        handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace,tracking);
+        int pan=0;
+#ifdef SHOP_ELBOW
+        const auto& h=world.heading;
+        if (h.elapsed && h.duration==10) {
+            const auto& bend=track::paths[h.leg-int(h.backward)];
+            // From the outer Arcade lane the trailing eye is still
+            // deep in the old room. Ease off the wide view as the
+            // arch opens to keep the first full-resolution frames on time.
+            if (!h.leg && h.elapsed>5 && p.x.raw()<-3*256)
+                handicam.panGain=handicam.panGain>8 ? handicam.panGain-8 : 0;
+            pan=bool(bend.mirror)!=h.backward ? -int(h.elapsed) : int(h.elapsed);
+        }
+#endif
+        handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace,tracking,pan);
     } else {
         handicam={};
     }
-    const int previous=world.camera.x.raw();
+    int previous=world.camera.x.raw();
     if (!camera.update(world,runner,movement,view,snap)) return false;
     // Slide inward before each jamb and release the shoulder after crossing.
     auto& eye=world.camera;
@@ -377,7 +451,19 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         }
     }
     int x=eye.x.raw();
-    if (!snap) x=x<previous-128 ? previous-128 : x>previous+128 ? previous+128 : x;
+    int limit=128;
+#ifdef SHOP_ELBOW
+    // Ease the constrained shoulder off the shutter before swinging right.
+    if (world.heading.leg==2 && world.heading.backward && (keys&HandCam)) {
+        if (handicam.approach) limit=84;
+        if (world.heading.elapsed) limit=80;
+    }
+#endif
+#ifdef SHOP_ELBOW
+    // Rate-limit shoulder correction relative to the moving feet.
+    if (world.heading.elapsed) previous+=turnX;
+#endif
+    if (!snap) x=x<previous-limit ? previous-limit : x>previous+limit ? previous+limit : x;
     eye.x=WorldX::fromRaw(x<low ? low : x>high ? high : x);
 #else
     unsigned next = world.diagnostics.currentSector;
@@ -544,7 +630,64 @@ void Status::move(World& w,unsigned keys) {
             break;
         }
     }
+    const auto& feet=w.actor(playerSlot);
+    const int startX=feet.x.raw(), startZ=feet.z.raw();
+#ifdef SHOP_ELBOW
+    const int stride=w.heading.spin ? w.heading.gait : runner.stride;
+#endif
     w.Tick(runner,movement,cmd);
+#ifdef SHOP_ELBOW
+    // Use the swept displacement. Sliding along a wall can turn a diagonal
+    // into an axial step. Corners and the full weapon blend own their poses.
+    auto& facing=w.heading;
+    if (flipped || h.elapsed || runner.zoom || runner.aiming || reload || recoil ||
+        runner.crouch || runner.motion==Vault) {
+        facing.body=0;
+        facing.spin=0;
+    } else if (runner.motion!=play::Stand) {
+        // Stand keeps the last resolved heading, turn sense and foot phase.
+        // Releasing partway through a rotation stops it at that angle too.
+        const int sign=cmd.backward ? -1 : 1;
+        const int dx=sign*(feet.x.raw()-startX), dz=sign*(feet.z.raw()-startZ);
+        const int x=__builtin_abs(dx), z=__builtin_abs(dz);
+        // Keep the feet stepping forward through reversals. Diagonal
+        // components are shorter than the distance actually travelled.
+        const int distance=x>z ? x+3*z/8 : z+3*x/8;
+        facing.gait=(stride+distance)&1023;
+        const int quadrant=x>2*z ? 4 : z>2*x ? 0 : 2;
+        const int angle=dz<0 ? 8-quadrant : quadrant;
+        const int target=dx<0 ? -angle : angle;
+        int delta=(target-facing.body+16)&15;
+        // A reversal has two equal arcs. Continue the previous rotation.
+        if (delta>8 || (delta==8 && facing.spin<0)) delta-=16;
+        if (delta) facing.spin=delta<0 ? -1 : 1;
+        const int limit=runner.motion==Run ? 2 : 1;
+        const int step=delta>limit ? limit : delta<-limit ? -limit : delta;
+        facing.body=(facing.body+step)&15;
+    }
+#endif
+    if (keys&HandCam) {
+        // Never interpret a chart change, a turn or the scripted
+        // vault trajectory as a change in running speed.
+        bool turn=false;
+#ifdef SHOP_FOLDED
+        turn=flipped || w.heading.elapsed;
+#endif
+        if (turn || runner.motion==Vault) {
+            handicam.resetLag(turn);
+        } else {
+            const int sign=cmd.backward ? -1 : 1;
+            int step=sign*(feet.z.raw()-startZ);
+#ifdef SHOP_ELBOW
+            if (next<level::cameraPath::count && level::cameraPath::pads[next].ticks==10) {
+                const int gap=sign*(bend::trigger(next,h.backward)-feet.z.raw())-3*step;
+                const int direction=bool(track::paths[next].mirror)!=h.backward ? -1 : 1;
+                handicam.approachTurn(direction,gap,step);
+            }
+#endif
+            handicam.chase(sign*(feet.x.raw()-startX),step);
+        }
+    }
     if constexpr (profile::forks) selectBranch(w,w.actor(playerSlot).sector);
 }
 

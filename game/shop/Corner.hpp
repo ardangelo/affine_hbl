@@ -15,6 +15,8 @@ bool curveView(const Camera&, int runnerZ, turns::CurveView&, unsigned branch=0,
 bool curveView(World&, turns::CurveView&);
 bool renderCorner(World&, RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame&, bool contacts);
 #ifdef SHOP_ELBOW
+// Direction of the last displayed Runner relative to the drawing eye.
+unsigned runnerView(World&);
 bool projectContact(turns::elbow::Contact point,int& x,int& y);
 #endif
 bool guardPoint(World&, int slot, int& x, int& y);

@@ -146,10 +146,10 @@ else
     assert(word(1)==3 and word(6)==0 and word(9)==0, "free run damage")
     -- One uninterrupted forward input across both automatic bends.
     local function corner(name)
-        while travel()<7 do step(576) end
+        while travel()<4 do step(576) end
         shot(name)
         while travel()>0 do
-            assert(word(30)==0, "unexpected gait at "..name)
+            assert(word(30)==3, "missing sprint at "..name)
             step(576)
         end
     end
@@ -184,7 +184,8 @@ else
     -- walk out, vault and brush the long face of the next display.
     hold(8,4)
     route="cover"
-    untilTick(up+L,58)
+    untilTick(up+L,46)
+    untilTick(0,58)
     untilTick(right,82)
     shot("jamb")
     untilTick(right,108)
@@ -202,7 +203,8 @@ else
     -- Reproduce the old stuck lane, 2.5 units left after the Gallery vault.
     hold(8,4)
     route="offset"
-    untilTick(576,93)
+    untilTick(576,81)
+    untilTick(0,93)
     untilTick(32,103)
     corner("offset-left")
     untilTick(576,158)
@@ -266,11 +268,12 @@ untilTick(A,127)
 shot("vault")
 untilTick(0,137)
 shot("land")
-untilTick(up,141)
+untilTick(0,147)
+untilTick(up,151)
 shot("walk")
-untilTick(up+L,149)
-shot("entry")
 untilTick(up+L,157)
+shot("entry")
+untilTick(up+L,163)
 shot("turn")
 assert(travel()>0 and phase()==1, "unsafe turn")
 untilTick(up+L,170)
@@ -395,8 +398,9 @@ untilTick(0,117)
 untilTick(A,127)
 untilTick(0,137)
 untilTick(up,141)
-untilTick(up+L,162)
-assert(word(22)==68 and word(1)==3, "unsafe planted turn")
+untilTick(up+L,149)
+untilTick(0,162)
+assert(word(22)==68 and word(1)==3, "unsafe braking turn")
 untilTick(right,174)
 untilTick(R,182)
 assert(word(8)==1 and word(22)==68 and phase()==1, "missing early lock")

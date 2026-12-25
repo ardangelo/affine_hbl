@@ -397,13 +397,49 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);
         m.sector=w.actor(playerSlot).sector;
-        if (i==playerSlot) {
-            m.facing=Angle{};
-        } else if (a.z>0) {
+        if (i!=playerSlot && a.z>0) {
             edges[i]=bend::counterEdge(v,a.z);
         }
     }
 }
+}
+
+// The torso turns toward the exit before the camera catches up.
+// Classify the actual ray from the runner to the clipped eye, measured
+// against the runner's right and rear axes in the folded room.
+unsigned runnerView(World& w) {
+    const auto& h=w.heading;
+    if (h.elapsed ? h.duration!=10 : !h.body) return 0;
+    // Sine and cosine of body yaw in Q8, including the early shoulder lead.
+    constexpr int16_t side[]={0,83,168,228,250,255,256,256,256,256};
+    constexpr int16_t ahead[]={256,242,193,116,53,18,0,0,0,0};
+    const int dir=h.backward ? -1 : 1;
+    constexpr int16_t sine[]={0,98,181,237,256,237,181,98,0,-98,-181,-237,-256,-237,-181,-98};
+    const int a=dir*(h.elapsed ? ahead[h.elapsed] : sine[(h.body+4)&15]);
+    const int b=h.elapsed ? side[h.elapsed]*(path::paths[h.leg-int(h.backward)].mirror ? -1 : 1)
+                          : dir*sine[h.body];
+    const int fx=h.leg==1 ? a : b, fz=h.leg==1 ? -b : a;
+    const auto& p=w.actor(playerSlot);
+    const auto feet=bend::position(h.leg,p.x.raw(),p.z.raw());
+    const int x=displayed.x-feet.x,z=displayed.z-feet.z;
+    const int right=x*fz-z*fx, rear=-x*fx-z*fz;
+    if (!h.elapsed) {
+        // Rear quarters use the original and turn sheets. The remaining
+        // rows follow the actual eye clockwise around the runner.
+        const int lateral=__builtin_abs(right);
+        if (rear<0) {
+            if (lateral>-rear) return right>0 ? 4 : 7;
+            return right>0 ? 5 : 6;
+        }
+        if (lateral>rear) return right>0 ? 2 : 8;
+    }
+    if (right*4 < -rear) return 1;
+    if (right*5 < rear) {
+        constexpr auto l=play::stateNamed("runL"), r=play::stateNamed("runR");
+        if (p.state==l || p.state==r) return 3;
+        return right<0 ? 1 : 0;
+    }
+    return right*10>rear*9 ? 2 : 0;
 }
 #endif
 
@@ -463,6 +499,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     uint8_t edges[playerSlot]{};
     uint8_t banks[playerSlot+1]{};
     transformActors(w,view,eye,edges,banks);
+    plan.runnerView=runnerView(w);
     plan.roomBanks=banks;
     plan.contacts=contacts;
     plan.doubleContacts=view.doubled;

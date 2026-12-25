@@ -61,6 +61,8 @@ struct Status {
     turns::elbow::Contact aim;
     int aimX,aimY;
     bool alerted;
+    int turnGap{}, turnSpeed{}, turnX{};
+    int roundCorner(World&, unsigned keys);
 #endif
     unsigned controls(World&,unsigned keys);
 

@@ -51,7 +51,9 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 
 The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. On straights, floors, ceilings and actors use the full 240 × 160 display. The HUD stays at this resolution throughout.
 
-Both [corners](docs/planted-turns.md) take ten tics, about a third of a second. Walk or sprint toward the end of the aisle to turn automatically. The runner plants both feet while the camera swings to face the opening. Hold Up to continue or release it to stay there. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
+Both [corners](docs/turns.md) take ten tics, about a third of a second. Hold Up to keep moving through the bend. Release it to brake while the camera finishes turning. B + Down reverses the view immediately on a straight or queues the reversal during a turn. Release B between commands.
+
+Try sprinting sideways, stopping, then moving diagonally toward the camera. The runner holds his facing at rest and turns from there on restart. Aim keeps the weapon aligned with the view. Switch to Steady to compare the same movement without [Handicam’s lag, sway and recoil](docs/camera.md#handicam).
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 

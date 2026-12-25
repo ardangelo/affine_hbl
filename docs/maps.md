@@ -24,8 +24,8 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 | --- | --- |
 | `gate`, `direction` | Name the opening after the corner. Choose `left` or `right` outbound. The return direction is derived. |
 | `anchors` | Two eye Z positions in the approach room, one per facing. On cached bends each eye supplies both ends of its animation. |
-| `travel` | A four-unit authoring interval, with endpoints in eighth-unit increments. This locates the pivot. The player never traverses this interval during the animation. |
-| `duration` | 8 to 10 simulation tics including the first frame facing the new aisle. Both shipped turns take 10. |
+| `travel` | A four-unit authoring interval, with endpoints in eighth-unit increments. This locates the two pivot planes. The runtime computes the body path from pace and remaining distance. |
+| `duration` | 8 to 10 simulation tics including the first frame facing the new aisle. Both shipped turns use 10 for moving bends. Shorter folded turns hold the feet at the pivot. |
 | `side_opening.end_wall` | Z of the Arcade end wall. The first turn faces right through the actual archway. |
 | `side_opening.counter_x`, `counter_z` | Inner X edge and leading Z edge of the west counter. Its top sits two units above the Arcade floor. Camera and collision share this footprint. |
 | `side_opening.east_pocket`, `south_pocket` | At the left turn, measure east and south from the shutter pivot to the low displays. Use 3–5.125 and 8–10 units respectively. Both must clear the arch, rail and shutter. The supplied values are 5 and 9.5. |
@@ -34,9 +34,9 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 | `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Doorway uses world Y from 0 to 3. Stacked fixtures use 0 to 8 units above the floor. Keep the full interval inside the opening. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
 | `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
 
-Give each of the two shop gates a planted turn with a real side opening. Use matching room cross sections. End the forward sight line with a recognizable wall or counter and reveal the side opening before the runner stops. Keep the approach and exit level and clear of actors and vault landings. Leave at least three units from the interval end to exposure. Allow five units for the shoulder boom.
+Give each of the two shop gates a folded turn with a real side opening. Use matching room cross sections. End the forward sight line with a recognizable wall or counter and reveal the side opening before the runner turns. Keep the approach and exit level and clear of actors and vault landings. Leave at least three units from the interval end to exposure. Allow five units for the shoulder boom.
 
-For either turn, use `travel[0] + 620/256` as the outbound trigger and `travel[1] − 620/256` for the return. Keep the player stationary as the camera swings. Adjust yaw only. Right and forward locate the handles in the diagram. The two yaw curves start at 0° and end at 90°. Keep yaw nondecreasing. Try the center, both outer lanes, and reverse playback in [Stage Designer](stage-designer.md#turn-preview).
+For either turn, use `travel[0] + 620/256` as the outbound pivot and `travel[1] − 620/256` for the return. Allow four strides of approach and room for the moving exit. Adjust camera yaw only. Right and forward locate the handles in the diagram. The two yaw curves start at 0° and end at 90°. Keep yaw nondecreasing. Try the center, both outer lanes, and reverse playback in [Stage Designer](stage-designer.md#turn-preview).
 
 The Arcade uses the original 620/256 offset to place both axes. The center of the side opening is at Z `travel[0] + 620/256`. Its wall is at X `gate.z - travel[1] + 620/256`. The near jamb must clear the **back** of the Arcade counter. With the track at 12–16 the gap is 0.421875 units. Leave five units of clearance after the far jamb for the returning boom. The Stockroom must clear the arch wall and its shutter must fit before the Gallery return. The approach, return and turn use this same opening.
 
@@ -98,7 +98,7 @@ A fork must be in one of the two live affine depths for every possible eye secto
 
 The [gameplay wall art](../gfx/lava-castle/README.md#gameplay-walls) uses a 16-texel grid per world unit across the 24-unit aisle. Align both aperture edges to that grid, keep a unit free for each jamb and retain 6.25 units of headroom. The generator rejects mismatched dimensions. The Stockroom needs clear walking space to the last half-unit before the wall for the [camera stop](camera.md#stockroom-end-wall).
 
-The shop Runner uses a separate [64×64 gameplay sheet](../gfx/lava-castle/README.md#gameplay-runner). Keep its 32×32 bindings and the cover spawn for inspection.
+The shop Runner uses separate [64×64 gameplay sheets](../gfx/lava-castle/README.md#gameplay-runner). Keep its 32×32 bindings and the cover spawn for inspection.
 
 ## Place an existing actor
 

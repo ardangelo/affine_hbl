@@ -27,6 +27,10 @@ public:
     struct Heading {
         int leg{}, elapsed{}, duration{};
         bool backward{}, pendingFlip{};
+        // Visual heading in sixteenths of a turn relative to the aisle.
+        uint8_t body{};
+        int8_t spin{};
+        uint16_t gait{};
     } heading;
 #endif
     Camera camera;

@@ -17,9 +17,18 @@ void animate(World& world, Player& p, const Movement& cfg, const Character& art,
     else if (p.crouch*3 >= cfg.riseTicks) pose = art.rise;
     else if (p.aiming || reloading || recoil) pose = art.raise;
     else if (p.motion != Stand) {
-        if (p.side && (p.stride & 256)) pose = art.strafe[p.side > 0];
-        else if (p.motion == Run) pose = art.run[!(p.stride & 512)];
-        else pose = art.walk[p.stride >> 8];
+        int stride=p.stride;
+        bool strafe=p.side && (stride & 256);
+#ifdef SHOP_GAME
+        // The rotated gait already supplies the lateral silhouette.
+        if (world.heading.spin) {
+            strafe=false;
+            stride=world.heading.gait;
+        }
+#endif
+        if (strafe) pose = art.strafe[p.side > 0];
+        else if (p.motion == Run) pose = art.run[!(stride & 512)];
+        else pose = art.walk[stride >> 8];
     }
     actor.type = p.close ? art.shoulder : art.full;
     SetMobjState(level::runtime,actor,pose);

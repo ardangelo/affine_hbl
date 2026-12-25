@@ -1,6 +1,6 @@
 # Arcade to Gallery review
 
-This records the first-corner trial. See [Planted turns](planted-turns.md) for the current map and measurements.
+This records the first-corner trial. See [Moving turns](turns.md) for the current map and measurements.
 
 **Keep the live tiled renderer and the ten-tic planted turn for evaluation.** The first corner takes about 335 ms. The runner stays at the same physical point through the last tic. Holding Up then takes the first step in the new direction. Releasing Up during the pan leaves the runner standing there. B + Down still reverses on a straight and queues during a turn.
 

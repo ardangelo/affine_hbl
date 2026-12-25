@@ -32,17 +32,17 @@ The [folded layout](../game/shop/Folded.hpp) puts the Arcade, Gallery and Stockr
 
 * **Visibility.** The [raster](../game/render/ElbowRaster.hpp) records wall stops, lintels and counter intersections for each of 120 rays. [Guard clipping](../game/render/Sprites.cpp) evaluates those rays at each guard’s own depth. An exposed shoulder can remain visible when the pivot is hidden. The runner and guards share the row and tile limits for restoring partially covered texels. Looking down onto a low wall still shows the tread even when the near face has passed below the screen.
 * **Fire.** The [shot trace](../game/shop/Folded.cpp) clips a finite segment against closed wall panels and counter boxes, including contact at an edge. The floor and ceiling also block shots. [Combat](../game/shop/Encounter.cpp) tries the chest, head and both shoulders in order. The player fires from the raised or lowered muzzle. Guards fire from their target height toward the runner’s current posture. If all samples are blocked, the first obstruction on the chest ray supplies the impact. A blocked lock attempt holds fire. Firing with no aligned target still spends a round.
-* **Timing.** A planted pan suppresses fire. Once it ends, a living guard on the current leg can be targeted immediately if forward, aligned and reachable. Crossing the Gallery exposure line or firing on that leg alerts the guards. Their existing reaction timers start counting down. Backing up does not reset awareness. A new run does.
+* **Timing.** Fire is suppressed during the nine interior turn tics, including while the runner moves. After the turn, a living guard on the current leg can be targeted immediately if forward, aligned and reachable. Crossing the Gallery exposure line or firing on that leg alerts the guards. Their existing reaction timers start counting down. Backing up does not reset awareness. A new run does.
 * **Feedback.** The final camera projects the selected aim point and the saved endpoints of incoming shots. Camera shake and sprite masking have no effect on damage. A shoulder camera can see past a jamb that blocks the muzzle. A guard behind the camera can still hit the runner, and a rail behind both actors provides no protection.
 
 ### Reproducing the threshold
 
-Use the [combat replay](../tools/shop_replay.lua) through tic 141. Sprint for 21 tics to finish the first rotation, walk right for 12, aim for eight and fire once. Keep aiming while walking forward for 19 tics, then fire again.
+Follow the early-shot route in the [combat replay](../tools/shop_replay.lua). After the vault, wait until tic 137, walk forward through 141, sprint through 149 and release movement through 162. Walk right for 12 tics, aim for eight and fire once. Keep aiming while walking forward for 19 tics, then fire again.
 
 | Completed tic | Expected result |
 | ---: | --- |
 | 162 | Pan complete, three player health, Mechanic timer still at 68 |
-| 182 | Lock at Z 4,308 in Q8, before exposure at 4,864. Timer still at 68 |
+| 182 | Lock before the Gallery exposure line. Timer still at 68 |
 | 183 | Mechanic health falls from two to one. Timer reaches 67 |
 | 203 | Second hit defeats the Mechanic. The player retains all three health points |
 

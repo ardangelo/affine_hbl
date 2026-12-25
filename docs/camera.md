@@ -28,18 +28,27 @@ Use the eased focus for the horizon and lens limits. Use the real feet for colli
 
 The shop follows a north, east, north route. The route is drawn folded in Stage Designer. The BSP stores the forward coordinate on the active straight as Z. X is lateral position and Y is elevation. The Arcade, Gallery and Stockroom floors are all at Y −3. The runner changes rooms by crossing a gate on foot.
 
-| Outbound turn | Turn area Z | Door Z | Return turn |
+| Outbound turn | Pivot Z | Door Z | Return turn |
 | --- | --- | --- | --- |
 | Right toward the Gallery | 14.421875 outbound, 13.578125 returning | 19 | Left |
 | Left toward the Stockroom | 36.796875 outbound, 35.953125 returning | 42 | Right |
 
-Forward input at either pivot commits a ten-tic pan. Feet stay planted through the last tic even if you release Up or change direction. The next movement uses the new heading. A lateral offset becomes distance along the next aisle. Once facing the Gallery, you can [fire through the archway](collision.md#guard-visibility-and-combat). The guards start their countdown when you cross the exposure line or fire, whichever comes first.
+Forward input within four strides of a pivot commits a [ten-tic bend](turns.md). The runner turns ahead of the eye. Release Up to brake while the pan finishes. Normal steering resumes on the following tic. A lateral offset becomes distance along the next aisle. Once facing the Gallery, you can [fire through the archway](collision.md#guard-visibility-and-combat). The guards start their countdown when you cross the exposure line or fire, whichever comes first.
 
 B + Down reverses the local axes and snaps the trailing camera to the opposite side of the runner. The player stays at the same coordinates. A press during a quarter turn queues the reversal for the end. A second press cancels it.
 
 [Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw](maps.md#camera-path) by elapsed tics. A constrained shoulder rotates about the actual runner. Both openings, the low displays and the guards have fixed positions in the folded level. The camera can swing above a low display. The body stops at its visible edge.
 
 The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling normally rotate at 240 × 160. During the nine intermediate frames of either turn, the plane samples cover 4 × 2 pixels, and the runner, guards and walls share a 2 × 2 grid. The HUD stays native. Upright billboards, aiming markers and the walls use the same focal length and horizon. The camera widens at short boom distances to keep the standing feet in frame. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
+
+## Handicam
+
+The [shop camera](../game/shop/Handheld.hpp) updates at the simulation rate on GBA, SDL and Play. Steady keeps the same follow constraints, yaw, body path, sprite selection and aim zoom. Toggle the extra motion with B at the title or while paused.
+
+- **Walking and sprinting** combine stride-driven footfalls with slower side, height and lens curves. The curves keep their phase when speed changes. Smooth interpolation rounds their reversals. The eye rises and falls with a pitch correction so the horizon still moves near the pitch limit.
+- **Starting, stopping and steering** drive three damped responses from actual lateral travel, forward travel and speed after collision. Speed above walking pace gets extra weight. Acceleration lowers the eye and opens the lens. Braking lets the camera pass its resting point and settle. Vaults and changes of coordinates clear this history.
+- **Corners** build a signed lean on approach. The shoulder trails the change of heading, crosses over and recovers before the lens closes. The sampled motion runs through the nine interior tics and carries across the exit through tic 17. The first free step establishes the new velocity baseline.
+- **Aiming and firing** use separate gains. Zoom and limited tracking reduce locomotion and landing motion. Rear clearance limits boom and lens travel. Shot, damage and reload impulses are added afterward. Firing dips the eye, changes pitch and widens the lens before a small rebound.
 
 ## Optional camera motion
 

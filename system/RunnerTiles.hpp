@@ -12,7 +12,7 @@ EWRAM_BSS volatile uint16_t runnerUpload[3];
 }
 #endif
 TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
-static unsigned streamRunner(ObjFrame& frame, unsigned pose, const RunnerClip& clip) {
+static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, const runner64::Pose& map, const RunnerClip& clip) {
     using namespace runner64;
     constexpr unsigned first=RunnerTile;
     static_assert(first+128<=generated::assets::shadowTile);
@@ -30,15 +30,7 @@ static unsigned streamRunner(ObjFrame& frame, unsigned pose, const RunnerClip& c
     frame.portal.firstTile=first;
     frame.portal.view=PortalFrame::Runner;
 #endif
-    constexpr unsigned blank=[] {
-        for (unsigned i=0;i<sizeof(tiles)/sizeof(tiles[0]);++i) {
-            unsigned ink=0;
-            for (auto word:tiles[i]) ink|=word;
-            if (!ink) return i;
-        }
-        return ~0u;
-    }();
-    static_assert(blank<sizeof(tiles)/sizeof(tiles[0]));
+    constexpr unsigned blank=0;
     for (unsigned col=0; col<8; ++col) {
         const auto* top=clip.top+8*col;
         const auto* bottom=clip.bottom+8*col;
@@ -65,9 +57,8 @@ static unsigned streamRunner(ObjFrame& frame, unsigned pose, const RunnerClip& c
         for (unsigned row=0;row<64;row+=8) {
             const unsigned i=row+col;
             const bool hidden=!mixed && (row>=hi || row+8<=lo);
-            const unsigned id=hidden ? blank : ids[pose][i];
+            const unsigned id=hidden ? blank : map.tile[i];
             const bool partial=id!=blank && (mixed || row<lo || row+8>hi);
-            const auto* src=tiles[id];
             // Blank tiles still advance the mask for the next tile.
             if (mixed && !partial)
                 for (unsigned j=0;j<8;++j) bits^=change[row+j];
@@ -79,11 +70,12 @@ static unsigned streamRunner(ObjFrame& frame, unsigned pose, const RunnerClip& c
             written+=32;
 #endif
             if (!partial) {
-#pragma GCC unroll 4
-                for (int j=0;j<16;++j) dst[i*16+j]=src[j];
+                unpack(id,dst+i*16);
                 continue;
             }
 #endif
+            uint16_t src[16];
+            unpack(id,src);
             for (unsigned j=0;j<8;++j) {
                 unsigned mask=~0u;
                 if (partial) mask=mixed ? (bits^=change[row+j]) :

@@ -21,6 +21,8 @@ Use **Save As** to make a test map, then [give it a separate pack](stage-designe
 4. Reduce each frame to an 8, 16 or 32 pixel square. Start with 32 for a character. Clean up edges at actual size and anchor all poses at the same foot pivot. Use a single indexed sprite palette with transparent index 0 and opaque indices 1–15. Preserve that index ordering when assembling the PNG. Remove partial alpha and check for bright edge halos against both dark and light backgrounds.
 5. Pack disjoint cells on an eight-pixel grid. In [actors.json](../maps/actors.json), connect each patch and pivot to a frame, state and type using the [actor instructions](maps.md#add-a-type-or-state). Five views mirror rotations 3, 2 and 1 into the last three slots. Supply all eight if a weapon or other asymmetric detail must stay on one side. One view suffices for a fixed billboard.
 
+The shop uses [four indexed 64×64-cell sheets](../gfx/lava-castle/README.md#gameplay-runner) for the playable runner. Keep the smaller actor patches for inspection and state bindings. Check the silhouette during a reversal, at rest on either diagonal and throughout the aim transition.
+
 ### Grounded character poses
 
 Bind states by name through [Character](../game/play/PlayerAnimation.hpp) and check `static_assert(art.valid())`. A small pack can repeat states for multiple gait phases and omit the shoulder type. [Runner](../trials/sump07/player.cpp) binds a full-body type and a second cropped type with three aim poses. The crop's Q8 lift places its bottom above the foot pivot. Check both zoom directions at the entrance and exit distances. Keep the physical body dimensions independent of the patch. Budget each unique 32×32 pose as 16 OBJ tiles before adding [streams and overlays](gba.md#obj-budgets).

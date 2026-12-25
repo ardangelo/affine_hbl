@@ -151,7 +151,7 @@ def compile_path(path, world):
         side = path["side_opening"]
         if (not isinstance(side,dict) or set(side) != {"east_pocket","south_pocket"} or
                 path["direction"] != "left" or ticks > 10 or end-start != 4*256):
-            raise ValueError("shutter requires a planted left turn, 8..10 tics and four-unit anchors")
+            raise ValueError("shutter requires a folded left turn, 8..10 tics and four-unit anchors")
         extra["side_opening"] = dict(east_pocket=round(number(side["east_pocket"],3,5.125)*256),
                                      south_pocket=round(number(side["south_pocket"],8,10)*256))
     elif "side_opening" in path:
@@ -189,7 +189,7 @@ def compile_path(path, world):
         if not (back+256 <= cz <= center-128 and gate["z"]-end+620+128 < gate["right"] and
                 end-620+cx >= back and center-gate["right"] >= back and
                 wall-center >= gate["right"]+5*256):
-            raise ValueError("insufficient level landing or counter clearance for a planted turn")
+            raise ValueError("insufficient level landing or counter clearance for a folded turn")
         extra["side_opening"] = dict(end_wall=wall, counter_x=cx, counter_z=cz)
     return dict(**extra, rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
                 start=start, end=end, lane=lane, limits=limits,
@@ -249,7 +249,7 @@ def compile_route(doc, world):
                (rooms[0]["half"], rooms[0]["low"], rooms[0]["high"]) for r in rooms):
             raise ValueError("two-way turns require matching room cross sections")
         if len(baked)!=2 or any("side_opening" not in p for p in baked):
-            raise ValueError("both shop turns must be planted")
+            raise ValueError("both shop turns require side openings")
         left = baked[1]
         shutter = world["openings"][1]
         clearance = shutter["z"]-left["end"]+620

@@ -162,11 +162,11 @@ def draw(session):
                 if j<len(route):
                     heading += radians(-90 if route[j]["direction"]=="left" else 90)
             paint('TRI_FAN', [at(p) for p in [(-12,-4),(12,-4),(12,7),(-12,7)]], DARK)
-            planted = "side_opening" in route[0] and session.good
+            folded = "side_opening" in route[0] and session.good
             bounds = []
-            if planted:
+            if folded:
                 # Use the same physical XZ chart as the traversal worker.
-                # The two charts overlap at each planted turn.
+                # The two charts overlap at each turn.
                 gate, shutter = session.good.world["openings"]
                 reach = 620/256
                 center = route[0]["travel"][0]+reach
@@ -186,7 +186,7 @@ def draw(session):
                 return (scale*(p[0]-(min(xs)+max(xs))/2),2+scale*(p[1]-(min(ys)+max(ys))/2))
             for j,(a,b) in enumerate(zip(points,points[1:])):
                 line([point(a),point(b)], MINT if j==index+1 else BLUE, 3)
-                if planted and j:
+                if folded and j:
                     if j==1:
                         dot(point((wall,center)),AMBER)
                     else:
@@ -194,7 +194,7 @@ def draw(session):
                 elif j:
                     f = (route[j-1]["exposure"]-stops[j])/(stops[j+1]-stops[j])
                     dot(point((a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f)),AMBER)
-            if planted:
+            if folded:
                 # Both walls have real gaps at the compiled portal widths.
                 line([point((wall,north)),point((turn+shutter["left"]/256,north))],AMBER)
                 line([point((turn+shutter["right"]/256,north)),point((turn+12,north)),
@@ -231,7 +231,7 @@ def draw(session):
             if not review and session.showing and session.stats.get("duration"):
                 stats = session.stats
                 angle = stats["heading"] + (-1 if stats["mirror"] else 1)*camera.yaw(stats)
-                if planted:
+                if folded:
                     reverse = ctx.scene.stage_camera.reverse
                     leg = index + (reverse != (stats["tic"] == stats["duration"]))
                     x,z = stats["runner_x"]/256,stats["runner_z"]/256

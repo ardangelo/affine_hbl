@@ -1393,7 +1393,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c) :
+        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c,plan.runnerView) :
                       emit(w,c,masked,plan.counterEdges);
 #else
         auto result = emit(w,c,masked,false);

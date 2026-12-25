@@ -20,7 +20,8 @@ def report():
     if world.get('camera_paths') and 'side_opening' in world['camera_paths'][0]:
         blocks, ids = assets.runner_art.compile_sheet(world['sprite_patches'],
                                                       assets.ART/'runner64.png', data['obj_image_path'])
-        print("Runner dictionary", len(blocks)*32, "maps", len(ids)*2, "resident bytes")
+        dictionary, maps = assets.runner_art.sizes(assets.runner_art.pack(blocks, ids))
+        print("Runner dictionary", dictionary, "maps", maps, "resident bytes")
     capacity = assets.allocate_portal_tiles(world, banks, tilemap, faces)
     actors = len(obj) // 16
     unique = len(Counter(tuple(obj[i:i + 16]) for i in range(0, len(obj), 16)))

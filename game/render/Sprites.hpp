@@ -30,7 +30,19 @@ struct SpritePlan {
     const uint8_t* roomBanks=nullptr;
     bool contacts=false, doubleContacts=false;
     const uint8_t* counterEdges = nullptr;
-    uint8_t zoom = 0;
+    uint8_t zoom = 0, runnerView = 0;
+    // Base poses 1..4 walk and 5..6 run. The extra views share two
+    // alternating steps per pace. Aim, vault and crouch stay unchanged.
+    static unsigned runnerPose(unsigned pose,unsigned view) {
+        if (!view || pose>6) return pose;
+        // Seven standing views follow the moving poses. The straight
+        // rear view (3) exists only for sprinting.
+        if (!pose) return view==3 ? 0 : 48+view-(view>3);
+        if (view==3) return pose>=5 ? 27+(pose-5) : pose;
+        const unsigned gait=pose>=5 ? pose-3 : (pose-1)/2;
+        if (view>=4) return 29+4*(view-4)+gait;
+        return 19+4*(view-1)+gait;
+    }
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.

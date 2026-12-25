@@ -531,7 +531,7 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,unsigned 
     for (unsigned i=0;i<page.actorCount;++i) {
         auto& o=page.oam[i];
         const unsigned pose=(o.attr2&1023)-RunnerTile;
-        if (pose>=sizeof(runner64::ids)/sizeof(runner64::ids[0]) || (o.attr1>>14)!=3) continue;
+        if (pose>=runner64::poseCount || (o.attr1>>14)!=3) continue;
         const int left=o.attr1&511, top=o.attr0&255;
         const auto* matrix=page.oam+4*((o.attr1>>9)&31);
         RunnerClip clip;
@@ -539,11 +539,12 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,unsigned 
         const int x=left+64-(left>=256 ? 512 : 0), y=top+64-(top>128 ? 256 : 0);
         const int a=matrix[0].affine, d=matrix[3].affine;
         projectClip(clip,x,y,a,d);
-        o.attr2=(o.attr2&~1023u)|streamRunner(page,pose,clip);
+        const runner64::Pose map(pose);
+        o.attr2=(o.attr2&~1023u)|streamRunner(page,pose,map,clip);
         if (!clip.clear) {
             const int step=(o.attr0&tonc::ObjMosaic::mask) ? 2 : 1;
             const unsigned previous=page.entryCount;
-            repairRunner(page,pose,clip,x,y,a,d,step,reserved);
+            repairRunner(page,map,clip,x,y,a,d,step,reserved);
             if (page.entryCount!=previous) publishRunnerEdges(page,diag,i,previous);
         }
         return;

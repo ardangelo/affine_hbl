@@ -86,11 +86,11 @@ def set_range(ob, value):
         ob.location.y = ob["origin"][1] + (value-ob["original_z"])*ob["scale_z"]
 
 
-def knot(scene, side, index, point, planted):
+def knot(scene, side, index, point, yaw_only):
     x, y, yaw = point
     ob = stage.create(scene, "rail", f"{side}.{index}", (*xy(x,y), 1))
     ob.empty_display_size = .21
-    ob.lock_location = (planted, planted, True)
+    ob.lock_location = (yaw_only, yaw_only, True)
     ob["yaw"] = float(yaw)
     ob.id_properties_ui("yaw").update(min=0, max=90, precision=2)
     # Keep the original JSON numbers when Blender rounds an unchanged float.
@@ -222,8 +222,8 @@ def resize(scene, ob, remove):
     else:
         a = point(ob)
         b = point(rail[index]) if index < count else [2.421875, 0, 90]
-        planted = "end_wall" in root or "east_pocket" in root
-        rail.insert(index, knot(scene, side, index+1, [(u+v)/2 for u,v in zip(a,b)], planted))
+        yaw_only = "end_wall" in root or "east_pocket" in root
+        rail.insert(index, knot(scene, side, index+1, [(u+v)/2 for u,v in zip(a,b)], yaw_only))
     root[side] = len(rail)
     for i, handle in enumerate(rail,1):
         handle["source"] = f"{side}.{i}"

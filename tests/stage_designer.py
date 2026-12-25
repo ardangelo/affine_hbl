@@ -117,7 +117,8 @@ def exercise_camera(s):
             for x in (-2.5,3):
                 c.runner = x
                 s.validate()
-                assert s.stats["runner_x"] == round(x*256) and s.stats["runner_z"] == round(36.796875*256)
+                # Five sprint tics shift the runner left and leave 25 Q8 units to the line.
+                assert s.stats["runner_x"] == round(x*256)-317 and s.stats["runner_z"] == 9420-25
             c.runner = 0
         for gait in ['AIM','WALK','RUN']:
             c.gait = gait

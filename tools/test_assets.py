@@ -506,12 +506,34 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(first, bytes([3]+[1]*63))
 
     def test_runner_atlas(self):
-        from tools.runner_art import compile_sheet
+        from tools.runner_art import compile_sheet, pack
         art = PRODUCT / 'gfx/lava-castle'
         sheet = art/'runner64.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
         tiles, ids = compile_sheet(patches, sheet, art/'actors.png')
-        self.assertEqual(len(ids), 19*64)
+        self.assertEqual(len(ids), 56*64)
+        # Read back the encoded ROM data, including blank cells, prefix
+        # escapes and literals. No pose may lose a palette index.
+        data = pack(tiles, ids)
+        for pose, start in enumerate(data['starts']):
+            entries = iter(data['entries'][start:])
+            for i in range(64):
+                mask = data['masks'][pose*8+i//8]
+                offset = next(entries) if mask & (1 << (i%8)) else 0
+                src = iter(data['stream'][offset:offset+50])
+                bits = next(src) + 256*next(src)
+                raw = []
+                for j in range(16):
+                    v = 0
+                    if bits & (1 << j):
+                        code = next(src)
+                        if code < 192:
+                            v = data['groups'][code]
+                        else:
+                            hi = next(src) if code == 255 else data['prefixes'][code-192]
+                            v = 256*hi + next(src)
+                    raw.append(v)
+                self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*64+i]])
         self.assertEqual(set(ids), set(range(len(tiles))))
         with Image.open(sheet) as atlas:
             for i in range(17):

@@ -115,6 +115,11 @@ def audit(args: argparse.Namespace) -> list[str]:
         if shop:
             kernels.append("clearBackdrop")
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
+                for fn in ("(anonymous namespace)::Overlay::put(",
+                           "(anonymous namespace)::Overlay::publish(", "labels("):
+                    if not any(section == ".iwram" and name.startswith("hud::" + fn)
+                               for _, section, name in sym):
+                        errors.append(f"expected hud::{fn} in resident IWRAM")
                 kernels = ["elbow::counterEdge", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
                 for fn, target in (("::floorContacts(", ".ewram.slow"),
