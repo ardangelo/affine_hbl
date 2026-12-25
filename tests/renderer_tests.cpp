@@ -77,13 +77,16 @@ void playFor(unsigned keys,int n) {
         assert(std::fwrite(pixels,sizeof pixels,1,framesOut)==1);
     }
 }
-int visible(int slot) {
+int visible(int slot, int* lastRow=nullptr) {
     uint32_t before[240*160];
     std::memcpy(before,pixels,sizeof pixels);
     world->actor(slot).active=false;
     paint();
     int changed=0;
-    for (unsigned i=0;i<240*160;++i) changed+=before[i]!=pixels[i];
+    for (unsigned i=0;i<240*160;++i) if (before[i]!=pixels[i]) {
+        ++changed;
+        if (lastRow) *lastRow=i/240;
+    }
     world->actor(slot).active=true;
     checkFrame();
     return changed;
@@ -522,6 +525,35 @@ void sessionTests() {
     assert(pixels[8*240 + 23] == 0xff624affu);
 }
 
+void vaultClipping() {
+    // Compare the composited runner with the rail actually rasterized
+    // down the centre ray. Neither pose bounds nor world Z alone suffice.
+    for (int leg : {0,1}) for (bool back : {false,true}) {
+        restart(1);
+        const int rail=leg ? secondExit-192 : firstRail;
+        auto& p=player();
+        p.z=MapCoord::fromRaw(back ? rail+384 : rail-192);
+        p.sector=leg;
+        world->heading.leg=leg;
+        world->heading.backward=back;
+        status.controls(*world,0);
+        assert(status.follow(*world,0,true));
+        playFor(0,8);
+        int last=-1;
+        assert(visible(playerSlot,&last)>50 && last>140);
+        playFor(Action,1);
+        assert(status.runner.travel);
+        playFor(0,play::VaultTicks+8);
+        assert(p.z.raw()==(back ? rail-192 : rail+384));
+        const int edge=turns::elbow::opening(120,leg!=0).bottom;
+        assert(edge>80 && edge<130);
+        assert(visible(playerSlot,&last)>50 && last<edge && last>=edge-4);
+        playFor(Push,13);
+        playFor(0,8);
+        assert(visible(playerSlot,&last)>50 && last>140);
+    }
+}
+
 void stockroomApproach() {
     constexpr int parked=stockFocus-5*256;
     for (unsigned pace : {0u,unsigned(Sprint)}) {
@@ -654,6 +686,7 @@ void designerFrames() {
 
 int main(int argc,char** argv) {
     sessionTests();
+    vaultClipping();
     stockroomApproach();
     freeRunTests();
     galleryZoom();

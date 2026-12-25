@@ -389,6 +389,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* c
         m.sector=w.actor(playerSlot).sector;
         if (i==playerSlot) {
             m.facing=Angle{};
+            cuts[i].bottom=bend::runnerBottom(v,w.heading.leg,a.z);
         } else if (a.z>0) {
             const int sx=120+sdiv(a.x*v.focal,a.z);
             cuts[i]=bend::opening(sx,i!=0);
@@ -450,7 +451,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (int i=0;i<3;++i) foreground[i].active = false;
     auto eye = w.camera;
 #ifdef SHOP_ELBOW
-    SpritePlan::Cut cuts[playerSlot]{};
+    SpritePlan::Cut cuts[playerSlot+1]{};
     transformActors(w,view,eye,cuts);
     plan.cuts=cuts;
     plan.overlayCycles=elbowHudCycles;

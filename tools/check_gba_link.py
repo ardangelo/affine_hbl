@@ -115,7 +115,7 @@ def audit(args: argparse.Namespace) -> list[str]:
         if shop:
             kernels.append("clearBackdrop")
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
-                kernels = ["elbow::opening", "elbow::planes", "elbow::(anonymous namespace)::stripe",
+                kernels = ["elbow::opening", "elbow::runnerBottom", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow"]
                 fine = "elbow::(anonymous namespace)::fineStripe"
                 if any(name.startswith("turns::" + fine + "(") for _, _, name in sym):

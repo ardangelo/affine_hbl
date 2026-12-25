@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 228,852 bytes in total, including a 178,256-byte payload. The file is already aligned and 33,292 bytes of EWRAM remain free. The link audit measured 28,592 bytes of peak IWRAM, leaving 80 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 229,652 bytes in total, including a 179,056-byte payload. The file is already aligned and 32,492 bytes of EWRAM remain free. The link audit measured 28,608 bytes of peak IWRAM, leaving 64 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -67,21 +67,25 @@ The product target `make check-gba-link` requires 24 KiB free for future audio. 
 
 The [wall compiler](../tools/shop_walls.py) shares repeated vertical strips across panels. Five 384×128 panels use 184 unique columns (11,776 bytes). Their 96×64 filtered versions use 114 (3,648 bytes). Unfiltered side walls share the 8,192-byte inspection storage. The three-row side filter produces 145 unique columns (4,672 bytes including one unused nibble per row in the final pair). The hot counter loop uses another 512 unpacked bytes. Together both distance filters cost 9,792 bytes including 736 offsets.
 
-Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128 rows, the upper nibble and inspection storage respectively. The unfiltered and distant facing addresses are consecutive in each panel table. Filtering starts below eight wall samples per unit, or below 6.4 at the Stockroom end. There is no per-frame decompression.
+Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128 rows, the upper nibble and inspection storage respectively. The unfiltered and distant facing addresses are consecutive in each panel table. Facing panels switch to the filtered level below four wall samples per unit, or below 3.2 at the Stockroom end. Side elevation thresholds are independent. There is no per-frame decompression.
 
 The 7,546-byte column stream brings packed boot graphics to 24,876 bytes. Another 11,536 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 10 common tile IDs, leaving 51 available.
 
 | Release build | Earlier 96×64 walls | [Adopted walls](../trials/wall-detail/README.md) |
 | --- | ---: | ---: |
-| Multiboot file | 172,640 | 178,256 |
-| Payload before alignment | 172,628 | 178,256 |
+| Multiboot file | 172,640 | 179,056 |
+| Payload before alignment | 172,628 | 179,056 |
 | Zero-fill | 58,336 | 50,596 |
-| Total EWRAM | 230,964 | 228,852 |
-| Free after 24 KiB audio allowance | 6,604 | 8,716 |
-| Peak IWRAM | 28,592 | 28,592 |
+| Total EWRAM | 230,964 | 229,652 |
+| Free after 24 KiB audio allowance | 6,604 | 7,916 |
+| Peak IWRAM | 28,592 | 28,608 |
 
-The larger file still saves 2,112 bytes of live EWRAM. The instrumented build leaves 7,908 bytes above the audio allowance and 28 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
+The larger file still saves 1,312 bytes of live EWRAM. The instrumented build leaves 7,444 bytes above the audio allowance and 12 bytes under the IWRAM ceiling. The allowance covers memory only. Recheck timing when adding a mixer.
 
 ### Gameplay player
 
 The [64×64 player](../trials/runner64/README.md) adds 16,880 bytes to the linked build including 13,536 bytes of shared tiles and 2,432 bytes of pose maps. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
+
+Both vault rails span their aisle and have a horizontal top edge in the straight view. When the rail lies between the runner and the eye, the renderer projects the far edge of its tread using the same rounding as the wall raster. It converts the first blocked screen row to a source row after applying the aim crop and affine scale. The remaining rows of the player tile stream are transparent.
+
+Each OBJ bank remembers both the pose and the number of visible source rows. Compare tile IDs above the cut, refresh the tiles crossed by a moving edge and leave fully hidden rows transparent. This preserves the single player OBJ and the 2,048-byte maximum upload. The regular mGBA replay recorded 259 writes totaling 224,544 bytes with Handicam and 224,416 bytes with Steady, excluding the separate direct combat run.

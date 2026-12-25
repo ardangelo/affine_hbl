@@ -110,10 +110,10 @@ static_assert(sizeof(arch)==480*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &
               sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
 inline int panelIndex(int u,int d,int focal,bool stock=false) {
     // The second part of each table holds a 96x64 area-filtered mip.
-    // Keep detail down to 6.4 wall samples per unit on the Stockroom
-    // end wall. Keep the busier approaches filtered below eight.
+    // Use the filtered level below four wall samples per world unit
+    // (3.2 for the Stockroom end wall).
     const int x=clamp(u>>4,384);
-    return d>focal*(stock ? 20 : 16) ? 384+(x>>2) : x;
+    return d>focal*(stock ? 40 : 32) ? 384+(x>>2) : x;
 }
 struct Column {
     const View& eye;
@@ -379,6 +379,19 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         }
     }
 }
+}
+
+// Each vault tread spans its aisle perpendicular to the straight view.
+// Use the same far edge and row rounding as Column::counter. A rail past
+// the runner, behind the eye or off the bottom cannot cover the sprite.
+TURN_CODE int runnerBottom(const View& eye,int leg,int depth) {
+    if (eye.doubled || leg>1) return 160;
+    const int rail=leg ? eastRail : northRail;
+    const int from=leg ? eye.x : eye.z;
+    const int back=(leg ? eye.sine : eye.cosine)>0 ? rail+192-from : from-rail;
+    if (back<=192 || back>depth) return 160;
+    const Column col{eye,0,{}};
+    return 2*col.projectY(floorY+512,col.scale(back));
 }
 
 // Clip the actor against the projected jamb and the counter at its feet.

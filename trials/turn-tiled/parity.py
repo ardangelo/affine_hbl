@@ -12,11 +12,11 @@ from tools.profile_renderer import run
 
 # Free Run. Sprint until planted, exit, turn about, then retrace.
 SPRINT = 64 + 512
-KEYS = [SPRINT] * 160 + [128 + 2] + [0] * 13 + [SPRINT] * 136
+KEYS = [SPRINT] * 160 + [128 + 2] + [0] * 13 + [SPRINT] * 160
 ROM = Path('main.gba')
 if sys.argv[1:]:
     raise SystemExit('usage: parity.py')
-START = 31
+START = 1  # Include takeoff, landing and recovery at both rails.
 SIZE = 240 * 160 * 4
 
 

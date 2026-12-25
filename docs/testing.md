@@ -28,32 +28,32 @@ The release ROM first displayed the shop at refresh 18. Both modes cleared comba
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 463,680 | 487,552 | 532,288 |
-| Steady | Free Run round trip | 454,400 | 482,112 | 524,992 |
-| Handicam | West approach | 449,216 | 493,504 | 522,048 |
-| Steady | West approach | 447,104 | 486,528 | 515,072 |
-| Handicam | East approach | 440,896 | 479,296 | 499,072 |
-| Steady | East approach | 430,080 | 470,016 | 493,952 |
-| Handicam | Shutter offset | 444,352 | 487,872 | 511,168 |
-| Steady | Shutter offset | 437,056 | 479,488 | 501,248 |
-| Handicam | First archway in combat | 430,080 | 462,464 | 462,464 |
-| Steady | First archway in combat | 425,024 | 457,344 | 457,344 |
-| Handicam | All turn interiors | 411,264 | 468,736 | 477,504 |
-| Steady | All turn interiors | 405,696 | 466,176 | 475,648 |
-| Handicam | Full clear | 465,408 | 496,960 | 538,112 |
-| Steady | Full clear | 462,400 | 492,224 | 536,192 |
-| Handicam | Combat from boot | 465,408 | 498,496 | 540,352 |
-| Steady | Combat from boot | 463,424 | 491,712 | 538,496 |
+| Handicam | Free Run round trip | 465,088 | 488,704 | 536,512 |
+| Steady | Free Run round trip | 457,792 | 483,392 | 529,216 |
+| Handicam | West approach | 457,792 | 494,592 | 523,008 |
+| Steady | West approach | 451,008 | 487,616 | 516,160 |
+| Handicam | East approach | 442,880 | 482,432 | 500,160 |
+| Steady | East approach | 433,152 | 476,544 | 495,040 |
+| Handicam | Shutter offset | 445,760 | 489,216 | 511,936 |
+| Steady | Shutter offset | 438,208 | 481,536 | 502,400 |
+| Handicam | First archway in combat | 430,784 | 463,232 | 463,232 |
+| Steady | First archway in combat | 425,664 | 458,112 | 458,112 |
+| Handicam | All turn interiors | 411,712 | 469,504 | 477,952 |
+| Steady | All turn interiors | 406,208 | 466,944 | 476,160 |
+| Handicam | Full clear | 466,112 | 498,048 | 539,072 |
+| Steady | Full clear | 463,168 | 493,504 | 537,216 |
+| Handicam | Combat from boot | 466,112 | 499,392 | 540,800 |
+| Steady | Combat from boot | 464,256 | 492,992 | 539,008 |
 
 The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks and the native-to-ROM pixel comparison see [the shop report](planted-turns.md#verification).
 
-Across all gameplay routes, preparation peaked at 540,352 cycles with Handicam and 538,496 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 52 of 128 entries and 1,150 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 540,800 cycles with Handicam and 539,008 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 52 of 128 entries and 1,150 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
 The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 443,712 cycles at p95 and peaked at 460,608. The upper arm reached 442,624 at p95 and peaked at 462,592. This ROM used 237,192 bytes of EWRAM and 27,680 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
 
-The native replay checks 6,070 frames, including release on each intermediate tic in both directions at both corners, the west counter stop, a rear-wall strafe and eased Stockroom approaches and retreats at both speeds. The host sweep admitted the player in 37,341 follow views across the playable lanes. A second sweep checked 10,470 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
+The native replay checks 6,314 frames, including release on each intermediate tic in both directions at both corners, clipping and recovery after vaulting both rails in each direction, the west counter stop, a rear-wall strafe and eased Stockroom approaches and retreats at both speeds. The host sweep admitted the player in 37,341 follow views across the playable lanes. A second sweep checked 10,470 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
 ## Blender Stage Designer
 

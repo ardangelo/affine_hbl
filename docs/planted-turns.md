@@ -23,13 +23,13 @@ The production ROM held two refreshes per game frame on mGBA 0.10.5, or 29.86 FP
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 477,312 | 475,520 |
-| Gallery → Stockroom | 445,376 | 435,264 |
-| Stockroom → Gallery | 447,104 | 445,312 |
-| Gallery → Arcade | 432,640 | 430,848 |
+| Arcade → Gallery | 477,760 | 476,032 |
+| Gallery → Stockroom | 446,080 | 435,968 |
+| Stockroom → Gallery | 447,808 | 446,144 |
+| Gallery → Arcade | 433,472 | 431,552 |
 
-The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,104 intervals in each camera mode. Across all routes the highest preparation cost was 540,352 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
+The [gameplay replay](testing.md#last-copy-on-mgba-0105) measured 3,104 intervals in each camera mode. Across all routes the highest preparation cost was 540,800 of 561,792 cycles. The separate 96-path stress run recorded 20,884 two-refresh intervals. These are emulator measurements. No physical GBA timing was measured.
 
-The [parity replay](../trials/turn-tiled/parity.py) matched all 560 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 19,850 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
+The [parity replay](../trials/turn-tiled/parity.py) matched all 668 native and mGBA frames at RGB555 precision and checked the actor and scenery sample grid on 72 interior frames. Both 356-tic browser combat runs matched native output. The Blender checker completed 34 round trips covering 19,850 gameplay tics with zero flags. These tests sample specific routes and cannot establish coverage of every possible input sequence.
 
-The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 33,292 bytes of EWRAM and 80 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.
+The filtered wall levels cost 9,792 bytes of EWRAM including their offsets. The [link audit](gba.md#shop-columns) leaves 32,492 bytes of EWRAM and 64 bytes under the project's IWRAM ceiling. The first shop frame appears at refresh 18.
