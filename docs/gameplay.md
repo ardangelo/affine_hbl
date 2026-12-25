@@ -10,7 +10,7 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 `shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start enters Free Run, which suspends enemy fire and allows automatic vaults in either direction. Nearby guards leave the view before they can obscure the runner. The full route continues through the [two corners](camera.md#turning-into-the-gallery) into the Stockroom.
 
-Forward movement automatically triggers both quarter turns. An uninterrupted approach guides the runner toward each opening. Explicit strafing controls the approach outside the turn. B alone reloads on release. B + Down can reverse facing even during a vault. The vault completes its original swept trajectory. During a committed quarter turn, a reversal waits for completion.
+Forward movement triggers both quarter turns automatically. Choose a lane on approach. There is no automatic sidestep. Movement pauses for the ten-tic planted turn, then resumes under the new heading if still held. B alone reloads on release. B + Down can reverse facing even during a vault. The vault completes its original swept trajectory. During a quarter turn the reversal waits for completion.
 
 R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and muzzle clearance. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
 

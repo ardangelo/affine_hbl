@@ -51,7 +51,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 
 The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. On straights, floors, ceilings and actors use the full 240 × 160 display. The HUD stays at this resolution throughout.
 
-At the [first corner](docs/archway-review.md) the runner plants for ten tics, about 0.33 seconds. Hold Up to continue east or release it to stay in place. The shutter retains its 16-tic moving turn. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
+Both [corners](docs/planted-turns.md) take ten tics, about a third of a second. Walk or sprint toward the end of the aisle to turn automatically. The runner plants both feet while the camera swings to face the opening. Hold Up to continue or release it to stay there. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
@@ -63,9 +63,9 @@ Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The 
 
 ## Edit maps in Blender
 
-Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to select a bend, drag camera knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
+Run `make stage-designer` for the product map or set `STAGE_MAP=path/to/map.json` to edit another level with a live 240×160 engine preview. Choose **Stage → Turn** to select a bend, edit yaw knots, set the travel and lens ranges, and [compare Handicam with Steady](docs/stage-designer.md#turn-preview) during the crossing. The [Stage Designer guide](docs/stage-designer.md) covers Open Map, Save As, shared art packs and the same operations for agents. Run `make stage-test` to exercise the workflow in background Blender on a temporary checkout.
 
-The turn editor draws the folded route, current heading and exposure points. Use **Reverse** to check the return approach. **Arcade end wall Z** moves the wall beyond the first opening. The second bend has an adjustable **Turn tics** setting.
+The turn editor draws the folded route, current heading and exposure points. Use **Reverse** to check the return approach. **Arcade end wall Z** moves the wall beyond the first opening. Use **East display offset** and **South display offset** to shape the Gallery landing. Both turns have adjustable **Turn tics**.
 
 ## Inspect the map
 

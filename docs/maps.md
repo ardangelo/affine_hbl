@@ -24,20 +24,23 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 | --- | --- |
 | `gate`, `direction` | Name the opening after the corner. Choose `left` or `right` outbound. The return direction is derived. |
 | `anchors` | Two eye Z positions in the approach room, one per facing. On cached bends each eye supplies both ends of its animation. |
-| `travel` | Minimum and maximum Z of the turn area. Span 2 to 4 units in eighth-unit increments. |
-| `duration` | Integer count of simulation tics from 8 to 24, including the live exit frame. |
-| `side_opening.end_wall` | Optional Z of the Arcade end wall. The first right bend uses the archway’s actual width, height and material. Use 8 to 10 tics for the planted turn. Both turns require four-unit authoring intervals and matching cross sections. The second turns left. |
+| `travel` | A four-unit authoring interval, with endpoints in eighth-unit increments. This locates the pivot. The player never traverses this interval during the animation. |
+| `duration` | 8 to 10 simulation tics including the first frame facing the new aisle. Both shipped turns take 10. |
+| `side_opening.end_wall` | Z of the Arcade end wall. The first turn faces right through the actual archway. |
 | `side_opening.counter_x`, `counter_z` | Inner X edge and leading Z edge of the west counter. Its top sits two units above the Arcade floor. Camera and collision share this footprint. |
+| `side_opening.east_pocket`, `south_pocket` | At the left turn, measure east and south from the shutter pivot to the low displays. Use 3–5.125 and 8–10 units respectively. Both must clear the arch, rail and shutter. The supplied values are 5 and 9.5. |
 | `exposure` | First exposed Z. Place both eyes and the whole turn area before this line. Order the coordinates as first eye, start, end, second eye, exposure, then gate. Exposure may coincide with the gate. |
 | `lane` | Eye X at the left and right limits of the blend. Use a span of at least one unit within −12 to 12. |
 | `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Doorway uses world Y from 0 to 3. Stacked fixtures use 0 to 8 units above the floor. Keep the full interval inside the opening. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
 | `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
 
-Use one timed turn per gate in a linear shop of up to three matching room cross sections. Center each aperture. Keep the pad and exit level, clear of actors and vault landings, with at least three units between the turn stop and exposure. Allow a five-unit boom when choosing the eyes. For the planted turn the interval locates the pivot. Yaw controls the orbit. The right and forward knot values locate the editor handles and only affect camera translation on moving bends.
+Give each of the two shop gates a planted turn with a real side opening. Use matching room cross sections. End the forward sight line with a recognizable wall or counter and reveal the side opening before the runner stops. Keep the approach and exit level and clear of actors and vault landings. Leave at least three units from the interval end to exposure. Allow five units for the shoulder boom.
+
+For either turn, use `travel[0] + 620/256` as the outbound trigger and `travel[1] − 620/256` for the return. Keep the player stationary as the camera swings. Adjust yaw only. Right and forward locate the handles in the diagram. The two yaw curves start at 0° and end at 90°. Keep yaw nondecreasing. Try the center, both outer lanes, and reverse playback in [Stage Designer](stage-designer.md#turn-preview).
 
 The Arcade uses the original 620/256 offset to place both axes. The center of the side opening is at Z `travel[0] + 620/256`. Its wall is at X `gate.z - travel[1] + 620/256`. The near jamb must clear the **back** of the Arcade counter. With the track at 12–16 the gap is 0.421875 units. Leave five units of clearance after the far jamb for the returning boom. The Stockroom must clear the arch wall and its shutter must fit before the Gallery return. The approach, return and turn use this same opening.
 
-The shutter wall sits `shutter.z - travel[1] + 620/256` units north of the Gallery centerline, using the second bend’s travel. This distance must clear the far arch jamb. The shop’s second bend runs from 34.375 to 38.375, leaving 6.046875 units to the wall. The folded wall limits lateral movement in the Gallery just as the arch wall limits movement in the Arcade.
+The shutter wall sits `shutter.z - travel[1] + 620/256` units north of the Gallery centerline, using the second bend’s travel. This distance must clear the far arch jamb. The shop’s second bend runs from 34.375 to 38.375, leaving 6.046875 units to the wall. The east and south displays meet in an L beyond the Gallery rail. Stop the player at their inner edges and leave space above them for the boom. The shutter center is at X `arch wall + second outbound trigger − archway.z`. Check the wide approach after vaulting as well as a return through each side of the shutter. A narrow opening should be aligned by the quarter turn itself. Avoid moving a player sideways as they approach.
 
 ### Continuous test profiles
 

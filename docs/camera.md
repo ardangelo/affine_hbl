@@ -25,15 +25,15 @@ The shop follows a north, east, north route. The route is drawn folded in Stage 
 | Outbound turn | Turn area Z | Door Z | Return turn |
 | --- | --- | --- | --- |
 | Right toward the Gallery | 14.421875 outbound, 13.578125 returning | 19 | Left |
-| Left toward the Stockroom | 34.375–38.375 | 42 | Right |
+| Left toward the Stockroom | 36.796875 outbound, 35.953125 returning | 42 | Right |
 
-At the first corner, keep pressing forward at the pivot to commit a ten-tic pan. The feet stay planted even if you release Up or change direction. The next movement uses the new heading. On return, approach facing west and hold Up. The shutter retains its 16-tic moving turn. The Gallery guards only start their countdown when the runner reaches the archway.
+Forward input at either pivot commits a ten-tic pan. Feet stay planted through the last tic even if you release Up or change direction. The next movement uses the new heading. A lateral offset becomes distance along the next aisle. The Gallery guards only start their countdown when the runner reaches the archway.
 
 B + Down reverses the local axes and snaps the trailing camera to the opposite side of the runner. The player stays at the same coordinates. A press during a quarter turn queues the reversal for the end. A second press cancels it.
 
-[Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw and camera offsets](maps.md#camera-path) by elapsed tics. The arch uses authored yaw and a constrained shoulder. The shutter retains the KL2 track and authored boom offsets. The shoulder and boom rotate with the eye. A side opening in the Arcade leads east. The two jambs, lintel, Gallery counter and live guards are in the same coordinate system throughout the approach and turn.
+[Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw](maps.md#camera-path) by elapsed tics. A constrained shoulder rotates about the actual runner. Both openings, the low displays and the guards have fixed positions in the folded level. The camera can swing above a low display. The body stops at its visible edge.
 
-The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling normally rotate at 240 × 160. During the nine intermediate archway frames, the plane samples cover 4 × 2 pixels, and the runner, guards and walls share a 2 × 2 grid. The HUD stays native. Upright billboards, aiming markers and the walls use the same focal length and horizon. The camera widens at short boom distances to keep the standing feet in frame. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
+The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling normally rotate at 240 × 160. During the nine intermediate frames of either turn, the plane samples cover 4 × 2 pixels, and the runner, guards and walls share a 2 × 2 grid. The HUD stays native. Upright billboards, aiming markers and the walls use the same focal length and horizon. The camera widens at short boom distances to keep the standing feet in frame. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
 
 ## Optional camera motion
 

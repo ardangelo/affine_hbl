@@ -24,34 +24,40 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 ### Last Copy on mGBA 0.10.5
 
-The release ROM first displayed the shop at refresh 34. Both modes cleared combat in 356 tics with three health points and seven shots. All 2,227 measured intervals per mode took two refreshes. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
+The release ROM first displayed the shop at refresh 40. Both modes cleared combat in 356 tics with three health points and seven shots. All 2,749 measured intervals per mode took two refreshes, counting combat once across the full clear. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 451,072 | 483,072 | 524,608 |
-| Steady | Free Run round trip | 444,288 | 479,616 | 520,832 |
-| Handicam | First archway in combat | 438,784 | 464,320 | 464,320 |
-| Steady | First archway in combat | 433,728 | 460,288 | 460,288 |
-| Handicam | All turn interiors | 424,064 | 483,072 | 487,872 |
-| Steady | All turn interiors | 419,584 | 479,872 | 486,080 |
-| Handicam | Full clear | 444,288 | 496,896 | 526,208 |
-| Steady | Full clear | 441,408 | 495,168 | 524,480 |
+| Handicam | Free Run round trip | 478,464 | 502,976 | 531,968 |
+| Steady | Free Run round trip | 470,016 | 499,136 | 528,192 |
+| Handicam | West approach | 466,368 | 511,360 | 527,104 |
+| Steady | West approach | 462,784 | 504,832 | 520,640 |
+| Handicam | East approach | 451,136 | 486,848 | 504,768 |
+| Steady | East approach | 444,736 | 480,576 | 499,584 |
+| Handicam | Shutter offset | 460,544 | 500,800 | 514,496 |
+| Steady | Shutter offset | 451,200 | 491,264 | 501,248 |
+| Handicam | First archway in combat | 455,872 | 488,256 | 488,256 |
+| Steady | First archway in combat | 450,816 | 483,200 | 483,200 |
+| Handicam | All turn interiors | 437,184 | 497,408 | 502,016 |
+| Steady | All turn interiors | 432,000 | 495,488 | 500,288 |
+| Handicam | Full clear | 470,912 | 502,720 | 531,584 |
+| Steady | Full clear | 467,328 | 499,520 | 529,728 |
 
-The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns.
+The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks and the native-to-ROM pixel comparison see [the shop report](planted-turns.md#verification).
 
-Across all gameplay routes, preparation peaked at 528,576 cycles with Handicam and 525,056 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 531,968 cycles with Handicam and 529,728 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
 The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 443,712 cycles at p95 and peaked at 460,544. The upper arm reached 442,560 at p95 and peaked at 462,592. This ROM used 237,176 bytes of EWRAM and 27,680 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
 
-The native replay checks 4,587 frames, including release on each intermediate tic from both sides of the arch, the west counter stop and a rear-wall strafe. The host sweep admitted the player in 37,701 follow views across the playable lanes. A second sweep checked 10,722 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
+The native replay checks 5,505 frames, including release on each intermediate tic in both directions at both corners, the west counter stop and a rear-wall strafe. The host sweep admitted the player in 37,341 follow views across the playable lanes. A second sweep checked 9,876 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
 ## Blender Stage Designer
 
 Run `make stage-test` with the [editor prerequisites](stage-designer.md). The test runs Blender in the background on a disposable checkout. It checks engine pixels and guide meshes, camera changes, actor and geometry edits, undo and redo, stale drafts, save conflicts and deterministic regeneration. It also opens a fork and a single room with their own art packs and checks that saving them leaves the product outputs unchanged.
 
-The shop traversal test compares 10,108 gameplay tics with the independent surface check. A second disposable build restores the old rule that skipped a second counter behind the first. It must flag the missing counter and open the marked frame in Review.
+The shop traversal test compares 18,456 gameplay tics over 34 round trips with an independent surface and projection check. The disposable fault test breaks counter coverage, terminal selection, projection depth, texture band selection, sprite alignment and movement. It must reject the draft and show the marked samples in Review.
 
 The fork test checks room-specific edits, linked endpoints, and matching Steady pixels on the common bend. A disposable three-room map checks successive right turns through two openings, including the shared frame and the return trip. The shop tests edit the side opening and compare the two camera modes at a shared tic, seek in both directions, change gait and impulse, and check that playback and scrubbing leave the draft unchanged. They verify that live edits match the rebuilt frame, invalid yaw blocks saving and the authored rails and ranges survive undo, redo and reopening.
 

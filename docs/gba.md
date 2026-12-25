@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 218,372 bytes in total, including a 153,056-byte payload. The padded file occupies 153,056 bytes and 43,772 bytes of EWRAM remain free. The link audit measured 28,528 bytes of peak IWRAM, leaving 144 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 247,348 bytes in total, including a 159,504-byte payload. The padded file occupies 159,504 bytes and 14,796 bytes of EWRAM remain free. The link audit measured 28,528 bytes of peak IWRAM, leaving 144 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -14,7 +14,7 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 218,37
 | `frames::storage` | 36,412 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| Shop columns | 35,328 | Arch, shutter, terminal wall, counter and four unpacked elevations. |
+| Shop columns | 57,856 | Arch, shutter, counter, terminal wall and four elevations. Filtered copies of the last two groups take 22,528 bytes. |
 | Visibility | 480 | Lintel, separate counter limits and room mask for each of 120 rays. |
 | Projected sectors | 1,056 | Compiled edge pool and three cache records. Each slot reserves the longest boundary that can occupy it. |
 | `workspace::storage` | 1,616 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
@@ -29,7 +29,7 @@ The geometry build slot and display slot alternate. If lighting matches the disp
 
 The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The trig tables reside in EWRAM. The shop keeps `appendWalls` resident to reduce the cost of pitched views near doors. The actor overlay contains the sprite writer and calls the resident scanline allocator. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
 
-The [shop turn](architecture.md#shop-turn) and profiles using [rolling turns](architecture.md#optional-rolling-turns) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The shop prepares texture columns at startup. Both bends, all three rooms and the live actors use the same projection every frame. Rolling turns can also sample the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
+The [shop turn](architecture.md#shop-turn) and profiles using [rolling turns](architecture.md#optional-rolling-turns-in-private-fixtures) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The shop prepares texture columns at startup. A 4 KiB constant table maps each triple of vertical palette indices to the nearest opaque wall color. The additional plane tiles use free slots in character blocks 0 to 2 with common tile IDs. They require no extra VRAM or per-frame uploads. Both bends, all three rooms and the live actors use the same projection every frame. Rolling turns can also sample the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
 
 The optional `TURN_CROWD` profile runs sprite classification in the actor overlay. Portal clipping, path setup and screen-tile repair run from `.ewram.slow` and remain callable while the overlay is live. Pass `--crowd` to the link audit to verify these placements. Admission history belongs to the view and advances across alternating pages. The [crowd tests](../trials/kl2/README.md#sixteen-actors-in-the-first-room) measure intentional omissions separately from hardware drops.
 

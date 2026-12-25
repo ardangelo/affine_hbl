@@ -1,5 +1,7 @@
 # Arcade to Gallery review
 
+This records the first-corner trial. See [Planted turns](planted-turns.md) for the current map and measurements.
+
 **Keep the live tiled renderer and the ten-tic planted turn for evaluation.** The first corner takes about 335 ms. The runner stays at the same physical point through the last tic. Holding Up then takes the first step in the new direction. Releasing Up during the pan leaves the runner standing there. B + Down still reverses on a straight and queues during a turn.
 
 ## What to try
@@ -45,7 +47,3 @@ The [timing report](testing.md#last-copy-on-mgba-0105) gives the full breakdown.
 [Stage Designer](stage-designer.md#check-the-whole-approach-and-exit) checked 24 round trips spanning 12,530 tics. All finished with zero flags. Fault injection in a temporary checkout confirmed that missing counter coverage, the wrong terminal texture, unintended movement and sprite shear each produced flags and blocked Apply. The checker allows one sample of edge quantization. It tests specific paths and cannot judge how the pan feels.
 
 The native replay checked 4,587 frames. Each release point on both sides of the first corner preserved the physical position through the endpoint and resumed along the correct axis. Both 356-tic Wasm combat replays matched their native frames. The [parity test](../trials/turn-tiled/parity.py) also matched the integrated ROM on both passes in both camera modes at RGB555 precision.
-
-## Review boundary
-
-The Stockroom still has the earlier moving turn and its lateral compression. Removing automatic steering means a wide approach can require manual alignment with the narrow shutter. The second corner and encounter layout are deferred. Evaluate the duration of the first pause, the shoulder movement from the rightmost lane and the clarity of the opening from the left before extending the design.
