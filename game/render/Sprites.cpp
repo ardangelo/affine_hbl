@@ -18,6 +18,10 @@
 
 #include "system/ActorTiles.hpp"
 
+#ifdef TURN_LOD
+EWRAM_BSS CrowdStats crowdStats;
+#endif
+
 namespace {
 __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned bits) {
     // Products here have headroom for the half-unit bias. Arithmetic
@@ -89,6 +93,56 @@ struct Candidate {
     }
 };
 
+#ifdef TURN_LOD
+// This profile uses bottom-centred 32x32 poses. Reduce each 2x2
+// block in palette space at compile time, keeping at least half coverage.
+// Store once per unique pose, independent of actor count and route length.
+struct Mip {
+    bsp::SpritePatch patch;
+    uint32_t words[32];
+};
+constexpr Mip reduce(const bsp::SpritePatch& src) {
+    Mip mip{};
+    auto& p = mip.patch;
+    p.size = 16;
+    p.left = p.top = 16;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            unsigned color = 0, count = 0;
+            for (int j = 0; j < 4; ++j) {
+                const int u = 2 * x + (j & 1), v = 2 * y + j / 2;
+                const auto tile = src.tileIndex + v / 8 * 4 + u / 8;
+                const auto word = generated::assets::objTiles[tile * 16 + v % 8 * 2 + u % 8 / 4];
+                const auto pixel = (word >> (u % 4 * 4)) & 15;
+                if (pixel) {
+                    ++count;
+                    color = pixel;
+                }
+            }
+            if (count < 2) continue;
+            mip.words[y / 8 * 16 + x / 8 * 8 + y % 8] |= color << (x % 8 * 4);
+            p.rows[y] |= 1u << x;
+            p.left = min(p.left, x);
+            p.right = max(p.right, x + 1);
+            p.top = min(p.top, y);
+            p.bottom = max(p.bottom, y + 1);
+        }
+    return mip;
+}
+struct Sheet { Mip patches[level::runtime.spritePatches.count]; };
+static_assert([] {
+    for (const auto& p : level::spritePatches)
+        if (p.size != 32 || p.pivotX != 16 || p.pivotY != 32) return false;
+    return true;
+}(), "Crowd mip generation expects bottom-centred 32x32 patches");
+constexpr auto sheet = [] {
+    Sheet m{};
+    for (unsigned i = 0; i < level::runtime.spritePatches.count; ++i)
+        m.patches[i] = reduce(level::spritePatches[i]);
+    return m;
+}();
+#endif
+
 // Quantizing large images to multiples of four maps a 64-pixel
 // displacement to an integral source offset on both axes. Thus all
 // pieces sample the same image, even across a pitched seam.
@@ -105,11 +159,11 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     const auto& frame = map.spriteFrames[map.spriteStates[m.state].frame];
     const int dir = frame.patchCount == 1 ? 0 : billboardRotation(camera, m);
     const bool flip = frame.mirrorMask & (1 << dir);
-    const auto& art = map.spritePatches[frame.patches[dir]];
-    const int size = art.size;
+    const auto& original = map.spritePatches[frame.patches[dir]];
+    int size = original.size;
     const unsigned shift = size == 32 ? 5 : size == 16 ? 4 : 3;
-    const int bottom = m.y.raw() + lift - (((size - art.pivotY) * type.sizeYQ8) >> shift);
-    const int x = m.x.raw() + (((size / 2 - art.pivotX) * type.sizeXQ8) >> shift) * (flip ? -1 : 1);
+    const int bottom = m.y.raw() + lift - (((size - original.pivotY) * type.sizeYQ8) >> shift);
+    const int x = m.x.raw() + (((size / 2 - original.pivotX) * type.sizeXQ8) >> shift) * (flip ? -1 : 1);
     int depth = dz, width, height, skew = 0, cx, cy;
     const auto scaled = [](int value, int scale) {
         return int((int64_t(value) * scale + 32768) >> 16);
@@ -155,7 +209,15 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         cy = (foot.yQ8 - height / 2 + 128) >> 8;
     }
     if (width <= 0 || height <= 0) return false;
-#ifdef TURN_CROWD
+#ifdef TURN_LOD
+    // Use projected footprint so both lens and distance select detail.
+    const bool reduced = max(width + __builtin_abs(skew), height) <= 31 * 256;
+    const auto& art = reduced ? sheet.patches[frame.patches[dir]].patch : original;
+    size = art.size;
+#else
+    const auto& art = original;
+#endif
+#if defined(TURN_CROWD) && !defined(TURN_LOD)
     // Bound the projected patch to one double-size affine box. Keep
     // the foot pivot at its projected height when limiting enlargement.
     const int cap = size*320;
@@ -167,11 +229,29 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     }
 #endif
     int pa = fixedRatioQ16(size, width), pd = height == width ? pa : fixedRatioQ16(size, height);
+#ifdef TURN_LOD
+    // Distant props within three pixels of native mip size can use a
+    // regular OBJ (16 line cycles). Keep the foot on the floor.
+    if (reduced && type.kind == bsp::ThingKind::Prop && !flip &&
+        min(width, height) >= 13 * 256 && max(width, height) <= 18 * 256) {
+        cy += (height - 16 * 256 + 256) >> 9;
+        pa = pd = 256;
+        skew = 0;
+    }
+#endif
     if (pa > 32767 || pd > 32767) return false;
     int pb = skew ? -scaled(pa, fixedRatioQ16(skew, height)) : 0;
     if (pb < -32767 || pb > 32767) return false;
     if (pa < 128 || pd < 128 || pa < 128 + __builtin_abs(pb)) {
+#ifdef TURN_LOD
+        // Keep every 64-pixel piece inside its 32-texel source, even
+        // at the transition from a single OBJ. Trim skew before scale.
+        const int a = min(128, max(4, (pa + 2) & ~3));
+        const int d = min(128, max(4, (pd + 2) & ~3));
+        const int b = max(a - 128, min(128 - a, (pb + 2) & ~3));
+#else
         const int a = max(4, (pa + 2) & ~3), d = max(4, (pd + 2) & ~3), b = (pb + 2) & ~3;
+#endif
         // Preserve the center ray as the slope is rounded. An offscreen
         // pivot otherwise amplifies a 1/256 step into a large jump.
         const int oldY = cy;
@@ -399,6 +479,12 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         if (level && uniform.lo >= uniform.hi) return false;
         if (!level) {
             const auto end = g.clip(c, b - 1, false);
+#ifdef TURN_LOD
+            if (art.size == 16 && c.room == g.obj.root) {
+                uniform.intersect(end.lo, end.hi);
+                if (uniform.lo >= uniform.hi) return false;
+            }
+#endif
             uniformX = uniform.lo == c.left && uniform.hi == c.right && end.lo == c.left &&
                        end.hi == c.right;
             for (int i = g.obj.root; uniformX && i < c.room; ++i) {
@@ -428,6 +514,27 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         return hit > 0 &&
                (level ? hit <= lambda : int64_t(hit) * (base + j * step) <= (int64_t(c.z) << 26));
     };
+#ifdef TURN_LOD
+    // Root side planes are monotone. Use the inner rectangle for the
+    // whole mip, and erase source rows touched by a nearer floor or ceiling.
+    if (art.size == 16 && c.room == g.obj.root) {
+        // A mip texel spans at most two screen pixels. Inset each
+        // clipped edge by one so no retained texel straddles a wall.
+        const int lo = uniform.lo + (uniform.lo > c.left);
+        const int hi = uniform.hi - (uniform.hi < c.right);
+        const unsigned inside = range(c, t, lo, hi) & range(c, b - 1, lo, hi);
+        if (!inside) return false;
+        masked = true;
+        for (int v = 0; v < 16; ++v) scratch.hidden[v] = ~inside;
+        for (int y = t; y < b; ++y)
+            if (blocked(y)) scratch.hidden[c.v(y)] = ~0u;
+        for (int y = t; y < b; ++y) {
+            const int v = c.v(y);
+            if (art.rows[v] & ~scratch.hidden[v]) return true;
+        }
+        return false;
+    }
+#endif
     if (uniformX && t == c.top && b == c.bottom && uniform.lo == c.left && uniform.hi == c.right) {
         int j = t;
         while (j < b && !blocked(j))
@@ -706,6 +813,24 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
         return c.left >= c.cx - half && c.right <= c.cx + half && c.top >= c.cy - half &&
                c.bottom <= c.cy + half;
     };
+#ifdef TURN_LOD
+    if (size == 16) {
+        // Mip is standard-layout with patch first. Only its 128 bytes
+        // of tile data travel to the per-frame fragment stream.
+        if (w.out.fragmentWords + 32u > FragmentWords) return Result::Tiles;
+        const int half = fits(8) ? 8 : 16;
+        const auto result = w.add(c.cx - half, c.cy - half, 16, half == 16, w.nextTile(), c.transform);
+        if (result != Result::Ok) return result;
+        auto* dst = w.dst();
+        const auto* src = reinterpret_cast<const Mip*>(c.patch)->words;
+        for (int i = 0; i < 32; ++i) {
+            const int v = (i / 16) * 8 + i % 8;
+            dst[i] = masked ? erase(src[i], (scratch.hidden[v] >> (i & 8)) & 255) : src[i];
+        }
+        w.out.fragmentWords += 32;
+        return Result::Ok;
+    }
+#endif
     bool retry = false;
     if (!masked && fits(size)) {
         const int half = fits(size / 2) ? size / 2 : size;
@@ -722,7 +847,11 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
     }
     // A fitted mask preserves the original 1D tile layout and matrix.
     // Clear only the source samples that could escape a boundary.
-    if (masked && fits(size) && (c.right - c.left) * (c.bottom - c.top) > 320) {
+    if (masked && fits(size)
+#ifndef TURN_LOD
+        && (c.right - c.left) * (c.bottom - c.top) > 320
+#endif
+    ) {
         const unsigned words = size * size / 8;
         if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
         const auto* src = residentActorTiles() + c.patch->tileIndex * 16;
@@ -922,15 +1051,66 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             break;
         }
     };
+#ifdef TURN_LOD
+    crowdStats = {};
+    // Stable enemy-first admission by ground distance. Q5 gives
+    // sub-tile resolution and keeps both squared terms in 31 bits.
+    unsigned rank[MaxMobjs];
+    for (int i = 0; i < n; ++i) {
+        const auto id = scratch.ids[i];
+        const auto& m = mobjs[id];
+        const int dx = min(32767, __builtin_abs(m.x.raw() - camera.x.raw()) >> 3);
+        const int dz = min(32767, (m.z.raw() - camera.z.raw()) >> 3);
+        rank[id] = (map.thingTypes[m.type].kind == bsp::ThingKind::Prop ? 1u << 31 : 0) |
+                   (dx * dx + dz * dz);
+        int j = i;
+        while (j && rank[scratch.ids[j-1]] > rank[id]) {
+            scratch.ids[j] = scratch.ids[j-1];
+            --j;
+        }
+        scratch.ids[j] = id;
+    }
+    // Pitched endpoint projections cost more. Charge one unit per mip,
+    // two per regular pose and one per piece plus setup for large poses.
+    // Reserve the worst shared scanline before doing any masking work.
+    int budget = __builtin_abs(camera.projection.forwardY) < 12000 ? 16 : 10;
+    int line = ObjScanlineCycles - out.wallCycles - plan.overlayCycles;
+#endif
     promote(plan.subject);
     promote(plan.focus);
+#ifdef TURN_LOD
+    priority = n; // Restore Z order below. Equal planes keep admission order.
+#endif
     for (int i = 0; i < n; ++i) {
+#ifdef TURN_LOD
+        // Each yaw frame stamps one live source into the cached view.
+        if (!budget || line < 16 || (plan.turning && diag.admittedObjects)) break;
+#endif
         Candidate c;
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
                      scratch.ids[i] == plan.subject ? plan.subjectLiftQ8 : 0)) continue;
         ++diag.visibleObjects;
+#ifdef TURN_LOD
+        const int nx = ((c.right - 1 - c.cx + 32) >> 6) - ((c.left - c.cx + 32) >> 6) + 1;
+        const int ny = ((c.bottom - 1 - c.cy + 32) >> 6) - ((c.top - c.cy + 32) >> 6) + 1;
+        const int size = c.patch->size;
+        const int extent = max(max(c.cx - c.left, c.right - c.cx), max(c.cy - c.top, c.bottom - c.cy));
+        const int cost = size == 16 ? 1 : extent <= 32 ? 2 : nx * ny + 1;
+        const bool plain = extent <= size / 2 && c.transform.pa == 256 &&
+                           c.transform.pd == 256 && !c.transform.pb;
+        const int cycles = nx * objCycles(extent <= size / 2 ? size : 2 * size, !plain);
+        if ((cost > budget && diag.admittedObjects) || cycles > line) {
+            // Do not let a smaller prop displace a higher ranked enemy.
+            if (!(rank[scratch.ids[i]] >> 31)) break;
+            continue;
+        }
+#endif
         bool masked;
         if (!classify(g, c, masked)) continue;
+#ifdef TURN_LOD
+        // Conservatively erase mixed texels instead of building edge tiles.
+        scratch.repair = false;
+#endif
         Writer w{out, c.bank};
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
@@ -956,11 +1136,21 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             // Restore stable depth order by inserting the new block before
             // farther priority actors. Never move interleaved affine words.
             const auto id = scratch.ids[i];
+#ifdef TURN_LOD
+            budget = max(0, budget - cost);
+            line -= cycles;
+            crowdStats.admitted |= 1u << id;
+            if (size == 16) crowdStats.reduced |= 1u << id;
+#endif
             int j = diag.admittedObjects++;
             if (priority) {
                 while (j) {
                     const auto prev = scratch.admitted[j-1].id;
+#ifdef TURN_LOD
+                    if (mobjs[prev].z <= mobjs[id].z)
+#else
                     if (mobjs[prev].z < mobjs[id].z || (mobjs[prev].z == mobjs[id].z && prev < id))
+#endif
                         break;
                     scratch.admitted[j] = scratch.admitted[j-1];
                     scratch.admitted[j].end += out.actorCount - first;

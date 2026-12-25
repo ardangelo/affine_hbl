@@ -5,6 +5,16 @@
 #include "Objects.hpp"
 #include "game/play/Mobj.hpp"
 
+#if __has_include("turn_profile.hpp")
+#include "turn_profile.hpp"
+#endif
+#ifdef TURN_LOD
+struct CrowdStats {
+    uint32_t admitted, reduced; // One bit per actor slot.
+};
+extern CrowdStats crowdStats;
+#endif
+
 struct Camera;
 
 // Reserve space for a presentation overlay. These two slots get first
@@ -14,6 +24,9 @@ struct SpritePlan {
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.
+#ifdef TURN_LOD
+    bool turning = false;
+#endif
 };
 
 inline constexpr int32_t ObjNearDepthQ8 = 64;

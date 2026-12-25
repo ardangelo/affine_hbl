@@ -32,7 +32,8 @@ def prepare(count, name, *, wide=False, crowd=False, moving=False, swing=False, 
             properties = actor['properties']
             kind = next(p['value'] for p in properties if p['name'] == 'type')
             if kind in ('sentry', 'wraith'):
-                properties.extend(props(velocity_x=(16 if i%2 else -16)/256, patrol_half_width=7))
+                properties.extend(props(velocity_x=(16 if i%2 else -16)/256,
+                                        patrol_half_width=7.5 if cluster else 7))
     spawn = layers['spawns'][0]
     spawn['y'] = -4
     for prop in spawn['properties']:
@@ -63,6 +64,8 @@ def prepare(count, name, *, wide=False, crowd=False, moving=False, swing=False, 
         renderer.append('TURN_STAGED 1')
     if crowd:
         renderer.append('TURN_CROWD 1')
+    if cluster:
+        renderer.append('TURN_LOD 1')
     if swing:
         renderer.append('TURN_SWING 288')
     flags = ''.join(f'#define {key} 1\n' for key in config)

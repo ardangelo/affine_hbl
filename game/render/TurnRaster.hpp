@@ -113,9 +113,30 @@ TURN_CODE __attribute__((noinline)) void span(uint8_t* row, const AffineLayerLin
     const int stop = line.right>>1;
     const int step = 2*line.PA;
     int u = line.X + (2*x+1)*line.PA;
+#if defined(TURN_LOD) && defined(TURN_STAGED)
+    // Repeated samples of a magnified texel need just one tile and
+    // pixel fetch. A transparent sample leaves each destination intact.
+    int last = -1, lastPixel = -1;
+    unsigned cachedIndex = 0;
+    unsigned base = 0;
+#endif
     for (; x < stop; ++x, u += step) {
         if (unsigned(u) >= size*2048) continue;
+#if defined(TURN_LOD) && defined(TURN_STAGED)
+        if ((u>>8) == lastPixel) {
+            if (cachedIndex) row[x] = cachedIndex;
+            continue;
+        }
+        lastPixel = u>>8;
+        cachedIndex = 0;
+        if ((u>>11) != last) {
+            last = u>>11;
+            base = origin + tiles[last]*64;
+        }
+        unsigned address = base + ((u>>8)&7);
+#else
         unsigned address = origin + tiles[u>>11]*64 + ((u>>8)&7);
+#endif
         unsigned index;
         if (address < bytes) {
             index = pixels[address];
@@ -126,7 +147,11 @@ TURN_CODE __attribute__((noinline)) void span(uint8_t* row, const AffineLayerLin
             if (address >= portal.tileCount()*64) continue;
             index = reinterpret_cast<const uint8_t*>(portal.words)[address];
         }
+#if defined(TURN_LOD) && defined(TURN_STAGED)
+        if (index) row[x] = cachedIndex = (index&15) ? index&15 : 1;
+#else
         if (index) row[x] = (index&15) ? index&15 : 1;
+#endif
     }
 }
 

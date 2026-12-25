@@ -131,8 +131,14 @@ struct Route : Cursor<elbows,end> {
                 world.camera = reference;
                 world.camera.z = live.z;
                 world.turnActorsOnly = true;
+#ifdef TURN_LOD
+                world.spritePlan.turning = true;
+#endif
                 draw();
                 world.turnActorsOnly = false;
+#ifdef TURN_LOD
+                world.spritePlan.turning = false;
+#endif
                 world.camera = live;
             } else {
                 draw();

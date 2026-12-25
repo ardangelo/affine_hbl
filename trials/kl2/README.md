@@ -170,15 +170,34 @@ The [production test](production.py) uses the original 16-texel-high apertures, 
 | `wide16` | 16 | 16 | 53,976 | 796 | 528,512 |
 | `dense` | 8 | 32 | 44,352 | 2,352 | 542,976 |
 | `moving` | 8 | 32 | 44,352 | 2,352 | 542,016 |
+| `packed` | 8 | 32 | 36,008 | 660 | 518,784 |
+| `patrol` | 8 | 32 | 36,008 | 660 | 537,344 |
 
-All 64 production replays finished at 29.86 FPS in mGBA. Every one of the 67,248 measured display intervals lasted two refreshes. The maximum timed build across both camera variants was 542,976 cycles. The remaining 18,816 cycles must also cover publication and interrupts. These are synthetic fixtures with shared artwork and 13,312–28,672 texture bytes, compared with 45,056 bytes in the shop.
+All 96 production replays finished at 29.86 FPS in mGBA. Every one of the 99,080 measured display intervals lasted two refreshes. The maximum timed build across both camera variants was 542,976 cycles. The remaining 18,816 cycles must also cover publication and interrupts. These are synthetic fixtures with shared artwork and 13,312–28,672 texture bytes, compared with 45,056 bytes in the shop.
 
-The two wide fixtures use the original sprite renderer. The two crowd fixtures distribute four actors per room. In `moving`, sentries and wraiths patrol laterally. Every active actor ticks. As on the shop route, the trial draws actors from the current source sector to avoid duplicates through the unfolded portals. Peak admission was four, even with 32 in the simulation.
+The two wide fixtures use the original sprite renderer. The `dense` and `moving` controls distribute four actors per room. In `moving`, sentries and wraiths patrol laterally. Every active actor ticks. As on the shop route, the trial draws actors from the current source sector to avoid duplicates through the unfolded portals. Peak admission in the distributed controls was four.
 
 - **Scheduling.** `TURN_STAGED` spreads private sector projection, walls and portal images across tics. The live view still finishes every tic. Prediction starts a phase below 306,000 cycles. Row admission stops at 451,000 cycles on the wide fixtures and 466,000 on the crowd fixtures. The initial pair is prepared before the first publication.
-- **Crowd quality.** `TURN_CROWD` disables actor shadows, limits billboard enlargement to 1.25× native size and removes skew when capped. This bounds close-up size, which is most noticeable as the eye passes an actor. The level turn sampler clips the affine box once and reads resident or masked tiles directly. The regular shop builds keep their existing sprite scaling and shadows.
-- **Fidelity check.** The [native comparison](graph_check.cpp) keeps the same sprite settings and disables both staging and the fast sampler in the control. All 2,160 turn images matched byte for byte with both lenses and directions. This comparison isolates the optimizations from the deliberate sprite quality changes.
-- **Limits.** The `tight` diagnostic retains the older 2.5-unit gaps. It held at entrances while rows finished, even though page cadence stayed at two refreshes. The `packed` fixture places 16 of the 32 actors in the first room and exceeded the timer and sprite limits. Run `KL2_MODE=chain python3 trials/kl2/production.py tight` or substitute `packed` to reproduce the first failed check. These two negative cases are outside the passing suite.
+- **Distributed crowd controls.** With `TURN_CROWD` alone the renderer disables actor shadows, limits billboard enlargement to 1.25× native size and removes skew when capped. This bounds close-up size, which is most noticeable as the eye passes an actor. The level turn sampler clips the affine box once and reads resident or masked tiles directly. The regular shop builds keep their existing sprite scaling and shadows.
+- **Fidelity check.** The [native comparison](graph_check.cpp) keeps the same sprite settings and disables both staging and the fast sampler in the control. All 3,000 turn images matched byte for byte with both lenses and directions. This comparison isolates the optimizations from the deliberate sprite quality changes.
+- **Limits.** The `tight` diagnostic retains the older 2.5-unit gaps. It held at entrances while rows finished, even though page cadence stayed at two refreshes. Run `KL2_MODE=chain python3 trials/kl2/production.py tight` to reproduce that failed check.
+
+### Sixteen actors in the first room
+
+```sh
+KL2_MODE=chain python3 trials/kl2/production.py packed patrol --native --capture
+KL2_MODE=chain python3 trials/kl2/production.py packed patrol --rail
+```
+
+Open `build/kl2/scale/patrol-swing/LastCopy.gba` for moving enemies or `packed-swing/LastCopy.gba` for stationary enemies. Hold Up or Down to travel, B to sprint and Select to switch lenses. Start resets the run. The first room contains seven enemies and nine props at the same Z, spaced one unit apart. All 32 actors tick across eight rooms. The silhouettes overlap, especially as enemies cross paths. Admission counts the actors submitted for drawing, including ones covered by another sprite.
+
+Both profiles enable `TURN_LOD` with Handicam. Across 32 mGBA runs, all 31,832 intervals took two refreshes. No route step stalled and no hardware admission failed. The worst timed build left 24,448 of 561,792 cycles for publication and interrupts. With the enlargement limit removed and the original admission policy, the two stationary-crowd swing sprints missed 250 and 273 of 1,098 intervals each.
+
+- **Distance and detail.** A projected footprint up to 31 pixels uses a 16×16 version of the current animation pose. Larger poses use the 32×32 source and can span multiple affine objects. The native test checks that a first-room sprite exceeds 2× width on both lenses. Small unmirrored props between 13 and 18 pixels snap to a 16-pixel box anchored at the feet. Shadows stay off. Conservative clipping can trim a texel at a wall or floor.
+- **Priority.** Subject and focus retain their reservations. Other enemies precede props, ordered by horizontal ground distance to the eye. The renderer restores depth order for drawing, with priority breaking ties on a common Z plane. It budgets scanline cycles and sprite work before masking, with less work available under pitch. During a turn, each refreshed endpoint gets at most one actor. Actors can pop in or out as the budget changes.
+- **Measured visibility.** At 68° all 16 were admitted on 16 frames of the stationary and moving sprint round trips. The pitched 78° sprint peaked at ten. All seven enemies were admitted throughout the first 50 positions on both approaches and returns. The native test checks the nearest enemy against the live patrol positions through step 104. At short range the budget may leave only one enemy. Two displayed-page masks identify admitted and reduced-detail slots 0–15. Hardware drops are counted separately.
+- **Preparation.** Adjacent samples of one magnified background texel reuse its index. On backtracking, a cold geometry phase waits until the live view is priced and the timer is below 350,000 cycles. The native control disables repeated-sample reuse as well as staging. All 840 packed-room turn images matched.
+- **Space.** The padded swing ROM is 129,280 bytes. Its compile-time mip sheet costs 264 bytes per unique bottom-centred 32×32 patch, or 6,336 bytes for these 24 poses. The sheet is shared across rooms and turns. Relative to the distributed swing controls the full profile uses 8,344 more EWRAM bytes and 1,692 more audited IWRAM bytes. The fixture shares artwork and leaves little IWRAM for additional hot code.
 
 ## Terrain stress test
 

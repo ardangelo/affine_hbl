@@ -46,7 +46,11 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
         // Run one indivisible job with the geometry overlay still loaded
         // for the live view. A shared scratch page holds one job at a time.
         const unsigned side = progress[0] == complete;
-        if (!prepared && (!KL2_TERRAIN || shopRoute.position != 0) && needsGeometry(side) &&
+        if (!prepared
+#ifdef TURN_LOD
+            && !shopRoute.backwards
+#endif
+            && (!KL2_TERRAIN || shopRoute.position != 0) && needsGeometry(side) &&
             !buildGeometry(shopRoute.source(c),side)) ++shopFailures;
     } else {
         const bool preset = c.x.raw() == (shopRoute.wide ? 128 : 0) &&
@@ -79,7 +83,17 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
             if (needsGeometry(side) && !buildGeometry(shopRoute.reference,side)) ++shopFailures;
         }
 #endif
+#ifdef TURN_LOD
+        // Backtracking starts next to the largest billboards. Only start
+        // a cold geometry phase after pricing that live frame.
+        if (shopRoute.backwards && shopRoute.position && elapsed(start) < 350000/64) {
+            const unsigned side = progress[0] == complete;
+            if (needsGeometry(side) && !buildGeometry(shopRoute.reference,side)) ++shopFailures;
+        }
+        if (elapsed(start) < rowDeadline) beginSampling();
+#else
         if constexpr (KL2_CHAIN) beginSampling();
+#endif
         const auto slot = frames::buildIndex;
         for (unsigned i = 0; i < 2; ++i) {
             if (KL2_CHAIN && i && progress[0]<complete) break;
@@ -126,8 +140,13 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     // the four-shop-patrol coordinates.
     cost[9] = game.world.spriteDiagnostics.droppedObjects;
     cost[10] = game.world.spriteDiagnostics.admittedObjects;
+#ifdef TURN_LOD
+    cost[11] = crowdStats.admitted;
+    cost[12] = crowdStats.reduced;
+#else
     cost[11] = game.world.spriteDiagnostics.maskedObjects;
     cost[12] = game.world.spriteDiagnostics.fragmentBytes;
+#endif
 #else
     for (int i = 0; i < (KL2_CHAIN ? 4 : 1); ++i)
         cost[9+i] = game.world.actor(i).x.raw();

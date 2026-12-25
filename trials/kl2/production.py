@@ -8,7 +8,26 @@ from scale import prepare, root
 from variant import chain_mode
 
 
-def traverse(output, starts, end, lens, gait, *, capture=False):
+def check_crowd(name, data, stop, lens):
+    # The first 16 slots are the packed room. Read only this room since
+    # the ROM exports the low half of each admission mask.
+    enemies = sum(1 << i for i in (0, 2, 5, 7, 10, 12, 15))
+    room = [s for s in data if s[7] < stop]
+    for s in room:
+        count, admitted, reduced = s[11:14]
+        assert count == admitted.bit_count() and not reduced & ~admitted, (name, s)
+        if s[7] < 50:
+            assert admitted & enemies == enemies, (name, 'distant enemies', s)
+        if 90 <= s[7] <= 104:
+            assert admitted & enemies & ~reduced, (name, 'full resolution', s)
+    full = sum(s[12] == 0xffff for s in room)
+    if not lens:
+        assert full and any(s[13] == 0xffff for s in room), name
+    print(f'  Packed room admitted all 16 on {full} frames. '
+          f'Peak enemies {max((s[12] & enemies).bit_count() for s in room)}.')
+
+
+def traverse(output, starts, end, lens, gait, *, capture=False, cluster=False):
     keys = [4 if lens else 8, 8]
     for i in range(2*end):
         key = 64 if i < end else 128
@@ -32,6 +51,8 @@ def traverse(output, starts, end, lens, gait, *, capture=False):
         if any(t < pos < t+16 for t in starts):
             assert s[8] == data[i-1][8], (name, i, 'rebuilt active pair', s)
     assert len({s[4] for s in data}) > 10
+    if cluster:
+        check_crowd(name, data, starts[0], lens)
     print(f'{name} finished at spawn. Peak admitted actors {max(s[11] for s in data)}.')
 
 
@@ -55,7 +76,7 @@ def reverse(output, starts, lens):
 
 def compare_native(output, starts):
     # Keep the same movement, lens and sprite policy in the control build.
-    # Disable the phase split and fast billboard sampler together.
+    # Disable staging, repeated texel reuse and the fast billboard sampler together.
     profile = output/'profile'
     core = (root/'game/core.sources').read_text().split()
     with TemporaryDirectory() as directory:
@@ -81,26 +102,29 @@ def compare_native(output, starts):
 def check(case, swing, capture, native):
     count = 16 if case == 'wide16' else 8
     name = case + ('-swing' if swing else '-rail')
+    cluster = case in ('packed', 'patrol')
     output, starts, end = prepare(
-        count, name, wide=True, crowd=case in ('dense', 'moving', 'tight', 'packed'),
-        moving=case == 'moving', swing=swing, tight=case == 'tight', cluster=case == 'packed')
+        count, name, wide=True, crowd=cluster or case in ('dense', 'moving', 'tight'),
+        moving=case in ('moving', 'patrol'), swing=swing, tight=case == 'tight',
+        cluster=cluster)
     if native:
         compare_native(output, starts)
     for lens in (0, 1):
         for gait in ('walk', 'run', 'mixed'):
-            traverse(output, starts, end, lens, gait, capture=capture and not lens and gait == 'run')
+            traverse(output, starts, end, lens, gait, cluster=cluster,
+                     capture=capture and not lens and gait == 'run')
         reverse(output, starts, lens)
 
 
 if __name__ == '__main__':
     assert chain_mode, 'Use KL2_MODE=chain'
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('cases', nargs='*', default=['dense', 'moving', 'wide8', 'wide16'])
+    parser.add_argument('cases', nargs='*', default=['dense', 'moving', 'wide8', 'wide16', 'packed', 'patrol'])
     parser.add_argument('--native', action='store_true')
     parser.add_argument('--rail', action='store_true')
     parser.add_argument('--capture', action='store_true')
     args = parser.parse_args()
     for case in args.cases:
-        if case not in ('wide8', 'wide16', 'dense', 'moving', 'tight', 'packed'):
+        if case not in ('wide8', 'wide16', 'dense', 'moving', 'tight', 'packed', 'patrol'):
             parser.error('unknown scale fixture '+case)
         check(case, not args.rail, args.capture, args.native)
