@@ -7,10 +7,13 @@
 
 namespace {
 int count;
+unsigned cameraMode;
+FILE *trace, *framesOut;
 Mobj& player() { return world->actor(playerSlot); }
 void capture(const char* name) {
     char path[192];
     std::snprintf(path,sizeof path,"build/sump07/%s.rgba",name);
+    if (cameraMode) return; // Keep the ordinary Wasm comparison snapshots steady.
     auto f=std::fopen(path,"wb");
     assert(f && std::fwrite(pixels,sizeof pixels,1,f)==1);
     std::fclose(f);
@@ -34,7 +37,21 @@ void checkFrame() {
                          movement.body));
 }
 void playFor(unsigned keys,int n) {
-    for (int i=0;i<n;++i) { advance(keys); checkFrame(); }
+    for (int i=0;i<n;++i) {
+        advance(keys|cameraMode);
+        checkFrame();
+        if (!trace) continue;
+        const auto& c=world->camera;
+        const auto& p=player();
+        const auto& s=status;
+        const int row[]={s.ticks,int(keys),p.x.raw(),p.y.raw(),p.z.raw(),s.runner.zoom,
+                         s.runner.motion,s.runner.stride,s.health,s.shots,s.lock,s.phase,s.reload,
+                         s.recoil,s.hurt,c.x.raw(),c.y.raw(),c.z.raw(),c.projection.pitch.raw(),
+                         c.projection.verticalFov.raw(),c.projection.horizon};
+        for (int v:row) std::fprintf(trace,"%d,",v);
+        std::fprintf(trace,"%d\n",s.lock<0 ? -1 : s.enemies[s.lock].y);
+        assert(std::fwrite(pixels,sizeof pixels,1,framesOut)==1);
+    }
 }
 int visible(int slot) {
     uint32_t before[240*160];
@@ -93,6 +110,70 @@ void sweep() {
     assert(views==29754);
     std::printf("%u camera views with the player admitted\n",views);
 }
+void operatorMotion() {
+    for (bool sprint : {false,true}) {
+        Handheld motion{};
+        play::Player runner{};
+        runner.motion=sprint ? play::Run : play::Walk;
+        int x=0,y=0,z=0,fov=0;
+        auto offset=[&](int tic) {
+            auto view=viewConfig;
+            motion.apply(view,runner,tic,0,0,0);
+            int pitch=view.normal.pitch-viewConfig.normal.pitch;
+            x=view.normal.shoulder-viewConfig.normal.shoulder;
+            y=view.normal.eye-viewConfig.normal.eye;
+            z=viewConfig.normal.distance-view.normal.distance;
+            assert(view.aim.shoulder-viewConfig.aim.shoulder==x);
+            assert(view.aim.eye-viewConfig.aim.eye==y);
+            assert(viewConfig.aim.distance-view.aim.distance==z);
+            assert(view.aim.pitch-viewConfig.aim.pitch==pitch);
+            fov=view.normal.fov-viewConfig.normal.fov;
+            assert(view.aim.fov-viewConfig.aim.fov==fov);
+            return pitch;
+        };
+        // Include every relative phase of the tic and stride clocks.
+        constexpr int period=16384;
+        int power=0, change=0, last=0, lateral=0, vertical=0, forward=0;
+        for (int t=1;t<=period;++t) {
+            runner.stride=t*(sprint ? movement.sprint : movement.walk)&1023;
+            const int v=offset(t);
+            lateral+=x*x;
+            vertical+=y*y;
+            forward+=z*z;
+            if (!sprint) assert(__builtin_abs(x)<=14 && __builtin_abs(y)<=3 && !z && !fov);
+            else assert(__builtin_abs(x)<=82 && __builtin_abs(y)<=52 &&
+                        __builtin_abs(z)<=48 && __builtin_abs(fov)<=30);
+            power+=v*v;
+            change+=(v-last)*(v-last);
+            last=v;
+        }
+        // Walk ~0.34 degrees RMS, sprint ~0.67. Bound rapid oscillation
+        // separately so the former stride-driven nod fails this check.
+        assert(power/period>(sprint ? 115*115 : 57*57));
+        assert(power/period<(sprint ? 130*130 : 65*65));
+        assert(change<(sprint ? power/4 : power/32));
+        if (sprint) {
+            assert(lateral>period*18*18 && vertical>period*12*12);
+            assert(forward>period*10*10);
+        } else {
+            assert(lateral>period && vertical>period);
+        }
+        runner.motion=play::Stand;
+        for (int t=1;t<=8;++t) offset(t);
+        assert(offset(9)==0 && !motion.gait.gain && !x && !y && !z && !fov);
+    }
+    // A sprint into the rear stop must leave the clearance lens alone.
+    int lens[16];
+    for (int mode : {0,int(HandCam)}) {
+        restart();
+        for (int t=0;t<16;++t) {
+            advance(Back|Sprint|mode);
+            const auto fov=world->camera.projection.verticalFov.raw();
+            if (mode) assert(fov==lens[t]);
+            else lens[t]=fov;
+        }
+    }
+}
 void movingCamera() {
     for (int x : {-1408,1408}) {
         restart();
@@ -108,12 +189,24 @@ void movingCamera() {
             runner.zoom=i%16<=8 ? i%16 : 16-i%16;
             runner.aiming=runner.zoom!=0;
             runner.crouch=0;
-            assert(status.camera.update(*world,runner,movement,viewConfig,i==0));
+            runner.motion=Run;
+            runner.stride=(i*movement.sprint)&1023;
+            assert(status.follow(*world,cameraMode,i==0));
+            const auto& eye=world->camera;
+            int dz=eye.z.raw()-station::gate.z;
+            if (dz>=-256 && dz<=0)
+                assert(eye.x.raw()>=station::gate.left+320 && eye.x.raw()<=station::gate.right-320);
             status.animate(*world);
             checkFrame();
             assert(visible(playerSlot)>50);
         }
         assert(world->diagnostics.stackTransitions>=2);
+        p.z=MapCoord::fromRaw(station::gate.z+1472);
+        p.sector=1;
+        status.runner.zoom=0;
+        assert(status.follow(*world,cameraMode,true));
+        assert(world->camera.z.raw()>station::gate.z+128);
+        checkFrame();
     }
 }
 void designerFrames() {
@@ -132,9 +225,16 @@ void designerFrames() {
 }
 }
 
-int main() {
-    designerFrames();
-    sweep();
+int main(int argc,char** argv) {
+    operatorMotion();
+    if (argc>1) {
+        assert(argc==2 && (!std::strcmp(argv[1],"steady") || !std::strcmp(argv[1],"handheld")));
+        cameraMode=!std::strcmp(argv[1],"handheld") ? HandCam : 0;
+    }
+    if (!cameraMode) {
+        designerFrames();
+        sweep();
+    }
     movingCamera();
     restart();
     // A very low desired eye behind the rail needs a shorter unobstructed boom.
@@ -148,6 +248,16 @@ int main() {
     assert(world->camera.z.raw()==3*256);
     restart();
     checkFrame();
+    if (argc>1) {
+        char path[128];
+        std::snprintf(path,sizeof path,"build/sump07/study/%s.csv",argv[1]);
+        trace=std::fopen(path,"w");
+        std::snprintf(path,sizeof path,"build/sump07/study/%s.rgba",argv[1]);
+        framesOut=std::fopen(path,"wb");
+        assert(trace && framesOut);
+        std::fprintf(trace,"tic,keys,px,py,pz,zoom,motion,stride,hp,shots,lock,phase,reload,"
+                           "recoil,hurt,x,y,z,pitch,fov,horizon,lockY\n");
+    }
     sample("spawn");
     assert(status.runner.cover && status.runner.canVault && status.runner.crouch==rise);
     playFor(Left,12);
@@ -198,6 +308,12 @@ int main() {
     assert(status.lock==2 && visible(2)>100);
     playFor(Aim|Action,21);
     assert(status.phase==Won && status.health==3 && status.shots==7);
+    if (trace) {
+        assert(status.ticks==299);
+        std::fclose(trace);
+        std::fclose(framesOut);
+        trace=nullptr;
+    }
     restart();
     world->actor(0).z=MapCoord::fromInteger(10);
     playFor(Action,1);

@@ -15,7 +15,20 @@ Doorway keeps its original first-person controls.
 | R + A | C + Z or C + Space | Fire while aiming. Hold to repeat every 10 tics |
 | A | Z or Space | Vault a nearby rail in either direction |
 | B | X or R | Reload three rounds over 36 tics |
-| Select | H | Hide or restore the HUD |
+| Select during play | H | Hide or restore the HUD |
+| Select at Ready or while paused | Click Steady or Handheld | Toggle handheld camera motion |
+
+The [handheld camera study](handheld.md) covers the PC disassembly, trial controls,
+measured costs and Blender workflow. Steady is the default. Run
+`make -C trials/sump07 study` for matched camera tracks and the comparison movie.
+With the local KL2 install, `make -C trials/sump07 curves` builds the
+[recovered camera library and pitch comparison](curves.md) in Blender.
+See the [shoulder and distance tests](rigs.md) for the shared mixer, alternate mounts and mGBA limits.
+The [pan, bank and gate study](optics.md) compares the previous build, gate
+clearance, lateral pan and the selected sprint settings in Blender and mGBA.
+See [translation tuning](translation.md) for the four-way forward experiment
+and [pitch tuning](curves.md#pitch-tuning) for the before and after Blender scenes,
+mGBA captures and measured changes in walk and sprint.
 
 Start in cover. Strafe left, hold aim and fire when the brackets turn cyan.
 Two hits clear Lookout. Release aim to duck automatically at the rail.
@@ -52,6 +65,8 @@ vault height. Holding aim blends the lens and boom over eight tics.
 | Follow | 6 | 2.375 | 4.5 | −15° | 60° |
 | Aim | 3.25 | 1.5625 | 4.65625 | −8° | 52° |
 
+Past the sluice, the follow distance eases down to five units in both modes.
+The shoulder slides inward near the jamb and catches up after crossing.
 Near the rear wall the camera shortens its boom, rises and widens the
 lens. At rest it settles on exact coordinates for geometry reuse.
 [Combat](encounter.cpp) uses player and weapon coordinates, a widening

@@ -43,9 +43,55 @@ wasm: profile
 pack:
 	python3 $(TRIAL)/pack.py
 
-check: profile
-	g++ $(FLAGS) $(TRIAL)/check.cpp $(CORE) -o $(OUT)/check
+$(OUT)/check: profile
+	g++ $(FLAGS) $(TRIAL)/check.cpp $(CORE) -o $@
+
+check: $(OUT)/check
 	$(OUT)/check
+
+.PHONY: study
+study: $(OUT)/check
+	mkdir -p $(OUT)/study $(OUT)/cache/thumbnails/large
+	$(OUT)/check steady
+	$(OUT)/check handheld
+	python3 $(TRIAL)/study.py
+	XDG_CACHE_HOME="$(CURDIR)/$(OUT)/cache" ALSOFT_DRIVERS=null blender -b --factory-startup \
+		--python-exit-code 1 --python $(TRIAL)/study_blend.py
+
+.PHONY: curves
+curves: profile
+	mkdir -p $(OUT)/curves $(OUT)/cache/thumbnails/large
+	g++ $(FLAGS) $(TRIAL)/curve_probe.cpp $(CORE) -o $(OUT)/curves/probe
+	python3 $(TRIAL)/compare_curves.py
+	XDG_CACHE_HOME="$(CURDIR)/$(OUT)/cache" ALSOFT_DRIVERS=null blender -b --factory-startup \
+		--python-exit-code 1 --python $(TRIAL)/curves_blend.py
+
+# Compare two sets of recorded artifacts without rebuilding the reference ROM.
+.PHONY: pitch
+pitch:
+	python3 $(TRIAL)/pitch_review.py
+	XDG_CACHE_HOME="$(CURDIR)/$(OUT)/cache" ALSOFT_DRIVERS=null blender -b --factory-startup \
+		--python-exit-code 1 --python $(TRIAL)/curves_blend.py -- --pitch
+
+.PHONY: translation
+translation:
+	python3 $(TRIAL)/translation_review.py
+	XDG_CACHE_HOME="$(CURDIR)/$(OUT)/cache" ALSOFT_DRIVERS=null blender -b --factory-startup \
+		--python-exit-code 1 --python $(TRIAL)/curves_blend.py -- --translation
+
+.PHONY: optics
+optics:
+	python3 $(TRIAL)/optics_review.py
+	XDG_CACHE_HOME="$(CURDIR)/$(OUT)/cache" ALSOFT_DRIVERS=null blender -b --factory-startup \
+		--python-exit-code 1 --python $(TRIAL)/curves_blend.py -- --optics
+
+.PHONY: rigs
+rigs: profile
+	mkdir -p $(OUT)/rigs
+	g++ $(FLAGS) $(TRIAL)/rigs_probe.cpp game/play/CameraMotion.cpp -o $(OUT)/rigs/probe
+	python3 $(TRIAL)/rigs_review.py
+	XDG_CACHE_HOME="$(CURDIR)/$(OUT)/cache" ALSOFT_DRIVERS=null blender -b --factory-startup \
+		--python-exit-code 1 --python $(TRIAL)/rigs_blend.py
 
 .PHONY: review
 review: check

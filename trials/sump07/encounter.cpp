@@ -116,11 +116,48 @@ void Status::advance(World& world,unsigned keys) {
             if (!clearPath(p,0,832-runner.crouch*92,actor)) block=9;
             else {
                 hurt=10;
+                operatorMotion.hitSide=actor.x<p.x ? -1 : 1;
                 if (!--health) { phase=Lost; break; }
             }
             play::SetMobjState(level::runtime,actor,swap);
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,watch);
     }
-    camera.update(world,runner,movement,viewConfig,false);
+    follow(world,keys);
     animate(world);
+}
+
+bool Status::follow(World& world,unsigned keys,bool snap) {
+    const auto& p=world.actor(playerSlot);
+    auto view=viewConfig;
+    // Bring the eye through the sluice before the runner settles at the
+    // next rail. A six-unit boom would stop 1/4 unit behind its jamb.
+    const int past=p.z.raw()-gate.z;
+    if (past>0) view.normal.distance-=past<1024 ? past/4 : 256;
+    if (keys&HandCam) {
+        static_assert(zoomTicks==8 && reloadTime==36);
+        const int rearSpace=p.z.raw()-profile::firstZ-view.normal.distance-view.normal.lagZ-view.margin-16;
+        operatorMotion.apply(view,runner,ticks,recoil,hurt,reload,rearSpace);
+    } else {
+        operatorMotion={};
+    }
+    const int previous=world.camera.x.raw();
+    if (!camera.update(world,runner,movement,view,snap)) return false;
+    // Both rooms have a flat X profile. Slide inward before reaching the
+    // jamb, then release the shoulder as the eye crosses the opening.
+    auto& eye=world.camera;
+    const auto& room=spatial::bounds(world.diagnostics.currentSector);
+    const int dz=eye.z.raw()-gate.z;
+    const int inset=320+(dz < -256 ? dz+256 : 0);
+    int lo=room.left+256, hi=room.right-256;
+    if (dz<=0) {
+        if (lo<gate.left+inset) lo=gate.left+inset;
+        if (hi>gate.right-inset) hi=gate.right-inset;
+    } else if (!snap) {
+        // Limit the catch-up step when the portal no longer clips X.
+        if (lo<previous-128) lo=previous-128;
+        if (hi>previous+128) hi=previous+128;
+    }
+    const int x=eye.x.raw();
+    eye.x=WorldX::fromRaw(x<lo ? lo : x>hi ? hi : x);
+    return true;
 }

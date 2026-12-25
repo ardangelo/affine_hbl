@@ -35,12 +35,34 @@ end
 local frame, last, capture = 0, nil, 0
 local gaitFrames = {walk=0, sprint=0, steer=0, sweep=0}
 local route, sequence, visibleRoute = nil, 0, nil
+local function coordinate(i)
+    local v = emu:read32(camera[i])
+    if v>=2147483648 then v = v-4294967296 end
+    return v
+end
+local eye
+local function movieFrame(name)
+    local pitch = eye[4]
+    assert(eye[6] or (pitch==emu:read16(diag+18) and eye[5]==emu:read16(diag+16)),
+           "camera publication "..name)
+    if pitch>=32768 then pitch = pitch-65536 end
+    print("PROFILE|SHOT|"..name.."|"..frame.."|"..pitch.."|"..
+          eye[1].."|"..eye[2].."|"..eye[3].."|"..eye[5])
+    emu:screenshot(out.."/movie/"..name..".png")
+end
 local function step(keys)
     emu:setKeys(keys)
     emu:runFrame()
     frame = frame + 1
     assert(frame < 6000, "encounter timeout")
     local index = emu:read8(display)
+    -- The next simulation can already be running when the flip is seen.
+    -- Cache the camera between flips. Diagnostics can already describe
+    -- the next view at the flip when a render finishes early.
+    if record and not cost and index == last then
+        eye = {coordinate(1),coordinate(2),coordinate(3),emu:read16(camera[4]),emu:read16(camera[5])}
+        eye[6] = eye[4]==emu:read16(diag+18) and eye[5]==emu:read16(diag+16)
+    end
     if cost and sequence ~= emu:read16(cost+4) then
         sequence = emu:read16(cost+4)
         if route then
@@ -52,10 +74,10 @@ local function step(keys)
     -- recording by one publication so each clip includes its landing frame.
     if record and not cost and index ~= last then
         if visibleRoute=="intake" or visibleRoute=="crossing" or visibleRoute=="turbines" then
-            emu:screenshot(string.format("%s/movie/%04d.png",out,capture))
+            movieFrame(string.format("%04d",capture))
             capture = capture+1
         elseif gaitFrames[visibleRoute] then
-            emu:screenshot(string.format("%s/movie/%s%04d.png",out,visibleRoute,gaitFrames[visibleRoute]))
+            movieFrame(string.format("%s%04d",visibleRoute,gaitFrames[visibleRoute]))
             gaitFrames[visibleRoute] = gaitFrames[visibleRoute]+1
         end
         visibleRoute = route
@@ -78,6 +100,10 @@ local function untilTick(keys,n)
 end
 
 hold(0,80)
+if handheld then
+    hold(4,4)
+    hold(0,4)
+end
 shot("ready")
 hold(8,4)
 hold(4,4)

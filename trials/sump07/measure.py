@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -15,7 +16,8 @@ sys.path.insert(0, str(root))
 from tools import profile_renderer as meter
 
 build = root / "build/sump07"
-out = build / "captures"
+handheld = os.getenv("HANDHELD") == "1"
+out = build / ("handheld-captures" if handheld else "captures")
 out.mkdir(parents=True, exist_ok=True)
 record = os.getenv("RECORD") == "1"
 if record:
@@ -24,8 +26,21 @@ release = build / "Sump07.gba"
 
 
 def replay(variant, rom):
-    syms = meter.symbols(build / variant / "main.elf")
+    elf = build / variant / "main.elf"
+    syms = meter.symbols(elf)
+    # Read the resolved camera directly. Debug types supply member addresses
+    # without changing the release ROM or relying on a fixed Game layout.
+    camera = []
+    if record and variant == "gba":
+        fields = ("x","y","z","projection.pitch","projection.verticalFov")
+        expr = ", ".join("&((Game*)gameStorage)->world.camera."+key for key in fields)
+        output = subprocess.check_output(["arm-none-eabi-gdb","-nx","-batch","-ex",
+            'printf "%u %u %u %u %u", '+expr,str(elf)],text=True)
+        camera = [int(v) for v in output.splitlines()[-1].split()]
+        assert len(camera)==5 and all(0x02000000<=v<0x02040000 for v in camera)
     script = f"""
+local camera = {{{','.join(map(str,camera))}}}
+local handheld = {json.dumps(handheld)}
 local record = {json.dumps(record)}
 local display = {syms["frames::displayIndex"]}
 local status = {syms["shiftStatus"]}
@@ -44,6 +59,9 @@ local out = {json.dumps(str(out))}
     groups = {}
     for line in lines[:-1]:
         _, kind, stage, *fields = line.split("|")
+        if kind == "SHOT":
+            assert record and variant == "gba" and (out/"movie"/(stage+".png")).is_file()
+            continue
         assert kind == ("FLIP" if variant == "gba" else "COST")
         groups.setdefault(stage, []).append(tuple(map(int, fields)))
     groups["clear"] = sum((groups[k] for k in ("intake","crossing","turbines")), [])
@@ -109,4 +127,4 @@ for stage, rows in flips.items():
     )
     print(stage, metrics)
     report["routes"][stage] = metrics
-(build/"performance.json").write_text(json.dumps(report,indent=2)+"\n")
+(build/("handheld.json" if handheld else "performance.json")).write_text(json.dumps(report,indent=2)+"\n")

@@ -1,9 +1,9 @@
 #pragma once
 #include "game/World.hpp"
-#include "game/play/Follow.hpp"
+#include "Handheld.hpp"
 #include "game/level/Level.hpp"
 
-enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128 };
+enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128, HandCam=256 };
 enum Phase { Intake, Clear, Crossing, Turbines, Won, Lost };
 inline constexpr play::Movement movement{};
 using play::Vault;
@@ -24,11 +24,13 @@ struct Status {
     int cooldown;
     play::Player runner;
     play::Follow camera;
+    Handheld operatorMotion;
 
     bool engaged(int i) const;
     void project(World& world);
     void reset(World& world);
     void advance(World& world, unsigned keys);
+    bool follow(World&,unsigned keys,bool snap=false);
     void move(World&, unsigned keys);
     void animate(World&);
 };

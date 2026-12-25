@@ -15,7 +15,7 @@ EWRAM_BSS volatile uint16_t shiftCost[3];
 
 namespace {
 hud::Mode shiftMode;
-bool hideHud;
+bool hideHud, handheld;
 
 void simulate(Game& game) {
     using event::Key;
@@ -34,9 +34,12 @@ void simulate(Game& game) {
             }
             continue;
         }
-        if (shiftMode != hud::Running) continue;
+        if (shiftMode != hud::Running) {
+            if (pressed & mask(Key::Select)) handheld = !handheld;
+            continue;
+        }
         if (pressed & mask(Key::Select)) hideHud = !hideHud;
-        unsigned keys = 0;
+        unsigned keys = handheld ? HandCam : 0;
         if (held & mask(Key::Left)) keys |= Left;
         if (held & mask(Key::Right)) keys |= Right;
         if (held & mask(Key::Down)) keys |= Back;

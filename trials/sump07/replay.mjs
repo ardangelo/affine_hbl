@@ -57,3 +57,21 @@ game.restart();
 step(68,10);
 compare('rear');
 console.log('Twelve exact world frames and a full-health clear in the offline build');
+
+if (process.argv.includes('--study')) {
+  const size = 240 * 160 * 4;
+  for (const [mode, flag] of [['steady', 0], ['handheld', 256]]) {
+    game.restart();
+    const frames = read('study/' + mode + '.rgba');
+    const rows = read('study/' + mode + '.csv').toString().trim().split('\n').slice(1);
+    assert.equal(rows.length, 299);
+    assert.equal(frames.length, size * rows.length);
+    for (const [i, row] of rows.entries()) {
+      game.advance(Number(row.split(',')[1]) | flag);
+      const start = game.paint();
+      const actual = Buffer.from(game.memory.buffer, start, size);
+      assert(actual.equals(frames.subarray(i * size, (i + 1) * size)), mode + ' tic ' + (i + 1));
+    }
+    console.log(mode, 'matched all 299 native views');
+  }
+}
