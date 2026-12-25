@@ -1,5 +1,5 @@
 """Screen labels and projected guides. All picking and transforms use real Blender objects."""
-from math import cos, radians, sin, tau
+from math import atan2, cos, degrees, radians, sin, tau
 
 import blf
 import bpy
@@ -44,7 +44,7 @@ def draw_image(session):
         return
     view = ctx.region.view2d
     rect = [view.view_to_region(x, y, clip=False) for x,y in ((0,0),(1,0),(1,1),(0,1))]
-    draw_pixels(rect,session.pixels)
+    draw_pixels(rect, session.review.game if session.ready and session.review else session.pixels)
 
 
 def draw(session):
@@ -116,9 +116,10 @@ def draw(session):
     try:
         # The gate remains in map space. The chart uses canonical right / forward
         # offsets, also for mirrored turns, so edits keep the same sign in JSON.
-        if session.review and session.ready:
-            review = session.review
-            frame(-1, review.game, f"GAME    /    TIC {review.tic}    /    RED ERRORS", True)
+        review = session.review if session.ready else None
+        if review:
+            suffix = "    /    RED ERRORS" if review.samples else ""
+            frame(-1, review.game, f"GAME    /    TIC {review.tic}{suffix}", True)
             frame(18, review.reference, "EXPECTED SURFACES", False)
             def seek(tic):
                 return -10+37*tic/max(1,session.good.routes[review.route].steps-1),27.2
@@ -160,13 +161,27 @@ def draw(session):
                 if j<len(route):
                     heading += radians(-90 if route[j]["direction"]=="left" else 90)
             paint('TRI_FAN', [at(p) for p in [(-12,-4),(12,-4),(12,7),(-12,7)]], DARK)
+            if review:
+                # Use the same physical XZ chart as the traversal worker.
+                # Route Z alone overstates the distance through a rounded bend.
+                gate, shutter = session.good.world["openings"]
+                reach = 620/256
+                center = route[0]["travel"][0]+reach
+                wall = gate["z"]/256-route[0]["travel"][1]+reach
+                turn = wall+route[1]["travel"][0]-gate["z"]/256+reach
+                points = [(0,0),(0,center),(turn,center),(turn,center+reach+stops[-1]-route[1]["travel"][1])]
             xs,ys = zip(*points)
             scale = min(14/max(1,max(xs)-min(xs)),7/max(1,max(ys)-min(ys)))
             def point(p):
                 return (scale*(p[0]-(min(xs)+max(xs))/2),2+scale*(p[1]-(min(ys)+max(ys))/2))
             for j,(a,b) in enumerate(zip(points,points[1:])):
                 line([point(a),point(b)], MINT if j==index+1 else BLUE, 3)
-                if j:
+                if review and j:
+                    if j==1:
+                        dot(point((wall,center)),AMBER)
+                    else:
+                        dot(point((turn,center+reach+shutter["z"]/256-route[1]["travel"][1])),AMBER)
+                elif j:
                     f = (route[j-1]["exposure"]-stops[j])/(stops[j+1]-stops[j])
                     dot(point((a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f)),AMBER)
             if "side_opening" in route[0] and session.good:
@@ -191,12 +206,20 @@ def draw(session):
             label(point(points[0]),"START",BLUE,dx=-32)
             label(point(points[-1]),"END",MINT,dx=25)
             pivot = point(points[index+1])
-            dot(pivot,WHITE,5)
-            if session.showing and session.stats.get("duration"):
+            if review:
+                eye = point((review.eye_x/256,review.eye_y/256))
+                feet = point((review.x/256,review.y/256))
+                arrow(eye,degrees(atan2(review.sine,review.cosine)),1.5,WHITE)
+                dot(eye,WHITE,4)
+                dot(feet,MINT,6)
+            else:
+                dot(pivot,WHITE,5)
+            if not review and session.showing and session.stats.get("duration"):
                 stats = session.stats
                 angle = stats["heading"] + (-1 if stats["mirror"] else 1)*camera.yaw(stats)
                 arrow(pivot,angle,1.4,WHITE)
-            label((0,-3),"ROUTE    /    WHITE HEADING    /    GOLD EXPOSURE",WHITE)
+            legend = "MINT RUNNER    /    WHITE EYE" if review else "ROUTE    /    WHITE HEADING    /    GOLD EXPOSURE"
+            label((0,-3),legend,WHITE)
         paint('TRI_FAN', [at(p) for p in [(12.7,7.3),(27.3,7.3),(27.3,26.9),(12.7,26.9)]], DARK)
         left = path["direction"]=="left"
         if timed and ctx.scene.stage_camera.reverse:
@@ -206,7 +229,7 @@ def draw(session):
             line([camera.xy(x,-2.8), camera.xy(x,1.2)], DIM if x==0 else (.17,.2,.25,1),1)
         for y in range(-2,2):
             line([camera.xy(-2,y), camera.xy(3,y)], DIM if y==0 else (.17,.2,.25,1),1)
-        stats = session.stats if session.showing and session.pose and session.pose[0] else {}
+        stats = session.stats if not review and session.showing and session.pose and session.pose[0] else {}
         for side, color in zip(camera.SIDES, (MINT,AMBER)):
             points = path[side]
             line(camera.samples(points), color, 3)

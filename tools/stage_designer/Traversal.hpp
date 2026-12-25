@@ -158,6 +158,10 @@ inline int run(int route,int review) {
         peak=std::max(peak,int(diag.peakCycles));
         ++steps;
         if (review==tic) {
+            const auto feet=turns::elbow::position(p.x.raw(),p.z.raw());
+            const int32_t pose[]={p.z.raw(),feet.x,feet.z,eye.x,eye.z,eye.cosine,eye.sine,
+                                  diag.peakCycles,page.entryCount,diff.count};
+            std::fwrite(pose,sizeof pose,1,stdout);
             buildLightingOutput(lights,palette);
             renderSoftwareFrame(frame,palette,page,pixels);
             constexpr uint32_t colors[]={0xff312429,0xff987555,0xffc69670,0xffaf90cc,

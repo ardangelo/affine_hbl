@@ -448,6 +448,9 @@ class StageReview(Editing, bpy.types.Operator):
         if not current.ready or not build.routes:
             return {'CANCELLED'}
         current.playing = False
+        for area in context.screen.areas:
+            if area.type in {'IMAGE_EDITOR','VIEW_3D'}:
+                area.tag_redraw()
         if self.action == "CLOSE":
             current.review = None
             return {'FINISHED'}
@@ -502,6 +505,7 @@ def draw_audit(ui):
     row.operator("stage.review", text="‹ Tic").action = "BACK"
     row.label(text=f"{tic} / {build.routes[route].steps-1}")
     row.operator("stage.review", text="Tic ›").action = "FORWARD"
+    box.label(text=f"Z {review.z/256:.2f} · {review.entries} OBJ · peak row {review.cycles}")
     if build.issues:
         row = box.row(align=True)
         row.operator("stage.review", text="‹ Issue").action = "PREVIOUS"
@@ -509,7 +513,6 @@ def draw_audit(ui):
         for i in build.issues:
             if (route,tic) != (i.route,i.tic):
                 continue
-            box.label(text=f"Z {i.z/256:.2f} · {i.entries} OBJ · peak row {i.cycles}")
             if i.samples:
                 box.label(text=f"{i.samples} samples from ({i.x}, {i.y})")
                 box.label(text=f"{SURFACES[i.actual]} → expected {SURFACES[i.expected]}")
@@ -522,6 +525,8 @@ def draw_audit(ui):
 
 def draw_turn(ui, context):
     draw_audit(ui)
+    if current.review and current.ready:
+        return
     preview = context.scene.stage_camera
     box = ui.box()
     row = box.row(align=True)

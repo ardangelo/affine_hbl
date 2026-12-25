@@ -56,6 +56,8 @@ def exercise_camera(s):
     assert ops.review() == {'FINISHED'}
     view = s.review
     assert len(view.game) == len(view.reference) == len(mid) and view.game != view.reference
+    assert not view.samples and view.cycles > 0 and view.entries > 0
+    assert view.sine > 0 and view.x != view.eye_x
     ops.review(action="FORWARD")
     assert s.review.tic == view.tic+1
     ops.review(action="BACK")
@@ -179,6 +181,7 @@ def exercise_leak(root):
     defects = s.good.issues
     assert any(i.expected==7 and i.samples>10 for i in defects)
     assert ops.review() == {'FINISHED'} and s.review[:2] == defects[0][:2]
+    assert s.review.samples == defects[0].samples and s.review.z == defects[0].z
     assert bytes.fromhex("ff3232ff") in s.review.game
     ops.review(action="NEXT")
     assert s.review[:2] == defects[1][:2]

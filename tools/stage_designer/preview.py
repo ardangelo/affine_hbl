@@ -14,7 +14,8 @@ from ..camera_path import compile_route, paths as camera_paths
 
 Issue = namedtuple("Issue", "route tic z samples actual expected x y cycles entries flags")
 Route = namedtuple("Route", "steps cycles complete")
-Review = namedtuple("Review", "route tic game reference")
+Review = namedtuple("Review", "route tic game reference z x y eye_x eye_y cosine sine cycles entries samples")
+REVIEW_POSE = struct.Struct("<10i")
 SURFACES = ("plane", "Arcade", "Gallery", "Stockroom", "arch", "shutter", "Arcade counter", "Gallery counter")
 
 FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov",
@@ -141,9 +142,10 @@ class Build:
         result = subprocess.run([self.path / "preview", str(route), str(tic)],
                                 input=(self.curve+"\n").encode(), capture_output=True, timeout=5)
         size = 240*160*4
-        if result.returncode or len(result.stdout) != size*2:
+        if result.returncode or len(result.stdout) != REVIEW_POSE.size + size*2:
             raise ValueError("Cannot reconstruct traversal frame")
-        return Review(route, tic, result.stdout[:size], result.stdout[size:])
+        pixels = result.stdout[REVIEW_POSE.size:]
+        return Review(route, tic, pixels[:size], pixels[size:], *REVIEW_POSE.unpack_from(result.stdout))
 
     def read(self, size):
         data = bytearray()
