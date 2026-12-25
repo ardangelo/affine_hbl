@@ -106,6 +106,14 @@ def audit(args: argparse.Namespace) -> list[str]:
                        for _, section, name in sym):
                 errors.append(f"{fn} missing from turn overlay")
         print(f"turnCode={sections.get('.iwram2', 0)}")
+    if getattr(args, "crowd", False):
+        # The actor overlay calls these routines directly. None may live in
+        # the geometry or turn overlays that share its execution address.
+        for fn, target in (("classify", ".iwram1"), ("Geometry::portalClip", ".ewram.slow"),
+                           ("boundary", ".ewram.slow"), ("preparePaths", ".ewram.slow")):
+            prefix = "(anonymous namespace)::" + fn + "("
+            if not any(section == target and name.startswith(prefix) for _, section, name in sym):
+                errors.append(f"crowd renderer {fn} missing from {target}")
     if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
         errors.append("trig table missing from EWRAM read-only data")
     for _, section, name in sym:
@@ -170,6 +178,7 @@ def audit(args: argparse.Namespace) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--turn-overlay", action="store_true", help="require the cached turn renderer's third overlay")
+    parser.add_argument("--crowd", action="store_true", help="verify crowd overlay and cold paths")
     parser.add_argument("--rom", help="also verify the padded multiboot file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)

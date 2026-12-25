@@ -126,7 +126,12 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     }
     if (objects) {
         renderCode::actors();
+        auto plan = spritePlan;
+#ifdef TURN_CROWD
+        plan.history = &crowd;
+        plan.turning = turnActorsOnly;
+#endif
         emitActors(level::runtime, camera, mobjs_, frame, lighting, depth, *objects,
-                   spriteDiagnostics, shadowsEnabled, spritePlan);
+                   spriteDiagnostics, shadowsEnabled, plan);
     }
 }

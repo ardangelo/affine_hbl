@@ -20,6 +20,9 @@ public:
     RendererDiagnostics diagnostics;
     SpriteDiagnostics spriteDiagnostics;
     SpritePlan spritePlan{};
+#ifdef TURN_CROWD
+    CrowdHistory crowd{};
+#endif
 #if __has_include("turn_profile.hpp")
     // The opaque turn overlay only needs actors from the reference sector.
     bool turnActorsOnly = false;

@@ -35,7 +35,8 @@ ifeq ($(CHAIN),)
 endif
 gba: profile
 	$(MAKE) GB=$(OUT)/gba PROFILE_DIR=$(PROFILE) ROMNAME=LASTCOPY ENTRY="$(T)/main.cpp $(COMPARISON)" $(OUT)/gba/main.gba
-	python3 tools/check_gba_link.py $(if $(CHAIN),--turn-overlay) --rom $(OUT)/gba/main.gba --elf $(OUT)/gba/main.elf --map $(OUT)/gba/main.map --objdump arm-none-eabi-objdump
+	python3 tools/check_gba_link.py $(if $(CHAIN),--turn-overlay) \
+	  $(if $(shell grep -s -w TURN_CROWD $(PROFILE)/turn_profile.hpp),--crowd) --rom $(OUT)/gba/main.gba --elf $(OUT)/gba/main.elf --map $(OUT)/gba/main.map --objdump arm-none-eabi-objdump
 	cp $(OUT)/gba/main.gba $(OUT)/LastCopy.gba
 ifneq ($(CHAIN),)
 mgba: gba check

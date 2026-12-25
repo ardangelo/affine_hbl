@@ -8,26 +8,50 @@ from scale import prepare, root
 from variant import chain_mode
 
 
-def check_crowd(name, data, stop, lens):
+# All three arrangements use the same sixteen actors in the first room.
+ENEMIES = sum(1 << i for i in (0, 2, 5, 7, 10, 12, 15))
+
+
+def check_crowd(name, data, stop, staggered):
     # The first 16 slots are the packed room. Read only this room since
     # the ROM exports the low half of each admission mask.
-    enemies = sum(1 << i for i in (0, 2, 5, 7, 10, 12, 15))
     room = [s for s in data if s[7] < stop]
     for s in room:
-        count, admitted, reduced = s[11:14]
-        assert count == admitted.bit_count() and not reduced & ~admitted, (name, s)
-        if s[7] < 50:
-            assert admitted & enemies == enemies, (name, 'distant enemies', s)
-        if 90 <= s[7] <= 104:
-            assert admitted & enemies & ~reduced, (name, 'full resolution', s)
-    full = sum(s[12] == 0xffff for s in room)
-    if not lens:
-        assert full and any(s[13] == 0xffff for s in room), name
-    print(f'  Packed room admitted all 16 on {full} frames. '
-          f'Peak enemies {max((s[12] & enemies).bit_count() for s in room)}.')
+        count, admitted, denied = s[11:14]
+        assert count == admitted.bit_count() and not admitted & denied, (name, s)
+        if s[7] < (14 if staggered else 50):
+            assert admitted & ENEMIES == ENEMIES, (name, 'distant enemies', s)
+    peak = max(s[11] for s in room)
+    assert 7 <= peak <= 8, (name, peak)
+    print(f'  First room peaked at {peak} actors including '
+          f'{max((s[12] & ENEMIES).bit_count() for s in room)} enemies.')
 
 
-def traverse(output, starts, end, lens, gait, *, capture=False, cluster=False):
+def combat(output, starts, lens, capture):
+    # Three steps in, two out while strafing and changing height under Handicam.
+    # Cross the same size and admission thresholds with different gait phases.
+    keys = [4 if lens else 8, 8]
+    path = [0]
+    for i in range((starts[0] - 4) * 5):
+        forward = i % 5 < 3
+        keys.append((66 if forward else 130) | (16 | 256 if (i//4)%2 else 32 | 512))
+        path.append(path[-1] + (1 if forward else -1))
+    name = f'{output.name}-combat{lens}'
+    data = replay(keys, name, starts=starts, out=output, sequence=capture)[2:]
+    assert [s[7] for s in data] == path, name
+    assert all(not s[10] and s[11] == s[12].bit_count() and not s[13] & s[12] for s in data)
+    # Count either polarity of an A-B-A visibility change. This includes
+    # real frustum crossings as well as changes in the admission budget.
+    flips = sum(((a[12] ^ b[12]) & (b[12] ^ c[12])).bit_count()
+                for a, b, c in zip(data, data[1:], data[2:]))
+    shown = sum((s[12] & ENEMIES).bit_count() for s in data)
+    assert flips < len(data) // 12, (name, flips)
+    assert shown >= 4 * len(data), (name, shown)
+    print(f'{name} had {flips} one-frame reversals. '
+          f'Mean enemies drawn {shown / len(data):.2f}.')
+
+
+def traverse(output, starts, end, lens, gait, *, capture=False, cluster=False, staggered=False):
     keys = [4 if lens else 8, 8]
     for i in range(2*end):
         key = 64 if i < end else 128
@@ -52,7 +76,7 @@ def traverse(output, starts, end, lens, gait, *, capture=False, cluster=False):
             assert s[8] == data[i-1][8], (name, i, 'rebuilt active pair', s)
     assert len({s[4] for s in data}) > 10
     if cluster:
-        check_crowd(name, data, starts[0], lens)
+        check_crowd(name, data, starts[0], staggered)
     print(f'{name} finished at spawn. Peak admitted actors {max(s[11] for s in data)}.')
 
 
@@ -102,16 +126,19 @@ def compare_native(output, starts):
 def check(case, swing, capture, native):
     count = 16 if case == 'wide16' else 8
     name = case + ('-swing' if swing else '-rail')
-    cluster = case in ('packed', 'patrol')
+    staggered = case == 'crossing'
+    cluster = staggered or case in ('packed', 'patrol')
     output, starts, end = prepare(
         count, name, wide=True, crowd=cluster or case in ('dense', 'moving', 'tight'),
-        moving=case in ('moving', 'patrol'), swing=swing, tight=case == 'tight',
-        cluster=cluster)
+        moving=staggered or case in ('moving', 'patrol'), swing=swing, tight=case == 'tight',
+        cluster=cluster, staggered=staggered)
     if native:
         compare_native(output, starts)
     for lens in (0, 1):
+        if cluster:
+            combat(output, starts, lens, capture and not lens)
         for gait in ('walk', 'run', 'mixed'):
-            traverse(output, starts, end, lens, gait, cluster=cluster,
+            traverse(output, starts, end, lens, gait, cluster=cluster, staggered=staggered,
                      capture=capture and not lens and gait == 'run')
         reverse(output, starts, lens)
 
@@ -119,12 +146,13 @@ def check(case, swing, capture, native):
 if __name__ == '__main__':
     assert chain_mode, 'Use KL2_MODE=chain'
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('cases', nargs='*', default=['dense', 'moving', 'wide8', 'wide16', 'packed', 'patrol'])
+    cases = ['dense', 'moving', 'wide8', 'wide16', 'packed', 'patrol', 'crossing']
+    parser.add_argument('cases', nargs='*', default=cases)
     parser.add_argument('--native', action='store_true')
     parser.add_argument('--rail', action='store_true')
     parser.add_argument('--capture', action='store_true')
     args = parser.parse_args()
     for case in args.cases:
-        if case not in ('wide8', 'wide16', 'dense', 'moving', 'tight', 'packed', 'patrol'):
+        if case not in cases + ['tight']:
             parser.error('unknown scale fixture '+case)
         check(case, not args.rail, args.capture, args.native)

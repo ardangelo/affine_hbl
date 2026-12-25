@@ -18,10 +18,6 @@
 
 #include "system/ActorTiles.hpp"
 
-#ifdef TURN_LOD
-EWRAM_BSS CrowdStats crowdStats;
-#endif
-
 namespace {
 __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned bits) {
     // Products here have headroom for the half-unit bias. Arithmetic
@@ -93,56 +89,6 @@ struct Candidate {
     }
 };
 
-#ifdef TURN_LOD
-// This profile uses bottom-centred 32x32 poses. Reduce each 2x2
-// block in palette space at compile time, keeping at least half coverage.
-// Store once per unique pose, independent of actor count and route length.
-struct Mip {
-    bsp::SpritePatch patch;
-    uint32_t words[32];
-};
-constexpr Mip reduce(const bsp::SpritePatch& src) {
-    Mip mip{};
-    auto& p = mip.patch;
-    p.size = 16;
-    p.left = p.top = 16;
-    for (int y = 0; y < 16; ++y)
-        for (int x = 0; x < 16; ++x) {
-            unsigned color = 0, count = 0;
-            for (int j = 0; j < 4; ++j) {
-                const int u = 2 * x + (j & 1), v = 2 * y + j / 2;
-                const auto tile = src.tileIndex + v / 8 * 4 + u / 8;
-                const auto word = generated::assets::objTiles[tile * 16 + v % 8 * 2 + u % 8 / 4];
-                const auto pixel = (word >> (u % 4 * 4)) & 15;
-                if (pixel) {
-                    ++count;
-                    color = pixel;
-                }
-            }
-            if (count < 2) continue;
-            mip.words[y / 8 * 16 + x / 8 * 8 + y % 8] |= color << (x % 8 * 4);
-            p.rows[y] |= 1u << x;
-            p.left = min(p.left, x);
-            p.right = max(p.right, x + 1);
-            p.top = min(p.top, y);
-            p.bottom = max(p.bottom, y + 1);
-        }
-    return mip;
-}
-struct Sheet { Mip patches[level::runtime.spritePatches.count]; };
-static_assert([] {
-    for (const auto& p : level::spritePatches)
-        if (p.size != 32 || p.pivotX != 16 || p.pivotY != 32) return false;
-    return true;
-}(), "Crowd mip generation expects bottom-centred 32x32 patches");
-constexpr auto sheet = [] {
-    Sheet m{};
-    for (unsigned i = 0; i < level::runtime.spritePatches.count; ++i)
-        m.patches[i] = reduce(level::spritePatches[i]);
-    return m;
-}();
-#endif
-
 // Quantizing large images to multiples of four maps a 64-pixel
 // displacement to an integral source offset on both axes. Thus all
 // pieces sample the same image, even across a pitched seam.
@@ -159,11 +105,11 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     const auto& frame = map.spriteFrames[map.spriteStates[m.state].frame];
     const int dir = frame.patchCount == 1 ? 0 : billboardRotation(camera, m);
     const bool flip = frame.mirrorMask & (1 << dir);
-    const auto& original = map.spritePatches[frame.patches[dir]];
-    int size = original.size;
+    const auto& art = map.spritePatches[frame.patches[dir]];
+    const int size = art.size;
     const unsigned shift = size == 32 ? 5 : size == 16 ? 4 : 3;
-    const int bottom = m.y.raw() + lift - (((size - original.pivotY) * type.sizeYQ8) >> shift);
-    const int x = m.x.raw() + (((size / 2 - original.pivotX) * type.sizeXQ8) >> shift) * (flip ? -1 : 1);
+    const int bottom = m.y.raw() + lift - (((size - art.pivotY) * type.sizeYQ8) >> shift);
+    const int x = m.x.raw() + (((size / 2 - art.pivotX) * type.sizeXQ8) >> shift) * (flip ? -1 : 1);
     int depth = dz, width, height, skew = 0, cx, cy;
     const auto scaled = [](int value, int scale) {
         return int((int64_t(value) * scale + 32768) >> 16);
@@ -209,41 +155,12 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         cy = (foot.yQ8 - height / 2 + 128) >> 8;
     }
     if (width <= 0 || height <= 0) return false;
-#ifdef TURN_LOD
-    // Use projected footprint so both lens and distance select detail.
-    const bool reduced = max(width + __builtin_abs(skew), height) <= 31 * 256;
-    const auto& art = reduced ? sheet.patches[frame.patches[dir]].patch : original;
-    size = art.size;
-#else
-    const auto& art = original;
-#endif
-#if defined(TURN_CROWD) && !defined(TURN_LOD)
-    // Bound the projected patch to one double-size affine box. Keep
-    // the foot pivot at its projected height when limiting enlargement.
-    const int cap = size*320;
-    if (height > cap || width > cap) {
-        cy += int((int64_t(height - min(height, cap)) * (art.pivotY - size/2)) >> (shift + 8));
-        height = min(height, cap);
-        width = min(width, cap);
-        skew = 0;
-    }
-#endif
     int pa = fixedRatioQ16(size, width), pd = height == width ? pa : fixedRatioQ16(size, height);
-#ifdef TURN_LOD
-    // Distant props within three pixels of native mip size can use a
-    // regular OBJ (16 line cycles). Keep the foot on the floor.
-    if (reduced && type.kind == bsp::ThingKind::Prop && !flip &&
-        min(width, height) >= 13 * 256 && max(width, height) <= 18 * 256) {
-        cy += (height - 16 * 256 + 256) >> 9;
-        pa = pd = 256;
-        skew = 0;
-    }
-#endif
     if (pa > 32767 || pd > 32767) return false;
     int pb = skew ? -scaled(pa, fixedRatioQ16(skew, height)) : 0;
     if (pb < -32767 || pb > 32767) return false;
     if (pa < 128 || pd < 128 || pa < 128 + __builtin_abs(pb)) {
-#ifdef TURN_LOD
+#ifdef TURN_CROWD
         // Keep every 64-pixel piece inside its 32-texel source, even
         // at the transition from a single OBJ. Trim skew before scale.
         const int a = min(128, max(4, (pa + 2) & ~3));
@@ -355,6 +272,18 @@ struct Geometry {
                   : lamps.back.room == c.room ? d.backQ16
                                               : 0;
         if (checkDepth && hit > 0 && int64_t(hit) * ray <= (int64_t(c.z) << 26)) return {};
+#ifdef TURN_CROWD
+        // Most crowd billboards belong to the eye's sector. Keep that
+        // clip in the overlay and pay for portal traversal only on demand.
+        if (c.room == obj.root) return span;
+        return portalClip(c, y, span);
+    }
+
+    GBA_COLD_CODE GBA_OPTIMIZE("Os")
+    Interval portalClip(const Candidate& c, int y, Interval span) const {
+        const auto& lamps = light.rows[y];
+        const int x = eye.x.raw();
+#endif
         const portals::Route* path = nullptr;
         int first = obj.root, limit = c.room;
         if (!portals::compact && c.room != obj.root) {
@@ -393,7 +322,11 @@ struct Geometry {
                 const int origin = hole.left;
                 if (portals::compact ? portals::nested && i == portals::exitOpening &&
                                       obj.portal.view != PortalFrame::Terminal : path->depth == 3) {
-                    auto reachesLast = [&](int sx) {
+                    auto reachesLast = [&](int sx)
+#ifdef TURN_CROWD
+                        __attribute__((always_inline))
+#endif
+                    {
                         const int u = (a.X + a.PA * sx) >> 8;
                         const unsigned base = portals::compact ? 0 : portals::pages[i].base;
                         const unsigned tile = base +
@@ -426,16 +359,25 @@ uint32_t mask(int lo, int hi) {
                ? 0
                : (0xffffffffu << max(lo, 0)) & (0xffffffffu >> (32 - min(hi, 32)));
 }
-__attribute__((always_inline)) inline uint32_t range(const Candidate& c, int y, int l, int r) {
+#ifdef TURN_CROWD
+__attribute__((noinline))
+#else
+__attribute__((always_inline)) inline
+#endif
+uint32_t range(const Candidate& c, int y, int l, int r) {
     if (l >= r) return 0;
     const int a = c.u(l, y), b = c.u(r - 1, y);
     return mask(min(a, b), max(a, b) + 1);
 }
 
 // Only texels visible everywhere they are sampled may survive on an
-// affine object. Mixed texels get an exact screen-space repair below.
-IWRAM_CODE __attribute__((noinline))
-GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& masked) {
+// affine object. Outside crowd mode, repair mixed texels in screen space.
+// The crowd pass can share the actor overlay once its infrequent
+// portal and screen-tile paths no longer occupy that space.
+#ifndef TURN_CROWD
+IWRAM_CODE
+#endif
+__attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& masked) {
     const auto& art = *c.patch;
     const bool level = g.eye.projection.forwardY == 0;
     // Intersect all entrances before checking horizontal visibility.
@@ -479,14 +421,15 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         if (level && uniform.lo >= uniform.hi) return false;
         if (!level) {
             const auto end = g.clip(c, b - 1, false);
-#ifdef TURN_LOD
-            if (art.size == 16 && c.room == g.obj.root) {
-                uniform.intersect(end.lo, end.hi);
-                if (uniform.lo >= uniform.hi) return false;
-            }
-#endif
             uniformX = uniform.lo == c.left && uniform.hi == c.right && end.lo == c.left &&
                        end.hi == c.right;
+#ifdef TURN_CROWD
+            if (c.room == g.obj.root) {
+                uniform.intersect(end.lo, end.hi);
+                if (uniform.lo >= uniform.hi) return false;
+                uniformX = true;
+            }
+#endif
             for (int i = g.obj.root; uniformX && i < c.room; ++i) {
                 auto route = g.obj.entrances[i].route;
                 if (route == E::Front || route == E::Vista) {
@@ -514,27 +457,6 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         return hit > 0 &&
                (level ? hit <= lambda : int64_t(hit) * (base + j * step) <= (int64_t(c.z) << 26));
     };
-#ifdef TURN_LOD
-    // Root side planes are monotone. Use the inner rectangle for the
-    // whole mip, and erase source rows touched by a nearer floor or ceiling.
-    if (art.size == 16 && c.room == g.obj.root) {
-        // A mip texel spans at most two screen pixels. Inset each
-        // clipped edge by one so no retained texel straddles a wall.
-        const int lo = uniform.lo + (uniform.lo > c.left);
-        const int hi = uniform.hi - (uniform.hi < c.right);
-        const unsigned inside = range(c, t, lo, hi) & range(c, b - 1, lo, hi);
-        if (!inside) return false;
-        masked = true;
-        for (int v = 0; v < 16; ++v) scratch.hidden[v] = ~inside;
-        for (int y = t; y < b; ++y)
-            if (blocked(y)) scratch.hidden[c.v(y)] = ~0u;
-        for (int y = t; y < b; ++y) {
-            const int v = c.v(y);
-            if (art.rows[v] & ~scratch.hidden[v]) return true;
-        }
-        return false;
-    }
-#endif
     if (uniformX && t == c.top && b == c.bottom && uniform.lo == c.left && uniform.hi == c.right) {
         int j = t;
         while (j < b && !blocked(j))
@@ -552,6 +474,32 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
             return true;
         }
     }
+#ifdef TURN_CROWD
+    if (c.room == g.obj.root) {
+        // The projected side cuts and affine shear are monotone. Drop
+        // any source column that can sample outside either wall.
+        int left = 0, right = art.size;
+        auto trim = [&](int x, bool lower) {
+            const int first = c.u(x, t), last = c.u(x, b - 1);
+            if (lower) left = max(first, last) + 1;
+            else right = min(first, last);
+        };
+        if (uniform.lo > c.left) trim(uniform.lo - 1, c.transform.pa > 0);
+        if (uniform.hi < c.right) trim(uniform.hi, c.transform.pa < 0);
+        const unsigned inside = mask(left, right);
+        if (!inside) return false;
+        masked = true;
+        scratch.repair = false;
+        for (int v = 0; v < art.size; ++v) scratch.hidden[v] = ~inside;
+        for (int y = t; y < b; ++y)
+            if (blocked(y)) scratch.hidden[c.v(y)] = ~0u;
+        for (int y = t; y < b; ++y) {
+            const int v = c.v(y);
+            if (art.rows[v] & ~scratch.hidden[v] & range(c, y, c.left, c.right)) return true;
+        }
+        return false;
+    }
+#endif
     for (int v = 0; v < art.size; ++v)
         scratch.hidden[v] = scratch.visible[v] = 0;
     uint32_t any = 0, cut = 0;
@@ -588,13 +536,16 @@ GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& ma
         cut |= lost;
     }
     masked = cut != 0;
+    // Crowds conservatively erase mixed texels instead of repairing edges.
     scratch.repair = false;
+#ifndef TURN_CROWD
     if (masked)
         for (int v = art.top; v < art.bottom; ++v)
             if (scratch.hidden[v] & scratch.visible[v]) {
                 scratch.repair = true;
                 break;
             }
+#endif
     return any;
 }
 
@@ -739,6 +690,9 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     return Result::Ok;
 }
 
+#ifdef TURN_CROWD
+GBA_COLD_CODE
+#endif
 GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
     for (int y = c.top; y < c.bottom; y += 8) {
         int l = c.right, r = c.left;
@@ -813,24 +767,6 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
         return c.left >= c.cx - half && c.right <= c.cx + half && c.top >= c.cy - half &&
                c.bottom <= c.cy + half;
     };
-#ifdef TURN_LOD
-    if (size == 16) {
-        // Mip is standard-layout with patch first. Only its 128 bytes
-        // of tile data travel to the per-frame fragment stream.
-        if (w.out.fragmentWords + 32u > FragmentWords) return Result::Tiles;
-        const int half = fits(8) ? 8 : 16;
-        const auto result = w.add(c.cx - half, c.cy - half, 16, half == 16, w.nextTile(), c.transform);
-        if (result != Result::Ok) return result;
-        auto* dst = w.dst();
-        const auto* src = reinterpret_cast<const Mip*>(c.patch)->words;
-        for (int i = 0; i < 32; ++i) {
-            const int v = (i / 16) * 8 + i % 8;
-            dst[i] = masked ? erase(src[i], (scratch.hidden[v] >> (i & 8)) & 255) : src[i];
-        }
-        w.out.fragmentWords += 32;
-        return Result::Ok;
-    }
-#endif
     bool retry = false;
     if (!masked && fits(size)) {
         const int half = fits(size / 2) ? size / 2 : size;
@@ -848,7 +784,7 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
     // A fitted mask preserves the original 1D tile layout and matrix.
     // Clear only the source samples that could escape a boundary.
     if (masked && fits(size)
-#ifndef TURN_LOD
+#ifndef TURN_CROWD
         && (c.right - c.left) * (c.bottom - c.top) > 320
 #endif
     ) {
@@ -875,11 +811,20 @@ Result emit(Writer& w, const Candidate& c, bool masked) {
     // Small masks and extreme foreshortening use exact screen tiles.
     if (retry || (masked && (c.right - c.left) * (c.bottom - c.top) <= 320) || c.transform.pd > 128 ||
         __builtin_abs(c.transform.pa) + __builtin_abs(c.transform.pb) > 128) {
+#ifdef TURN_CROWD
+        // The local clip stores only a source mask. A sliver of a large
+        // sprite can still go through the small screen-tile fallback.
+        if (!masked || c.room == w.out.root) {
+#else
         if (!masked) {
+#endif
             for (int i = c.top; i < c.bottom; ++i) {
                 const int v = c.v(i);
                 scratch.rows[i] = {uint8_t(c.left), uint8_t(c.right)};
                 scratch.visible[v] = c.patch->rows[v];
+#ifdef TURN_CROWD
+                if (masked) scratch.visible[v] &= ~scratch.hidden[v];
+#endif
             }
         }
         return boundary(w, c, true);
@@ -981,6 +926,31 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer&
     a.attr2 = tile | (portals::actorBase << 12) | 0x400;
     return true;
 }
+
+#ifdef TURN_CROWD
+GBA_COLD_CODE
+#else
+__attribute__((always_inline)) inline
+#endif
+void preparePaths(const ObjFrame& out) {
+    if constexpr (!portals::compact) {
+        // Intersect the active cuts once per route, outside the pixel tests.
+        for (auto& pair : scratch.paths) pair[0].end = pair[1].end = 0;
+        for (int i = 0; i < portals::routeCount; ++i) {
+            const auto& route = portals::routes[i];
+            if (route.root != out.root) continue;
+            int begin = 0, end = 160;
+            for (int k = 0; k < min(2, route.depth); ++k) {
+                const auto& entry = out.entrances[route.path[k]];
+                begin = max(begin, entry.first);
+                end = min(end, entry.end);
+            }
+            if (begin >= end) continue;
+            auto& pair = scratch.paths[route.destination];
+            pair[pair[0].end != 0] = {uint8_t(begin), uint8_t(end), uint8_t(i)};
+        }
+    }
+}
 } // namespace
 
 GBA_OPTIMIZE("Os")
@@ -1006,25 +976,14 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     scratch.runs[1] = {160, 0};
     scratch.count = 1;
     const Geometry g{map, camera, bg, light, depth, out};
-    if constexpr (!portals::compact) {
-        // Intersect the active cuts once per route, outside the pixel tests.
-        for (auto& pair : scratch.paths) pair[0].end = pair[1].end = 0;
-        for (int i = 0; i < portals::routeCount; ++i) {
-            const auto& route = portals::routes[i];
-            if (route.root != out.root) continue;
-            int begin = 0, end = 160;
-            for (int k = 0; k < min(2, route.depth); ++k) {
-                const auto& entry = out.entrances[route.path[k]];
-                begin = max(begin, entry.first);
-                end = min(end, entry.end);
-            }
-            if (begin >= end) continue;
-            auto& pair = scratch.paths[route.destination];
-            pair[pair[0].end != 0] = {uint8_t(begin), uint8_t(end), uint8_t(i)};
-        }
-    }
+#ifdef TURN_CROWD
+    bool pathsReady = false;
+    uint32_t pending = 0;
+#else
+    preparePaths(out);
+#endif
     // Parallel upright planes never cross. Their order on every ray is
-    // increasing Z, including when pitched. Stable insertion breaks ties by ID.
+    // increasing Z, including when pitched.
     int n = 0;
     for (int i = 0; i < MaxMobjs; ++i) {
         auto& m = mobjs[i];
@@ -1032,14 +991,28 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         ++diag.activeMobjs;
         if (m.sector < out.root || m.sector >= map.sectors.count ||
             m.type >= map.thingTypes.count || m.state >= map.spriteStates.count ||
-            m.z <= camera.z || !g.reachable(m.sector))
-            continue;
+            m.z <= camera.z
+#ifndef TURN_CROWD
+            || !g.reachable(m.sector)
+#endif
+        ) continue;
+#ifdef TURN_CROWD
+        // Build the graph cuts only if another sector actually contributes.
+        if (!portals::compact && !pathsReady && m.sector != out.root) {
+            preparePaths(out);
+            pathsReady = true;
+        }
+        if (!g.reachable(m.sector)) continue;
+        pending |= 1u << i;
+        scratch.ids[n++] = i; // Ranked below, Z order restored after admission.
+#else
         int j = n++;
         while (j && mobjs[scratch.ids[j - 1]].z > m.z) {
             scratch.ids[j] = scratch.ids[j - 1];
             --j;
         }
         scratch.ids[j] = i;
+#endif
     }
     int priority = 0;
     auto promote = [&](MobjId id) {
@@ -1051,18 +1024,38 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             break;
         }
     };
-#ifdef TURN_LOD
-    crowdStats = {};
+#ifdef TURN_CROWD
+    CrowdHistory transient{};
+    auto& history = plan.history ? *plan.history : transient;
+    if (history.root != out.root || plan.turning) history = {};
+    const auto incumbents = history.admitted;
+    // A budget rejection must clear for two passes before re-entry.
+    // This never keeps stale pixels or overrides a hardware limit.
+    const uint32_t waiting = history.denied | history.previousDenied;
+    history.previousDenied = history.denied;
+    history.denied = 0;
+    history.root = out.root;
+    history.admitted = 0;
     // Stable enemy-first admission by ground distance. Q5 gives
     // sub-tile resolution and keeps both squared terms in 31 bits.
     unsigned rank[MaxMobjs];
+    MobjId nearest = InvalidMobjId;
+    unsigned closest = ~0u;
     for (int i = 0; i < n; ++i) {
         const auto id = scratch.ids[i];
         const auto& m = mobjs[id];
         const int dx = min(32767, __builtin_abs(m.x.raw() - camera.x.raw()) >> 3);
         const int dz = min(32767, (m.z.raw() - camera.z.raw()) >> 3);
-        rank[id] = (map.thingTypes[m.type].kind == bsp::ThingKind::Prop ? 1u << 31 : 0) |
-                   (dx * dx + dz * dz);
+        const unsigned distance = dx * dx + dz * dz;
+        const bool enemy = map.thingTypes[m.type].kind == bsp::ThingKind::Enemy;
+        if (enemy && distance < closest) {
+            nearest = id;
+            closest = distance;
+        }
+        // The nearest enemy always wins. For other tight races give
+        // visible actors an eighth of their squared distance in credit.
+        const unsigned margin = incumbents & (1u << id) ? distance >> 3 : 0;
+        rank[id] = (enemy ? 0 : 1u << 31) | (distance - margin);
         int j = i;
         while (j && rank[scratch.ids[j-1]] > rank[id]) {
             scratch.ids[j] = scratch.ids[j-1];
@@ -1070,47 +1063,53 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         }
         scratch.ids[j] = id;
     }
-    // Pitched endpoint projections cost more. Charge one unit per mip,
-    // two per regular pose and one per piece plus setup for large poses.
+    // Budget setup plus one unit per affine box. Props pay for their
+    // projected height too, leaving time for combat and background work.
     // Reserve the worst shared scanline before doing any masking work.
-    int budget = __builtin_abs(camera.projection.forwardY) < 12000 ? 16 : 10;
+    int budget = plan.workBudget;
     int line = ObjScanlineCycles - out.wallCycles - plan.overlayCycles;
 #endif
     promote(plan.subject);
     promote(plan.focus);
-#ifdef TURN_LOD
+#ifdef TURN_CROWD
+    promote(nearest);
     priority = n; // Restore Z order below. Equal planes keep admission order.
 #endif
     for (int i = 0; i < n; ++i) {
-#ifdef TURN_LOD
+#ifdef TURN_CROWD
         // Each yaw frame stamps one live source into the cached view.
         if (!budget || line < 16 || (plan.turning && diag.admittedObjects)) break;
+        const uint32_t bit = 1u << scratch.ids[i];
+        pending &= ~bit;
 #endif
         Candidate c;
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
                      scratch.ids[i] == plan.subject ? plan.subjectLiftQ8 : 0)) continue;
         ++diag.visibleObjects;
-#ifdef TURN_LOD
+#ifdef TURN_CROWD
         const int nx = ((c.right - 1 - c.cx + 32) >> 6) - ((c.left - c.cx + 32) >> 6) + 1;
         const int ny = ((c.bottom - 1 - c.cy + 32) >> 6) - ((c.top - c.cy + 32) >> 6) + 1;
         const int size = c.patch->size;
         const int extent = max(max(c.cx - c.left, c.right - c.cx), max(c.cy - c.top, c.bottom - c.cy));
-        const int cost = size == 16 ? 1 : extent <= 32 ? 2 : nx * ny + 1;
+        const auto slot = scratch.ids[i];
+        const bool prop = rank[slot] >> 31;
+        const int setup = 1 + (prop ? (c.bottom - c.top) / 12 : 0);
+        const int cost = extent <= size ? 1 + setup : nx * ny + setup;
         const bool plain = extent <= size / 2 && c.transform.pa == 256 &&
                            c.transform.pd == 256 && !c.transform.pb;
-        const int cycles = nx * objCycles(extent <= size / 2 ? size : 2 * size, !plain);
+        const int box = extent > size ? 64 : extent <= size / 2 ? size : 2 * size;
+        const int cycles = nx * objCycles(box, !plain);
         if ((cost > budget && diag.admittedObjects) || cycles > line) {
+            history.denied |= bit;
             // Do not let a smaller prop displace a higher ranked enemy.
-            if (!(rank[scratch.ids[i]] >> 31)) break;
+            if (!prop) break;
             continue;
         }
+        if ((waiting & bit) && diag.admittedObjects && slot != nearest &&
+            slot != plan.subject && slot != plan.focus) continue;
 #endif
         bool masked;
         if (!classify(g, c, masked)) continue;
-#ifdef TURN_LOD
-        // Conservatively erase mixed texels instead of building edge tiles.
-        scratch.repair = false;
-#endif
         Writer w{out, c.bank};
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
@@ -1133,20 +1132,31 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
                                          32768) >>
                                             16));
             }
+#ifdef TURN_CROWD
+            // Large pieces are emitted row-major, and blank cells are
+            // skipped. Return their unused budget to the next actor.
+            if (extent > size) {
+                int peak = 0, row = 0;
+                for (int k = first; k < out.actorCount; ++k) {
+                    if (k == first || out.oam[k].attr0 != out.oam[k-1].attr0) row = 0;
+                    peak = max(peak, ++row);
+                }
+                line -= peak * objCycles(64);
+                budget = max(0, budget - (out.actorCount - first + setup));
+            } else {
+                budget = max(0, budget - cost);
+                line -= cycles;
+            }
+            history.admitted |= bit;
+#endif
             // Restore stable depth order by inserting the new block before
             // farther priority actors. Never move interleaved affine words.
             const auto id = scratch.ids[i];
-#ifdef TURN_LOD
-            budget = max(0, budget - cost);
-            line -= cycles;
-            crowdStats.admitted |= 1u << id;
-            if (size == 16) crowdStats.reduced |= 1u << id;
-#endif
             int j = diag.admittedObjects++;
             if (priority) {
                 while (j) {
                     const auto prev = scratch.admitted[j-1].id;
-#ifdef TURN_LOD
+#ifdef TURN_CROWD
                     if (mobjs[prev].z <= mobjs[id].z)
 #else
                     if (mobjs[prev].z < mobjs[id].z || (mobjs[prev].z == mobjs[id].z && prev < id))
@@ -1180,6 +1190,10 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             diag.maskedObjects += masked;
         }
     }
+#ifdef TURN_CROWD
+    if (plan.turning) history.denied = 0;
+    else history.denied |= pending;
+#endif
     if (shadows) {
         Writer w{out, 8};
         for (int i = 0; i < diag.admittedObjects; ++i)

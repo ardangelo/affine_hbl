@@ -18,6 +18,9 @@ void World::reset() {
     play::SpawnMapThings(map, mobjs_);
     spriteDiagnostics = {};
     spritePlan = {};
+#ifdef TURN_CROWD
+    crowd = {};
+#endif
 }
 void World::SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle fov) {
     camera.x = x;

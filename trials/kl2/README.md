@@ -168,36 +168,52 @@ The [production test](production.py) uses the original 16-texel-high apertures, 
 |---|---:|---:|---:|---:|---:|
 | `wide8` | 8 | 8 | 56,056 | 832 | 527,872 |
 | `wide16` | 16 | 16 | 53,976 | 796 | 528,512 |
-| `dense` | 8 | 32 | 44,352 | 2,352 | 542,976 |
-| `moving` | 8 | 32 | 44,352 | 2,352 | 542,016 |
-| `packed` | 8 | 32 | 36,008 | 660 | 518,784 |
-| `patrol` | 8 | 32 | 36,008 | 660 | 537,344 |
+| `dense` | 8 | 32 | 42,576 | 4,024 | 508,736 |
+| `moving` | 8 | 32 | 42,576 | 4,024 | 519,744 |
+| `packed` | 8 | 32 | 42,576 | 4,024 | 510,848 |
+| `patrol` | 8 | 32 | 42,576 | 4,024 | 523,264 |
+| `crossing` | 8 | 32 | 42,576 | 4,024 | 520,768 |
 
-All 96 production replays finished at 29.86 FPS in mGBA. Every one of the 99,080 measured display intervals lasted two refreshes. The maximum timed build across both camera variants was 542,976 cycles. The remaining 18,816 cycles must also cover publication and interrupts. These are synthetic fixtures with shared artwork and 13,312–28,672 texture bytes, compared with 45,056 bytes in the shop.
+All 124 replays completed at 29.86 FPS in mGBA. Each of the 125,100 display intervals took two refreshes. No route steps stalled or hardware submissions failed. The maximum timed build across both curves was 528,640 cycles. Publication and interrupts also need to fit in the 561,792-cycle interval. These synthetic fixtures share artwork and use 13,312–28,672 texture bytes, compared with 45,056 bytes in the shop. Measure new maps separately.
 
-The two wide fixtures use the original sprite renderer. The `dense` and `moving` controls distribute four actors per room. In `moving`, sentries and wraiths patrol laterally. Every active actor ticks. As on the shop route, the trial draws actors from the current source sector to avoid duplicates through the unfolded portals. Peak admission in the distributed controls was four.
+The two wide fixtures use the regular sprite renderer. The other five use the same `TURN_CROWD` profile. In `dense` and `moving` each room has four actors. In `moving` the enemies patrol laterally. All active actors tick. The trial draws actors from the current source sector to avoid duplicates through the unfolded portals.
 
-- **Scheduling.** `TURN_STAGED` spreads private sector projection, walls and portal images across tics. The live view still finishes every tic. Prediction starts a phase below 306,000 cycles. Row admission stops at 451,000 cycles on the wide fixtures and 466,000 on the crowd fixtures. The initial pair is prepared before the first publication.
-- **Distributed crowd controls.** With `TURN_CROWD` alone the renderer disables actor shadows, limits billboard enlargement to 1.25× native size and removes skew when capped. This bounds close-up size, which is most noticeable as the eye passes an actor. The level turn sampler clips the affine box once and reads resident or masked tiles directly. The regular shop builds keep their existing sprite scaling and shadows.
-- **Fidelity check.** The [native comparison](graph_check.cpp) keeps the same sprite settings and disables both staging and the fast sampler in the control. All 3,000 turn images matched byte for byte with both lenses and directions. This comparison isolates the optimizations from the deliberate sprite quality changes.
-- **Limits.** The `tight` diagnostic retains the older 2.5-unit gaps. It held at entrances while rows finished, even though page cadence stayed at two refreshes. Run `KL2_MODE=chain python3 trials/kl2/production.py tight` to reproduce that failed check.
+- `TURN_STAGED` spreads sector projection, walls and portal images across tics. The first pair is ready before publication. Prediction starts below 306,000 cycles. Row admission stops at 451,000 cycles on the wide fixtures and 466,000 on the crowd fixtures. During travel in either direction, the crowd profile starts a cold geometry phase only if the live view has finished below 380,000 cycles.
+- The [native control](graph_check.cpp) disables staging, repeated background sample reuse and the fast turn sampler while preserving sprite policy. All 3,420 swing turn images matched byte for byte across the two lenses and directions.
+- The `tight` diagnostic uses the older 2.5-unit gaps. It can hold at entrances while rows finish even at two-refresh publication cadence. Run `KL2_MODE=chain python3 trials/kl2/production.py tight` separately to test that limit.
 
 ### Sixteen actors in the first room
 
 ```sh
-KL2_MODE=chain python3 trials/kl2/production.py packed patrol --native --capture
-KL2_MODE=chain python3 trials/kl2/production.py packed patrol --rail
+KL2_MODE=chain python3 trials/kl2/production.py packed patrol crossing --native --capture
+KL2_MODE=chain python3 trials/kl2/production.py packed patrol crossing --rail
 ```
 
-Open `build/kl2/scale/patrol-swing/LastCopy.gba` for moving enemies or `packed-swing/LastCopy.gba` for stationary enemies. Hold Up or Down to travel, B to sprint and Select to switch lenses. Start resets the run. The first room contains seven enemies and nine props at the same Z, spaced one unit apart. All 32 actors tick across eight rooms. The silhouettes overlap, especially as enemies cross paths. Admission counts the actors submitted for drawing, including ones covered by another sprite.
+Open `build/kl2/scale/crossing-swing/LastCopy.gba` for four rows of actors three units apart with different patrol speeds. Try `patrol-swing` for a single moving row or `packed-swing` for stationary actors. Hold Up or Down to travel, B to sprint and Select to change lenses. Start resets the run. Each entrance hall has seven enemies and nine props.
 
-Both profiles enable `TURN_LOD` with Handicam. Across 32 mGBA runs, all 31,832 intervals took two refreshes. No route step stalled and no hardware admission failed. The worst timed build left 24,448 of 561,792 cycles for publication and interrupts. With the enlargement limit removed and the original admission policy, the two stationary-crowd swing sprints missed 250 and 273 of 1,098 intervals each.
+**How sprites are selected**
 
-- **Distance and detail.** A projected footprint up to 31 pixels uses a 16×16 version of the current animation pose. Larger poses use the 32×32 source and can span multiple affine objects. The native test checks that a first-room sprite exceeds 2× width on both lenses. Small unmirrored props between 13 and 18 pixels snap to a 16-pixel box anchored at the feet. Shadows stay off. Conservative clipping can trim a texel at a wall or floor.
-- **Priority.** Subject and focus retain their reservations. Other enemies precede props, ordered by horizontal ground distance to the eye. The renderer restores depth order for drawing, with priority breaking ties on a common Z plane. It budgets scanline cycles and sprite work before masking, with less work available under pitch. During a turn, each refreshed endpoint gets at most one actor. Actors can pop in or out as the budget changes.
-- **Measured visibility.** At 68° all 16 were admitted on 16 frames of the stationary and moving sprint round trips. The pitched 78° sprint peaked at ten. All seven enemies were admitted throughout the first 50 positions on both approaches and returns. The native test checks the nearest enemy against the live patrol positions through step 104. At short range the budget may leave only one enemy. Two displayed-page masks identify admitted and reduced-detail slots 0–15. Hardware drops are counted separately.
-- **Preparation.** Adjacent samples of one magnified background texel reuse its index. On backtracking, a cold geometry phase waits until the live view is priced and the timer is below 350,000 cycles. The native control disables repeated-sample reuse as well as staging. All 840 packed-room turn images matched.
-- **Space.** The padded swing ROM is 129,280 bytes. Its compile-time mip sheet costs 264 bytes per unique bottom-centred 32×32 patch, or 6,336 bytes for these 24 poses. The sheet is shared across rooms and turns. Relative to the distributed swing controls the full profile uses 8,344 more EWRAM bytes and 1,692 more audited IWRAM bytes. The fixture shares artwork and leaves little IWRAM for additional hot code.
+The crowd renderer uses the original animation poses at every distance. The 1.25× enlargement cap is gone. Native checks exercise greater than 2× enlargement with each lens. Shadows stay off and conservative clipping can trim pixels where a pose meets a wall or floor.
+
+Subject and focus get first choice, followed by the nearest enemy. Other enemies precede props. A previously admitted actor receives a one-eighth discount on squared ground distance to break close contests. A rejected actor waits for two clear passes before re-entry, with exceptions for priority actors and the first drawable candidate. Every pose is projected again. History resets on world reset, sector changes and turn rendering. Drawing restores depth order.
+
+A live frame normally has 16 work units. Setup and each affine box cost one unit each. Props also cost one unit per 12 projected rows. While the next pair is incomplete this budget halves. Scanline limits apply independently. Each refreshed turn endpoint admits at most one actor. The tracked slot masks record admissions and budget exclusions for slots 0–15 separately from hardware failures.
+
+**Measured tradeoff against `8ec316e`**
+
+| Swing crowd profile | Two detail levels | Single resolution |
+|---|---:|---:|
+| Free audited IWRAM | 660 B | 4,024 B |
+| Free EWRAM | 36,008 B | 42,576 B |
+| Padded ROM | 129,280 B | 122,688 B |
+| Peak first-room admissions | 16 | 8 |
+| Mean enemies admitted on close approaches | 4.85 | 4.98 |
+| One-frame admission reversals | 599 | 119 |
+| Enemy-only reversals | 261 | 105 |
+
+The six close approaches cover the three layouts and both lenses with swing enabled. The comparison uses identical inputs and actor placements in both renderers, including the new four-depth layout. The camera advances three steps and retreats two, repeatedly changing strafe and height under Handicam. A reversal counts one slot switching in then out, or out then in, on consecutive frames. This includes real crossings of the view boundary. Admissions can include overlapping silhouettes. At distance the new policy admits all seven enemies and up to one prop. Very close to the camera only one enemy may fit.
+
+Moving classification into the sprite overlay and infrequent portal and tile work to EWRAM recovered most of the IWRAM. Removing the secondary sheet saves 264 bytes per unique 32×32 pose, or 6,336 bytes for this fixture. The three history masks and sector ID are per view and independent of room and turn count. The regular shop and Doorway keep their existing renderer.
 
 ## Terrain stress test
 

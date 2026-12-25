@@ -42,15 +42,12 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     using namespace shop;
     const bool prepared = ready();
     const auto& c = game.world.camera;
+#ifndef TURN_CROWD
     if constexpr (KL2_CHAIN) {
         // Run one indivisible job with the geometry overlay still loaded
         // for the live view. A shared scratch page holds one job at a time.
         const unsigned side = progress[0] == complete;
-        if (!prepared
-#ifdef TURN_LOD
-            && !shopRoute.backwards
-#endif
-            && (!KL2_TERRAIN || shopRoute.position != 0) && needsGeometry(side) &&
+        if (!prepared && (!KL2_TERRAIN || shopRoute.position != 0) && needsGeometry(side) &&
             !buildGeometry(shopRoute.source(c),side)) ++shopFailures;
     } else {
         const bool preset = c.x.raw() == (shopRoute.wide ? 128 : 0) &&
@@ -60,7 +57,11 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
             if (!buildGeometry(c, side)) ++shopFailures;
         }
     }
+#endif
     auto& live = frames::storage.live;
+#ifdef TURN_CROWD
+    game.world.spritePlan.workBudget = prepared ? 16 : 8;
+#endif
     shopRoute.beforeRender(live.objects[frames::displayIndex], live.fragments);
     shopRoute.render(game.world, [&] { game.Render(); });
     const auto rendered = elapsed(start);
@@ -83,10 +84,10 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
             if (needsGeometry(side) && !buildGeometry(shopRoute.reference,side)) ++shopFailures;
         }
 #endif
-#ifdef TURN_LOD
-        // Backtracking starts next to the largest billboards. Only start
-        // a cold geometry phase after pricing that live frame.
-        if (shopRoute.backwards && shopRoute.position && elapsed(start) < 350000/64) {
+#ifdef TURN_CROWD
+        // The cost of an uncapped foreground can change rapidly. Admit
+        // the next cold phase only after measuring the actual live view.
+        if (shopRoute.position && elapsed(start) < 380000/64) {
             const unsigned side = progress[0] == complete;
             if (needsGeometry(side) && !buildGeometry(shopRoute.reference,side)) ++shopFailures;
         }
@@ -140,9 +141,9 @@ void paint(Game& game, shop::Route& shopRoute, uint16_t start) {
     // the four-shop-patrol coordinates.
     cost[9] = game.world.spriteDiagnostics.droppedObjects;
     cost[10] = game.world.spriteDiagnostics.admittedObjects;
-#ifdef TURN_LOD
-    cost[11] = crowdStats.admitted;
-    cost[12] = crowdStats.reduced;
+#ifdef TURN_CROWD
+    cost[11] = game.world.crowd.admitted;
+    cost[12] = game.world.crowd.denied;
 #else
     cost[11] = game.world.spriteDiagnostics.maskedObjects;
     cost[12] = game.world.spriteDiagnostics.fragmentBytes;

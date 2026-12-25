@@ -8,11 +8,14 @@
 #if __has_include("turn_profile.hpp")
 #include "turn_profile.hpp"
 #endif
-#ifdef TURN_LOD
-struct CrowdStats {
-    uint32_t admitted, reduced; // One bit per actor slot.
+#ifdef TURN_CROWD
+// Owned by the view, never by the alternating graphics pages.
+static_assert(MaxMobjs <= 32);
+struct CrowdHistory {
+    uint32_t admitted; // One bit per actor slot.
+    uint32_t denied, previousDenied;
+    bsp::SectorId root;
 };
-extern CrowdStats crowdStats;
 #endif
 
 struct Camera;
@@ -24,8 +27,10 @@ struct SpritePlan {
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.
-#ifdef TURN_LOD
+#ifdef TURN_CROWD
     bool turning = false;
+    uint8_t workBudget = 16;
+    CrowdHistory* history = nullptr;
 #endif
 };
 

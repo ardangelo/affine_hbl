@@ -10,7 +10,8 @@ from replay import build_trial, replay
 from variant import chain_mode
 
 
-def prepare(count, name, *, wide=False, crowd=False, moving=False, swing=False, tight=False, cluster=False):
+def prepare(count, name, *, wide=False, crowd=False, moving=False, swing=False,
+            tight=False, cluster=False, staggered=False):
     output = root / 'build/kl2/scale' / name
     profile = output / 'profile'
     profile.mkdir(parents=True, exist_ok=True)
@@ -27,12 +28,18 @@ def prepare(count, name, *, wide=False, crowd=False, moving=False, swing=False, 
                 sheet.paste(i%8+2, (8, i*64+48, width-8, i*64+56))
             sheet.save(profile/'source.png', transparency=0)
     layers = {layer['name']: layer['objects'] for layer in doc['layers']}
+    if staggered:
+        # Four different depths, with mixed actor types and crossing paths.
+        assert moving and cluster
+        for i, actor in enumerate(layers['things'][:16]):
+            actor['x'] -= 3 * (i % 4)
     if moving:
         for i, actor in enumerate(layers['things']):
             properties = actor['properties']
             kind = next(p['value'] for p in properties if p['name'] == 'type')
             if kind in ('sentry', 'wraith'):
-                properties.extend(props(velocity_x=(16 if i%2 else -16)/256,
+                speed = (8 + 4 * (i % 4)) if staggered else 16
+                properties.extend(props(velocity_x=(speed if i%2 else -speed)/256,
                                         patrol_half_width=7.5 if cluster else 7))
     spawn = layers['spawns'][0]
     spawn['y'] = -4
@@ -64,8 +71,6 @@ def prepare(count, name, *, wide=False, crowd=False, moving=False, swing=False, 
         renderer.append('TURN_STAGED 1')
     if crowd:
         renderer.append('TURN_CROWD 1')
-    if cluster:
-        renderer.append('TURN_LOD 1')
     if swing:
         renderer.append('TURN_SWING 288')
     flags = ''.join(f'#define {key} 1\n' for key in config)
