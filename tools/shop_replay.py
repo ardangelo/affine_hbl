@@ -88,13 +88,25 @@ def measure(handheld):
     # The combat crossing contains only the first elbow. Include the
     # exit build, whose elapsed clock already reads zero again.
     crossing = timing["crossing"]
-    duration = json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"][0]["duration"]
+    paths = json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"]
+    duration = paths[0]["duration"]
     start = next(i for i, row in enumerate(crossing) if row[-1] == 1)
     arch = crossing[start:start+duration]
     assert [r[-1] for r in arch] == [*range(1, duration), 0]
     costs = [r[1] for r in arch]
     print(mode, "archway", len(costs), "tics, median", percentile(costs,1,2),
           "p95", percentile(costs,95,100), "peak", max(costs))
+    for route, order in (("free",paths+paths[::-1]), ("west",paths), ("east",paths), ("offset",paths)):
+        samples = timing[route]
+        starts = [i for i,r in enumerate(samples) if r[-1]==1]
+        assert len(starts)==len(order)
+        peaks = []
+        for i,path in zip(starts, order):
+            n = path["duration"]
+            window = samples[i:i+n]
+            assert [r[-1] for r in window] == [*range(1,n),0]
+            peaks.append(max(r[1] for r in window))
+        print(mode,route,"turn peaks including exit",peaks)
     report = {}
     for name, rows in frames.items():
         if name == "turn":

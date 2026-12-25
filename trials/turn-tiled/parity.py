@@ -1,4 +1,4 @@
-"""Compare both first-corner passes with mGBA at native RGB555 precision."""
+"""Compare both corners in both directions with mGBA at native RGB555 precision."""
 from pathlib import Path
 import subprocess
 import sys
@@ -12,7 +12,7 @@ from tools.profile_renderer import run
 
 # Free Run. Sprint until planted, exit, turn about, then retrace.
 SPRINT = 64 + 512
-KEYS = [SPRINT] * 46 + [128 + 2] + [SPRINT] * 18
+KEYS = [SPRINT] * 160 + [128 + 2] + [0] * 13 + [SPRINT] * 136
 START = 31
 SIZE = 240 * 160 * 4
 
@@ -55,7 +55,7 @@ print("PROFILE|done")
             for y in range(16,160,2):
                 for x in range(0,240,2):
                     assert p[x,y] == p[x+1,y] == p[x,y+1] == p[x+1,y+1], (handheld,tic,x,y)
-    assert turns == list(range(1,10)) * 2, turns
+    assert turns == list(range(1,10)) * 4, turns
     print("Handicam" if handheld else "Steady", len(KEYS)-START+1, "matched,", len(turns), "turn frames paired")
 
 

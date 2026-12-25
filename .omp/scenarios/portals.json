@@ -6,7 +6,7 @@
   "actions": [
     {
       "op": "run_frames",
-      "count": 58
+      "count": 64
     },
     {
       "op": "screenshot",
@@ -215,139 +215,139 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33709732,
+      "address": 33716180,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33709734,
+      "address": 33716182,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33709736,
+      "address": 33716184,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33709738,
+      "address": 33716186,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33709740,
+      "address": 33716188,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33709742,
+      "address": 33716190,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33709744,
+      "address": 33716192,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33709746,
+      "address": 33716194,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33709700,
+      "address": 33716148,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33709702,
+      "address": 33716150,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33709704,
+      "address": 33716152,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33709706,
+      "address": 33716154,
       "width": 16
     },
     {
       "op": "read",
       "id": "masked_objects",
-      "address": 33709708,
+      "address": 33716156,
       "width": 16
     },
     {
       "op": "read",
       "id": "admitted",
-      "address": 33709710,
+      "address": 33716158,
       "width": 16
     },
     {
       "op": "read",
       "id": "fragment_bytes",
-      "address": 33709712,
+      "address": 33716160,
       "width": 16
     },
     {
       "op": "read",
       "id": "peak_cycles",
-      "address": 33709714,
+      "address": 33716162,
       "width": 16
     },
     {
       "op": "read",
       "id": "line_drops",
-      "address": 33709716,
+      "address": 33716164,
       "width": 16
     },
     {
       "op": "read",
       "id": "tile_drops",
-      "address": 33709718,
+      "address": 33716166,
       "width": 16
     },
     {
       "op": "read",
       "id": "entry_drops",
-      "address": 33709720,
+      "address": 33716168,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrix_drops",
-      "address": 33709722,
+      "address": 33716170,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrices",
-      "address": 33709724,
+      "address": 33716172,
       "width": 16
     },
     {
       "op": "read",
       "id": "entries",
-      "address": 33709726,
+      "address": 33716174,
       "width": 16
     },
     {
       "op": "read",
       "id": "shadows",
-      "address": 33709728,
+      "address": 33716176,
       "width": 16
     }
   ],
@@ -408,19 +408,19 @@
     },
     {
       "artifact": "screenshots/shop.png",
-      "sha256": "f1f70899eae610746e62993d7a15ad402f42d222be8faf075ad83ad17376d648"
+      "sha256": "1e91d4d68eb7e417cba200143dff0e96071a510db98440f4d29144e60d8b3631"
     },
     {
       "artifact": "screenshots/turn.png",
-      "sha256": "3c3226f980abb39b88468be53c79489fd7803b6deb414eb42ffb2a73635cb0dc"
+      "sha256": "cfd9abafe14aa2d41d3ac145fc09e28c59f8fab893a5901631ba0320c4958758"
     },
     {
       "artifact": "screenshots/gate.png",
-      "sha256": "b4c4ee6ffe7f4370a340d99439f88929d9882713c7edc3820d3b26ba148cd225"
+      "sha256": "bfa4f51ffe852bbeabe096ce9b8b86ff910b7cc594c0b71cc93d400cf44a7eb8"
     },
     {
       "artifact": "screenshots/clear.png",
-      "sha256": "81f2a1624fa10ba88f068675ad495fb8b6158ae4be1d60652dbb649d50fff6ba"
+      "sha256": "d616d9743147ac3011e14caa7bc924c913f56f2dc20ae004bf0e0c5ba1344ec1"
     }
   ]
 }

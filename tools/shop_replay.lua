@@ -151,6 +151,26 @@ untilTick(576,774)
 assert(phase()==0 and emu:read16(diag+2)==0 and word(17)==2 and word(21)==2 and word(25)==3, "free run return")
 route=nil
 hold(0,4)
+-- Sprint into the arch from the two sides of the entrance.
+for _,lane in ipairs({"west","east"}) do
+    hold(8,4)
+    route=lane
+    untilTick(lane=="west" and 32 or 16,19)
+    untilTick(576,184)
+    assert(phase()==3 and emu:read16(diag+2)==2, "blocked "..lane)
+    route=nil
+    hold(0,4)
+end
+-- Reproduce the old stuck lane, 2.5 units left after the Gallery vault.
+hold(8,4)
+route="offset"
+untilTick(576,93)
+untilTick(32,103)
+corner("offset-left")
+untilTick(576,158)
+assert(phase()==3 and emu:read16(diag+2)==2, "blocked off-center approach")
+route=nil
+hold(0,4)
 startCombat()
 hold(0,8)
 hold(4,4)
