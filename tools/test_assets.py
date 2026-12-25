@@ -378,13 +378,16 @@ class AssetTests(unittest.TestCase):
         baked, other = world["camera_paths"][:2]
         self.assertEqual([r["indices"] for r in world["camera_routes"]], [[0,1]])
         self.assertEqual(compile_route({"camera_paths":[path,second]},world),[baked,other])
-        self.assertEqual(baked["duration"],16)
-        self.assertEqual(baked["side_opening"]["end_wall"],21*256)
+        self.assertEqual(baked["duration"],10)
+        self.assertEqual(baked["side_opening"]["end_wall"],25.5*256)
         with self.assertRaisesRegex(ValueError, "Arcade-bed1.*0.578125"):
             compile_path(dict(path,travel=[11,15],exposure=18),world)
-        for wall in [18, 30, True]:
+        for wall in [18, 21, 30, True]:
             with self.assertRaises(ValueError):
-                compile_path(dict(path,side_opening={"end_wall":wall}),world)
+                compile_path(dict(path,side_opening=dict(path["side_opening"],end_wall=wall)),world)
+        for bad in [dict(counter_x=-7), dict(counter_z=8), dict(counter_z=16), dict(extra=1)]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compile_path(dict(path,side_opening={**path["side_opening"],**bad}),world)
         self.assertLess(baked["end"],baked["exposure"])
         self.assertEqual(other["image"],baked["image"]+2)
         for bad in (dict(duration=7),dict(duration=True),dict(duration=14),dict(travel=[11,13]),

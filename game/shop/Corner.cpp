@@ -1,5 +1,6 @@
 #ifdef SHOP_GAME
 #include "Corner.hpp"
+#include "register.hpp"
 #include "game/render/Elbow.hpp"
 #include "game/level/Reverse.hpp"
 #include "Encounter.hpp"
@@ -36,6 +37,9 @@ EWRAM_BSS ProjectedPoint sights[route::imageCount][3];
 EWRAM_BSS bool visible[route::imageCount][3];
 #endif
 EWRAM_BSS turns::CurveView current{};
+#ifdef SHOP_ELBOW
+EWRAM_BSS turns::elbow::View displayed{};
+#endif
 
 int clamp(int value, int low, int high) {
     return value < low ? low : value > high ? high : value;
@@ -265,8 +269,16 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
     if (!actor.active) return false;
 #ifdef SHOP_FOLDED
     if (w.heading.elapsed) return false;
+#ifdef SHOP_ELBOW
+    const auto& m=foreground[slot];
+    if (!m.active || m.z.raw()<=ObjNearDepthQ8) return false;
+    x=120+sdiv(m.x.raw()*displayed.focal,m.z.raw());
+    y=displayed.horizon+sdiv((displayed.y-m.y.raw()-targetHeight)*displayed.focal,m.z.raw());
+    return true;
+#else
     const auto eye = w.heading.backward ? reversed(w.camera) : w.camera;
     const auto target = w.heading.backward ? reversed(actor) : actor;
+#endif
 #else
     const auto& eye = w.camera;
     const auto& target = actor;
@@ -274,53 +286,60 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 #ifndef SHOP_FOLDED
     if (w.diagnostics.reserved) return guardImage(current,slot,x,y) >= 0;
 #endif
+#ifndef SHOP_ELBOW
     ProjectedPoint point{};
     if (!projectWorldPoint(eye,target.x,target.y+MapCoord::fromRaw(targetHeight),
                            target.z,point)) return false;
     x = point.xQ8>>8;
     y = point.yQ8>>8;
     return true;
+#endif
 }
 
 #ifdef SHOP_ELBOW
 namespace {
 namespace bend = turns::elbow;
-// Follow the feet around the integrated KL2 track. The follow boom and
-// shoulder rotate in the same local chart as the walls and billboards.
+// Rotate the follow boom about the same point used for the billboard.
+// At the arch, release the constrained shoulder over the authored yaw.
 bend::View localEye(World& w, bool turning) {
     const auto& h=w.heading;
     const auto& p=w.actor(playerSlot);
     const auto& c=w.camera;
-    const auto feet=bend::position(p.x.raw(),p.z.raw());
+    const auto feet=bend::position(h.leg,p.x.raw(),p.z.raw());
     int cs=h.leg==1 ? 0 : 4096, sn=4096-cs;
     if (turning) {
         const bool fromEast=h.leg==1;
         cs=fromEast ? current.sine : current.cosine;
         sn=fromEast ? current.cosine : current.sine;
     }
-    const int shoulder=turning ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
-    const int side=shoulder-p.x.raw();
+    const int shoulder=turning && current.index ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
+    int side=shoulder-p.x.raw();
+    if (turning && !current.index) {
+        const int inset=clamp(side,-bend::half+256-feet.x,bend::wall-256-feet.x);
+        const int exit=clamp(side,feet.z-bend::farJamb+64,feet.z-bend::nearJamb-64);
+        // Distribute the shoulder change over the entire pan, including
+        // the slow first and last degrees of the eased yaw curve.
+        const int t=udiv(h.elapsed*256,h.duration);
+        side=mix(inset,exit,h.backward ? 256-t : t);
+    }
     const int boom=p.z.raw()-c.z.raw();
     int x=feet.x+((side*cs-boom*sn+2048)>>12);
     int z=feet.z-((side*sn+boom*cs+2048)>>12);
-    if (turning) {
+    if (turning && current.index) {
         // Authored offset relative to the neutral four-unit operator path.
         const auto neutral=turns::turnEye(h.duration==turns::steps ? h.elapsed : sdiv(h.elapsed*turns::steps,h.duration));
         const int a=current.right-neutral.right, b=current.forward-neutral.forward;
-        if (!current.index) {
-            x+=h.backward ? -b : a;
-            z+=h.backward ? -a : b;
-        } else {
-            x+=h.backward ? -a : b;
-            z+=h.backward ? -b : a;
-        }
+        x+=h.backward ? -a : b;
+        z+=h.backward ? -b : a;
     }
     // The boom may extend through either opening, but never through
     // the adjoining solid panel. Keep an inset for grazing rays.
-    if (p.z.raw()<gate.z && h.leg==0) {
+    if (!h.leg || (h.leg==1 && p.z.raw()<gate.z)) {
         x=clamp(x,-bend::half+64,bend::wall+6*256);
-        if (z<bend::nearJamb+64 || z>bend::farJamb-64)
-            x=clamp(x,-bend::half+64,bend::wall-64);
+        if (h.leg && !turning && x>=bend::wall)
+            z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
+        if (!h.leg || z<bend::nearJamb+64 || z>bend::farJamb-64)
+            x=clamp(x,-bend::half+64,bend::wall-256);
         z=clamp(z,64,bend::endWall-64);
     } else if (h.leg==1) {
         if ((x<bend::wall) != (p.z.raw()<gate.z) ||
@@ -335,29 +354,34 @@ bend::View localEye(World& w, bool turning) {
         if ((z<bend::north) != (p.z.raw()<bend::shutter.z))
             x=clamp(x,bend::shutterCenter-bend::shutter.right+64,bend::shutterCenter+bend::shutter.right-64);
     }
-    return {x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
+    bend::View view{x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
             turning ? current.height : c.y.raw(),
             turning ? current.focal : (c.projection.focalDistance+128)>>8,
             turning ? current.horizon : c.projection.horizon};
+    // Pull back optically at the rear stop. Preserve the aim close-up,
+    // but leave a strip of floor under standing feet at normal zoom.
+    const int distance=clamp(view.relative(feet).z,768,2048);
+    const int limit=(distance*(27+3*w.spritePlan.zoom)+128)>>8;
+    if (view.focal>limit) view.focal=limit;
+    const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-gate.bottom)*view.focal,distance);
+    if (view.horizon>horizon) view.horizon=horizon;
+    view.doubled=turning && !current.index;
+    return view;
 }
 void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* cuts) {
     eye.x=WorldX{};
     eye.z=MapCoord{};
     eye.reverse=false;
     eye.y=MapCoord::fromRaw(v.y);
-    if (w.heading.elapsed) {
-        auto& lens=eye.projection;
-        const auto& p=path::paths[current.index];
-        const int pitch=clamp(lens.pitch.raw(),p.pitch[0],p.pitch[1]);
-        const int fov=clamp(lens.verticalFov.raw(),p.fov[0],p.fov[1]);
-        if (pitch!=lens.pitch.raw()) lens.setPitch(SignedAngle{int16_t(pitch)});
-        if (fov!=lens.verticalFov.raw()) lens.setVerticalFov(Angle{uint16_t(fov)});
-    }
+    eye.projection.forwardY=0;
+    eye.projection.forwardZ=1<<18;
+    eye.projection.focalDistance=v.focal*256;
+    eye.projection.horizon=v.horizon;
     for (int i=0;i<=playerSlot;++i) {
         auto& m=foreground[i];
         m=w.actor(i);
         if (!m.active) continue;
-        const auto pt=i==playerSlot ? bend::position(m.x.raw(),m.z.raw()) :
+        const auto pt=i==playerSlot ? bend::position(w.heading.leg,m.x.raw(),m.z.raw()) :
                       i==0 ? bend::Point{m.x.raw(),m.z.raw()} :
                       bend::Point{bend::wall+m.z.raw()-gate.z,bend::center-m.x.raw()};
         const auto a=v.relative(pt);
@@ -381,7 +405,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     if (!prepared) return false;
     const bool turning=curveView(w,current);
 #ifdef SHOP_ELBOW
-    const auto view=localEye(w,turning);
+    const auto& view=displayed=localEye(w,turning);
     turns::beginBackdrop(page);
     bend::draw(view,page,frame,lights,depth);
 #else
@@ -443,6 +467,17 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #endif
     renderCode::actors();
     emitActors(level::runtime,eye,foreground,frame,lights,depth,page,w.spriteDiagnostics,false,plan);
+#ifdef SHOP_ELBOW
+    if (view.doubled) {
+        // Align the complete actor prefix before the native HUD is added.
+        // Masking only the low position bits preserves matrix indices.
+        for (int i=0;i<page.actorCount;++i) {
+            auto& o=page.oam[i];
+            o.attr0=(o.attr0&~1u)|tonc::ObjMosaic::mask;
+            o.attr1&=~1u;
+        }
+    }
+#endif
     return true;
 }
 } // namespace shop

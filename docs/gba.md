@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 214,996 bytes in total, including a 150,088-byte payload. The padded file occupies 150,096 bytes and 47,148 bytes of EWRAM remain free. The link audit measured 28,328 bytes of peak IWRAM, leaving 344 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 218,372 bytes in total, including a 153,056-byte payload. The padded file occupies 153,056 bytes and 43,772 bytes of EWRAM remain free. The link audit measured 28,528 bytes of peak IWRAM, leaving 144 bytes within the project limit. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -14,8 +14,8 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 214,99
 | `frames::storage` | 36,412 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
-| Shop columns | 35,072 | Arch, shutter, terminal wall, counter and four unpacked elevations. |
-| Visibility | 360 | Lintel, counter and room mask for each of 120 rays. |
+| Shop columns | 35,328 | Arch, shutter, terminal wall, counter and four unpacked elevations. |
+| Visibility | 480 | Lintel, separate counter limits and room mask for each of 120 rays. |
 | Projected sectors | 1,056 | Compiled edge pool and three cache records. Each slot reserves the longest boundary that can occupy it. |
 | `workspace::storage` | 1,616 | Serial scratch for geometry, wall strips, portal columns and actor clipping. Extended maps can need extra path records. Never read by an interrupt. |
 

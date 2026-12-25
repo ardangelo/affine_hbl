@@ -25,6 +25,9 @@ struct RenderFrame {
 inline constexpr uint8_t LightingLevelCount = 32;
 inline constexpr uint8_t LightingPaletteColors = 11;
 inline constexpr uint8_t InvalidLightingGroup = 3;
+// With BG3 disabled, its unused light level carries the front layer's
+// mosaic flag in the same key as the rest of the per-row DMA settings.
+inline constexpr uint8_t FrontMosaic = 0x80;
 struct alignas(2) LayerLighting {
     uint8_t group : 2;
     uint8_t bank : 2;

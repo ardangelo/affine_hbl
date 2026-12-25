@@ -17,6 +17,9 @@
 #endif
 
 #include "system/ActorTiles.hpp"
+#ifdef STAGE_CAMERA
+#include "Elbow.hpp"
+#endif
 
 namespace {
 __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned bits) {
@@ -171,27 +174,35 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         const int d = max(4, (pd + 2) & ~3);
         int a = max(4, (pa + 2) & ~3), b = (pb + 2) & ~3;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        // With both guards in view the four remaining hardware boxes
-        // per row are shared 2:1:1. Fit the opaque width, dropping skew
-        // first. A zero skew gives exact bounds at the 64px boundary.
+        // The shop budgets two boxes for the runner and one per guard
+        // regardless of which neighbours happen to be on screen.
+        if (boxes) a=max(a,((art.right-art.left)*(boxes==2 ? 2 : 4)+3)&~3);
+#endif
+#endif
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
         if (boxes) {
-            const int span=(art.right-art.left)*(boxes==2 ? 2 : 4);
-            const int minimum=(span+3)&~3;
-            if (a<minimum+2*__builtin_abs(b)+4) b=0;
-            a=max(a,minimum);
+            // The scenery uses vertical faces and an offset horizon. Anchor
+            // the quantized OBJ at the authored contact, even at overscale.
+            const int scale=fixedRatioQ16(p.focalDistance,dz);
+            cy=p.horizon+((scaled(camera.y.raw()-m.y.raw()-lift,scale)
+                           -fixedRatioQ16(art.pivotY-size/2,d)+128)>>8);
+        } else
+#endif
+        {
+            // Preserve the center ray as the slope is rounded. An offscreen
+            // pivot otherwise amplifies a 1/256 step into a large jump.
+            const int oldY = cy;
+            if (pd != d) cy = 80 + scaled(cy - 80, fixedRatioQ16(pd, d));
+            if (pa != a || pb != b || (pb && oldY != cy))
+                cx = 120 + sdiv((cx - 120) * pa + pb * (oldY - 80) - b * (cy - 80), a);
         }
-#endif
-#endif
-        // Preserve the center ray as the slope is rounded. An offscreen
-        // pivot otherwise amplifies a 1/256 step into a large jump.
-        const int oldY = cy;
-        if (pd != d) cy = 80 + scaled(cy - 80, fixedRatioQ16(pd, d));
-        if (pa != a || pb != b || (pb && oldY != cy))
-            cx = 120 + sdiv((cx - 120) * pa + pb * (oldY - 80) - b * (cy - 80), a);
         pa = a;
         pd = d;
         pb = b;
     }
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+    else if (boxes) cy+=p.horizon-80;
+#endif
     if (flip) {
         pa = -pa;
         pb = -pb;
@@ -398,10 +409,12 @@ GBA_COLD_CODE bool cutGuard(Candidate& c,const SpritePlan::Cut& cut,bool& masked
     masked=true;
     scratch.repair=false;
     for (int v=0;v<art.size;++v) scratch.hidden[v]=~0u;
+    // Upright local billboards have one horizontal source interval.
+    const unsigned visible=range(c,t,l,r);
     for (int j=t;j<b;++j) {
         const auto v=c.v(j);
         scratch.rows[j]={uint8_t(l),uint8_t(r)};
-        scratch.hidden[v]=~range(c,j,l,r);
+        scratch.hidden[v]=~visible;
         scratch.visible[v]=art.rows[v]&~scratch.hidden[v];
     }
     c.left=l; c.right=r;
@@ -1249,10 +1262,17 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         const bool subject=scratch.ids[i]==plan.subject;
         int boxes=0;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (plan.cuts && n>=3) boxes=subject ? 2 : 1;
+        if (plan.cuts) boxes=subject ? 2 : 1;
 #endif
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
                      subject ? plan.subjectLiftQ8 : 0, boxes)) continue;
+#if defined(STAGE_CAMERA) && defined(SHOP_ELBOW)
+        if (subject && plan.cuts) {
+            const auto& patch=*c.patch;
+            const int y=c.cy+((patch.pivotY-patch.size/2)*256+c.transform.pd/2)/c.transform.pd;
+            turns::elbow::trace::subject={c.cx,y,c.transform.pb,true};
+        }
+#endif
         ++diag.visibleObjects;
 #ifdef TURN_CROWD
         const int nx = ((c.right - 1 - c.cx + 32) >> 6) - ((c.left - c.cx + 32) >> 6) + 1;

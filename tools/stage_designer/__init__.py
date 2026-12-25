@@ -497,8 +497,8 @@ def draw_audit(ui):
         box.operator("stage.review", text="Review traversal").action = "OPEN"
         return
     route,tic = review[:2]
-    lane = ("Center","Left","Right")[route//6] if route<18 else "Recoil"
-    gait = ("Walk","Run","Aim")[route//2%3]
+    lane = ("Center","Left","Right")[route//6] if route<18 else ("Recoil","Return left","Return right")[(route-18)//2]
+    gait = ("Walk","Run","Aim")[route//2%3] if route<20 else "Walk"
     camera = "Handicam" if route%2 else "Steady"
     box.operator("stage.review", text=f"{route+1} · {lane} {gait} · {camera}  ›").action = "ROUTE"
     row = box.row(align=True)
@@ -516,7 +516,9 @@ def draw_audit(ui):
             if i.samples:
                 box.label(text=f"{i.samples} samples from ({i.x}, {i.y})")
                 box.label(text=f"{SURFACES[i.actual]} → expected {SURFACES[i.expected]}")
-            for n,label in enumerate(("Actor dropped","No actors","Rejected hit","Composition conflict")):
+            for n,label in enumerate(("Actor dropped","No actors","Rejected hit","Composition conflict",
+                                      "Terminal texture", "Uncommanded movement", "Camera clearance",
+                                      "Sprite projection", "Turn discontinuity")):
                 if i.flags & (1<<n):
                     box.label(text=label, icon="ERROR")
             break
@@ -569,7 +571,10 @@ def draw_turn(ui, context):
             name = segment.get("gate") or segment.get("room")
             row.operator("stage.turn",text=f"{i+1} · {name}",depress=i==root["index"]).index = i
         if "end_wall" in root:
-            ui.label(text="Right side opening · 16 tics")
+            ui.label(text="Planted right turn")
+            ui.prop(root,'["duration"]',text="Turn tics")
+            ui.prop(root,'["counter_x"]',text="Counter edge X")
+            ui.prop(root,'["counter_z"]',text="Counter start Z")
             ui.prop(root,'["end_wall"]',text="Arcade end wall Z")
         else:
             ui.prop(root,'["mirror"]',text="Mirror turn to left")
@@ -579,7 +584,10 @@ def draw_turn(ui, context):
             ui.prop(root,'["exposure"]',text="Exposure Z")
             draft = camera.export(handles)[root["index"]]
             safe = draft["exposure"]-draft["travel"][1]
-            ui.label(text=f"Safe exit · {safe:.2f} units  /  {safe/0.4375:.1f} sprint tics")
+            if "end_wall" in root:
+                ui.label(text=f"Center lane exit · {safe+620/256:.2f} units")
+            else:
+                ui.label(text=f"Safe exit · {safe:.2f} units  /  {safe/0.4375:.1f} sprint tics")
             ui.label(text="Return uses the opposite turn")
         for side in camera.SIDES:
             row = ui.row(align=True)
@@ -592,6 +600,9 @@ def draw_turn(ui, context):
             box = ui.box()
             box.label(text="Knot  ·  " + ob["source"].title())
             row = box.row(align=True)
+            if "end_wall" in root:
+                box.label(text="Planted turn uses yaw only")
+                row.enabled=False
             row.prop(ob, "stage_right",text="Right")
             row.prop(ob, "stage_forward",text="Fwd")
             box.prop(ob, '["yaw"]', slider=True, text="Yaw °")

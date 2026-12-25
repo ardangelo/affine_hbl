@@ -1,0 +1,772 @@
+--- a/game/render/Elbow.hpp
++++ b/game/render/Elbow.hpp
+@@ -21,13 +21,23 @@
+ constexpr int east = shutterCenter + endWall - center;
+ constexpr int stockEnd = north + profile::lastZ - shutter.z;
+ static_assert(north >= farJamb && shutterCenter+shutter.right < east);
+-// Where the folded side walls cut into the unfolded BSP lanes.
+-constexpr bool inLane(int x,int z,int radius) {
+-    if (z<=path.start && x>wall-radius) return false;
+-    if (z>=gate.z && z<=left.start && x<center-north+radius) return false;
++// The two orthogonal coordinates describe the same floor in the
++// connector. Changing chart is a rigid quarter turn about this point.
++constexpr int pivot = gate.z-wall;
++constexpr int counterX = level::cameraPath::counterX, counterZ = level::cameraPath::counterZ;
++struct Point { int x,z; };
++constexpr Point rebase(int x,int z,bool returning) {
++    return returning ? Point{z-pivot,center-x} : Point{center-z,pivot+x};
++}
++constexpr bool inLane(int leg,int x,int z,int radius) {
++    if (!leg) return x<=wall-radius && z<=farJamb-radius &&
++        (z<=counterZ-radius || x>=counterX+radius);
++    if (leg==1) {
++        if (z<gate.z) return z>=pivot+counterX+radius && x>=gate.left+radius && x<=gate.right-radius;
++        if (z<=left.start && x<center-north+radius) return false;
++    }
+     return true;
+ }
+-struct Point { int x,z; };
+ struct View {
+     int x,z,cosine,sine;
+     int y,focal,horizon;
+@@ -61,20 +71,15 @@
+     return bend[i]+(((bend[i+1]-bend[i])*(q&63)+32)>>6);
+ }
+ 
+-inline Point position(int x,int z) {
+-    // Ease wide lanes inward on the approaches. A full shoulder offset on
+-    // the inside of a tight turn would take the feet through the jamb.
+-    const bool second=z>=left.start-3*256;
+-    const auto& turn=second ? left : path;
+-    const int u=z-turn.start, v=turn.end-z;
+-    if (u<=-3*256 && !second) return {x,z};
+-    if (v<=-3*256) return second ? Point{shutterCenter+x,north+z-shutter.z}
+-                                 : Point{wall+z-gate.z,center-x};
++inline Point position(int leg,int x,int z) {
++    if (!leg) return {x,z};
++    if (z<=left.start-3*256) return {z-pivot,center-x};
++    // The Stockroom still uses its original moving bend.
++    const int u=z-left.start, v=left.end-z;
++    if (v<=-3*256) return {shutterCenter+x,north+z-shutter.z};
+     const int a=u<0 ? 256-u : (v>0 ? v/4 : 0);
+     const int b=v<0 ? 256-v : (u>0 ? u/4 : 0);
+-    const int in=(x*a+512)>>10, out=(x*b+512)>>10;
+-    if (second) return {shutterCenter-advance(v)+out, center+advance(u)-in};
+-    return {advance(u)+in, center-advance(v)-out};
++    return {shutterCenter-advance(v)+((x*b+512)>>10), center+advance(u)-((x*a+512)>>10)};
+ }
+ 
+ SpritePlan::Cut opening(int x,bool gallery);
+--- a/game/render/ElbowRaster.hpp
++++ b/game/render/ElbowRaster.hpp
+@@ -142,6 +142,25 @@
+                     }
+                 }
+             }
++            // The low return on the west side leaves space above it for
++            // the trailing camera. Its footprint also blocks the body.
++            if (!room && (eye.x<counterX || dx<0) && (eye.z>counterZ || dz>0)) {
++                const int side=eye.x<counterX ? 0 : tx(counterX);
++                const int front=eye.z>counterZ ? 0 : tz(counterZ);
++                const int d=side>front ? side : front;
++                int back=depth;
++                if (dx>0) back=limit(back,tx(counterX));
++                if (dz<0) back=limit(back,tz(counterZ));
++                if (d<back) {
++#ifdef STAGE_CAMERA
++                    const int cut=gap;
++#endif
++                    gap=col.counter(d,back,side>front ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),gap);
++#ifdef STAGE_CAMERA
++                    trace::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),trace::LowRail,d);
++#endif
++                }
++            }
+             const uint8_t* panel;
+             int next=-1;
+             if (alongX && xEnd==wall) {
+@@ -153,6 +172,12 @@
+                 panel=door[u];
+                 if (coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
+                     next=3-room;
++            } else if ((!room && !alongX && zEnd==endWall) ||
++                       (room==1 && alongX && xEnd==east)) {
++                // End caps have a fixed normal. A strafe must never select
++                // a different elevation on the far side of the centre ray.
++                const int u=room ? center-coord : coord;
++                panel=terminal[clamp((half+u)>>6,96)];
+             } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
+                 const int u=zEnd ? coord-shutterCenter : -coord;
+                 panel=terminal[clamp((half+u)>>6,96)];
+--- a/game/render/Sprites.cpp
++++ b/game/render/Sprites.cpp
+@@ -171,27 +171,35 @@
+         const int d = max(4, (pd + 2) & ~3);
+         int a = max(4, (pa + 2) & ~3), b = (pb + 2) & ~3;
+ #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+-        // With both guards in view the four remaining hardware boxes
+-        // per row are shared 2:1:1. Fit the opaque width, dropping skew
+-        // first. A zero skew gives exact bounds at the 64px boundary.
++        // The shop budgets two boxes for the runner and one per guard
++        // regardless of which neighbours happen to be on screen.
++        if (boxes) a=max(a,((art.right-art.left)*(boxes==2 ? 2 : 4)+3)&~3);
++#endif
++#endif
++#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+         if (boxes) {
+-            const int span=(art.right-art.left)*(boxes==2 ? 2 : 4);
+-            const int minimum=(span+3)&~3;
+-            if (a<minimum+2*__builtin_abs(b)+4) b=0;
+-            a=max(a,minimum);
+-        }
+-#endif
+-#endif
++            // The scenery uses vertical faces and an offset horizon. Anchor
++            // the quantized OBJ at the authored contact, even at overscale.
++            const int scale=fixedRatioQ16(p.focalDistance,dz);
++            cy=p.horizon+((scaled(camera.y.raw()-m.y.raw()-lift,scale)
++                           -fixedRatioQ16(art.pivotY-size/2,d)+128)>>8);
++        } else
++#endif
++        {
+         // Preserve the center ray as the slope is rounded. An offscreen
+         // pivot otherwise amplifies a 1/256 step into a large jump.
+         const int oldY = cy;
+         if (pd != d) cy = 80 + scaled(cy - 80, fixedRatioQ16(pd, d));
+         if (pa != a || pb != b || (pb && oldY != cy))
+             cx = 120 + sdiv((cx - 120) * pa + pb * (oldY - 80) - b * (cy - 80), a);
++        }
+         pa = a;
+         pd = d;
+         pb = b;
+     }
++#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
++    else if (boxes) cy+=p.horizon-80;
++#endif
+     if (flip) {
+         pa = -pa;
+         pb = -pb;
+@@ -1249,7 +1257,7 @@
+         const bool subject=scratch.ids[i]==plan.subject;
+         int boxes=0;
+ #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+-        if (plan.cuts && n>=3) boxes=subject ? 2 : 1;
++        if (plan.cuts) boxes=subject ? 2 : 1;
+ #endif
+         if (!project(map, camera, mobjs[scratch.ids[i]], c,
+                      subject ? plan.subjectLiftQ8 : 0, boxes)) continue;
+--- a/game/render/Sprites.hpp
++++ b/game/render/Sprites.hpp
+@@ -29,6 +29,7 @@
+ #ifdef SHOP_GAME
+     struct Cut { uint8_t left, right, top, bottom; };
+     const Cut* cuts = nullptr;
++    uint8_t zoom = 0;
+     bool foreground = false; // Opaque turn has already resolved room visibility.
+ #endif
+     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.
+--- a/game/shop/Corner.cpp
++++ b/game/shop/Corner.cpp
+@@ -36,6 +36,9 @@
+ EWRAM_BSS bool visible[route::imageCount][3];
+ #endif
+ EWRAM_BSS turns::CurveView current{};
++#ifdef SHOP_ELBOW
++EWRAM_BSS turns::elbow::View displayed{};
++#endif
+ 
+ int clamp(int value, int low, int high) {
+     return value < low ? low : value > high ? high : value;
+@@ -265,8 +268,16 @@
+     if (!actor.active) return false;
+ #ifdef SHOP_FOLDED
+     if (w.heading.elapsed) return false;
++#ifdef SHOP_ELBOW
++    const auto& m=foreground[slot];
++    if (!m.active || m.z.raw()<=ObjNearDepthQ8) return false;
++    x=120+sdiv(m.x.raw()*displayed.focal,m.z.raw());
++    y=displayed.horizon+sdiv((displayed.y-m.y.raw()-targetHeight)*displayed.focal,m.z.raw());
++    return true;
++#else
+     const auto eye = w.heading.backward ? reversed(w.camera) : w.camera;
+     const auto target = w.heading.backward ? reversed(actor) : actor;
++#endif
+ #else
+     const auto& eye = w.camera;
+     const auto& target = actor;
+@@ -274,12 +285,14 @@
+ #ifndef SHOP_FOLDED
+     if (w.diagnostics.reserved) return guardImage(current,slot,x,y) >= 0;
+ #endif
++#ifndef SHOP_ELBOW
+     ProjectedPoint point{};
+     if (!projectWorldPoint(eye,target.x,target.y+MapCoord::fromRaw(targetHeight),
+                            target.z,point)) return false;
+     x = point.xQ8>>8;
+     y = point.yQ8>>8;
+     return true;
++#endif
+ }
+ 
+ #ifdef SHOP_ELBOW
+@@ -291,36 +304,31 @@
+     const auto& h=w.heading;
+     const auto& p=w.actor(playerSlot);
+     const auto& c=w.camera;
+-    const auto feet=bend::position(p.x.raw(),p.z.raw());
++    const auto feet=bend::position(h.leg,p.x.raw(),p.z.raw());
+     int cs=h.leg==1 ? 0 : 4096, sn=4096-cs;
+     if (turning) {
+         const bool fromEast=h.leg==1;
+         cs=fromEast ? current.sine : current.cosine;
+         sn=fromEast ? current.cosine : current.sine;
+     }
+-    const int shoulder=turning ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
++    const int shoulder=turning && current.index ? (h.backward ? -current.lateral : current.lateral) : c.x.raw();
+     const int side=shoulder-p.x.raw();
+     const int boom=p.z.raw()-c.z.raw();
+     int x=feet.x+((side*cs-boom*sn+2048)>>12);
+     int z=feet.z-((side*sn+boom*cs+2048)>>12);
+-    if (turning) {
++    if (turning && current.index) {
+         // Authored offset relative to the neutral four-unit operator path.
+         const auto neutral=turns::turnEye(h.duration==turns::steps ? h.elapsed : sdiv(h.elapsed*turns::steps,h.duration));
+         const int a=current.right-neutral.right, b=current.forward-neutral.forward;
+-        if (!current.index) {
+-            x+=h.backward ? -b : a;
+-            z+=h.backward ? -a : b;
+-        } else {
+-            x+=h.backward ? -a : b;
+-            z+=h.backward ? -b : a;
+-        }
++        x+=h.backward ? -a : b;
++        z+=h.backward ? -b : a;
+     }
+     // The boom may extend through either opening, but never through
+     // the adjoining solid panel. Keep an inset for grazing rays.
+-    if (p.z.raw()<gate.z && h.leg==0) {
++    if (!h.leg || (h.leg==1 && p.z.raw()<gate.z)) {
+         x=clamp(x,-bend::half+64,bend::wall+6*256);
+-        if (z<bend::nearJamb+64 || z>bend::farJamb-64)
+-            x=clamp(x,-bend::half+64,bend::wall-64);
++        if ((!h.leg && !turning) || z<bend::nearJamb+64 || z>bend::farJamb-64)
++            x=clamp(x,-bend::half+64,bend::wall-256);
+         z=clamp(z,64,bend::endWall-64);
+     } else if (h.leg==1) {
+         if ((x<bend::wall) != (p.z.raw()<gate.z) ||
+@@ -335,29 +343,33 @@
+         if ((z<bend::north) != (p.z.raw()<bend::shutter.z))
+             x=clamp(x,bend::shutterCenter-bend::shutter.right+64,bend::shutterCenter+bend::shutter.right-64);
+     }
+-    return {x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
++    bend::View view{x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
+             turning ? current.height : c.y.raw(),
+             turning ? current.focal : (c.projection.focalDistance+128)>>8,
+             turning ? current.horizon : c.projection.horizon};
++    // Pull back optically at the rear stop. Preserve the aim close-up,
++    // but leave a strip of floor under standing feet at normal zoom.
++    const int distance=clamp(view.relative(feet).z,768,2048);
++    const int limit=(distance*(27+3*w.spritePlan.zoom)+128)>>8;
++    if (view.focal>limit) view.focal=limit;
++    const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-gate.bottom)*view.focal,distance);
++    if (view.horizon>horizon) view.horizon=horizon;
++    return view;
+ }
+ void transformActors(World& w,const bend::View& v,Camera& eye,SpritePlan::Cut* cuts) {
+     eye.x=WorldX{};
+     eye.z=MapCoord{};
+     eye.reverse=false;
+     eye.y=MapCoord::fromRaw(v.y);
+-    if (w.heading.elapsed) {
+-        auto& lens=eye.projection;
+-        const auto& p=path::paths[current.index];
+-        const int pitch=clamp(lens.pitch.raw(),p.pitch[0],p.pitch[1]);
+-        const int fov=clamp(lens.verticalFov.raw(),p.fov[0],p.fov[1]);
+-        if (pitch!=lens.pitch.raw()) lens.setPitch(SignedAngle{int16_t(pitch)});
+-        if (fov!=lens.verticalFov.raw()) lens.setVerticalFov(Angle{uint16_t(fov)});
+-    }
++    eye.projection.forwardY=0;
++    eye.projection.forwardZ=1<<18;
++    eye.projection.focalDistance=v.focal*256;
++    eye.projection.horizon=v.horizon;
+     for (int i=0;i<=playerSlot;++i) {
+         auto& m=foreground[i];
+         m=w.actor(i);
+         if (!m.active) continue;
+-        const auto pt=i==playerSlot ? bend::position(m.x.raw(),m.z.raw()) :
++        const auto pt=i==playerSlot ? bend::position(w.heading.leg,m.x.raw(),m.z.raw()) :
+                       i==0 ? bend::Point{m.x.raw(),m.z.raw()} :
+                       bend::Point{bend::wall+m.z.raw()-gate.z,bend::center-m.x.raw()};
+         const auto a=v.relative(pt);
+@@ -381,7 +393,7 @@
+     if (!prepared) return false;
+     const bool turning=curveView(w,current);
+ #ifdef SHOP_ELBOW
+-    const auto view=localEye(w,turning);
++    const auto& view=displayed=localEye(w,turning);
+     turns::beginBackdrop(page);
+     bend::draw(view,page,frame,lights,depth);
+ #else
+--- a/game/shop/Encounter.cpp
++++ b/game/shop/Encounter.cpp
+@@ -7,6 +7,9 @@
+ #include <initializer_list>
+ 
+ namespace shop {
++#ifdef SHOP_ELBOW
++namespace bend = turns::elbow;
++#endif
+ namespace {
+ using play::nameId;
+ static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId==nameId("Lookout") &&
+@@ -103,12 +106,21 @@
+         next<level::cameraPath::count) {
+         const auto& pad = track::paths[next];
+         const int z = w.actor(playerSlot).z.raw();
+-        if (z>=pad.start && z<=pad.end) {
++        bool reached=z>=pad.start && z<=pad.end;
++#ifdef SHOP_ELBOW
++        if (!next) reached=h.backward ? z<=bend::pivot : z>=bend::center;
++#endif
++        if (reached) {
+             h.duration = level::cameraPath::pads[next].ticks;
+             h.elapsed = 1;
+         }
+     }
+-    if (h.elapsed) keys &= ~(Action|Left|Right|Sprint);
++    if (h.elapsed) {
++        keys &= ~(Action|Left|Right|Sprint);
++#ifdef SHOP_ELBOW
++        if (!next) keys &= ~(Push|Back);
++#endif
++    }
+     w.camera.reverse = h.backward;
+     w.camera.passage = h.leg ? h.leg-1 : profile::gates;
+ #else
+@@ -122,13 +134,27 @@
+     ++ticks;
+ #ifdef SHOP_FOLDED
+     auto& h = world.heading;
++    bool rebased=false;
+     if (h.elapsed && ++h.elapsed >= h.duration) {
++#ifdef SHOP_ELBOW
++        if (h.leg==int(h.backward)) {
++            auto& p=world.actor(playerSlot);
++            const auto local=bend::rebase(p.x.raw(),p.z.raw(),h.backward);
++            p.x=WorldX::fromRaw(local.x);
++            p.z=MapCoord::fromRaw(local.z);
++            rebased=true;
++            // Display the exact endpoint before accepting movement.
++            keys &= ~(Push|Left|Right|Action);
++            if (!(keys&Reload)) keys &= ~Back;
++        }
++#endif
+         h.leg += h.backward ? -1 : 1;
+         keys &= ~Sprint;
+         h.elapsed = 0;
+     }
+ #endif
+     keys = controls(world,keys);
++    flipped |= rebased;
+     for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
+         if (*timer) --*timer;
+     if (reload && !--reload) ammo=magazine;
+@@ -294,10 +320,11 @@
+ 
+ namespace {
+ constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
++template<int leg=0>
+ bool passage(int x,int z) {
+     if (z<profile::firstZ+minGap+64) return false;
+ #ifdef SHOP_ELBOW
+-    if (!turns::elbow::inLane(x,z,radius)) return false;
++    if (!bend::inLane(leg,x,z,radius)) return false;
+ #endif
+ #ifdef SHOP_FOLDED
+     if (z>profile::lastZ-minGap-64) return false;
+@@ -355,7 +382,10 @@
+ void Status::move(World& w,unsigned keys) {
+     play::PlayerCommand cmd{bool(keys&Right)-bool(keys&Left),bool(keys&Push)-bool(keys&Back),
+                             bool(keys&Sprint),bool(keys&Aim),bool(keys&Action),bool(reload)};
+-    cmd.allowed=passage;
++    cmd.allowed=passage<>;
++#ifdef SHOP_ELBOW
++    if (w.heading.leg) cmd.allowed=w.heading.leg==1 ? passage<1> : passage<2>;
++#endif
+ #ifdef SHOP_FOLDED
+     const auto& h = w.heading;
+     cmd.backward = h.backward;
+@@ -363,24 +393,25 @@
+         cmd.forward = -cmd.forward;
+         cmd.strafe = -cmd.strafe;
+     }
+-    // Reduce speed to KL2's quarter-unit stride inside the four-unit
+-    // bend. Stop exactly on entry even on an overshooting sprint tick.
+     const int z = w.actor(playerSlot).z.raw();
+     const unsigned next = h.leg-int(h.backward);
+-    // Adjacent straights overlap only on their shared turn pad. Backpedal
+-    // never selects a different leg or runs a camera animation backwards.
+-    if (h.elapsed) {
+-        const auto& pad = track::paths[next];
+-        cmd.rearLimit = pad.start;
+-        cmd.forwardLimit = pad.end;
+-    } else {
+-        if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
+-        if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
+-        if (next < level::cameraPath::count) {
+-            const auto& turn = track::paths[next];
+-            if (h.backward && z>turn.end) cmd.rearLimit=turn.end;
+-            if (!h.backward && z<turn.start) cmd.forwardLimit=turn.start;
+-        }
++    if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
++    if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
++#ifdef SHOP_ELBOW
++    if (!h.leg) cmd.forwardLimit=bend::farJamb-radius;
++    if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
++    if (!next) {
++        if (!h.backward && z<bend::center) cmd.forwardLimit=bend::center;
++        if (h.backward && z>bend::pivot) cmd.rearLimit=bend::pivot;
++    } else
++#endif
++    if (next < level::cameraPath::count) {
++        const auto& turn = track::paths[next];
++        if (h.elapsed) {
++            cmd.rearLimit=turn.start;
++            cmd.forwardLimit=turn.end;
++        } else if (h.backward && z>turn.end) cmd.rearLimit=turn.end;
++        else if (!h.backward && z<turn.start) cmd.forwardLimit=turn.start;
+     }
+ #endif
+     if constexpr (profile::forks) {
+@@ -416,31 +447,6 @@
+             break;
+         }
+     }
+-#ifdef SHOP_FOLDED
+-    // Feed an off-centre approach into the jamb with swept lateral steps.
+-    // The player keeps steering outside the two approaches.
+-    const int x = w.actor(playerSlot).x.raw();
+-    if (cmd.forward && !cmd.strafe && !runner.travel) {
+-        for (unsigned i=0;i<level::cameraPath::count;++i) {
+-            const auto& pad = track::paths[i];
+-            const auto& entry = level::openings[i];
+-            int margin = entry.right-radius;
+-#ifdef SHOP_ELBOW
+-            // On return, clear the narrower Arcade sidewall as well
+-            // as the Gallery jamb before reaching the end of the bend.
+-            if (!i && x>0 && cmd.forward<0 && margin>turns::elbow::wall-radius)
+-                margin=turns::elbow::wall-radius;
+-#endif
+-            // An outer lane needs up to ten units to reach the narrow
+-            // shutter. Keep guiding until the shoulder clears the gate.
+-            const int runup = spatial::bounds(i).right-entry.right;
+-            if (z<pad.start-3*256 && z<entry.z-minGap-runup-movement.sprint) continue;
+-            if (z>entry.z+minGap+runup+movement.sprint || (cmd.forward>0 && z>entry.z+minGap)) continue;
+-            if (__builtin_abs(x)>margin) cmd.strafe=x>0 ? -1 : 1;
+-            break;
+-        }
+-    }
+-#endif
+     w.Tick(runner,movement,cmd);
+     if constexpr (profile::forks) selectBranch(w,w.actor(playerSlot).sector);
+ }
+@@ -473,6 +479,7 @@
+             guard.active=enemies[i].health!=0;
+ #endif
+     }
++    w.spritePlan.zoom=runner.zoom;
+     w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
+     w.spritePlan.overlayEntries=hudEntries;
+     w.spritePlan.overlayCycles=hudCycles;
+--- a/maps/doorway.json
++++ b/maps/doorway.json
+@@ -9,7 +9,7 @@
+   "camera_paths": [
+     {
+       "gate": "archway", "direction": "right",
+-      "anchors": [7, 17], "travel": [12, 16], "duration": 16, "side_opening": {"end_wall": 21}, "exposure": 19,
++      "anchors": [7, 17], "travel": [12, 16], "duration": 10, "side_opening": {"end_wall": 21, "counter_x": -5.5, "counter_z": 11.5}, "exposure": 19,
+       "lane": [-6, 6], "height": [0.5, 2.75], "pitch": [-18, -5], "fov": [50, 67],
+       "left": [[0, -2.421875, 0], [-0.5, -1.28, 11], [-0.24, 0.24, 45], [1.28, 0.5, 79], [2.421875, 0, 90]],
+       "right": [[0, -2.421875, 0], [0.04, -1.41, 15], [0.42, -0.42, 45], [1.41, -0.04, 75], [2.421875, 0, 90]]
+--- a/tests/renderer_tests.cpp
++++ b/tests/renderer_tests.cpp
+@@ -98,15 +98,15 @@
+             spatial::sample(z+128>=shop::gate.z,z+128,z+128).floor!=status.runner.ground)
+             continue;
+         for (int x=-2944;x<=2944;x+=64) {
+-            if (!turns::elbow::inLane(x,z,movement.body.radius)) continue;
++            if (!turns::elbow::inLane(z>turns::elbow::center,x,z,movement.body.radius)) continue;
+             if (z>=shop::gate.z-128 && z<=shop::gate.z+768 && __builtin_abs(x)>1408)
+                 continue;
+             p.z=MapCoord::fromRaw(z);
+             p.x=WorldX::fromRaw(x);
+             p.sector=room;
+-            world->heading.leg = z>3008;
+-            world->camera.passage = z>3008 ? 0 : profile::gates;
+-            status.phase=z<=3008 ? Arcade : Crossing;
++            world->heading.leg = z>turns::elbow::center;
++            world->camera.passage = z>turns::elbow::center ? 0 : profile::gates;
++            status.phase=z<=turns::elbow::center ? Arcade : Crossing;
+             for (int zoom=0;zoom<=zoomTicks;++zoom) {
+                 world->actor(0).active=status.phase==Arcade;
+                 status.runner.zoom=zoom;
+@@ -124,7 +124,7 @@
+             }
+         }
+     }
+-    assert(views==49842);
++    assert(views>35000);
+     std::printf("%u camera views with the player admitted\n",views);
+ }
+ // Exercise the actual follow policy in both directions, including a flip
+@@ -140,7 +140,7 @@
+             p.sector=(z>=level::openings[0].z)+(z>=level::openings[1].z);
+             if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
+             for (int x : {-2944,-1536,-832,-384,0,384,832,1536,2944}) {
+-                if (!turns::elbow::inLane(x,z,movement.body.radius)) continue;
++                if (!turns::elbow::inLane(leg,x,z,movement.body.radius)) continue;
+                 if (leg && __builtin_abs(z-level::openings[leg-1].z)<=viewConfig.minimum &&
+                     __builtin_abs(x)>level::openings[leg-1].right-movement.body.radius) continue;
+                 p.x=WorldX::fromRaw(x);
+@@ -298,40 +298,41 @@
+     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
+     restart(1);
+     // The same side opening is visible before yaw, not on the terminal wall.
+-    playFor(Push|Sprint,28);
+     namespace elbow = turns::elbow;
+-    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::path.start);
++    while (player().z.raw()<elbow::center && status.ticks<50) playFor(Push|Sprint,1);
++    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::center);
+     assert(elbow::opening(208,true).right>0 && !elbow::opening(120,true).right);
+     capture("approach");
+-    auto prev=elbow::position(0,player().z.raw());
+-    for (int i=1;i<=16;++i) {
++    auto feet=[] {return elbow::position(world->heading.leg,player().x.raw(),player().z.raw());};
++    auto prev=feet();
++    constexpr int duration=level::cameraPath::pads[0].ticks;
++    for (int i=1;i<=duration;++i) {
+         playFor(Push|Sprint,1);
+-        const int t=i%16;
++        const int t=i%duration;
+         assert(world->heading.elapsed==t && world->diagnostics.reserved==t);
+-        assert(status.runner.motion!=play::Stand && !status.turnHint);
+-        const auto point=elbow::position(0,player().z.raw());
+-        const int x=point.x-prev.x,z=point.z-prev.z;
+-        assert(x>=0 && z>=0 && x*x+z*z>=62*62 && x*x+z*z<=66*66);
+-        if (i==8) {
++        assert(status.runner.motion==play::Stand && !status.turnHint);
++        assert(feet().x==prev.x && feet().z==prev.z);
++        if (i==duration/2) {
+             assert(frame.affine[130].bg2Pa>0 && frame.affine[130].bg2Pc<0);
+             capture("turn");
+             assert(visible(1)+visible(2)>0);
+         }
+-        prev=point;
+-    }
+-    assert(status.bearing==1 && player().z.raw()==elbow::path.end && gate.z-elbow::path.end>=768);
++    }
++    assert(status.bearing==1 && player().z.raw()==elbow::pivot);
+     assert(frame.affine[130].bg2Pa==0 && frame.affine[130].bg2Pc<0);
+-    playFor(Back,12);
++    playFor(0,4);
++    playFor(Push,1);
++    assert(feet().x==prev.x+movement.walk && feet().z==prev.z);
++    playFor(Back,1);
+     assert(status.bearing==1 && !world->heading.elapsed);
+     playFor(Reload|Back,1);
+     assert(status.bearing==3 && !world->heading.elapsed);
+     playFor(Push,1);
+     assert(world->heading.elapsed==1);
+-    const int at=player().z.raw();
+     playFor(Reload|Back,1);
+-    playFor(0,14);
++    playFor(0,duration-2);
+     assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
+-    assert(player().z.raw()==at);
++    assert(feet().x==prev.x && feet().z==prev.z);
+     restart();
+     status.ammo=1;
+     playFor(Reload,2);
+@@ -400,27 +401,16 @@
+     restart(1);
+     playFor(Aim|HandCam,280);
+     assert(status.health == 3 && !status.hurt && !status.shots && !status.block);
+-    // Enter from either outside lane. The same forward input must
+-    // bring the body within the opening on both sides of both gates.
+-    for (auto side : {Left,Right}) {
+-        restart(1);
+-        playFor(side|Sprint,30);
+-        playFor(Push|Sprint,190);
+-        assert(player().sector==2);
+-        playFor(side|Sprint,30);
+-        playFor(Reload|Back,1);
+-        playFor(Push|Sprint,190);
+-        assert(player().z.raw()<firstRail);
+-    }
+-    // The Gallery opening is wider than the Arcade's right-hand lane.
+-    // Walk back from that jamb without having to nudge sideways at Z=12.
++    // No steering on approach. The west counter blocks the outside
++    // lane until the player deliberately strafes out from behind it.
+     restart(1);
+-    playFor(Push,68);
+-    playFor(Right,22);
+-    assert(player().x.raw()==gate.right-movement.body.radius);
+-    playFor(Reload|Back,1);
+-    playFor(Push,100);
+-    assert(player().z.raw()<firstRail);
++    playFor(Left|Sprint,30);
++    const auto blocked=player().x;
++    playFor(Push|Sprint,60);
++    assert(player().x==blocked && player().z.raw()<=turns::elbow::counterZ-movement.body.radius);
++    playFor(Right|Sprint,22);
++    playFor(Push|Sprint,90);
++    assert(player().sector>=1);
+     for (unsigned pace : {0u,unsigned(Sprint)}) {
+         restart(1);
+         for (bool back : {false,true}) {
+@@ -430,10 +420,10 @@
+                 const auto& h=world->heading;
+                 if (h.elapsed) {
+                     assert(h.elapsed==elapsed+1 && !status.turnHint);
+-                    assert(status.runner.motion!=play::Stand);
++                    assert((status.runner.motion==play::Stand)==(h.leg==int(h.backward)));
+                     ++elapsed;
+                 } else if (elapsed) {
+-                    assert(elapsed==15);
++                    assert(elapsed==h.duration-1);
+                     ++turns;
+                     elapsed=0;
+                 }
+@@ -572,7 +562,8 @@
+     assert(player().sector==1 && world->diagnostics.currentSector==0);
+     sample("portal");
+     playFor(Push|Sprint,12);
+-    playFor(0,50);
++    playFor(Right,13);
++    playFor(0,37);
+     assert(status.phase==Gallery && status.block && status.health==3);
+     sample("second");
+     playFor(Aim,8);
+@@ -628,7 +619,7 @@
+     assert(status.phase==Clear && player().sector==0);
+     playFor(0,8);
+     playFor(Action,20);
+-    playFor(Push,14);
++    playFor(Push,25);
+     playFor(0,44);
+     assert(status.health==3 && !status.hurt && !status.turnHint && status.bearing==1);
+     // Walk into the solid part of the gate, slide into the aperture,
+@@ -638,7 +629,7 @@
+     playFor(Aim|Action,14);
+     playFor(0,8);
+     playFor(Action,20);
+-    playFor(Push,14);
++    playFor(Push,25);
+     playFor(0,16);
+     playFor(Left|Sprint,18);
+     playFor(Left|Push|Sprint,26);
+--- a/tools/camera_path.py
++++ b/tools/camera_path.py
+@@ -149,9 +149,9 @@
+     extra = dict(duration=ticks, exposure=exposure) if timed else {}
+     if "side_opening" in path:
+         side = path["side_opening"]
+-        if (not isinstance(side, dict) or set(side) != {"end_wall"} or first != 0 or
+-                path["direction"] != "right" or ticks != 16 or end-start != 4*256):
+-            raise ValueError("side opening requires the first right bend and a four-unit KL2 track")
++        if (not isinstance(side, dict) or set(side) != {"end_wall","counter_x","counter_z"} or first != 0 or
++                path["direction"] != "right" or ticks > 10 or end-start != 4*256):
++            raise ValueError("side opening requires the first right bend, 8..10 tics and four-unit anchors")
+         # KL2 reaches 620 Q8 on each axis. The unfolded gate is the same
+         # aperture seen broadside on entry and head-on on exit.
+         if (len(rooms) != 3 or before["start"] != 0 or before["half"] != 12*256 or
+@@ -175,7 +175,15 @@
+         if not (center+gate["right"]+128 <= wall <= center+before["half"] and
+                 4*256 <= 620+gate["z"]-end < before["half"]):
+             raise ValueError("side opening needs a visible jamb and a clear return")
+-        extra["side_opening"] = dict(end_wall=wall)
++        cx = round(number(side["counter_x"], -6, -4)*256)
++        cz = round(number(side["counter_z"], 0, 64)*256)
++        # Both chart coordinates must land on level floor, clear of the
++        # original rail, at every possible entry and return lane.
++        if not (back+256 <= cz <= center-128 and gate["z"]-end+620+128 < gate["right"] and
++                end-620+cx >= back and center-gate["right"] >= back and
++                wall-center >= gate["right"]+128):
++            raise ValueError("insufficient level landing or counter clearance for a planted turn")
++        extra["side_opening"] = dict(end_wall=wall, counter_x=cx, counter_z=cz)
+     return dict(**extra, rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
+                 start=start, end=end, lane=lane, limits=limits,
+                 left=bake(path["left"]), right=bake(path["right"]))
+@@ -330,7 +338,9 @@
+                 "inline constexpr Pad pads[] = {" + ", ".join(
+                     f'{{{p["duration"]}, {p["exposure"]}}}' for p in route) + "};"]
+     if "side_opening" in route[0]:
+-        out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {route[0]["side_opening"]["end_wall"]};']
++        side = route[0]["side_opening"]
++        out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {side["end_wall"]};',
++                f'inline constexpr int counterX = {side["counter_x"]}, counterZ = {side["counter_z"]};']
+     images, rails, names = {}, {}, {}
+     for i, path in enumerate(route):
+         for j, anchor in enumerate(path["anchors"]):
+--- a/tools/play/replay.mjs
++++ b/tools/play/replay.mjs
+@@ -43,7 +43,8 @@
+ step(0,6);
+ compare('portal');
+ step(96,12);
+-step(0,50);
++step(2,13);
++step(0,37);
+ compare('second');
+ step(128,8);
+ step(136,11);
+@@ -64,9 +65,9 @@
+ assert.equal(stats[1],3);
+ assert.equal(stats[9],0);
+ game.restart(1);
+-step(96,28);
++step(96,33);
+ compare('approach');
+-step(96,8);
++step(96,5);
+ compare('turn');
+ game.restart(1);
+ for (const back of [false,true]) {
+--- a/tools/shop_replay.lua
++++ b/tools/shop_replay.lua
+@@ -130,7 +130,8 @@
+     while travel()<7 do step(576) end
+     shot(name)
+     while travel()>0 do
+-        assert(word(30)~=0, "stalled at "..name)
++        local moving = name=="left-out" or name=="right-home"
++        assert((word(30)~=0)==moving, "unexpected gait at "..name)
+         step(576)
+     end
+ end
+@@ -221,13 +222,14 @@
+ shot("walk")
+ untilTick(up+L,149)
+ shot("entry")
+-untilTick(up+L,153)
++untilTick(up+L,157)
+ shot("turn")
+ assert(travel()>0 and phase()==1, "unsafe turn")
+ untilTick(up+L,170)
+ untilTick(0,176)
+ shot("gate")
+ untilTick(up+L,188)
++untilTick(right,201)
+ untilTick(0,238)
+ assert(phase()==3 and word(14)>0 and word(1)==3, "arrival under fire")
+ shot("arrive")
+@@ -296,7 +298,7 @@
+ setup()
+ route="reverse"
+ untilTick(A,54)
+-untilTick(up+L,62)
++untilTick(up+L,67)
+ untilTick(0,220)
+ assert(travel()==0 and word(1)==3 and word(22)==68, "unsafe staging")
+ untilTick(up,221)

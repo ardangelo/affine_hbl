@@ -72,6 +72,7 @@ inline void reference() {
                 if (first<d && d<last && d<hit.depth) hit={d,id};
             }
         };
+        rail(-half,counterX,counterZ,endWall,LowRail);
         rail(-half,wall,shop::firstRail,shop::firstRail+192,LowRail);
         rail(wall+shop::secondExit-gate.z-192,wall+shop::secondExit-gate.z,center-half,north,HighRail);
     }
@@ -125,7 +126,9 @@ inline int run(int route,int review) {
     prepareCorner();
     Status s{};
     s.reset(world,true);
-    const int lane=(route/6)%3, gait=(route/2)%3;
+    const int lane=route<18 ? (route/6)%3 : 0, gait=route<20 ? (route/2)%3 : 0;
+    int strafe=0,lastX=0;
+    View lastEye{};
     const unsigned camera=route%2 ? HandCam : 0;
     int peak=0,steps=0,turnsSeen=0,delay=0;
     bool reversed=false;
@@ -133,7 +136,7 @@ inline int run(int route,int review) {
         auto& p=world.actor(playerSlot);
         int z=p.z.raw();
         unsigned keys=Push;
-        if (lane && tic<20) keys=lane==1 ? Left : Right;
+        if (lane && tic<19) keys=lane==1 ? Left : Right;
         else if (!reversed && z>=profile::lastZ-6*256) {
             keys=Reload|Back;
             reversed=true;
@@ -142,12 +145,25 @@ inline int run(int route,int review) {
         else if (gait==2 && !s.runner.travel && !s.runner.canVault &&
                  ((z>=path.start-512 && z<=shop::gate.z+768) ||
                   (z>=left.start-768 && z<=shutter.z+1024))) keys|=Aim;
-        if (route>=18 && world.heading.elapsed==5 && !delay) {
+        // Enter the return at either jamb. Cross to that lane under
+        // player input after the vault, with no camera or body resets.
+        if (route>=20 && reversed && world.heading.leg==1 && z<shop::gate.z &&
+            strafe<22 && !world.heading.elapsed) {
+            keys=route<22 ? Right : Left;
+            ++strafe;
+        }
+        if ((route==18 || route==19) && world.heading.elapsed==5 && !delay) {
             delay=1;
             s.recoil=5;
         }
         if (delay && delay<=5) keys=(delay++<=2 ? Back : 0);
+        const auto& h=world.heading;
+        const int leg=h.leg;
+        const auto before=position(leg,p.x.raw(),z);
+        const bool wasTurning=h.elapsed && leg==int(h.backward);
         s.advance(world,keys|camera);
+        const auto feet=position(h.leg,p.x.raw(),p.z.raw());
+        const bool planting=wasTurning || (h.elapsed && h.leg==int(h.backward));
         if (world.heading.elapsed==1) ++turnsSeen;
         if (!world.heading.elapsed) delay=0;
         if (review>=0 && review!=tic) continue;
@@ -158,7 +174,6 @@ inline int run(int route,int review) {
         peak=std::max(peak,int(diag.peakCycles));
         ++steps;
         if (review==tic) {
-            const auto feet=turns::elbow::position(p.x.raw(),p.z.raw());
             const int32_t pose[]={p.z.raw(),feet.x,feet.z,eye.x,eye.z,eye.cosine,eye.sine,
                                   diag.peakCycles,page.entryCount,diff.count};
             std::fwrite(pose,sizeof pose,1,stdout);
@@ -174,8 +189,33 @@ inline int run(int route,int review) {
             std::fwrite(pixels,sizeof pixels,1,stdout);
             return 0;
         }
-        const int flags=(diag.droppedObjects ? 1 : 0) | (!diag.admittedObjects ? 2 : 0) |
+        int flags=(diag.droppedObjects ? 1 : 0) | (!diag.admittedObjects ? 2 : 0) |
             (world.diagnostics.rejectedHits ? 4 : 0) | (world.diagnostics.compositionConflicts ? 8 : 0);
+        if (wrongPanel) flags|=16;
+        if (p.z.raw()<left.start-3*256 && z<left.start-3*256) {
+            // First connector only. Compare physical distances across a
+            // chart change, never the two unrelated route Z coordinates.
+            const int dx=feet.x-before.x,dz=feet.z-before.z;
+            if (planting ? dx || dz || s.runner.motion!=play::Stand :
+                !(keys&(Left|Right)) && (leg==0 ? dx : dz)) flags|=32;
+            const auto pt=eye.relative(feet);
+            if (pt.z<viewConfig.minimum-4 || eye.x<=-half ||
+                (eye.x<wall && (eye.z<=0 || eye.z>=endWall))) flags|=64;
+            if (pt.z>0) {
+                const int sx=120+int(std::round(double(pt.x)*eye.focal/pt.z));
+                const int sy=eye.horizon+int(std::round(double(eye.y-p.y.raw()-world.spritePlan.subjectLiftQ8)*eye.focal/pt.z));
+                if (!subject.valid || subject.shear || std::abs(subject.x-sx)>1 ||
+                    std::abs(subject.y-sy)>1 || (!s.runner.zoom && sy>155)) flags|=128;
+                if (planting && lastEye.focal) {
+                    const int cross=lastEye.cosine*eye.sine-lastEye.sine*eye.cosine;
+                    const int dot=lastEye.cosine*eye.cosine+lastEye.sine*eye.sine;
+                    if ((h.backward ? -cross : cross)<0 || dot<15500000 ||
+                        std::abs(sx-lastX)>20) flags|=256;
+                }
+                lastX=sx;
+            }
+        }
+        lastEye=eye;
         if (diff.count || flags) {
             std::printf("issue %d %d %d %d %d %d %d %d %d %d %d\n",route,tic,p.z.raw(),
                 diff.count,diff.actual,diff.wanted,diff.x,diff.y,diag.peakCycles,page.entryCount,flags);

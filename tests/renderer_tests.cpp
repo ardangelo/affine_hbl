@@ -98,15 +98,15 @@ void sweep() {
             spatial::sample(z+128>=shop::gate.z,z+128,z+128).floor!=status.runner.ground)
             continue;
         for (int x=-2944;x<=2944;x+=64) {
-            if (!turns::elbow::inLane(x,z,movement.body.radius)) continue;
+            if (!turns::elbow::inLane(z>turns::elbow::center,x,z,movement.body.radius)) continue;
             if (z>=shop::gate.z-128 && z<=shop::gate.z+768 && __builtin_abs(x)>1408)
                 continue;
             p.z=MapCoord::fromRaw(z);
             p.x=WorldX::fromRaw(x);
             p.sector=room;
-            world->heading.leg = z>3008;
-            world->camera.passage = z>3008 ? 0 : profile::gates;
-            status.phase=z<=3008 ? Arcade : Crossing;
+            world->heading.leg = z>turns::elbow::center;
+            world->camera.passage = z>turns::elbow::center ? 0 : profile::gates;
+            status.phase=z<=turns::elbow::center ? Arcade : Crossing;
             for (int zoom=0;zoom<=zoomTicks;++zoom) {
                 world->actor(0).active=status.phase==Arcade;
                 status.runner.zoom=zoom;
@@ -124,7 +124,7 @@ void sweep() {
             }
         }
     }
-    assert(views==49842);
+    assert(views==37701);
     std::printf("%u camera views with the player admitted\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
@@ -140,7 +140,7 @@ void facingSweep() {
             p.sector=(z>=level::openings[0].z)+(z>=level::openings[1].z);
             if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
             for (int x : {-2944,-1536,-832,-384,0,384,832,1536,2944}) {
-                if (!turns::elbow::inLane(x,z,movement.body.radius)) continue;
+                if (!turns::elbow::inLane(leg,x,z,movement.body.radius)) continue;
                 if (leg && __builtin_abs(z-level::openings[leg-1].z)<=viewConfig.minimum &&
                     __builtin_abs(x)>level::openings[leg-1].right-movement.body.radius) continue;
                 p.x=WorldX::fromRaw(x);
@@ -281,6 +281,52 @@ void galleryZoom() {
     assert(world->spriteDiagnostics.admittedObjects==3);
     cameraMode=0;
 }
+void plantedLanes() {
+    namespace e=turns::elbow;
+    auto feet=[] { return e::position(world->heading.leg,player().x.raw(),player().z.raw()); };
+    // Release Up at every possible intermediate pose. Moving to the
+    // outgoing chart must conserve both coordinates, even off centre.
+    for (int side : {Left,Right}) {
+        for (int release=1;release<level::cameraPath::pads[0].ticks;++release) {
+            restart(1);
+            playFor(side,19);
+            const int x=player().x.raw();
+            while (player().z.raw()<e::center && status.ticks<80) {
+                playFor(Push|Sprint,1);
+                assert(feet().x==x);
+            }
+            assert(feet().z==e::center);
+            for (int i=0;i<=level::cameraPath::pads[0].ticks;++i) {
+                playFor(i<release ? Push : 0,1);
+                assert(feet().x==x && feet().z==e::center);
+                assert(status.runner.motion==play::Stand);
+                if (world->heading.elapsed) {
+                    for (int y=0;y<160;y+=2) for (int u=0;u<240;u+=2) {
+                        const auto* pixel=pixels+240*y+u;
+                        assert(pixel[0]==pixel[1] && pixel[0]==pixel[240] && pixel[0]==pixel[241]);
+                    }
+                }
+            }
+            assert(status.bearing==1);
+            playFor(Push,1);
+            assert(feet().x==x+movement.walk && feet().z==e::center);
+        }
+    }
+    // Strafe across the rear stop and through guard admission changes.
+    restart(1);
+    playFor(Back,18);
+    playFor(Left,48);
+    for (int tic=0;tic<72;++tic) {
+        playFor(Right,1);
+        for (unsigned i=0;i<objects.actorCount;++i) {
+            const auto& actor=objects.oam[i];
+            if (actor.attr0 & 0x100) {
+                const unsigned matrix=(actor.attr1>>9)&31;
+                assert(objects.oam[4*matrix+1].affine==0);
+            }
+        }
+    }
+}
 void cameraCurve() {
     restart(1);
     playFor(0,3);
@@ -298,40 +344,41 @@ void cameraCurve() {
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
     restart(1);
     // The same side opening is visible before yaw, not on the terminal wall.
-    playFor(Push|Sprint,28);
     namespace elbow = turns::elbow;
-    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::path.start);
+    while (player().z.raw()<elbow::center && status.ticks<50) playFor(Push|Sprint,1);
+    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::center);
     assert(elbow::opening(208,true).right>0 && !elbow::opening(120,true).right);
     capture("approach");
-    auto prev=elbow::position(0,player().z.raw());
-    for (int i=1;i<=16;++i) {
+    auto feet=[] {return elbow::position(world->heading.leg,player().x.raw(),player().z.raw());};
+    auto prev=feet();
+    constexpr int duration=level::cameraPath::pads[0].ticks;
+    for (int i=1;i<=duration;++i) {
         playFor(Push|Sprint,1);
-        const int t=i%16;
+        const int t=i%duration;
         assert(world->heading.elapsed==t && world->diagnostics.reserved==t);
-        assert(status.runner.motion!=play::Stand && !status.turnHint);
-        const auto point=elbow::position(0,player().z.raw());
-        const int x=point.x-prev.x,z=point.z-prev.z;
-        assert(x>=0 && z>=0 && x*x+z*z>=62*62 && x*x+z*z<=66*66);
-        if (i==8) {
+        assert(status.runner.motion==play::Stand && !status.turnHint);
+        assert(feet().x==prev.x && feet().z==prev.z);
+        if (i==duration/2) {
             assert(frame.affine[130].bg2Pa>0 && frame.affine[130].bg2Pc<0);
             capture("turn");
             assert(visible(1)+visible(2)>0);
         }
-        prev=point;
     }
-    assert(status.bearing==1 && player().z.raw()==elbow::path.end && gate.z-elbow::path.end>=768);
+    assert(status.bearing==1 && player().z.raw()==elbow::pivot);
     assert(frame.affine[130].bg2Pa==0 && frame.affine[130].bg2Pc<0);
-    playFor(Back,12);
+    playFor(0,4);
+    playFor(Push,1);
+    assert(feet().x==prev.x+movement.walk && feet().z==prev.z);
+    playFor(Back,1);
     assert(status.bearing==1 && !world->heading.elapsed);
     playFor(Reload|Back,1);
     assert(status.bearing==3 && !world->heading.elapsed);
     playFor(Push,1);
     assert(world->heading.elapsed==1);
-    const int at=player().z.raw();
     playFor(Reload|Back,1);
-    playFor(0,14);
+    playFor(0,duration-2);
     assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
-    assert(player().z.raw()==at);
+    assert(feet().x==prev.x && feet().z==prev.z);
     restart();
     status.ammo=1;
     playFor(Reload,2);
@@ -400,27 +447,16 @@ void freeRunTests() {
     restart(1);
     playFor(Aim|HandCam,280);
     assert(status.health == 3 && !status.hurt && !status.shots && !status.block);
-    // Enter from either outside lane. The same forward input must
-    // bring the body within the opening on both sides of both gates.
-    for (auto side : {Left,Right}) {
-        restart(1);
-        playFor(side|Sprint,30);
-        playFor(Push|Sprint,190);
-        assert(player().sector==2);
-        playFor(side|Sprint,30);
-        playFor(Reload|Back,1);
-        playFor(Push|Sprint,190);
-        assert(player().z.raw()<firstRail);
-    }
-    // The Gallery opening is wider than the Arcade's right-hand lane.
-    // Walk back from that jamb without having to nudge sideways at Z=12.
+    // No steering on approach. The west counter blocks the outside
+    // lane until the player deliberately strafes out from behind it.
     restart(1);
-    playFor(Push,68);
-    playFor(Right,22);
-    assert(player().x.raw()==gate.right-movement.body.radius);
-    playFor(Reload|Back,1);
-    playFor(Push,100);
-    assert(player().z.raw()<firstRail);
+    playFor(Left|Sprint,30);
+    const auto blocked=player().x;
+    playFor(Push|Sprint,60);
+    assert(player().x==blocked && player().z.raw()<=turns::elbow::counterZ-movement.body.radius);
+    playFor(Right|Sprint,22);
+    playFor(Push|Sprint,90);
+    assert(player().sector>=1);
     for (unsigned pace : {0u,unsigned(Sprint)}) {
         restart(1);
         for (bool back : {false,true}) {
@@ -430,10 +466,10 @@ void freeRunTests() {
                 const auto& h=world->heading;
                 if (h.elapsed) {
                     assert(h.elapsed==elapsed+1 && !status.turnHint);
-                    assert(status.runner.motion!=play::Stand);
+                    assert((status.runner.motion==play::Stand)==(h.leg==int(h.backward)));
                     ++elapsed;
                 } else if (elapsed) {
-                    assert(elapsed==15);
+                    assert(elapsed==h.duration-1);
                     ++turns;
                     elapsed=0;
                 }
@@ -493,6 +529,7 @@ int main(int argc,char** argv) {
     sessionTests();
     freeRunTests();
     galleryZoom();
+    plantedLanes();
     cameraCurve();
     operatorMotion();
     if (argc>1) {
@@ -572,7 +609,8 @@ int main(int argc,char** argv) {
     assert(player().sector==1 && world->diagnostics.currentSector==0);
     sample("portal");
     playFor(Push|Sprint,12);
-    playFor(0,50);
+    playFor(Right,13);
+    playFor(0,37);
     assert(status.phase==Gallery && status.block && status.health==3);
     sample("second");
     playFor(Aim,8);
@@ -628,7 +666,7 @@ int main(int argc,char** argv) {
     assert(status.phase==Clear && player().sector==0);
     playFor(0,8);
     playFor(Action,20);
-    playFor(Push,14);
+    playFor(Push,25);
     playFor(0,44);
     assert(status.health==3 && !status.hurt && !status.turnHint && status.bearing==1);
     // Walk into the solid part of the gate, slide into the aperture,
@@ -638,7 +676,7 @@ int main(int argc,char** argv) {
     playFor(Aim|Action,14);
     playFor(0,8);
     playFor(Action,20);
-    playFor(Push,14);
+    playFor(Push,25);
     playFor(0,16);
     playFor(Left|Sprint,18);
     playFor(Left|Push|Sprint,26);

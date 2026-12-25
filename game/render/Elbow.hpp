@@ -21,16 +21,27 @@ constexpr int north = center + reach + shutter.z - left.end;
 constexpr int east = shutterCenter + endWall - center;
 constexpr int stockEnd = north + profile::lastZ - shutter.z;
 static_assert(north >= farJamb && shutterCenter+shutter.right < east);
-// Where the folded side walls cut into the unfolded BSP lanes.
-constexpr bool inLane(int x,int z,int radius) {
-    if (z<=path.start && x>wall-radius) return false;
-    if (z>=gate.z && z<=left.start && x<center-north+radius) return false;
+// The two orthogonal coordinates describe the same floor in the
+// connector. Changing chart is a rigid quarter turn about this point.
+constexpr int pivot = gate.z-wall;
+constexpr int counterX = level::cameraPath::counterX, counterZ = level::cameraPath::counterZ;
+struct Point { int x,z; };
+constexpr Point rebase(int x,int z,bool returning) {
+    return returning ? Point{z-pivot,center-x} : Point{center-z,pivot+x};
+}
+constexpr bool inLane(int leg,int x,int z,int radius) {
+    if (!leg) return x<=wall-radius && z<=farJamb-radius &&
+        (z<=counterZ-radius || x>=counterX+radius);
+    if (leg==1) {
+        if (z<gate.z) return z>=pivot+counterX+radius && x>=gate.left+radius && x<=gate.right-radius;
+        if (z<=left.start && x<center-north+radius) return false;
+    }
     return true;
 }
-struct Point { int x,z; };
 struct View {
     int x,z,cosine,sine;
     int y,focal,horizon;
+    bool doubled=false;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
         return {(cosine*dx-sine*dz+2048)>>12,(sine*dx+cosine*dz+2048)>>12};
@@ -43,6 +54,9 @@ struct View {
 namespace trace {
 enum Surface { Plane, ArcadeWall, GalleryWall, StockWall, Arch, Door, LowRail, HighRail };
 inline View eye{};
+struct Contact { int x,y,shear; bool valid; };
+inline Contact subject{};
+inline bool wrongPanel{};
 inline uint8_t owner[80][120];
 inline int distance[80][120];
 inline void mark(int x,int lo,int hi,int id,int depth) {
@@ -61,20 +75,15 @@ inline int advance(int q) {
     return bend[i]+(((bend[i+1]-bend[i])*(q&63)+32)>>6);
 }
 
-inline Point position(int x,int z) {
-    // Ease wide lanes inward on the approaches. A full shoulder offset on
-    // the inside of a tight turn would take the feet through the jamb.
-    const bool second=z>=left.start-3*256;
-    const auto& turn=second ? left : path;
-    const int u=z-turn.start, v=turn.end-z;
-    if (u<=-3*256 && !second) return {x,z};
-    if (v<=-3*256) return second ? Point{shutterCenter+x,north+z-shutter.z}
-                                 : Point{wall+z-gate.z,center-x};
+inline Point position(int leg,int x,int z) {
+    if (!leg) return {x,z};
+    if (z<=left.start-3*256) return {z-pivot,center-x};
+    // The Stockroom still uses its original moving bend.
+    const int u=z-left.start, v=left.end-z;
+    if (v<=-3*256) return {shutterCenter+x,north+z-shutter.z};
     const int a=u<0 ? 256-u : (v>0 ? v/4 : 0);
     const int b=v<0 ? 256-v : (u>0 ? u/4 : 0);
-    const int in=(x*a+512)>>10, out=(x*b+512)>>10;
-    if (second) return {shutterCenter-advance(v)+out, center+advance(u)-in};
-    return {advance(u)+in, center-advance(v)-out};
+    return {shutterCenter-advance(v)+((x*b+512)>>10), center+advance(u)-((x*a+512)>>10)};
 }
 
 SpritePlan::Cut opening(int x,bool gallery);

@@ -121,6 +121,7 @@ using Win0V = RegisterSpec<0x04000044, reg::write_only>;
 using Win1V = RegisterSpec<0x04000046, reg::write_only>;
 using WinIn = RegisterSpec<0x04000048>;
 using WinOut = RegisterSpec<0x0400004a>;
+using Mosaic = RegisterSpec<0x0400004c, reg::write_only>;
 using BlendControl = RegisterSpec<0x04000050>;
 using BlendAlpha = RegisterSpec<0x04000052, reg::write_only>;
 using BlendY = RegisterSpec<0x04000054, reg::write_only>;
@@ -166,6 +167,7 @@ struct ObjAttr2 {
 using ObjY = reg::Field<ObjAttr0, 0, 8>;
 using ObjAffineMode = reg::Field<ObjAttr0, 8, 1>;
 using ObjDoubleSize = reg::Field<ObjAttr0, 9, 1>;
+using ObjMosaic = reg::Field<ObjAttr0, 12, 1>;
 using ObjShape = reg::Field<ObjAttr0, 14, 2>;
 using ObjX = reg::Field<ObjAttr1, 0, 9>;
 using ObjAffineIndex = reg::Field<ObjAttr1, 9, 5>;

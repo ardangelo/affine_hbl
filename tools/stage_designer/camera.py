@@ -134,10 +134,11 @@ def populate(scene, doc, index=0):
     root["mirror"] = path["direction"] == "left"
     if "duration" in path:
         if "side_opening" in path:
-            root["end_wall"] = float(path["side_opening"]["end_wall"])
+            for key, value in path["side_opening"].items():
+                root[key] = float(value)
         root["duration"] = path["duration"]
         root["exposure"] = float(path["exposure"])
-        root.id_properties_ui("duration").update(min=8,max=24)
+        root.id_properties_ui("duration").update(min=8,max=10 if "side_opening" in path else 24)
         root.id_properties_ui("exposure").update(precision=3)
     root.lock_location = (True, True, True)
     for side in SIDES:
@@ -184,8 +185,9 @@ def export(handles):
               for k in range(2) if endpoint(index,i) == endpoint(j,k)]
     path["direction"] = "left" if root["mirror"] else "right"
     if "duration" in path:
-        if "end_wall" in root and root["end_wall"] != path["side_opening"]["end_wall"]:
-            path["side_opening"]["end_wall"] = round(root["end_wall"],5)
+        for key, value in path.get("side_opening", {}).items():
+            if root[key] != value:
+                path["side_opening"][key] = round(root[key],5)
         path["duration"] = root["duration"]
         if root["exposure"] != path["exposure"]:
             path["exposure"] = round(root["exposure"],5)

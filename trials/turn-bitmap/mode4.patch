@@ -1,0 +1,336 @@
+--- a/game/Game.iwram.cpp
++++ b/game/Game.iwram.cpp
+@@ -55,7 +55,11 @@
+     world.Render(frames::buffers[buildIndex], lighting, frames::storage.live.depth[buildIndex],
+                  &frames::storage.live.objects[buildIndex], &geometry_[buildIndex], input_.shadows);
+     spriteDiagnostics = world.spriteDiagnostics;
+-    if (paletteDisplayReady_ &&
++    // No HBlank stream on a bitmap frame. Keep the last palette, and
++    // refresh on exit even if the old lighting page happens to match.
++    if (frames::storage.live.objects[buildIndex].bitmap) {
++        pendingPaletteIndex_=frames::paletteDisplayIndex;
++    } else if (paletteDisplayReady_ && !frames::storage.live.objects[frames::displayIndex].bitmap &&
+         lightingFramesEqual(lighting, frames::lightingBuffers[frames::displayIndex])) {
+         pendingPaletteIndex_ = frames::paletteDisplayIndex;
+     } else {
+@@ -102,4 +106,12 @@
+     frames::paletteDisplayIndex = pendingPaletteIndex_;
+     paletteDisplayReady_ = true;
+     video::publish();
++#if defined(SYS_GBA) && defined(RENDER_BENCHMARK)
++    extern volatile uint16_t publishedAt;
++    publishedAt=sys.vcount.read();
++#endif
+ }
++
++#if defined(SYS_GBA) && defined(RENDER_BENCHMARK)
++EWRAM_BSS volatile uint16_t publishedAt;
++#endif
+--- a/game/render/Elbow.hpp
++++ b/game/render/Elbow.hpp
+@@ -84,6 +84,6 @@
+ 
+ SpritePlan::Cut opening(int x,bool gallery);
+ void prepare();
+-void draw(const View&, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
++void draw(const View&, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&,bool bitmap);
+ }
+ #endif
+--- a/game/render/ElbowRaster.hpp
++++ b/game/render/ElbowRaster.hpp
+@@ -7,6 +7,7 @@
+ 
+ #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+ namespace turns::elbow {
++EWRAM_BSS uint32_t image[120][20];
+ namespace {
+ constexpr int floorY=gate.bottom, ceilingY=floorY+10*256;
+ constexpr int northRail=shop::firstRail, eastRail=wall+shop::secondExit-gate.z-192;
+@@ -18,6 +19,7 @@
+ // Both openings use the compiled portal rectangles. Unpack their panels
+ // into columns once so the inner stripe loop reads sequential bytes.
+ EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][8], elevation[2][2][64][64];
++EWRAM_BSS uint8_t flats[2][1024];
+ struct Sight { uint8_t top,bottom; uint8_t rooms; };
+ EWRAM_BSS Sight sight[120];
+ struct Tables {
+@@ -82,10 +84,28 @@
+     }
+ };
+ 
+-GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out) {
++GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out,bool bitmap) {
+ #ifdef STAGE_CAMERA
+     trace::eye=eye;
+ #endif
++    struct UV { unsigned origin, step; } uv[80];
++    if (bitmap) {
++        for (int y=0;y<80;++y) {
++            const int dy=y*2-eye.horizon;
++            const int r=__builtin_abs(dy);
++            const int height=dy<0 ? ceilingY-eye.y : eye.y-floorY;
++            const int stride=r ? limit(40*256,(height*table.inverse[r]+128)>>8) : 40*256;
++            const int d=stride*eye.focal>>8;
++            const int u=4*(eye.x+((eye.sine*d)>>12));
++            const int v=4*(eye.z+((eye.cosine*d)>>12));
++            const int pa=(stride*eye.cosine+131072)>>18;
++            const int pc=(-stride*eye.sine+131072)>>18;
++            // Q8 U at bit 0 and V at bit 16. Bias X to avoid carry
++            // over 119 steps of at most 320 on each axis.
++            uv[y].origin=((u-120*pa)&8191)+32768+(unsigned(v-120*pc)<<16);
++            uv[y].step=unsigned(2*pa)+(unsigned(pc)<<17);
++        }
++    }
+     const int inv=fixedRatioQ16(1,eye.focal);
+     Column col{eye,(inv*102+128)>>8,{}};
+     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
+@@ -202,6 +222,24 @@
+             room=next;
+         }
+         sight[i]={uint8_t(start),uint8_t(gap),uint8_t(seen)};
++        if (bitmap) {
++            auto flat=[&](int y,int roof) {
++                const unsigned q=uv[y].origin+i*uv[y].step;
++                return flats[roof][((q>>8)&31)|((q>>19)&992)];
++            };
++            auto* p=col.data();
++            int y=79;
++            while (y>=3 && !col.samples[unsigned(y)>>2]) {
++#pragma GCC unroll 4
++                for (int k=0;k<4;++k) p[y-k]=flat(y-k,0);
++                y-=4;
++            }
++            while (y>=0 && !p[y]) { p[y]=flat(y,0); --y; }
++            for (int y=0;y<80 && !p[y];++y) p[y]=flat(y,1);
++#pragma GCC unroll 20
++            for (int j=0;j<20;++j) image[i][j]=col.samples[j]|0x40404040u;
++            continue;
++        }
+         const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
+ #pragma GCC unroll 10
+         for (int j=0;j<10;++j) {
+@@ -240,6 +278,13 @@
+         int n=blockPixels(block)[i*64+(v&7)*8+(u&7)]&15;
+         return n ? n : 1;
+     };
++    for (int roof=0;roof<2;++roof)
++        for (int v=0;v<32;++v)
++            for (int u=0;u<32;++u) {
++                const int x=(roof ? 352 : 96)+u, y=384+v;
++                const int t=tiles[(y/8)*64+x/8];
++                flats[roof][32*v+u]=blockPixels(1+roof)[64*t+8*(v&7)+(u&7)]&15;
++            }
+     for (int u=0;u<96;++u)
+         for (int v=0;v<64;++v) {
+             arch[u][v]=texel(jamb.materialU0+u,jamb.materialV0+63-v);
+@@ -288,10 +333,10 @@
+ }
+ 
+ GBA_COLD_CODE void draw(const View& eye,ObjFrame& page,RenderFrame& frame,
+-                        LightingFrame& lights,MapDepthFrame& depth) {
++                        LightingFrame& lights,MapDepthFrame& depth,bool bitmap) {
+     loadTurn();
+-    planes(eye,frame,lights,depth);
+-    rasterElbow(eye,page.words);
++    if (!bitmap) planes(eye,frame,lights,depth);
++    rasterElbow(eye,page.words,bitmap);
+ }
+ }
+ #endif
+--- a/game/render/Objects.hpp
++++ b/game/render/Objects.hpp
+@@ -68,6 +68,7 @@
+ struct ObjFrame {
+     OamEntry oam[MaxObjEntries];
+     uint8_t actorCount, entryCount, matrixCount, cycleTick;
++    bool bitmap;
+     uint16_t wallCycles; // Each abutting strip charges every row once.
+     uint16_t wallWordCount, fragmentWords;
+ #ifdef SYS_GBA
+--- a/game/render/Renderer.iwram.cpp
++++ b/game/render/Renderer.iwram.cpp
+@@ -16,6 +16,7 @@
+ GBA_OPTIMIZE("Os")
+ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
+                    ObjFrame* objects, GeometryReuse* reuse, bool shadowsEnabled) {
++    if (objects) objects->bitmap=false;
+     ++diagnostics.frame;
+     diagnostics.currentSector = currentSector_;
+     diagnostics.reserved = 0;
+--- a/game/shop/Corner.cpp
++++ b/game/shop/Corner.cpp
+@@ -394,8 +394,17 @@
+     const bool turning=curveView(w,current);
+ #ifdef SHOP_ELBOW
+     const auto& view=displayed=localEye(w,turning);
+-    turns::beginBackdrop(page);
+-    bend::draw(view,page,frame,lights,depth);
++#ifdef SYS_GBA
++    page.bitmap=turning && !current.index;
++#endif
++    if (!page.bitmap) turns::beginBackdrop(page);
++    else {
++        page.entryCount=page.actorCount=page.matrixCount=0;
++        page.wallWordCount=WallWordCapacity;
++        page.wallCycles=page.fragmentWords=0;
++        page.portal.view=PortalFrame::Empty;
++    }
++    bend::draw(view,page,frame,lights,depth,page.bitmap);
+ #else
+     if (!turning) return false;
+ #endif
+@@ -455,6 +464,29 @@
+ #endif
+     renderCode::actors();
+     emitActors(level::runtime,eye,foreground,frame,lights,depth,page,w.spriteDiagnostics,false,plan);
++#ifdef SYS_GBA
++    if (page.bitmap) {
++        // Mode 4 can only address OBJ slots 512..1023. Send one DMA
++        // request per static 32-square to the retired backdrop prefix.
++        // Only the zero-offset piece of each actor uses a static tile.
++        static_assert((playerSlot+1)*128<=WallWordCapacity);
++        static_assert(FirstStreamTile>=512);
++        page.entryCount=page.actorCount;
++        unsigned staged=0;
++        for (int i=0;i<page.actorCount;++i) {
++            auto& obj=page.oam[i];
++            // A clipped 8x8 OBJ can otherwise split one mosaic cell.
++            obj.attr0=(obj.attr0&~1)|0x1000;
++            obj.attr1&=~1;
++            unsigned tile=obj.attr2&1023;
++            if (tile>=512) continue;
++            const unsigned target=FirstStreamTile+16*staged;
++            page.words[staged++]=tile;
++            obj.attr2=(obj.attr2&~1023)|target;
++        }
++        page.wallWordCount=staged;
++    }
++#endif
+     return true;
+ }
+ } // namespace shop
+--- a/register.hpp
++++ b/register.hpp
+@@ -121,6 +121,7 @@
+ using Win1V = RegisterSpec<0x04000046, reg::write_only>;
+ using WinIn = RegisterSpec<0x04000048>;
+ using WinOut = RegisterSpec<0x0400004a>;
++using Mosaic = RegisterSpec<0x0400004c, reg::write_only>;
+ using BlendControl = RegisterSpec<0x04000050>;
+ using BlendAlpha = RegisterSpec<0x04000052, reg::write_only>;
+ using BlendY = RegisterSpec<0x04000054, reg::write_only>;
+--- a/system/GBA.hpp
++++ b/system/GBA.hpp
+@@ -39,6 +39,7 @@
+     static inline reg::Register<tonc::Win1V> win1V;
+     static inline reg::Register<tonc::WinIn> winIn;
+     static inline reg::Register<tonc::WinOut> winOut;
++    static inline reg::Register<tonc::Mosaic> mosaic;
+     static inline reg::Register<tonc::BlendControl> blendControl;
+     static inline reg::Register<tonc::BlendAlpha> blendAlpha;
+     static inline reg::Register<tonc::BlendY> blendY;
+--- a/system/Video.cpp
++++ b/system/Video.cpp
+@@ -1,4 +1,5 @@
+ #include "Video.hpp"
++#include "system/Optimize.hpp"
+ #include "game/render/Buffers.hpp"
+ #include <new>
+ #include "System.hpp"
+@@ -7,6 +8,56 @@
+ #include "game/World.hpp"
+ 
+ #ifdef SYS_GBA
++namespace turns::elbow {
++extern uint32_t image[120][20];
++}
++namespace {
++// 120 rows of 80 pixels in the top-left of page zero. PA=PD=0
++// and PB=PC=128 transpose the 2x display. Only immutable BG bytes
++// are touched. Replay the boot snapshot on the first Mode 2 VBlank.
++EWRAM_BSS uint32_t backup[120][20];
++void stripes(const uint32_t (&source)[120][20]) {
++    for (unsigned i=0;i<120;++i) {
++        sys.dma3Control.writeRaw(0);
++        sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(source[i]));
++        sys.dma3Destination.writeRaw(reinterpret_cast<uintptr_t>(GBA::charBase0()+120*i));
++        sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | 40);
++    }
++}
++}
++void switchBitmap(const ObjFrame& obj) {
++    const bool turn=obj.bitmap;
++    static bool active;
++    if (!active && !turn) return;
++    sys.dma0Control.writeRaw(0);
++    sys.dma1Control.writeRaw(0);
++    sys.dma2Control.writeRaw(0);
++    sys.dma3Control.writeRaw(0);
++    stripes(turn ? turns::elbow::image : backup);
++    active=turn;
++    if (turn) {
++        for (unsigned i=0;i<obj.wallWordCount;++i) {
++            sys.dma3Control.writeRaw(0);
++            sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(GBA::objVram()+obj.words[i]*16));
++            sys.dma3Destination.writeRaw(reinterpret_cast<uintptr_t>(GBA::objVram()+FirstStreamTile*16+256*i));
++            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | 256);
++        }
++        sys.mosaic.writeRaw(0x1100);
++        sys.bg2Control.writeRaw(1);
++        sys.bg2Pa.writeRaw(0);
++        sys.bg2Pb.writeRaw(128);
++        sys.bg2Pc.writeRaw(128);
++        sys.bg2Pd.writeRaw(0);
++        sys.bg2X.writeRaw(0);
++        sys.bg2Y.writeRaw(0);
++        sys.blendControl.writeRaw(0);
++        sys.dispControl.writeRaw(4 | tonc::DCNT_BG2 | tonc::DCNT_OBJ | tonc::DCNT_OBJ_1D);
++    } else {
++        sys.mosaic.writeRaw(0);
++        sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_OBJ_1D | tonc::DCNT_BG2 |
++                                tonc::DCNT_BG3 | tonc::DCNT_OBJ | tonc::DCNT_WIN0 | tonc::DCNT_WIN1);
++    }
++}
+ namespace isr {
+ void install();
+ }
+@@ -57,6 +108,9 @@
+     }
+     sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_OBJ_1D | tonc::DCNT_BG2 |
+                              tonc::DCNT_BG3 | tonc::DCNT_OBJ | tonc::DCNT_WIN0 | tonc::DCNT_WIN1);
++    for (unsigned i=0;i<120;++i)
++        for (unsigned j=0;j<40;++j)
++            reinterpret_cast<uint16_t*>(backup[i])[j]=GBA::charBase0()[120*i+j];
+     isr::install();
+ #endif
+ }
+--- a/system/Video.iwram.cpp
++++ b/system/Video.iwram.cpp
+@@ -10,6 +10,7 @@
+ #endif
+ 
+ #ifdef SYS_GBA
++void switchBitmap(const ObjFrame&);
+ namespace {
+ volatile uint32_t refreshCount;
+ bool displayReady;
+@@ -61,8 +62,9 @@
+             sys.dma3Destination.writeRaw(stream + offset * 4);
+             sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (count * 2));
+         };
+-        upload(objects.words, 0, objects.wallWordCount);
+-        upload(frames::storage.live.fragments, objects.wallWordCount, objects.fragmentWords);
++        if (!objects.bitmap) upload(objects.words, 0, objects.wallWordCount);
++        upload(frames::storage.live.fragments, objects.bitmap ? WallWordCapacity : objects.wallWordCount, objects.fragmentWords);
++        switchBitmap(objects);
+         const auto& portal = objects.portal;
+         if (portal.tileCount()) {
+             sys.dma3Control.writeRaw(0);
+@@ -84,6 +86,7 @@
+         previousCount = objects.entryCount;
+         programmedObjIndex = displayIndex;
+     }
++    if (frames::storage.live.objects[displayIndex].bitmap) return;
+     sys.dma0Control.writeRaw(0);
+     sys.dma3Control.writeRaw(0);
+     sys.dma1Control.writeRaw(0);

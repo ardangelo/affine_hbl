@@ -6,7 +6,7 @@ Press **Start** for Free Run. Hold **Up** to move and vault counters automatical
 2. Keep moving through the archway. Vault the Gallery counter and follow the automatic left turn. Walk through the shutter into the Stockroom.
 3. Press **B + Down** to face back. Hold **Up** to return. The return turns are right at the shutter approach and left in the Arcade.
 
-Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. Holding forward guides a wide approach toward the doorway.
+Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. Steer around the low counter on the left. Holding forward keeps your lane until the archway turn.
 
 For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
 
@@ -49,9 +49,9 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |
 
-The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. Floors, ceilings, actors and the HUD use the full 240 × 160 display.
+The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. On straights, floors, ceilings and actors use the full 240 × 160 display. The HUD stays at this resolution throughout.
 
-Each [quarter turn](docs/camera.md#turning-into-the-gallery) takes 16 simulation tics, about 0.54 seconds. A sprint slows to a walk through the bend. You can stop during the animation. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
+At the [first corner](docs/archway-review.md) the runner plants for ten tics, about 0.33 seconds. Hold Up to continue east or release it to stay in place. The shutter retains its 16-tic moving turn. Backpedalling keeps your heading. An about-face requested during a turn takes effect at its end. Release B between commands.
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 

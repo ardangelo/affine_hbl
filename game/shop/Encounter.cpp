@@ -7,6 +7,9 @@
 #include <initializer_list>
 
 namespace shop {
+#ifdef SHOP_ELBOW
+namespace bend = turns::elbow;
+#endif
 namespace {
 using play::nameId;
 static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId==nameId("Lookout") &&
@@ -103,14 +106,28 @@ unsigned Status::controls(World& w,unsigned keys) {
         next<level::cameraPath::count) {
         const auto& pad = track::paths[next];
         const int z = w.actor(playerSlot).z.raw();
-        if (z>=pad.start && z<=pad.end) {
+        bool reached=z>=pad.start && z<=pad.end;
+#ifdef SHOP_ELBOW
+        if (!next) reached=h.backward ? z<=bend::pivot : z>=bend::center;
+#endif
+        if (reached) {
             h.duration = level::cameraPath::pads[next].ticks;
             h.elapsed = 1;
         }
     }
-    if (h.elapsed) keys &= ~(Action|Left|Right|Sprint);
+    if (h.elapsed) {
+        keys &= ~(Action|Left|Right|Sprint);
+#ifdef SHOP_ELBOW
+        if (!next) keys &= ~(Push|Back);
+#endif
+    }
     w.camera.reverse = h.backward;
     w.camera.passage = h.leg ? h.leg-1 : profile::gates;
+#ifdef SHOP_ELBOW
+    // On the return the north-facing boom extends into the camera
+    // pocket behind the nominal end of the unfolded Arcade profile.
+    if (!h.leg && h.backward) w.camera.passage=0;
+#endif
 #else
     (void)w;
 #endif
@@ -122,13 +139,30 @@ void Status::advance(World& world,unsigned keys) {
     ++ticks;
 #ifdef SHOP_FOLDED
     auto& h = world.heading;
+    bool rebased=false;
     if (h.elapsed && ++h.elapsed >= h.duration) {
+#ifdef SHOP_ELBOW
+        if (h.leg==int(h.backward)) {
+            auto& p=world.actor(playerSlot);
+            const auto local=bend::rebase(p.x.raw(),p.z.raw(),h.backward);
+            p.x=WorldX::fromRaw(local.x);
+            p.z=MapCoord::fromRaw(local.z);
+            p.sector=local.z>=gate.z;
+            rebased=true;
+            // Display the exact endpoint before accepting movement.
+            keys &= ~(Push|Left|Right|Action);
+            if (!(keys&Reload)) keys &= ~Back;
+        }
+#endif
         h.leg += h.backward ? -1 : 1;
         keys &= ~Sprint;
         h.elapsed = 0;
     }
 #endif
     keys = controls(world,keys);
+#ifdef SHOP_FOLDED
+    flipped |= rebased;
+#endif
     for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
         if (*timer) --*timer;
     if (reload && !--reload) ammo=magazine;
@@ -227,6 +261,9 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #ifdef SHOP_FOLDED
     // Both ends of each pad use the same five-unit boom.
     view.normal.distance = 5*256;
+#ifdef SHOP_ELBOW
+    view.aim.shoulder = 544;
+#endif
 #else
     // Bring the eye through the archway before the runner settles at the
     // next rail. A six-unit boom would stop 1/4 unit behind its jamb.
@@ -294,10 +331,11 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 
 namespace {
 constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
+template<int leg=0>
 bool passage(int x,int z) {
     if (z<profile::firstZ+minGap+64) return false;
 #ifdef SHOP_ELBOW
-    if (!turns::elbow::inLane(x,z,radius)) return false;
+    if (!bend::inLane(leg,x,z,radius)) return false;
 #endif
 #ifdef SHOP_FOLDED
     if (z>profile::lastZ-minGap-64) return false;
@@ -355,7 +393,10 @@ void selectBranch(World& w, unsigned room) {
 void Status::move(World& w,unsigned keys) {
     play::PlayerCommand cmd{bool(keys&Right)-bool(keys&Left),bool(keys&Push)-bool(keys&Back),
                             bool(keys&Sprint),bool(keys&Aim),bool(keys&Action),bool(reload)};
-    cmd.allowed=passage;
+    cmd.allowed=passage<>;
+#ifdef SHOP_ELBOW
+    if (w.heading.leg) cmd.allowed=w.heading.leg==1 ? passage<1> : passage<2>;
+#endif
 #ifdef SHOP_FOLDED
     const auto& h = w.heading;
     cmd.backward = h.backward;
@@ -363,24 +404,25 @@ void Status::move(World& w,unsigned keys) {
         cmd.forward = -cmd.forward;
         cmd.strafe = -cmd.strafe;
     }
-    // Reduce speed to KL2's quarter-unit stride inside the four-unit
-    // bend. Stop exactly on entry even on an overshooting sprint tick.
     const int z = w.actor(playerSlot).z.raw();
     const unsigned next = h.leg-int(h.backward);
-    // Adjacent straights overlap only on their shared turn pad. Backpedal
-    // never selects a different leg or runs a camera animation backwards.
-    if (h.elapsed) {
-        const auto& pad = track::paths[next];
-        cmd.rearLimit = pad.start;
-        cmd.forwardLimit = pad.end;
-    } else {
-        if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
-        if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
-        if (next < level::cameraPath::count) {
-            const auto& turn = track::paths[next];
-            if (h.backward && z>turn.end) cmd.rearLimit=turn.end;
-            if (!h.backward && z<turn.start) cmd.forwardLimit=turn.start;
-        }
+    if (h.leg) cmd.rearLimit = track::paths[h.leg-1].start;
+    if (h.leg<int(level::cameraPath::count)) cmd.forwardLimit = track::paths[h.leg].end;
+#ifdef SHOP_ELBOW
+    if (!h.leg) cmd.forwardLimit=bend::farJamb-radius;
+    if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
+    if (!next) {
+        if (!h.backward && z<bend::center) cmd.forwardLimit=bend::center;
+        if (h.backward && z>bend::pivot) cmd.rearLimit=bend::pivot;
+    } else
+#endif
+    if (next < level::cameraPath::count) {
+        const auto& turn = track::paths[next];
+        if (h.elapsed) {
+            cmd.rearLimit=turn.start;
+            cmd.forwardLimit=turn.end;
+        } else if (h.backward && z>turn.end) cmd.rearLimit=turn.end;
+        else if (!h.backward && z<turn.start) cmd.forwardLimit=turn.start;
     }
 #endif
     if constexpr (profile::forks) {
@@ -416,31 +458,6 @@ void Status::move(World& w,unsigned keys) {
             break;
         }
     }
-#ifdef SHOP_FOLDED
-    // Feed an off-centre approach into the jamb with swept lateral steps.
-    // The player keeps steering outside the two approaches.
-    const int x = w.actor(playerSlot).x.raw();
-    if (cmd.forward && !cmd.strafe && !runner.travel) {
-        for (unsigned i=0;i<level::cameraPath::count;++i) {
-            const auto& pad = track::paths[i];
-            const auto& entry = level::openings[i];
-            int margin = entry.right-radius;
-#ifdef SHOP_ELBOW
-            // On return, clear the narrower Arcade sidewall as well
-            // as the Gallery jamb before reaching the end of the bend.
-            if (!i && x>0 && cmd.forward<0 && margin>turns::elbow::wall-radius)
-                margin=turns::elbow::wall-radius;
-#endif
-            // An outer lane needs up to ten units to reach the narrow
-            // shutter. Keep guiding until the shoulder clears the gate.
-            const int runup = spatial::bounds(i).right-entry.right;
-            if (z<pad.start-3*256 && z<entry.z-minGap-runup-movement.sprint) continue;
-            if (z>entry.z+minGap+runup+movement.sprint || (cmd.forward>0 && z>entry.z+minGap)) continue;
-            if (__builtin_abs(x)>margin) cmd.strafe=x>0 ? -1 : 1;
-            break;
-        }
-    }
-#endif
     w.Tick(runner,movement,cmd);
     if constexpr (profile::forks) selectBranch(w,w.actor(playerSlot).sector);
 }
@@ -473,6 +490,7 @@ void Status::animate(World& w) {
             guard.active=enemies[i].health!=0;
 #endif
     }
+    w.spritePlan.zoom=runner.zoom;
     w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
     w.spritePlan.overlayEntries=hudEntries;
     w.spritePlan.overlayCycles=hudCycles;
@@ -480,6 +498,9 @@ void Status::animate(World& w) {
     p.facing = Angle{uint16_t(w.heading.backward ? 32768 : 0)};
 #endif
     play::animate(w,runner,movement,art,reload,recoil);
+#ifdef SHOP_ELBOW
+    if (runner.close) w.spritePlan.subjectLiftQ8=384;
+#endif
 }
 
 void Session::input(World& world, unsigned held, unsigned pressed) {

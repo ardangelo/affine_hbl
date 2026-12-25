@@ -1,4 +1,5 @@
 #include "SoftwareRenderer.hpp"
+#include "register.hpp"
 #ifdef SHOP_GAME
 #include "system/Hud.hpp"
 #endif
@@ -10,6 +11,7 @@
 
 namespace {
 uint8_t sampleBg(const AffineLayerLine& affine, int16_t pc, int32_t screenX, uint16_t control, const PortalFrame& portal) {
+    if (control & tonc::BgMosaic::mask) screenX &= ~3;
     const int32_t u = affine.X + int32_t(affine.PA) * screenX;
     const int32_t v = affine.Y + int32_t(pc) * screenX;
     const int32_t x = u >> 8;
@@ -82,8 +84,9 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         const int16_t pb = affine ? frame.oam[matrix * 4 + 1].affine : 0;
         const int16_t pc = affine ? frame.oam[matrix * 4 + 2].affine : 0;
         const int16_t pd = affine ? frame.oam[matrix * 4 + 3].affine : 256;
-        const int32_t dx = screenX - (left + boundWidth / 2);
-        const int32_t dy = screenY - (top + boundHeight / 2);
+        const int mask = (entry.attr0 & tonc::ObjMosaic::mask) ? ~1 : ~0;
+        const int32_t dx = (screenX & mask) - (left + boundWidth / 2);
+        const int32_t dy = (screenY & mask) - (top + boundHeight / 2);
         const int32_t sourceXQ8 = int32_t(pa) * dx + int32_t(pb) * dy +
                                   sourceWidth * 128;
         const int32_t sourceYQ8 = int32_t(pc) * dx + int32_t(pd) * dy +

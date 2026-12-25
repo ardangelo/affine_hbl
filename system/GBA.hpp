@@ -39,6 +39,7 @@ struct GBA {
     static inline reg::Register<tonc::Win1V> win1V;
     static inline reg::Register<tonc::WinIn> winIn;
     static inline reg::Register<tonc::WinOut> winOut;
+    static inline reg::Register<tonc::Mosaic> mosaic;
     static inline reg::Register<tonc::BlendControl> blendControl;
     static inline reg::Register<tonc::BlendAlpha> blendAlpha;
     static inline reg::Register<tonc::BlendY> blendY;

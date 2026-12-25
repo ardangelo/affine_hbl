@@ -207,6 +207,10 @@ class Session:
         if any(not r.complete for r in self.good.routes.values()):
             raise ValueError("Incomplete round trip. Review traversal before applying.")
 
+        if self.good.issues:
+            first = self.good.issues[0]
+            raise ValueError(f"Traversal failed on trip {first.route+1}, tic {first.tic}. Review before applying.")
+
     def apply(self):
         self.check_preview()
         self.good.publish(self.sources, self.state)

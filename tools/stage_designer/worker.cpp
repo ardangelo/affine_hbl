@@ -4,6 +4,7 @@
 #include <initializer_list>
 #ifdef SHOP_GAME
 #include "game/shop/Corner.hpp"
+#include "game/render/Elbow.hpp"
 #include "game/shop/Encounter.hpp"
 #include "game/shop/Layout.hpp"
 #include "game/render/SoftwareRenderer.hpp"
@@ -100,7 +101,15 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     world.cameraRoute = branch;
     auto& p = world.actor(playerSlot);
     const int begin = first.start, end = last.end;
-    const int start = reverse ? end : begin;
+    int start = reverse ? end : begin;
+#ifdef SHOP_ELBOW
+    if (!selected) {
+        start=reverse ? turns::elbow::pivot : turns::elbow::center;
+        if (!turns::elbow::inLane(reverse,x,start,movement.body.radius)) return nullptr;
+        const int pace=gait==2 ? movement.aim : gait==1 ? movement.sprint : movement.walk;
+        start+=(reverse ? 1 : -1)*pace*8;
+    }
+#endif
     p.x = WorldX::fromRaw(x);
     p.z = MapCoord::fromRaw(start);
 #ifdef SHOP_FOLDED
@@ -136,6 +145,11 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     r.tic = (progress*r.duration+5000)/10000;
     if (!s.follow(world,keys,true)) return nullptr;
     s.animate(world);
+#ifdef SHOP_ELBOW
+    // Rebuild the approach, including the shoulder spring and aim zoom.
+    if (!selected)
+        for (int i=0;i<8;++i) s.advance(world,keys);
+#endif
     for (int i=1; i<=r.tic; ++i) {
         if (i == r.duration/2) {
             if (effect == 1) s.recoil = 5;
@@ -201,7 +215,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         if (!readCurve()) return 1;
         const int route=std::atoi(argv[1]), review=std::atoi(argv[2]);
         if (route>=0) return traversal::run(route,review);
-        for (int i=0;i<20;++i) traversal::run(i,-1);
+        for (int i=0;i<24;++i) traversal::run(i,-1);
         return 0;
     }
 #endif

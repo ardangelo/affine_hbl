@@ -386,9 +386,10 @@ struct Path {
 };
 #define SHOP_FOLDED 1
 struct Pad { int ticks, exposure; };
-inline constexpr Pad pads[] = {{16, 4864}, {16, 10752}};
+inline constexpr Pad pads[] = {{10, 4864}, {16, 10752}};
 #define SHOP_ELBOW 1
-inline constexpr int endWall = 5376;
+inline constexpr int endWall = 6528;
+inline constexpr int counterX = -1408, counterZ = 2944;
 inline constexpr Knot left0[] = {
     {0, -620, 4096, 0},
     {-6, -612, 4096, 18},
@@ -541,7 +542,7 @@ inline constexpr Route routes[] = {
     {7, 2, {0, 1}},
 };
 }
-inline constexpr uint32_t profileHash = 1032507175u;
+inline constexpr uint32_t profileHash = 524221886u;
 inline constexpr bsp::MapData map = {{vertices, 16}, {materials, 11}, {layers, 3}, {authored, 18}, {linedefs, 18}, {sidedefs, 20}, {renderSurfaces, 20}, {segs, 18}, {nodes, 17}, {sectors, 3}, {polygonVertices, 20}, {boundaryLinedefs, 20}, {visibilityChains, 20}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 19}, {spriteStates, 19}, {thingTypes, 3}, {mapThings, 4}, {probes, 7}, 0, 0x553c8a97u};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

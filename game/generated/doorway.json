@@ -119,7 +119,7 @@
         1792,
         4352
       ],
-      "duration": 16,
+      "duration": 10,
       "end": 4096,
       "exit_image": 1,
       "exposure": 4864,
@@ -548,7 +548,9 @@
         1
       ],
       "side_opening": {
-        "end_wall": 5376
+        "counter_x": -1408,
+        "counter_z": 2944,
+        "end_wall": 6528
       },
       "start": 3072
     },
@@ -1691,7 +1693,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 1032507175,
+  "profile_hash": 524221886,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,

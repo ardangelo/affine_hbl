@@ -17,8 +17,8 @@ static_assert(nearJamb>northRail+192 && farJamb<endWall);
 
 // Both openings use the compiled portal rectangles. Unpack their panels
 // into columns once so the inner stripe loop reads sequential bytes.
-EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][8], elevation[2][2][64][64];
-struct Sight { uint8_t top,bottom; uint8_t rooms; };
+EWRAM_BSS uint8_t arch[96][64], door[96][64], terminal[96][64], rail[32][16], elevation[2][2][64][64];
+struct Sight { uint8_t top,bottom; uint8_t rooms, lookout; };
 EWRAM_BSS Sight sight[120];
 struct Tables {
     int inverse[513]{};
@@ -75,8 +75,8 @@ struct Column {
         // Reuse the indexed counter face, with its turquoise top edge.
         const uint8_t* texture=rail[(u>>6)&31];
         for (int i=a;i<top;++i) data()[i]=3;
-        int t=0, step=(d*recip*5)>>10;
-        for (int i=top;i<bottom;++i,t+=step) data()[i]=texture[limit(t>>12,7)];
+        const unsigned step=(d*recip*5)>>10;
+        if (top<bottom) stripe(data()+top,texture,0,step<<14,bottom-top);
 
         return a;
     }
@@ -85,10 +85,19 @@ struct Column {
 GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out) {
 #ifdef STAGE_CAMERA
     trace::eye=eye;
+    trace::subject={};
+    trace::wrongPanel=false;
 #endif
     const int inv=fixedRatioQ16(1,eye.focal);
     Column col{eye,(inv*102+128)>>8,{}};
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
+    // Looking down the Gallery, rays inside the arch need no Arcade
+    // traversal once the lintel is above the viewport. The two counters
+    // are outside the triangle from this eye to the clear opening.
+    const int crossing=wall-eye.x;
+    const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
+        eye.x>=counterX && eye.z>=nearJamb && eye.z<farJamb &&
+        col.projectY(gate.top,col.scale(crossing))==0;
     for (int i=0;i<120;++i) {
         const int q=((2*i-119)*inv)>>8;
         const int dx=(eye.sine*256+eye.cosine*q)>>12;
@@ -102,7 +111,12 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         trace::mark(i,0,80,trace::Plane,0);
 #endif
         int room=origin, start=0, gap=80;
+        int lookout=80;
         unsigned seen=0;
+        if (through && unsigned(eye.z+ray.zAt(crossing)-nearJamb)<unsigned(farJamb-nearJamb)) {
+            room=1;
+            seen=1;
+        }
         // Walk strictly forward through the two possible partitions.
         // The same face and texture coordinate are used from either side.
         for (;;) {
@@ -123,6 +137,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const int first=top>start ? top : start;
             // Only the part above the previous counter remains visible.
             // Clip the tread at the room boundary as well.
+            const int roomCut=gap;
             if (room!=2) {
                 const int rail=room ? eastRail : northRail;
                 const int sign=room ? dx : dz;
@@ -142,6 +157,29 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     }
                 }
             }
+            // The lookout stands in front of the west return. Only
+            // nearer counters can mask his billboard.
+            if (!room && dz>0) lookout=gap;
+            // The low return on the west side leaves space above it for
+            // the trailing camera. Its footprint also blocks the body.
+            if (!room && (eye.x<counterX || dx<0) && (eye.z>counterZ || dz>0)) {
+                const int side=eye.x<counterX ? 0 : tx(counterX);
+                const int front=eye.z>counterZ ? 0 : tz(counterZ);
+                const int d=side>front ? side : front;
+                int back=depth;
+                if (dx>0) back=limit(back,tx(counterX));
+                if (dz<0) back=limit(back,tz(counterZ));
+                if (d<back) {
+                    // On the return this counter is in front of the low
+                    // rail. Overwrite that rail, preserving any earlier room.
+                    const int cut=dz<0 ? roomCut : gap;
+                    const int edge=col.counter(d,back,side>front ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),cut);
+                    gap=limit(edge,gap);
+#ifdef STAGE_CAMERA
+                    trace::mark(i,edge,limit(cut,col.projectY(floorY,col.scale(d))),trace::LowRail,d);
+#endif
+                }
+            }
             const uint8_t* panel;
             int next=-1;
             if (alongX && xEnd==wall) {
@@ -153,6 +191,12 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 panel=door[u];
                 if (coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
                     next=3-room;
+            } else if ((!room && !alongX && zEnd==endWall) ||
+                       (room==1 && alongX && xEnd==east)) {
+                // End caps have a fixed normal. A strafe must never select
+                // a different elevation on the far side of the centre ray.
+                const int u=room ? center-coord : coord;
+                panel=terminal[clamp((half+u)>>6,96)];
             } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
                 const int u=zEnd ? coord-shutterCenter : -coord;
                 panel=terminal[clamp((half+u)>>6,96)];
@@ -162,6 +206,11 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 panel=elevation[room==1][side][((along*(room==1 ? 683 : 780))>>16)&63];
             }
 #ifdef STAGE_CAMERA
+            // A terminal must not switch panels with the ray tangent.
+            if ((!room && !alongX && dz>0) || (room==1 && alongX && dx>0)) {
+                int faceU=room ? center-coord : coord;
+                trace::wrongPanel |= panel!=terminal[clamp((half+faceU)>>6,96)];
+            }
             const int surface=alongX && xEnd==wall ? int(trace::Arch) :
                               !alongX && zEnd==north ? int(trace::Door) : trace::ArcadeWall+room;
             trace::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
@@ -176,7 +225,7 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             start=lintel;
             room=next;
         }
-        sight[i]={uint8_t(start),uint8_t(gap),uint8_t(seen)};
+        sight[i]={uint8_t(start),uint8_t(gap),uint8_t(seen),uint8_t(dz>0 ? lookout : gap)};
         const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
 #pragma GCC unroll 10
         for (int j=0;j<10;++j) {
@@ -199,7 +248,7 @@ TURN_CODE SpritePlan::Cut opening(int x,bool gallery) {
     while (lo>0 && (sight[lo-1].rooms&mask)) --lo;
     while (hi<120 && (sight[hi].rooms&mask)) ++hi;
     auto screen=[](int n){ return uint8_t(n*2); };
-    return {screen(lo),screen(hi),screen(sight[i].top),screen(sight[i].bottom)};
+    return {screen(lo),screen(hi),screen(sight[i].top),screen(gallery ? sight[i].bottom : sight[i].lookout)};
 }
 
 GBA_COLD_CODE void prepare() {
@@ -223,7 +272,7 @@ GBA_COLD_CODE void prepare() {
         }
     constexpr auto& counter=level::renderSurfaces[level::linedefs[play::findNamed(level::runtime.linedefs,"Gallery-front")].sidedefOffset];
     for (int u=0;u<32;++u)
-        for (int v=0;v<8;++v) rail[u][v]=texel(counter.materialU0+u,counter.materialV1-1-v);
+        for (int v=0;v<16;++v) rail[u][v]=texel(counter.materialU0+u,counter.materialV1-1-limit(v,7));
 }
 
 // Transparent wall samples reveal a full-resolution affine floor or
@@ -254,8 +303,17 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         // inspector restore the page's unrotated BG2 constants on entry.
         frame.window[y]={0,240,0,160,0x3400};
         frame.flags[y]=1;
-        lights.rows[y]={{0,uint8_t(1+roof),1,31},{InvalidLightingGroup,0,0,0}};
+        lights.rows[y]={{0,uint8_t(1+roof),1,31},{InvalidLightingGroup,0,0,
+                      uint8_t(v.doubled ? FrontMosaic : 0)}};
         depth.rows[y]={d*256,0};
+        if (v.doubled) {
+            frame.affine[y+1]=a;
+            frame.window[y+1]=frame.window[y];
+            frame.flags[y+1]=1;
+            lights.rows[y+1]=lights.rows[y];
+            depth.rows[y+1]=depth.rows[y];
+            ++y;
+        }
     }
     frame.affine[160]={};
     frame.window[160]={};

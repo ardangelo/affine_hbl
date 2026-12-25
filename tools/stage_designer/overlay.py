@@ -161,7 +161,7 @@ def draw(session):
                 if j<len(route):
                     heading += radians(-90 if route[j]["direction"]=="left" else 90)
             paint('TRI_FAN', [at(p) for p in [(-12,-4),(12,-4),(12,7),(-12,7)]], DARK)
-            if review:
+            if "side_opening" in route[0] and session.good:
                 # Use the same physical XZ chart as the traversal worker.
                 # Route Z alone overstates the distance through a rounded bend.
                 gate, shutter = session.good.world["openings"]
@@ -176,7 +176,7 @@ def draw(session):
                 return (scale*(p[0]-(min(xs)+max(xs))/2),2+scale*(p[1]-(min(ys)+max(ys))/2))
             for j,(a,b) in enumerate(zip(points,points[1:])):
                 line([point(a),point(b)], MINT if j==index+1 else BLUE, 3)
-                if review and j:
+                if "side_opening" in route[0] and session.good and j:
                     if j==1:
                         dot(point((wall,center)),AMBER)
                     else:
@@ -192,7 +192,10 @@ def draw(session):
                 reach = 620/256
                 wall = gate["z"]/256-z1+reach
                 center = z0+reach
-                end = route[0]["side_opening"]["end_wall"]
+                connector = route[0]["side_opening"]
+                end = connector["end_wall"]
+                cx, cz = connector["counter_x"], connector["counter_z"]
+                line([point((-12,cz)),point((cx,cz)),point((cx,end))],DIM,3)
                 line([point((wall,0)),point((wall,center-gate["right"]/256))],AMBER)
                 line([point((wall,center-gate["left"]/256)),point((wall,end)),point((-12,end))],AMBER)
                 world = session.good.world

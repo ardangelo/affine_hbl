@@ -149,9 +149,9 @@ def compile_path(path, world):
     extra = dict(duration=ticks, exposure=exposure) if timed else {}
     if "side_opening" in path:
         side = path["side_opening"]
-        if (not isinstance(side, dict) or set(side) != {"end_wall"} or first != 0 or
-                path["direction"] != "right" or ticks != 16 or end-start != 4*256):
-            raise ValueError("side opening requires the first right bend and a four-unit KL2 track")
+        if (not isinstance(side, dict) or set(side) != {"end_wall","counter_x","counter_z"} or first != 0 or
+                path["direction"] != "right" or ticks > 10 or end-start != 4*256):
+            raise ValueError("side opening requires the first right bend, 8..10 tics and four-unit anchors")
         # KL2 reaches 620 Q8 on each axis. The unfolded gate is the same
         # aperture seen broadside on entry and head-on on exit.
         if (len(rooms) != 3 or before["start"] != 0 or before["half"] != 12*256 or
@@ -175,7 +175,15 @@ def compile_path(path, world):
         if not (center+gate["right"]+128 <= wall <= center+before["half"] and
                 4*256 <= 620+gate["z"]-end < before["half"]):
             raise ValueError("side opening needs a visible jamb and a clear return")
-        extra["side_opening"] = dict(end_wall=wall)
+        cx = round(number(side["counter_x"], -6, -4)*256)
+        cz = round(number(side["counter_z"], 0, 64)*256)
+        # Both chart coordinates must land on level floor, clear of the
+        # original rail, at every possible entry and return lane.
+        if not (back+256 <= cz <= center-128 and gate["z"]-end+620+128 < gate["right"] and
+                end-620+cx >= back and center-gate["right"] >= back and
+                wall-center >= gate["right"]+5*256):
+            raise ValueError("insufficient level landing or counter clearance for a planted turn")
+        extra["side_opening"] = dict(end_wall=wall, counter_x=cx, counter_z=cz)
     return dict(**extra, rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
                 start=start, end=end, lane=lane, limits=limits,
                 left=bake(path["left"]), right=bake(path["right"]))
@@ -330,7 +338,9 @@ def emit_route(route, walks):
                 "inline constexpr Pad pads[] = {" + ", ".join(
                     f'{{{p["duration"]}, {p["exposure"]}}}' for p in route) + "};"]
     if "side_opening" in route[0]:
-        out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {route[0]["side_opening"]["end_wall"]};']
+        side = route[0]["side_opening"]
+        out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {side["end_wall"]};',
+                f'inline constexpr int counterX = {side["counter_x"]}, counterZ = {side["counter_z"]};']
     images, rails, names = {}, {}, {}
     for i, path in enumerate(route):
         for j, anchor in enumerate(path["anchors"]):

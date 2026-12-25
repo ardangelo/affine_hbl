@@ -51,7 +51,7 @@ def exercise_camera(s):
     c.gait = 'RUN'
     mid = s.validate()
     still = s.comparison
-    assert len(worker.routes)==20 and all(r.complete for r in worker.routes.values())
+    assert len(worker.routes)==24 and all(r.complete for r in worker.routes.values())
     assert not worker.issues, worker.issues[:3]
     assert ops.review() == {'FINISHED'}
     view = s.review
@@ -65,7 +65,7 @@ def exercise_camera(s):
     ops.review(action="CLOSE")
     assert not s.review and s.validate() == mid
     print("Passed: round trips and deterministic reference review",flush=True)
-    assert s.stats["turning"] and s.stats["tic"] == 8 and s.stats["duration"] == 16
+    assert s.stats["turning"] and s.stats["tic"] == 5 and s.stats["duration"] == 10
     assert initial != mid and still != mid
     c.handheld = False
     assert s.validate() == still and s.comparison == mid
@@ -86,7 +86,8 @@ def exercise_camera(s):
                 for progress in (0,25,50,75,100):
                     c.progress = progress
                     s.validate()
-                    assert s.stats["duration"] == 16 and s.stats["tic"] == (progress*16+50)//100
+                    duration = 16 if index else 10
+                    assert s.stats["duration"] == duration and s.stats["tic"] == (progress*duration+50)//100
                     assert bool(s.stats["turning"]) == (0 < progress < 100)
                     assert s.stats["runner_room"] == index
                     start = (270 if index==0 else 180) if reverse else 90*index
@@ -103,7 +104,7 @@ def exercise_camera(s):
     ops.play()
     s.step(s.last_step + 0.035)
     s.validate()
-    assert s.stats["tic"] == 9
+    assert s.stats["tic"] == 6
     ops.play()
     c.progress = 50
     assert s.validate() == mid
@@ -127,20 +128,22 @@ def exercise_camera(s):
     ops.knot()
     assert bpy.context.object["source"] == "left.3"
     ops.knot(remove=True)
-    root["end_wall"] = 22.0
+    root["end_wall"] = 26.0
+    root["counter_z"] = 11.25
     for key, value in [("anchors.0",7.5), ("lane.1",4.75),
                        ("pitch.0",-17), ("height.0",0.75), ("fov.1",65)]:
         addon.find("range",key).stage_value = value
-    root["duration"] = 16
+    root["duration"] = 10
     bpy.ops.ed.undo_push(message="Edit rails")
     new = s.validate()
     doc = json.loads(s.draft)
     path, second, *arms = doc.pop("camera_paths")
     assert arms == json.loads(original)["camera_paths"][2:]
-    assert second["travel"] == [34.375,38.375] and s.stats["duration"] == 16
+    assert second["travel"] == [34.375,38.375] and s.stats["duration"] == 10
     before = json.loads(original)
     del before["camera_paths"]
-    assert doc == before and new != mid and path["side_opening"]["end_wall"] == 22
+    assert doc == before and new != mid and path["side_opening"]["end_wall"] == 26
+    assert path["side_opening"]["counter_z"] == 11.25
     assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
     assert path["anchors"] == [7.5,17] and path["travel"] == [12,16]
     assert path["height"] == [0.75,2.75] and path["lane"] == [-6,4.75]
@@ -159,7 +162,7 @@ def exercise_camera(s):
     ops.apply()
     assert s.draft == s.sources.map.read_bytes()
     saved = json.loads((s.sources.root / "game/generated/doorway.json").read_text())
-    assert saved["camera_paths"][0]["side_opening"]["end_wall"] == 22*256 and saved["profile_hash"] == s.good.hash
+    assert saved["camera_paths"][0]["side_opening"]["end_wall"] == 26*256 and saved["profile_hash"] == s.good.hash
     reopened = addon.open_stage(root=s.sources.root)
     ops.camera()
     reopened.scene.stage_camera.gait = 'RUN'
@@ -171,21 +174,37 @@ def exercise_camera(s):
 
 
 def exercise_leak(root):
-    # Restore the old first-counter-only rule in a disposable build.
+    # Inject old failure modes in the disposable build.
     checkout(root, castle=False)
     raster = root / "game/render/ElbowRaster.hpp"
-    raster.write_text(raster.read_text().replace("if (room!=2)", "if (gap==80 && room!=2)"))
+    source = raster.read_text().replace("if (room!=2)", "if (gap==80 && room!=2)")
+    source = source.replace("panel=terminal[clamp((half+u)>>6,96)];",
+                            "panel=room==1 ? elevation[1][dz<0][0] : terminal[clamp((half+u)>>6,96)];")
+    raster.write_text(source)
+    encounter = root / "game/shop/Encounter.cpp"
+    encounter.write_text(encounter.read_text().replace(
+        "if (!next) keys &= ~(Push|Back);",
+        "if (!next) keys = h.elapsed==3 ? Right : 0;"))
+    sprites = root / "game/render/Sprites.cpp"
+    sprites.write_text(sprites.read_text().replace(
+        "    if (flip) {\n        pa = -pa;",
+        "    if (boxes==2 && camera.y.raw()>400) ++pb;\n    if (flip) {\n        pa = -pa;"))
     s = addon.open_stage(root=root)
     ops.camera()
     s.validate()
     defects = s.good.issues
     assert any(i.expected==7 and i.samples>10 for i in defects)
+    assert any(i.flags & 16 for i in defects)
+    assert any(i.flags & 32 for i in defects)
+    assert any(i.flags & 128 for i in defects)
+    expect_error(s.check_preview, "Traversal failed")
     assert ops.review() == {'FINISHED'} and s.review[:2] == defects[0][:2]
     assert s.review.samples == defects[0].samples and s.review.z == defects[0].z
-    assert bytes.fromhex("ff3232ff") in s.review.game
+    leak = next(i for i in defects if i.expected==7 and i.samples>10)
+    assert bytes.fromhex("ff3232ff") in s.good.review(leak.route,leak.tic).game
     ops.review(action="NEXT")
     assert s.review[:2] == defects[1][:2]
-    print("Passed: missed Gallery counter flagged in", len(defects), "frames",flush=True)
+    print("Passed: detected counter, material, movement and projection defects in", len(defects), "frames",flush=True)
 
 
 def exercise(root):

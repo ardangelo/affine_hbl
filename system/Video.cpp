@@ -33,6 +33,11 @@ void video::initialize() {
     sys.blendControl.writeRaw(0);
     sys.blendAlpha.writeRaw(0);
     sys.blendY.writeRaw(0);
+#ifdef SHOP_GAME
+    // 2x2 OBJ, 4x1 BG. The affine references change every HBlank, so
+    // paired BG rows are authored explicitly. Each layer opts in.
+    sys.mosaic.writeRaw(0x1103);
+#endif
     for (uint16_t i = 0; i < 256; ++i)
         GBA::palette()[i] = backgroundColor(i);
     // Palette index zero still punches through each BG. This is the

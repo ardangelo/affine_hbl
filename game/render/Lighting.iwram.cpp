@@ -54,7 +54,8 @@ GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputI
             ++row;
         const auto a = line.front, b = line.back;
         constexpr auto base = tonc::BG_AFF_64x64 | tonc::BG_8BPP | tonc::BG_SBB30;
-        const BackgroundControls control{uint16_t(base | (a.bank << 2) | 1),
+        const unsigned mosaic = b.lightLevel & FrontMosaic ? tonc::BgMosaic::mask : 0;
+        const BackgroundControls control{uint16_t(base | (a.bank << 2) | mosaic | 1),
                                          uint16_t(base | (b.bank << 2) | 2)};
         const unsigned front = gate ? 0 : falloff(a), back = falloff(b);
         const unsigned amount = front > back ? front : back;
