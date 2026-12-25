@@ -24,16 +24,18 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 ### Last Copy on mGBA 0.10.5
 
-The release ROM first displayed the shop at refresh 34. Both modes cleared the encounter in 299 tics with three health points and seven shots. All 1,368 measured intervals per mode took two refreshes, including 248 intervals with both pages inside the turns. The replay requires forward and reverse handoffs without a straight frame between bends. The test covers sprinting, walking, stopping, strafing, aiming, killing a guard during the turn, reversing, re-entering, pausing and retrying.
+The release ROM first displayed the shop at refresh 34. Both modes cleared the encounter in 299 tics with three health points and seven shots. All 1,896 measured intervals per mode took two refreshes, including 528 in Free Run and 278 intervals with both pages inside the turns. The Free Run replay waits under aim, sprints past all three live guards and returns across both counters. The replay requires forward and reverse handoffs without a straight frame between bends. The test covers sprinting, walking, stopping, strafing, aiming, killing a guard during the turn, reversing, re-entering, pausing and retrying.
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Turn | 435,904 | 497,216 | 522,880 |
-| Steady | Turn | 430,912 | 490,944 | 517,760 |
-| Handicam | Full clear | 333,760 | 441,216 | 499,904 |
-| Steady | Full clear | 277,824 | 435,840 | 495,104 |
+| Handicam | Free Run | 170,048 | 452,544 | 523,456 |
+| Steady | Free Run | 168,256 | 437,056 | 503,936 |
+| Handicam | Turn | 436,416 | 497,280 | 523,584 |
+| Steady | Turn | 430,848 | 490,752 | 518,336 |
+| Handicam | Full clear | 334,336 | 441,856 | 500,416 |
+| Steady | Full clear | 278,336 | 436,352 | 495,744 |
 
-Across all routes, preparation peaked at 543,232 cycles with Handicam and 541,376 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 66 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,062 row cycles. The turn and clear samples overlap.
+Across all routes, preparation peaked at 543,872 cycles with Handicam and 542,144 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 71 of 128 entries and 1,082 of 1,210 row cycles. Inside the turn the peaks were 60 entries and 1,062 row cycles. The turn and clear samples overlap.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 

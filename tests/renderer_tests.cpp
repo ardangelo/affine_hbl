@@ -310,7 +310,7 @@ void cameraCurve() {
 void sessionTests() {
     restart();
     Session session{};
-    session.status.reset(*world);
+    session.status.reset(*world,true);
     using event::Key;
     auto press = [&](Key key) {
         session.input(*world, event::mask(key), event::mask(key));
@@ -325,7 +325,7 @@ void sessionTests() {
         return objects.cycleTick;
     };
     assert(session.handheld && session.mode == Ready && render() == 0);
-    assert(pixels[8*240 + 23] == 0xff624affu); // first health pip, RGBA
+    assert(pixels[8*240 + 23] != 0xff624affu); // No player health in Free Run.
     static uint32_t first[240*160];
     std::memcpy(first,pixels,sizeof first);
     for (int i=0; i<5; ++i) session.input(*world,0,0);
@@ -353,7 +353,26 @@ void sessionTests() {
     session.input(*world,event::mask(Key::Select) | event::mask(Key::Start),event::mask(Key::Start));
     assert(session.mode == Inspect && world->camera.z.raw() == 3*256);
     press(Key::Start);
-    assert(session.mode == Running && !session.status.ticks && !session.hideHud);
+    assert(session.mode == Running && !session.status.ticks && !session.hideHud && session.status.freeRun);
+    session.input(*world,event::mask(Key::R) | event::mask(Key::Start),event::mask(Key::Start));
+    assert(!session.status.freeRun);
+    render();
+    assert(pixels[8*240 + 23] == 0xff624affu);
+}
+
+void freeRunTests() {
+    restart(1);
+    playFor(Aim|HandCam,280);
+    assert(status.health == 3 && !status.hurt && !status.shots && !status.block);
+    for (int pass=0; pass<2; ++pass) {
+        playFor(Push|Sprint|HandCam,125);
+        assert(status.phase==Gallery && player().z>world->actor(2).z && !status.shots);
+        for (int i=0;i<3;++i) assert(!world->actor(i).active && status.enemies[i].health);
+        playFor(Back|Sprint|HandCam,125);
+        assert(status.phase==Arcade && player().z.raw()<shop::firstRail);
+        assert(world->actor(0).active);
+        for (const auto& guard : status.enemies) assert(guard.health);
+    }
 }
 
 void designerFrames() {
@@ -374,6 +393,7 @@ void designerFrames() {
 
 int main(int argc,char** argv) {
     sessionTests();
+    freeRunTests();
     cameraCurve();
     operatorMotion();
     if (argc>1) {

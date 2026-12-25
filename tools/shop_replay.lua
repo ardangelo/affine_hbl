@@ -65,12 +65,16 @@ local function untilTick(keys,n)
     while ticks()<n do step(keys) end
 end
 
+local function startCombat()
+    hold(256+8,2) -- R + Start
+    hold(0,2)
+end
 hold(0,80)
 if chain then
     -- Disposable three-room fixture. Clear the lookout, recenter, then
     -- sprint across both gates and return through the same two bends.
     route="chain"
-    hold(8,4)
+    startCombat()
     hold(32,24)
     hold(257,30)
     hold(16,24)
@@ -87,7 +91,19 @@ if not handheld then
     hold(0,4)
 end
 shot("ready")
+-- Default start. Wait exposed, then pass every live guard in both directions.
 hold(8,4)
+route="free"
+untilTick(256,280)
+assert(word(1)==3 and word(6)==0 and word(9)==0, "free run damage")
+untilTick(576,403)
+assert(phase()==3 and travel()==0 and word(33)==0, "free run blocked")
+shot("free-run")
+untilTick(640,530)
+assert(phase()==0 and word(17)==2 and word(21)==2 and word(25)==3, "free run return")
+route=nil
+hold(0,4)
+startCombat()
 hold(0,8)
 hold(4,4)
 hold(0,6)
@@ -100,12 +116,12 @@ assert(ticks()==paused, "pause")
 hold(4,4)
 hold(0,8)
 shot("clean")
-hold(8,4)
+startCombat()
 hold(0,4)
 assert(ticks()<paused+5 and word(1)==3,"reset")
 local A,B,R,L,up,down,left,right=1,2,256,512,64,128,32,16
 local function retry()
-    hold(8,4)
+    startCombat()
     assert(phase()==0 and word(1)==3, "retry")
 end
 local function die()
@@ -278,7 +294,7 @@ hold(0,8)
 local stopped = travel()
 hold(up,8)
 assert(stopped>0 and stopped==travel(), "paused turn")
-hold(8,4)
+startCombat()
 hold(0,6)
 assert(travel()==0 and word(1)==3, "reset during turn")
 assert(colors[6253] and colors[12479] and colors[28607], "neon colors")

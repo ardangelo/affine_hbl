@@ -56,6 +56,16 @@ assert.equal(stats[9], 7);
 game.restart();
 step(68,10);
 compare('rear');
+game.restart(1);
+step(128|256,280);
+step(32|64|256,125);
+assert.equal(stats[0],3);
+assert.equal(stats[1],3);
+assert.equal(stats[9],0);
+step(4|64|256,125);
+assert.equal(stats[0],0);
+assert.equal(stats[10],530);
+console.log('Free run crossed both rooms and returned without combat');
 console.log('Twelve exact world frames and a full-health clear in the offline build');
 
 if (process.argv.includes('--study')) {

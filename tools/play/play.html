@@ -29,7 +29,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <main>
 <header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
 <div class="row"><button id="pause">Start</button><button id="reset">Restart</button></div></header>
-<section><canvas width="240" height="160" aria-label="Last Copy. Clear both rooms from behind the barriers."></canvas></section>
+<section><canvas width="240" height="160" aria-label="Last Copy. Explore the shop or clear both rooms in Combat."></canvas></section>
 <div class="status"><span id="signal">Arcade</span><span id="count"></span></div>
 <p id="hint">Loading the DVD shop…</p>
 <nav aria-label="Hold controls">
@@ -39,7 +39,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <button data-bit="128"><kbd>C</kbd>Aim</button>
 <button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Vault</button><button data-bit="16"><kbd>X</kbd>Reload</button>
 </nav>
-<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 2 ROOMS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
+<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 2 ROOMS</span><div class="row"><button id="combat" aria-pressed="false" title="Switch mode and restart">Combat off</button><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
 </main>
 <script>
 'use strict';
@@ -62,7 +62,7 @@ function tag(str,y,c=ice,k=1){
   const w=(str.length*4-1)*k,x=(240-w)>>1;
   rect(x-6,y-3,w+12,5*k+6,ink);rect(x-6,y-3,2,5*k+6,c);text(str,x,y,c,k);
 }
-let handheld=true,api,running=false,started=false,overlay=true,tapped=0,last=0,elapsed=0,phase=0;
+let freeRun=true,handheld=true,api,running=false,started=false,overlay=true,tapped=0,last=0,elapsed=0,phase=0;
 const held=new Map(), buttons=[...document.querySelectorAll('[data-bit]')];
 const bits={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ArrowDown:4,KeyS:4,ArrowUp:32,KeyW:32,KeyC:128,ShiftLeft:64,ShiftRight:64,KeyZ:8,Space:8,KeyX:16,KeyR:16};
 function heldMask(){let mask=0;for(const b of held.values())mask|=b;return mask}
@@ -71,7 +71,7 @@ function clearInput(){held.clear();tapped=0;highlight()}
 function stop(){running=false;clearInput()}
 function start(){
   if(!api)return;
-  if(!started||phase>=4)api.restart();
+  if(!started||phase>=4)api.restart(+freeRun);
   running=started=true;last=performance.now();elapsed=0;draw();
 }
 function toggle(){if(running){stop();draw()}else start()}
@@ -96,12 +96,13 @@ function draw(){
   if(mode>=4)stop();
   if(overlay){
     if(hurt>0){const v=hurt>6?4:2;rect(0,0,240,v,red);rect(0,160-v,240,v,red);rect(0,0,v,160,red);rect(240-v,0,v,160,red)}
-    rect(5,5,44,11,ink);text('HP',9,8,cream);
+    if(!freeRun){rect(5,5,44,11,ink);text('HP',9,8,cream)}
     rect(191,5,44,11,ink);text('MAG',196,8,cream);
     for(let i=0;i<3;i++){
-      rect(20+i*9,8,7,5,i<hp?red:dim);rect(212+i*7,7,4,7,i<ammo?gold:dim);
+      if(!freeRun)rect(20+i*9,8,7,5,i<hp?red:dim);
+      rect(212+i*7,7,4,7,i<ammo?gold:dim);
     }
-    for(const [x,y,h,t] of engaged){
+    if(!freeRun)for(const [x,y,h,t] of engaged){
       const c=t<=26?red:t>68?ice:gold;
       rect(x-7,y-23,15,6,ink);
       for(let j=0;j<h;j++)rect(x+2+j*5-h*5/2,y-21,3,2,c);
@@ -129,7 +130,7 @@ function draw(){
       else if(motion===1)tag('VAULT',140);
       else if(block)tag('BLOCKED',140);
       else if(blocked)tag('MUZZLE LOW',140,red);
-      else if(vault)tag(cover?'COVER / Z VAULT':'Z VAULT BACK',140);
+      else if(!freeRun&&vault)tag(cover?'COVER / Z VAULT':'Z VAULT BACK',140);
       else if(danger)tag('INCOMING !',140,red);
       else if(motion===3)tag('SPRINT',140);
       else if(!ammo)tag('RELOAD',140,gold);
@@ -142,8 +143,9 @@ function draw(){
   }else if(!running && overlay)tag(started?'PAUSED':'READY',140,cream);
   set('pause',mode>=4?'Retry':running?'Pause':started?'Resume':'Start');
   set('signal',['01 / Arcade','01 / Secure','01 / Doorway','02 / Gallery','Shift clear','Shift failed'][mode]);
-  set('count',(3-alive)+' / 3 cleared'+(drops+rejects+conflicts?' • render warning':''));
-  set('hint',mode>=4?'Press Enter or tap the screen to retry.':
+  set('count',(freeRun?'Free run':(3-alive)+' / 3 cleared')+(drops+rejects+conflicts?' • render warning':''));
+  set('hint',freeRun?'Hold ↑ or ↓ to move and vault automatically. Hold Shift to sprint. Guards cannot hurt you.':
+    mode>=4?'Press Enter or tap the screen to retry.':
     !started?'Move left, hold C to aim, then fire with Z when the sight turns cyan.':
     !running?'Paused. Press Enter to resume.':
     loading?'Changing magazines. Keep moving or stay low at the rail.':
@@ -172,7 +174,14 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 $('pause').onclick=toggle;canvas.onclick=toggle;
-$('reset').onclick=()=>{if(api){stop();started=false;api.restart();draw()}};
+$('reset').onclick=()=>{if(api){stop();started=false;api.restart(+freeRun);draw()}};
+$('combat').onclick=()=>{
+  if(!api)return;
+  freeRun=!freeRun;
+  $('combat').setAttribute('aria-pressed',String(!freeRun));
+  set('combat',freeRun?'Combat off':'Combat on');
+  $('reset').click();
+};
 $('camera').onclick=()=>{
   handheld=!handheld;
   $('camera').setAttribute('aria-pressed',String(handheld));
@@ -196,7 +205,7 @@ window.onkeydown=e=>{
 window.onkeyup=e=>release(e.code);
 window.onblur=()=>{if(running)toggle()};
 WebAssembly.instantiate(Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0))).then(({instance})=>{
-  api=instance.exports;api._initialize();api.restart();draw();requestAnimationFrame(loop);
+  api=instance.exports;api._initialize();api.restart(+freeRun);draw();requestAnimationFrame(loop);
 }).catch(err=>set('hint','Cannot load the engine. '+err));
 </script>
 </html>

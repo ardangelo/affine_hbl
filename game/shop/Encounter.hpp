@@ -26,10 +26,11 @@ struct Status {
     play::Player runner;
     play::Follow camera;
     Handheld handicam;
+    bool freeRun;
 
     bool engaged(int i) const;
     void project(World& world);
-    void reset(World& world);
+    void reset(World& world, bool freeRun = false);
     void advance(World& world, unsigned keys);
     bool follow(World&,unsigned keys,bool snap=false);
     void move(World&, unsigned keys);

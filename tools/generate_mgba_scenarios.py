@@ -105,14 +105,14 @@ def main():
         })
 
     hashes = {
-        "shop": "7075d62675c6d7ef8bbe8d1c96bc2322a1fd4e485b4e893ee335fc6081b65793",
+        "shop": "2c79cbde9dc7cb7a854fea54385cada81bdb3c0629a1e902588b22cb4d33d18b",
         "aim": "2a38d0e49b858e46e2556f02d5c60a47244ed2abe8d9e83a8636e6b9986c4699",
         "turn": "32b66b6c0a8b36bd51692fde1849e7e060d4c102c08d9bc1792d657b08a718f7",
         "gate": "8be09a9f17c52538ad1afc8beae2c681d66bdaeb59494b2425b41e6d97b02c43",
         "clear": "0063579a1404adfca5277d55e063b94a4be637e8a7e4af682c90277549ec35d0"
     }
-    # Hold Start for one tic. Each movement and combat tic takes two refreshes.
-    approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), idle(88), hold(256, 16)]
+    # Hold R + Start for one tic to select combat. Each movement and combat tic takes two refreshes.
+    approach = [idle(first + 24), shot("shop"), hold(264, 2), hold(32, 24), idle(88), hold(256, 16)]
     scenario("doorway", [*approach, shot("aim")], 0, 0)
     scenario("portals", [
         *approach, hold(257, 22), hold(1, 8), hold(258, 20), hold(16, 50), idle(4),

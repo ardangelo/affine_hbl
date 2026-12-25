@@ -39,11 +39,12 @@ void Status::project(World& world) {
     }
 }
 
-void Status::reset(World& world) {
+void Status::reset(World& world, bool explore) {
     TicCommand command{};
     command.reset=true;
     world.Tick(command);
     *this={};
+    freeRun=explore;
     health=3;
     ammo=magazine;
     for (int i=0;i<3;++i) {
@@ -66,7 +67,9 @@ void Status::advance(World& world,unsigned keys) {
 
     move(world,keys);
     const auto& p=world.actor(playerSlot);
-    if (!enemies[0].health) {
+    if (freeRun) {
+        phase=p.z.raw()>=gate.z ? Gallery : p.z.raw()>firstRail ? Crossing : Arcade;
+    } else if (!enemies[0].health) {
         phase=p.z.raw()>=gate.z ? Gallery :
               runner.travel || p.z.raw()>firstRail ? Crossing : Clear;
     }
@@ -98,13 +101,15 @@ void Status::advance(World& world,unsigned keys) {
             hit=6;
             if (!--enemies[lock].health) {
                 play::RemoveMobj(world.actor(lock));
-                if (!lock) phase=p.z.raw()>firstRail ? Crossing : Clear;
-                else if (!enemies[1].health && !enemies[2].health) phase=Won;
+                if (!freeRun) {
+                    if (!lock) phase=p.z.raw()>firstRail ? Crossing : Clear;
+                    else if (!enemies[1].health && !enemies[2].health) phase=Won;
+                }
                 lock=-1;
             }
         }
     }
-    for (int i=0;i<3;++i) {
+    for (int i=0;!freeRun && i<3;++i) {
         if (!engaged(i)) continue;
         auto& g=enemies[i];
         auto& actor=world.actor(i);
@@ -188,7 +193,12 @@ void Status::move(World& w,unsigned keys) {
     play::PlayerCommand cmd{bool(keys&Right)-bool(keys&Left),bool(keys&Push)-bool(keys&Back),
                             bool(keys&Sprint),bool(keys&Aim),bool(keys&Action),bool(reload)};
     cmd.allowed=passage;
-    for (int i=0;i<3;++i) {
+    // Let a held direction traverse both counters. The normal movement
+    // sweep still validates the landing and decides whether a vault is legal.
+    if (freeRun && runner.canVault && !cmd.aim &&
+        cmd.forward*(runner.landing-w.actor(playerSlot).z.raw())>0)
+        cmd.action=true;
+    for (int i=0;!freeRun && i<3;++i) {
         if (enemies[i].health) {
             cmd.forwardLimit=w.actor(i).z.raw()-832;
             break;
@@ -202,8 +212,16 @@ void Status::animate(World& w) {
     // Sleeping guards are only previewed from inside the approach to
     // the opening. Reserve the outer lanes for the active encounter.
     const bool preview=p.x.raw()>=gate.left+radius && p.x.raw()<=gate.right-radius;
-    for (int i=1;i<3;++i)
-        w.actor(i).active=enemies[i].health && (phase!=Arcade || preview);
+    // A passed guard would sit between the runner and the follow camera.
+    // Restore it on the return trip without changing its combat state.
+    for (int i=freeRun ? 0 : 1;i<3;++i) {
+        auto& guard=w.actor(i);
+        // Stop drawing the lookout before the close-up crosses the
+        // counter. Clipping that sprite against the rail is too costly.
+        const int clearance = i==0 ? 2*256 : 0;
+        const bool ahead = !freeRun || guard.z.raw()-p.z.raw()>clearance;
+        guard.active=enemies[i].health && ahead && (!i || phase!=Arcade || preview);
+    }
     w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
     w.spritePlan.overlayEntries=hudEntries;
     w.spritePlan.overlayCycles=hudCycles;
@@ -221,7 +239,7 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
             reset.reset = true;
             world.Tick(reset);
         } else {
-            status.reset(world);
+            status.reset(world, !(held & mask(Key::R)));
             mode = Running;
         }
         return;

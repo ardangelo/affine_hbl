@@ -137,10 +137,10 @@ uint16_t sample(unsigned word, unsigned shift) {
 static void labels(Overlay& h, const Session& session) {
     const auto& s = session.status;
     const auto mode = session.mode;
-    h.text(6,5,"HP");
+    if (mode!=Ready) h.text(6,5,s.freeRun ? "FREE RUN" : "HP");
     h.text(189,5,"MAG");
     for (int i=0; i<3; ++i) {
-        h.put(20+8*i,5,i<s.health ? Health : Empty);
+        if (!s.freeRun) h.put(20+8*i,5,i<s.health ? Health : Empty);
         h.put(210+8*i,5,i<s.ammo ? Round : Empty);
     }
     if (s.phase>=Won) {
@@ -153,8 +153,8 @@ static void labels(Overlay& h, const Session& session) {
     } else if (mode!=Running) {
         h.tag(89,mode==Ready ? "LAST COPY" : "PAUSED");
         h.tag(102,session.handheld ? "B HANDICAM ON" : "B HANDICAM OFF");
-        h.tag(115,mode==Ready ? "R AIM  A FIRE" : session.hideHud ? "A HUD OFF" : "A HUD ON");
-        h.tag(128,mode==Ready ? "PRESS START" : "SELECT RESUME");
+        h.tag(115,mode==Ready ? "R START FIGHT" : session.hideHud ? "A HUD OFF" : "A HUD ON");
+        h.tag(128,mode==Ready ? "START FREE RUN" : "SELECT RESUME");
     } else {
         bool danger=false;
         for (int i=0;i<3;++i)
@@ -174,14 +174,14 @@ static void labels(Overlay& h, const Session& session) {
         } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
         else if (s.block) h.tag(140,"BLOCKED");
         else if (s.obstructed) h.tag(140,"MUZZLE LOW",true);
-        else if (s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
+        else if (!s.freeRun && s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
         else if (danger) h.tag(140,"INCOMING",true);
         else if (s.phase==Clear) h.tag(140,"UP TO RAIL");
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
         else if (!s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
         for (int i=0; i<3; ++i) {
-            if (!s.engaged(i)) continue;
+            if (s.freeRun || !s.engaged(i)) continue;
             const auto& g = s.enemies[i];
             const int t = g.untilShot;
             for (int j=0; j<g.health; ++j)

@@ -16,12 +16,12 @@ uint32_t pixels[240*160];
 shop::Status status;
 }
 
-extern "C" void restart() {
+extern "C" void restart(int freeRun = 0) {
     if (!world) {
         world = new (storage) World;
         shop::prepareCorner();
     }
-    status.reset(*world);
+    status.reset(*world, freeRun != 0);
 }
 extern "C" void preview() { world->Tick(); }
 extern "C" void advance(unsigned keys) { status.advance(*world, keys); }

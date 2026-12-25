@@ -27,7 +27,7 @@ Game::Game() {
 #ifdef SHOP_GAME
     hud::load();
     shop::prepareCorner();
-    session.status.reset(world);
+    session.status.reset(world,true);
 #endif
 }
 

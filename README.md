@@ -1,6 +1,8 @@
 # Affine HBlank · Last Copy
 
-Clear a two-room DVD shop on Game Boy Advance. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and sprint through the doorway. Two more guards are waiting in the gallery.
+Press **Start** for Free Run. Hold Up to cross both rooms and vault the counters automatically. Hold Down to return. Release Aim at counters. Guards cannot hurt you or stop you, and Handicam stays on by default.
+
+For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and sprint through the doorway. Two more guards are waiting in the gallery.
 
 ![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning into the gallery](tests/baseline/turn.png)
 
@@ -27,7 +29,8 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 
 | Action | GBA | SDL | Browser |
 | --- | --- | --- | --- |
-| Start or retry | Start | Enter | Start or Restart |
+| Start Free Run | Start | Enter | Combat off (default), then Start |
+| Start combat | R + Start | S + Enter | Combat on, then Start |
 | Move | D-pad | Arrows | Arrows or WASD |
 | Sprint | L | A | Shift |
 | Aim | R | S | C |
