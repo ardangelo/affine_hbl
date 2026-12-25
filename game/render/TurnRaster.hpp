@@ -331,7 +331,8 @@ constexpr int swing(int step) {
 }
 static_assert(!swing(0) && !swing(steps) && swing(8) == TURN_SWING);
 #endif
-inline void makeWarps(Warp* warps, int step, int f) {
+inline void makeWarps(Warp* warps, Turn turn, int f) {
+    const int step = turn.step;
     constexpr int depth = 16*256; // Q8 world units
     // Q12 inverse zoom <= 1 + reach/depth. With the diagonal ray
     // factor of sqrt(2), the vertical step fits the overscan interval.
@@ -342,16 +343,23 @@ inline void makeWarps(Warp* warps, int step, int f) {
     eye.right -= (boom*sine[steps-step]+2048)>>12;
     eye.forward += (boom*sine[step]+2048)>>12;
 #endif
+    int s = sine[step];
+#ifdef SHOP_GAME
+    if (turn.curve) {
+        eye = {turn.curve->right, turn.curve->forward};
+        s = turn.curve->sine;
+    }
+#endif
     const int advance = eye.forward + reach;
-    const int weight = (sine[step]*sine[step]) >> 12;
+    const int weight = (s*s) >> 12;
     const int dz = advance + (((eye.right-reach-advance)*weight + 2048)>>12);
     const int zoom = 4096 - dz*4096/depth;
     warps[0] = {zoom, f*(eye.right*4096/depth)};
     warps[1] = {zoom, f*(-eye.forward*4096/depth)};
 }
 
-__attribute__((noinline))
-[[maybe_unused]] TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
+[[maybe_unused]] __attribute__((noinline))
+TURN_CODE void project(Turn turn, int f, int horizon, uint32_t* out,
                        int sourceF, int origin, int dx) {
     const int step = turn.step;
     int c = sine[steps-step], s = sine[step];
@@ -365,7 +373,13 @@ __attribute__((noinline))
     s = (s*scale + prior*pan + 2048)>>12;
 #endif
     Warp warps[2];
-    makeWarps(warps, step, sourceF);
+#ifdef SHOP_GAME
+    if (turn.curve) {
+        c = turn.curve->cosine;
+        s = turn.curve->sine;
+    }
+#endif
+    makeWarps(warps, turn, sourceF);
     // Reflect the ray into canonical turn space and the source coordinate
     // back out. Mirroring just the output would reverse text and actors.
     const int hand = turn.left ? -1 : 1;

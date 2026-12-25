@@ -1,5 +1,6 @@
 // Native and browser software presentation for the same gameplay code.
 #include "game/shop/Encounter.hpp"
+#include "game/shop/Corner.hpp"
 #include "game/render/SoftwareRenderer.hpp"
 #include <new>
 
@@ -16,7 +17,10 @@ shop::Status status;
 }
 
 extern "C" void restart() {
-    if (!world) world = new (storage) World;
+    if (!world) {
+        world = new (storage) World;
+        shop::prepareCorner();
+    }
     status.reset(*world);
 }
 extern "C" void preview() { world->Tick(); }

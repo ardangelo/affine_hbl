@@ -38,6 +38,14 @@ The optional [grounded player](gameplay.md#grounded-player) binds one actor. The
 
 The foreground renderer uses one shared workspace and one projected-sector cache. Render calls must run serially. A frame that will be displayed again must retain all its persistent pages. See [buffer ownership](gba.md) and [render stages](renderer.md).
 
+## Shop turn
+
+After asset upload, [prepareCorner](../game/shop/Corner.cpp) renders both archway anchors once. It also captures each stationary gallery guard’s watch and reload poses through the actor pass, including counter clipping. Each pose stores up to 128 changed words with transparency masks and the original scenery. When a guard reloads or disappears, the renderer restores the old words and draws the surviving poses from far to near.
+
+Inside the [authored travel interval](camera.md#turning-into-the-gallery), the KL2 column sampler projects the pair into twelve affine objects using the wall tile stream. All 160 rows select the opaque object layer and geometry reuse is invalidated. The runner keeps the actor stream and the HUD keeps its reserve. The renderer diagnostics’ reserved halfword contains elapsed Q8 travel from the start, or zero outside the bend.
+
+The target check uses the inverse outgoing projection with the current runner position and last follow eye. A guard must appear in the turn view and pass the usual muzzle and alignment tests to acquire lock. The HUD projects again after the follow update. Neither check reads the displayed page.
+
 ## Optional rolling turns
 
 [TurnTrack.hpp](../game/render/TurnTrack.hpp) describes a linear sequence of authored quarter turns over an unfolded YZ profile. Each elbow has a start tic, two independent Q8 camera anchors and a left/right flag. A straight advances 64 Q8 units per tic. The 16-tic curve shares one table across the route. The compile-time continuity check requires adjacent anchors to agree along the connecting straight and leaves room for both reversal zones. Actual preparation time depends on scene cost.

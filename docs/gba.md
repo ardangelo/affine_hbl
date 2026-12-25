@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 154,608 bytes in total, including a 126,624-byte multiboot image. The link audit measured 24,444 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The shop uses 230,996 bytes in total, including a 139,640-byte payload. The padded file is 139,648 bytes and 31,148 bytes of EWRAM remain free. The link audit measured 24,560 bytes of peak IWRAM. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -27,7 +27,7 @@ The geometry build slot and display slot alternate. If lighting matches the disp
 
 The geometry and sprite code overlays also run sequentially. [RenderCode.hpp](../system/RenderCode.hpp) loads `.iwram0` or `.iwram1` into one address range. A stationary view can skip the geometry overlay. IRQ code, shared helpers and `World::Render` must remain callable during either pass. The trig tables reside in EWRAM. The actor overlay contains the sprite writer and calls the resident scanline allocator. The project limits the peak address to 28 KiB above the IWRAM base, leaving the remaining region for the stack and system use.
 
-Profiles using [rolling turns](architecture.md#optional-rolling-turns) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The turn overlay samples the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
+The [shop turn](architecture.md#shop-turn) and profiles using [rolling turns](architecture.md#optional-rolling-turns) load a third overlay, `.iwram2`, at the same execution address. The [tile reader](../system/TurnBackground.hpp) reads the immutable tilemap and character data directly from VRAM after upload. Keep both regions stable for the lifetime of the cache. Only the uncached comparison builds copy the data into EWRAM. The turn overlay samples the pending page's portal words and actor fragments. Reload the correct phase from resident code before calling its kernels. Run the link audit with `--turn-overlay` for these builds. The peak IWRAM calculation uses the largest overlay, while all three load images count towards EWRAM.
 
 The optional `TURN_CROWD` profile runs sprite classification in the actor overlay. Portal clipping, path setup and screen-tile repair run from `.ewram.slow` and remain callable while the overlay is live. Pass `--crowd` to the link audit to verify these placements. Admission history belongs to the view and advances across alternating pages. The [crowd tests](../trials/kl2/README.md#sixteen-actors-in-the-first-room) measure intentional omissions separately from hardware drops.
 

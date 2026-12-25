@@ -2,6 +2,7 @@
 local function word(index) return emu:read32(status + index*4) end
 local function ticks() return word(10) end
 local function phase() return word(0) end
+local function travel() return emu:read16(diag+20) end
 local function shot(name)
     if not cost then emu:screenshot(out.."/"..name..".png") end
 end
@@ -43,17 +44,17 @@ local function step(keys)
     if cost and sequence ~= emu:read16(cost+2) then
         sequence = emu:read16(cost+2)
         if route then
-            print("PROFILE|COST|"..route.."|"..sequence.."|"..(emu:read16(cost)*64))
+            print("PROFILE|COST|"..route.."|"..sequence.."|"..(emu:read16(cost)*64).."|"..travel())
         end
     end
     if route and index ~= last then colors[emu:read16(0x05000000+127*2)] = true end
     if route and not cost and index ~= last then
         local peak, count = objects()
         print("PROFILE|FLIP|"..route.."|"..frame.."|"..ticks().."|"..phase().."|"..
-              emu:read16(sprites+14).."|"..emu:read16(sprites+26).."|"..peak.."|"..count.."|"..emu:read16(sprites+12).."|"..emu:read16(sprites+24))
+              emu:read16(sprites+14).."|"..emu:read16(sprites+26).."|"..peak.."|"..count.."|"..emu:read16(sprites+12).."|"..emu:read16(sprites+24).."|"..travel())
     end
     if route then
-        assert(emu:read16(sprites+6)==0, "actor dropped")
+        assert(emu:read16(sprites+6)==0, "actor dropped "..route.." tic "..ticks())
         assert(emu:read16(sprites+26)+64<=128, "OAM budget")
         assert(emu:read16(diag+10)==0 and emu:read16(diag+12)==0, "invalid geometry")
     end
@@ -139,8 +140,19 @@ untilTick(up,140)
 shot("walk")
 untilTick(up+L,148)
 shot("run")
+untilTick(up+L,156)
+shot("entry")
+untilTick(up+L,159)
+shot("pan")
 untilTick(up+L,161)
 shot("gate")
+untilTick(up+L,164)
+shot("turn")
+assert(travel()>0, "no turn during sprint")
+untilTick(up+L,167)
+shot("bend")
+untilTick(up+L,170)
+shot("exit")
 untilTick(up+L,173)
 untilTick(0,187)
 assert(phase()==3 and word(14)>0 and word(1)==3, "arrival under fire")
@@ -202,5 +214,56 @@ untilTick(down+R,140)
 untilTick(down,156)
 route=nil
 hold(0,4)
+-- Engage a guard before leaving the curve. Reload after the first fight.
+setup()
+route="turnfight"
+untilTick(right+B,59)
+untilTick(0,70)
+untilTick(A,90)
+untilTick(up,94)
+untilTick(up+L,123)
+untilTick(R,133)
+assert(travel()>0 and word(8)==1, "turn target")
+shot("turn-lock")
+untilTick(R+A,145)
+assert(travel()>0 and word(21)==0, "turn kill")
+shot("turn-kill")
+route=nil
+hold(0,4)
+-- Stop inside the bend, pan and aim without advancing, then back out.
+setup()
+untilTick(A,54)
+route="reverse"
+untilTick(up+L,79)
+untilTick(0,82)
+local mid = travel()
+assert(mid>0,"missed bend")
+shot("hold")
+untilTick(left,88)
+untilTick(R,99)
+assert(travel()==mid, "aim advanced the curve")
+shot("aim-turn")
+untilTick(right+R,109)
+untilTick(0,116)
+assert(travel()==mid, "strafe advanced the curve")
+shot("strafe-turn")
+untilTick(down,135)
+assert(travel()==0, "reverse exit")
+untilTick(up,155)
+assert(travel()>0, "forward reentry")
+untilTick(up,176)
+assert(travel()==0, "forward exit")
+untilTick(down,191)
+assert(travel()>0, "backward reentry")
+untilTick(0,210)
+route=nil
+hold(4,4)
+hold(0,8)
+local stopped = travel()
+hold(up,8)
+assert(stopped>0 and stopped==travel(), "paused turn")
+hold(8,4)
+hold(0,6)
+assert(travel()==0 and word(1)==3, "reset during turn")
 assert(colors[6253] and colors[12479] and colors[28607], "neon colors")
 print(result)

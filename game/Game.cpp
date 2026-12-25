@@ -3,6 +3,7 @@
 #include "Game.hpp"
 #ifdef SHOP_GAME
 #include "system/Hud.hpp"
+#include "shop/Corner.hpp"
 #endif
 
 EWRAM_BSS RenderFrame frames::buffers[2]{};
@@ -25,6 +26,7 @@ Game::Game() {
     video::initialize();
 #ifdef SHOP_GAME
     hud::load();
+    shop::prepareCorner();
     session.status.reset(world);
 #endif
 }

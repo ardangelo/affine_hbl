@@ -1,6 +1,7 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
 #include "Layout.hpp"
+#include "Corner.hpp"
 #include "game/play/PlayerAnimation.hpp"
 #include <initializer_list>
 
@@ -13,7 +14,6 @@ static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId=
 
 constexpr auto watch=play::stateNamed("watch"), swap=play::stateNamed("reload");
 static_assert(watch!=bsp::InvalidId && swap!=bsp::InvalidId);
-constexpr int targetHeight=768;
 constexpr int muzzleOffset=56;
 
 bool clearPath(const Mobj& p,int dx,int height,const Mobj& guard) {
@@ -34,13 +34,8 @@ void Status::project(World& world) {
         auto& g=enemies[i];
         g.x=g.y=-256;
         if (!engaged(i)) continue;
-        const auto& actor=world.actor(i);
-        ProjectedPoint point{};
-        if (projectWorldPoint(world.camera,actor.x,actor.y+MapCoord::fromRaw(targetHeight),
-                              actor.z,point)) {
-            g.x=point.xQ8>>8;
-            g.y=point.yQ8>>8;
-        }
+        int x, y;
+        if (guardPoint(world,i,x,y)) { g.x=x; g.y=y; }
     }
 }
 
@@ -88,6 +83,7 @@ void Status::advance(World& world,unsigned keys) {
         const int error=offset-(i==last ? 64 : 0);
         if (range<=0 || error>224+range/20 || error>=score) continue;
         if (!clearPath(p,muzzleOffset,muzzle,a)) { obstructed=1; continue; }
+        if (!targetVisible(world,i)) continue;
         lock=i;
         score=error;
     }

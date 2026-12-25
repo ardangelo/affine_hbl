@@ -16,6 +16,23 @@ Run `make generate` from the root. It combines the authored actor layers with th
 
 The compiler validates the complete map in Python and emits `static_assert(bsp::validateMap(map))`. The runtime view omits source linedefs, BSP nodes, segments and camera probes so they can drop out of the linked image. The canonical JSON still contains them. Doorway is the sole product map. [Level.hpp](../game/level/Level.hpp) binds the build to one map. The generated map, profile and atlas headers must agree on a content hash. The viewer also checks the canonical JSON against its Wasm build.
 
+## Camera path
+
+Edit the top-level `camera_path` in [doorway.json](../maps/doorway.json) and run `make generate`. The Stage Designer preserves this JSON when saving the map. Edit the control points in JSON and play the crossing to judge the motion.
+
+| Field | Meaning |
+| --- | --- |
+| `gate`, `direction` | Name an opening and choose `left` or `right`. Mirroring changes the turn direction and preserves readable artwork. |
+| `anchors` | Two Z coordinates for the incoming and outgoing room images. Keep the gallery guards visible from the second anchor. |
+| `travel` | Start and end Z of the runner’s turn. Span 2 to 16 units in eighth-unit increments. Order the coordinates as incoming anchor, start, opening, outgoing anchor, end. |
+| `lane` | Eye X at the left and right limits of the blend. Use a span of at least one unit within −12 to 12. |
+| `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Height must fit inside the opening and within 0 to 3. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
+| `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
+
+Both curves start at `[0, -2.421875, 0]` and end at `[2.421875, 0, 90]`, matching KL2’s 620-unit Q8 reach. Keep right offsets within −2 to 4, forward offsets within −4 to 2 and yaw nondecreasing. To widen the outside swing, reduce the middle right offset of the left curve. To delay the pan, reduce yaw at the early knots.
+
+[The compiler](../tools/camera_path.py) fits shape-preserving cubic segments with flat ends, samples every eighth unit, and stores Q8 positions and Q12 sine and cosine in the map header. The engine interpolates adjacent samples and blends across the lane in fixed point. See [camera behavior](camera.md#turning-into-the-gallery).
+
 ## Geometry and openings
 
 1. Draw the shared YZ profile in Tiled. Horizontal coordinates are Z, screen Y is negative world Y. Name each sector and give it a light level, a primary X layer, and `left_wall` and `right_wall` surface IDs. Adjacent sectors reverse their two-entry layer stacks.

@@ -26,6 +26,9 @@ struct SpritePlan {
     MobjId subject = InvalidMobjId, focus = InvalidMobjId;
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
+#ifdef SHOP_GAME
+    bool foreground = false; // Opaque turn has already resolved room visibility.
+#endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.
 #ifdef TURN_CROWD
     bool turning = false;

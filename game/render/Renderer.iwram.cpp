@@ -1,4 +1,7 @@
 #include "game/World.hpp"
+#ifdef SHOP_GAME
+#include "game/shop/Corner.hpp"
+#endif
 #include "system/RenderCode.hpp"
 #include "system/Optimize.hpp"
 
@@ -19,6 +22,14 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     diagnostics.reserved = 0;
     diagnostics.verticalFov = camera.projection.verticalFov.raw();
     diagnostics.pitch = camera.projection.pitch.raw();
+#ifdef SHOP_GAME
+    if (objects && spritePlan.subject != InvalidMobjId &&
+        shop::renderCorner(*this, frame, lighting, depth, *objects)) {
+        if (reuse) reuse->valid = false;
+        objects->cycleTick = cycleTick_;
+        return;
+    }
+#endif
     const int32_t probeY = camera.y.raw() + directionStep(camera.projection.forwardY);
     const int32_t probeZ = camera.z.raw() + directionStep(camera.projection.forwardZ);
     if (!renderSectorCacheValid_ || probeY != renderProbeY_ || probeZ != renderProbeZ_ ||

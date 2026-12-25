@@ -211,6 +211,80 @@ void movingCamera() {
         checkFrame();
     }
 }
+void cameraCurve() {
+    namespace path = level::cameraPath;
+    restart();
+    auto eye = world->camera;
+    const int mid = (path::start+path::end)/2;
+    turns::CurveView a{}, b{}, c{};
+    assert(!curveView(eye,path::start,a) && !curveView(eye,path::end,a));
+    eye.x = WorldX::fromInteger(-10);
+    eye.y = MapCoord::fromInteger(3);
+    assert(curveView(eye,mid,a) && a.lateral == path::lane[0] && a.height == path::height[1]);
+    eye.x = WorldX::fromInteger(10);
+    eye.y = MapCoord::fromInteger(0);
+    assert(curveView(eye,mid,b) && b.lateral == path::lane[1] && b.height == path::height[0]);
+    eye.x = WorldX{};
+    assert(curveView(eye,mid,c) && a.right < c.right && c.right < b.right);
+    eye.projection.setPitch(SignedAngle{0});
+    eye.projection.setVerticalFov(angle90);
+    assert(curveView(eye,mid,a));
+    eye.projection.setPitch(SignedAngle{int16_t(path::pitch[1])});
+    eye.projection.setVerticalFov(Angle{uint16_t(path::fov[1])});
+    assert(curveView(eye,mid,b) && a.focal == b.focal && a.horizon == b.horizon);
+    int previous = 0;
+    for (int z=path::start+1; z<path::end; ++z) {
+        assert(curveView(eye,z,a) && a.sine >= previous);
+        previous = a.sine;
+    }
+    assert(curveView(eye,mid,b) && b.right == c.right && b.sine == c.sine);
+
+    auto& p = player();
+    p.x = world->actor(1).x;
+    world->actor(0).active = false;
+    status.enemies[0].health = 0;
+    status.runner.cover = status.runner.crouch = 0;
+    auto place = [&](int z) {
+        p.z = MapCoord::fromRaw(z);
+        p.sector = z>=shop::gate.z;
+        status.phase = p.sector ? Gallery : Crossing;
+        assert(status.follow(*world,0,true));
+        status.animate(*world);
+        checkFrame();
+        assert(world->diagnostics.reserved == z-path::start);
+    };
+    place(mid);
+    assert(curveView(world->camera,mid,a));
+    status.recoil = 4;
+    assert(status.follow(*world,HandCam,true));
+    assert(curveView(world->camera,mid,b) && b.horizon != a.horizon);
+    status.recoil = 0;
+    place(path::start+32);
+    playFor(Aim,1);
+    assert(status.lock < 0 && !targetVisible(*world,1));
+    place(path::end-128);
+    playFor(Aim,8);
+    assert(status.lock == 1 && targetVisible(*world,1));
+    const auto g = status.enemies[1];
+    assert(g.x >= 0 && g.x < 240 && g.y >= 0 && g.y < 160);
+    // Removing a guard must change pixels near the projected reticle.
+    static uint32_t before[240*160];
+    std::memcpy(before,pixels,sizeof pixels);
+    world->actor(1).active = false;
+    checkFrame();
+    int changed = 0;
+    for (int y=0; y<160; ++y)
+        for (int x=0; x<240; ++x)
+            if (__builtin_abs(x-g.x)<12 && __builtin_abs(y-g.y)<12)
+                changed += pixels[y*240+x] != before[y*240+x];
+    assert(changed>8);
+    world->actor(1).active = true;
+    checkFrame();
+    assert(!std::memcmp(before,pixels,sizeof pixels));
+    playFor(Aim|Action,1);
+    assert(status.enemies[1].health == 1);
+}
+
 void sessionTests() {
     restart();
     Session session{};
@@ -278,6 +352,7 @@ void designerFrames() {
 
 int main(int argc,char** argv) {
     sessionTests();
+    cameraCurve();
     operatorMotion();
     if (argc>1) {
         assert(argc==2 && (!std::strcmp(argv[1],"steady") || !std::strcmp(argv[1],"handheld")));

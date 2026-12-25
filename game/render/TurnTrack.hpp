@@ -52,9 +52,20 @@ constexpr int targetIndex(const Elbow (&elbows)[N], int index, int position, int
     return index;
 }
 
+#ifdef SHOP_GAME
+struct CurveView {
+    int right, forward, cosine, sine;
+    int lateral, height, focal, horizon;
+    bool left;
+};
+#endif
+
 struct Turn {
     int step;
     bool outgoing, entering, left;
+#ifdef SHOP_GAME
+    const CurveView* curve = nullptr;
+#endif
 };
 
 // Holds still alternate the source page so both actor layers stay live.

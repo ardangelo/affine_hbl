@@ -2,6 +2,10 @@
 #include "Renderer.hpp"
 #include "TurnTrack.hpp"
 
+#ifdef SHOP_GAME
+#define TURN_CACHE_PADDING 40
+#endif
+
 namespace turns {
 constexpr unsigned bank = generated::profile::actorBase - 1;
 #ifdef TURN_CACHE_PADDING
@@ -43,6 +47,14 @@ void predictRow();
 #endif
 void sample(unsigned side, const Layers&);
 
+#ifdef SHOP_GAME
+// Publish the opaque turn into the wall stream. The foreground retains
+// its own full-resolution actor tiles, fragment stream and HUD prefix.
+bool capturePose(unsigned slot, const Camera&, const Mobj (&)[MaxMobjs]);
+void showPoses(unsigned nearPose, unsigned farPose);
+bool locate(const CurveView&, const Camera& reference, const ProjectedPoint&, int& x, int& y);
+void backdrop(const CurveView&, const Camera& reference, ObjFrame&);
+#endif
 void refresh(bool side, const ObjFrame&, const uint32_t*);
 bool compose(Turn, const Camera&, const Camera&, ObjFrame&, uint32_t*);
 }

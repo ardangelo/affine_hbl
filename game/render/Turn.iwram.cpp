@@ -1,4 +1,4 @@
-#if __has_include("turn_profile.hpp")
+#if defined(SHOP_GAME) || __has_include("turn_profile.hpp")
 #include "TurnRaster.hpp"
 
 namespace turns {
@@ -207,6 +207,114 @@ GBA_COLD_CODE void refresh(bool side, const ObjFrame& page, const uint32_t* frag
     band = {height, 0};
     objects(dst, page, fragments, 0, page.actorCount, &band);
 }
+
+#ifdef SHOP_GAME
+namespace {
+// The two gallery guards stay at their authored feet. Cache the two
+// clipped poses of each independently, with zero for transparent pixels.
+struct Patch {
+    unsigned offset;
+    uint32_t bits, keep, original;
+};
+struct Stamp {
+    unsigned count;
+    Patch patches[128];
+};
+EWRAM_BSS Surface scratch;
+EWRAM_BSS Stamp stamps[4];
+EWRAM_BSS unsigned selected;
+}
+
+GBA_COLD_CODE bool capturePose(unsigned slot, const Camera& camera, const Mobj (&pool)[MaxMobjs]) {
+    auto& src = source[0];
+    const auto matrices = src.page.matrixCount;
+    SpriteDiagnostics diag{};
+    renderCode::actors();
+    emitActors(level::runtime,camera,pool,src.frame,src.light,scratchDepth,src.page,diag,false);
+    auto& stamp = stamps[slot];
+    Band rows{height,0};
+    loadTurn();
+    objects(scratch.pixels,src.page,actorFragments(src.page),0,src.page.actorCount,&rows);
+    src.page.matrixCount = matrices;
+    if (diag.admittedObjects != 1 || diag.droppedObjects) return false;
+    // Save just the covered words. Precompute a mask of transparent
+    // nibbles so a guard changing pose needn't scan the room again.
+    for (int i=rows.first*pitch; i<rows.end*pitch; i+=4) {
+        uint32_t bits, original;
+        __builtin_memcpy(&bits,scratch.pixels+i,4);
+        if (!bits) continue;
+        if (stamp.count == sizeof(stamp.patches)/sizeof(Patch)) return false;
+        __builtin_memset(scratch.pixels+i,0,4);
+        __builtin_memcpy(&original,view[1].pixels+i,4);
+        uint32_t mask = bits | (bits>>2);
+        mask = ((mask | (mask>>1)) & 0x11111111u)*15;
+        stamp.patches[stamp.count++] = {unsigned(i),bits,~mask,original};
+    }
+    return stamp.count > 0;
+}
+
+// Restore both old silhouettes before overlaying the new pair far to near.
+GBA_COLD_CODE void showPoses(unsigned nearPose, unsigned farPose) {
+    const unsigned key = nearPose + 8*farPose;
+    if (selected == key) return;
+    auto* dst = view[1].pixels;
+    const unsigned ids[] = {selected/8, selected%8, farPose, nearPose};
+    for (unsigned k=0; k<4; ++k) {
+        const unsigned id = ids[k];
+        if (!id) continue;
+        const auto& stamp = stamps[id-1];
+        for (unsigned i=0; i<stamp.count; ++i) {
+            const auto& p = stamp.patches[i];
+            uint32_t word = p.original;
+            if (k >= 2) {
+                __builtin_memcpy(&word,dst+p.offset,4);
+                word = p.bits | (word & p.keep);
+            }
+            __builtin_memcpy(dst+p.offset,&word,4);
+        }
+    }
+    selected = key;
+}
+
+// Inverse of the outgoing column transform for reticles and guard timers.
+// Convert the source point into a ray on the same plane as project().
+GBA_COLD_CODE bool locate(const CurveView& v, const Camera& reference,
+                           const ProjectedPoint& point, int& x, int& y) {
+    const int hand = v.left ? -1 : 1;
+    const int f = (reference.projection.focalDistance+128)>>8;
+    Warp warp[2];
+    makeWarps(warp,{0,false,false,v.left,&v},f);
+    const int zoom = warp[1].zoom;
+    const int u = hand*((point.xQ8-120*256)*16 - f*v.lateral) - warp[1].shift;
+    const int ratio = fixedRatioQ16(u,zoom*f)>>4;
+    const int depth = v.sine - ((ratio*v.cosine)>>12);
+    if (depth < 1024 || ratio < -4096) return false;
+    const int side = v.cosine + ((ratio*v.sine)>>12);
+    x = 120 + hand*sdiv(side*v.focal,depth);
+    const int dy = point.yQ8 - reference.projection.horizon*256
+                   + ((v.height-reference.y.raw())*f>>4);
+    y = v.horizon + sdiv(dy*v.focal, (f*((zoom*depth+128)>>8)+128)>>8);
+    return x >= 0 && x < 240 && y >= 0 && y < 160;
+}
+
+GBA_COLD_CODE void backdrop(const CurveView& view, const Camera& reference, ObjFrame& page) {
+    static_assert(WallWordCapacity == 12*128);
+    page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
+    page.matrixCount = page.actorCount = page.entryCount = 0;
+    page.portal.view = PortalFrame::Empty;
+    publish(page);
+    for (int i=0; i<page.entryCount; ++i) page.oam[i].attr2 |= 0x400;
+    page.wallWordCount = page.fragmentWords;
+    page.actorCount = page.fragmentWords = 0;
+    page.wallCycles = 4 * objCycles(64);
+    const auto& p = reference.projection;
+    const int sourceF = (p.focalDistance+128)>>8;
+    const int origin = (2*padding+p.horizon)*2048 - (sourceF*(view.height-reference.y.raw()) >> 1);
+    loadTurn();
+    project({0,false,false,view.left,&view}, view.focal, view.horizon, page.words,
+            sourceF, origin, view.lateral);
+}
+#endif
 
 GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCamera, ObjFrame& page, uint32_t* fragments) {
     if (!ready() || unsigned(turn.step) > steps) return false;

@@ -48,7 +48,7 @@ GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
 # Even an empty ARM object changes linker stub ordering. Preserve the
 # original multiboot image for profiles that do not enable cached turns.
-TURN_PROFILE := $(if $(PROFILE_DIR),$(wildcard $(PROFILE_DIR)/turn_profile.hpp))
+TURN_PROFILE := $(if $(PROFILE_DIR),$(wildcard $(PROFILE_DIR)/turn_profile.hpp),shop)
 ifeq ($(TURN_PROFILE),)
 GBA_OBJS := $(filter-out $(GB)/game/render/Turn.iwram.gba.o,$(GBA_OBJS))
 endif
@@ -79,7 +79,7 @@ $(GB)/math/division_benchmark.iwram.gba.o: COLD = 1
 endif
 $(GB)/%.gba.o: ARCH = $(GBA_RARCH)
 $(GB)/%.iwram.gba.o: ARCH = $(GBA_IARCH)
-$(GB)/game/level/Sector.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/game/render/SideWalls.gba.o $(GB)/game/render/Portal.gba.o: ARCH = $(GBA_IARCH)
+$(GB)/game/shop/Corner.gba.o $(GB)/game/level/Sector.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/game/render/SideWalls.gba.o $(GB)/game/render/Portal.gba.o: ARCH = $(GBA_IARCH)
 $(GB)/%.gba.o: %.cpp Makefile game/core.sources
 	@mkdir -p $(@D)
 	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(ARCH) -MMD -MP -c $< -o $@

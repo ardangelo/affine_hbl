@@ -33,6 +33,7 @@ local out = {json.dumps(str(out))}
         assert kind == ("COST" if "frameCost" in table else "FLIP")
         groups.setdefault(stage, []).append(tuple(map(int, fields)))
     groups["clear"] = sum((groups[k] for k in ("arcade", "crossing", "gallery")), [])
+    groups["turn"] = [r for k, rows in groups.items() if k != "clear" for r in rows if r[-1]]
     return groups
 
 
@@ -53,14 +54,18 @@ def measure(handheld):
     timing = replay(Path("build/gba-bench/main.gba"), out, handheld)
     report = {}
     for name, rows in frames.items():
-        gaps = Counter(b[0]-a[0] for a,b in zip(rows, rows[1:]))
+        if name == "turn":
+            gaps = Counter(b[0]-a[0] for k, route in frames.items() if k not in ("turn", "clear")
+                           for a, b in zip(route, route[1:]) if a[-1] and b[-1])
+        else:
+            gaps = Counter(b[0]-a[0] for a, b in zip(rows, rows[1:]))
         samples = timing[name]
-        assert len(rows) >= 50 and all(b[0]==a[0]+1 for a,b in zip(samples,samples[1:]))
+        assert len(rows) >= 50 and (name == "turn" or all(b[0]==a[0]+1 for a,b in zip(samples,samples[1:])))
         cycles = [s[1] for s in samples]
         report[name] = dict(intervals=gaps, peakRow=max(r[5] for r in rows),
                             peakOAM=max(r[6] for r in rows), median=percentile(cycles,1,2),
                             p95=percentile(cycles,95,100), peak=max(cycles))
-        print(mode, name, report[name])
+        print(mode, name, report[name], "peak sample", max(samples,key=lambda a:a[1]))
     (out / "performance.json").write_text(json.dumps(report, indent=2)+"\n")
     assert all(set(r["intervals"]) == {2} and r["peak"] < 561792 for r in report.values())
 

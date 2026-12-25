@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 namespace generated::assets {
-inline constexpr uint32_t profileHash = 1201149708u;
+inline constexpr uint32_t profileHash = 494032477u;
 inline constexpr unsigned affineMapSize = 64;
 inline constexpr unsigned softwareBytes = 8192;
 inline constexpr unsigned cycleIndex = 127;

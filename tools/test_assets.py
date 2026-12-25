@@ -7,6 +7,7 @@ import zlib
 from pathlib import Path
 from PIL import Image
 
+from tools.camera_path import compile_path
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.generate_demo_assets import (
@@ -369,6 +370,26 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(intervals[-1][1], 64*256)
             for prev, cur in zip(intervals, intervals[1:]):
                 self.assertEqual(prev[1], cur[0])
+
+    def test_shop_camera_path(self):
+        source = PRODUCT / "maps/doorway.json"
+        world = compile_map(source)
+        path = json.loads(source.read_text())["camera_path"]
+        baked = world["camera_path"]
+        self.assertFalse(baked["mirror"])
+        self.assertEqual(baked["left"][0], [0, -620, 4096, 0])
+        self.assertEqual(baked["right"][-1], [620, 0, 0, 4096])
+        self.assertEqual(len(baked["left"]), (baked["end"]-baked["start"])//32+1)
+        mirrored = compile_path(dict(path, direction="left", right=path["left"][::2]), world)
+        self.assertTrue(mirrored["mirror"])
+        self.assertEqual(len(mirrored["left"]), len(mirrored["right"]))
+        for bad in (dict(direction="up"), dict(extra=True), dict(gate="missing"),
+                    dict(anchors=[10, 17]), dict(travel=[17, 20.1]), dict(lane=[2, 1]),
+                    dict(height=[True, 2]), dict(pitch=[-20, 0]), dict(fov=[40, 90]),
+                    dict(left=[]), dict(right=path["right"][1:]),
+                    dict(left=[path["left"][i] for i in (0, 3, 2, 4)])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compile_path({**path, **bad}, world)
 
     def test_shop_sign_is_confined_to_the_lintel(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

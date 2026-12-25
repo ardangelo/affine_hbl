@@ -2,7 +2,7 @@
 
 [Follow](../game/play/Follow.hpp) keeps a damped anchor and velocity independent of the player's feet. Give each view its own state. Snap after binding or teleporting, then update once per gameplay tic after movement and combat. Doorway uses a right-shoulder follow camera during play and a free camera in inspection mode. The viewer and Stage Designer use explicit probe placement.
 
-The two presets describe a trailing eye looking along +Z. Distances, offsets and lag limits use Q8. Angles use 65,536 units per turn. Positive shoulder offsets move the eye right. Pitch and FOV remain subject to the engine projection limits. There is no yaw.
+The two presets describe a trailing eye looking along +Z. Distances, offsets and lag limits use Q8. Angles use 65,536 units per turn. Positive shoulder offsets move the eye right. Pitch and FOV remain subject to the engine projection limits. The physical eye remains aligned with +Z. The shop adds yaw in the rendered view at the archway.
 
 | Default | Moving | Aiming |
 | --- | ---: | ---: |
@@ -17,6 +17,14 @@ The two presets describe a trailing eye looking along +Z. Distances, offsets and
 The boom searches backward through incoming openings, preferring the closest vertical interval at a merge. It clamps the eye to the room and jambs, raises the eye and widens the lens as the boom shortens. A [segment test](collision.md) checks the full line to the subject at `targetHeight`. If blocked, the camera tries a centered view in the subject's sector and repeatedly halves its trailing distance. Clearance can override the configured minimum. If no position fits, `update` returns false and leaves the last world view intact.
 
 `World::FollowView` preserves frame and stack transition counters. `World::SetView` resets diagnostic history. Camera placement never moves the actor. Last Copy separately constrains the rear stop, passage and approach to the nearest live guard in its [command adapter](../game/shop/Encounter.cpp).
+
+## Turning into the gallery
+
+[Corner.cpp](../game/shop/Corner.cpp) evaluates the [map curves](maps.md#camera-path) after the normal follow update. The runner’s Z selects progress between 16.25 and 23.25. A straight sprint covers this distance in 16 tics, a walk in 28 and aimed movement in 56. Stopping holds progress. Backing up retraces the curve. Neither depends on rendering frequency.
+
+The damped eye’s X blends a wide swing on the left with a tighter path on the right. Aiming changes the shoulder, pitch and lens over the usual eight tics. Handicam still moves the eye and responds to hits and recoil. Height, lateral displacement, pitch and FOV are clamped for the room image. The runner draws at native resolution with the live follow camera. Physical collision, cover, projectiles and movement continue along the unfolded level.
+
+The turn projects two cached room images using KL2’s common depth approximation. Detail drops to 120 × 80 in the scenery during the turn and nearby surfaces can shift when live rendering resumes. Inspection and editor cameras show the underlying profile. The current shop supports one quarter turn and two stationary gallery guards.
 
 ## Optional camera motion
 

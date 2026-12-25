@@ -2,7 +2,7 @@
 
 Clear a two-room DVD shop on Game Boy Advance. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and sprint through the doorway. Two more guards are waiting in the gallery.
 
-![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Crossing into the gallery](tests/baseline/gate.png)
+![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning into the gallery](tests/baseline/turn.png)
 
 These mGBA captures are part of the [regression baseline](docs/testing.md).
 
@@ -37,6 +37,8 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Pause or resume | Select | Backspace | Enter |
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |
+
+The camera turns right as you cross the archway. Stop to hold the angle, strafe to change the swing, aim to tighten the view or back up to reverse the turn. The [camera curves](docs/maps.md#camera-path) live in the map.
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 

@@ -107,7 +107,8 @@ def main():
     hashes = {
         "shop": "7075d62675c6d7ef8bbe8d1c96bc2322a1fd4e485b4e893ee335fc6081b65793",
         "aim": "2a38d0e49b858e46e2556f02d5c60a47244ed2abe8d9e83a8636e6b9986c4699",
-        "gate": "eb12e77b3d3f113303f35c21d2c2d6a29e492a452b06eecaf8e4a076513d76af",
+        "turn": "1571b4ddda8ee535c000275b3d7b0404e3768e7cbec642e7079876c13cfaeb2a",
+        "gate": "0bc63e077900f18219162191203356427e66a2aedd8cf12ff7b61709739c31b5",
         "clear": "0063579a1404adfca5277d55e063b94a4be637e8a7e4af682c90277549ec35d0"
     }
     # Hold Start for one tic. Each movement and combat tic takes two refreshes.
@@ -116,7 +117,7 @@ def main():
     scenario("portals", [
         *approach, hold(257, 22), hold(1, 8), hold(258, 20), hold(16, 50), idle(4),
         hold(1, 20), idle(20), hold(64, 8), hold(576, 42), shot("gate"),
-        hold(576, 24), idle(28), hold(256, 16), hold(257, 22), hold(32, 48),
+        hold(576, 8), shot("turn"), hold(576, 16), idle(28), hold(256, 16), hold(257, 22), hold(32, 48),
         hold(2, 80), hold(256, 16), hold(257, 42), idle(8), shot("clear"),
     ], 1, 1)
 

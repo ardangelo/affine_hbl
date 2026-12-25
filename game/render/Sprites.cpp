@@ -1108,8 +1108,11 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         if ((waiting & bit) && diag.admittedObjects && slot != nearest &&
             slot != plan.subject && slot != plan.focus) continue;
 #endif
-        bool masked;
-        if (!classify(g, c, masked)) continue;
+        bool masked = false;
+#ifdef SHOP_GAME
+        if (!plan.foreground)
+#endif
+            if (!classify(g, c, masked)) continue;
         Writer w{out, c.bank};
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
