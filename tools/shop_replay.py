@@ -3,13 +3,16 @@ from collections import Counter
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 
 from PIL import Image
 if __package__:
+    from . import audio_budget
     from .profile_renderer import run, symbols, percentile
 else:
+    import audio_budget
     from profile_renderer import run, symbols, percentile
 
 
@@ -79,6 +82,35 @@ local out = {json.dumps(str(out))}
     return groups
 
 
+def check_holdout():
+    # Replay a separate release configuration. A preparation timer on its
+    # own cannot tell us whether video publication still makes VBlank.
+    cycles = audio_budget.CYCLES
+    rom = Path(f"build/gba-holdout-{cycles}/main.gba")
+    subprocess.run(["make", "-s", "-j4", f"AUDIO_HOLDOUT={cycles}", str(rom)], check=True)
+    for handheld in (True, False):
+        camera = "handicam" if handheld else "steady"
+        gaps = Counter()
+        for direct in (False, True):
+            out = Path("build/shop/holdout") / camera
+            if direct:
+                out /= "direct"
+            out.mkdir(parents=True, exist_ok=True)
+            groups = replay(rom, out.resolve(), handheld, direct=direct)
+            if direct:
+                groups = {"direct": groups["clear"]}
+            for name, rows in groups.items():
+                if name in ("turn", "clear"):
+                    continue  # Aggregates overlap or join disjoint runs.
+                intervals = Counter(b[0]-a[0] for a,b in zip(rows, rows[1:]))
+                if set(intervals) != {2}:
+                    raise ValueError(f"{camera} {name}: {intervals} with {cycles} audio cycles")
+                gaps.update(intervals)
+        print(camera, "audio holdout", cycles, "cycles", gaps, flush=True)
+    subprocess.run([sys.executable, "tools/regression.py", "--stress",
+                    "--rom", rom, "--elf", rom.with_suffix(".elf")], check=True)
+
+
 def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
             timer=Path("build/gba-bench/main.gba")):
     mode = "handicam" if handheld else "steady"
@@ -136,7 +168,9 @@ def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
                             p95=percentile(cycles,95,100), peak=max(cycles))
         print(mode, name, report[name], "peak sample", max(samples,key=lambda a:a[1]))
     (out / "performance.json").write_text(json.dumps(report, indent=2)+"\n")
-    assert all(set(r["intervals"]) == {2} and r["peak"] < 561792 for r in report.values())
+    for name, result in report.items():
+        assert set(result["intervals"]) == {2}, (mode, name, result)
+        audio_budget.check_preparation(f"{mode} {name}", result["peak"])
 
 
 def check_chain():
@@ -173,7 +207,7 @@ def check_fork():
         gaps = Counter(b[0]-a[0] for a,b in zip(rows,rows[1:]))
         cycles = [r[1] for r in timing[arm]]
         print(arm, gaps, "p95", percentile(cycles,95,100), "peak", max(cycles))
-        assert set(gaps)=={2} and max(cycles)<561792
+        assert set(gaps)=={2} and max(cycles)<audio_budget.FRAME_CYCLES
         segments = [world["camera_paths"][i] for i in walk["indices"]]
         for path in segments[1:]:
             seam = path["start"]-segments[0]["start"]
@@ -186,6 +220,7 @@ def check_fork():
 if __name__ == "__main__":
     measure(True)
     measure(False)
+    check_holdout()
     if __package__:
         check_chain()
         check_fork()

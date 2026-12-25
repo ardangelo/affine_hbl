@@ -14,7 +14,7 @@ dest = Path('build/mode1') / (('parity-' if args.compare else '') + args.variant
 # Only these sources enter the copy. No symlinks, host build products,
 # generator invocation, or changes to tracked production files.
 sources = [Path(p) for p in ('main.cpp', 'register.hpp', 'event.hpp', 'Makefile',
-                             'tools/check_gba_link.py')]
+                             'tools/check_gba_link.py', 'tools/audio_budget.py')]
 for directory in ('game', 'system', 'math'):
     sources.extend(p for p in Path(directory).rglob('*')
                    if p.is_file() and p.suffix in {'.cpp', '.hpp', '.h', '.s', '.sources', '.inc'})

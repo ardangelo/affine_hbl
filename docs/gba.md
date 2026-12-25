@@ -67,7 +67,16 @@ The [shop build](../Makefile) uses section garbage collection. Keep translation 
 
 Run `python3 tools/renderer_budget.py` for a read-only report or `make generate` to rebuild and see each packed stream, boot and live page overlap, common BG tile IDs, static OBJ tiles, both streams and the HUD. Only the boot bytes exceeding the live pages increase the union size, rounded to its alignment. Boot spare space expires at video initialization. The generator rejects OBJ overflow before linking. The GBA build checks the reported page size, HUD count and stream capacity against the engine.
 
-The product target `make check-gba-link` requires 24 KiB free for future audio. Set `EWRAM_RESERVE` in bytes to test another allowance. Private profiles default to zero. This budget leaves bytes free without allocating a placeholder buffer. The audit also checks the padded image and the peak IWRAM overlay independently.
+### Audio reserves
+
+[The audio budget](../tools/audio_budget.py) applies to the silent product. `make check-gba-link` checks both memory reserves without allocating buffers. The IWRAM check uses the highest occupied address across the overlays, including gaps and data. Using just the section sizes would overstate available space by 180 bytes on this build.
+
+| Resource | Product limit after reserving audio | Current use | Remaining for other changes |
+| --- | ---: | ---: | ---: |
+| EWRAM | 237,568 B | 236,600 B | 968 B |
+| IWRAM below the 28 KiB ceiling | 27,520 B | 27,280 B | 240 B |
+
+Keep 24,576 bytes of EWRAM, 1,152 bytes of IWRAM and 4,000 cycles per two refreshes available for audio. `make shop-mgba` checks the preparation peak and replays a separate ROM that spends the cycle allowance before every flip. See [the timing checks](testing.md#audio-budget-checks). Private profiles default to zero reserved bytes. The `EWRAM_RESERVE` and `IWRAM_RESERVE` Make variables override the respective byte counts for experiments.
 
 ### Shop columns
 
@@ -92,7 +101,7 @@ Resident code occupies 13,424 bytes. Data and alignment add 180 bytes, including
 
 The GBA HUD stores repeated glyph rows once and expands them on upload. Consecutive glyphs at the same Y share one scan of the available row budget. Changing Y commits the previous run before checking the next, so overlapping labels still compete for the same slots. The link audit checks that placement, publication and common labels stay in resident IWRAM. Menu, results and guard indicators execute from EWRAM.
 
-The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 33,088 cycles for transfers, interrupts and audio. The link enforces only the EWRAM reserve. For planning, leave at least 1,152 bytes of IWRAM and 4,000 cycles inside each two-refresh budget for audio. The sampled vocal trial used 1,088 additional IWRAM bytes and peaked at 3,678 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 33,088 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 29,088 cycles. The sampled vocal trial used 1,088 additional IWRAM bytes and peaked at 3,678 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
 
 ### Gameplay player
 

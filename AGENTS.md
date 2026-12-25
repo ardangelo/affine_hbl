@@ -24,10 +24,12 @@ The Makefile is authoritative. Validate the narrow path first. Test observable c
 make check
 python3 -m tools.test_profiles --render
 make main.gba check-gba-link
+make shop-mgba
 make main-sdl.exe
 make viewer-test viewer
 ```
 
+- Preserve the [audio reserves](docs/gba.md#audio-reserves) in the silent product. The link audit checks both RAM budgets. `make shop-mgba` checks cycle headroom with a separate timing probe.
 - Keep Wasm on the production core and shared software sampler. Inspect UI changes in a real browser over HTTP using the [viewer instructions](README.md).
 - For GBA-visible changes use the mGBA configuration under `.omp/skills/mgba-development/` and scenarios under `.omp/scenarios/`. Regenerate addresses after ELF layout changes with `python3 tools/generate_mgba_scenarios.py --elf main.elf`. Inspect captures before updating golden hashes. Keep the skill's `work/` directory untracked.
 - For rendering changes run `python3 tools/regression.py --host` and `python3 tools/regression.py --gba --stress`. Inspect the rendered result.

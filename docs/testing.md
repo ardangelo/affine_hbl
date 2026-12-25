@@ -22,6 +22,17 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 `make play-test` checks the embedded Wasm against native snapshots of combat, the Stockroom and the return view, plus both complete 356-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
 
+### Audio budget checks
+
+Run `make shop-mgba` for changes to RAM placement, update cost or interrupt timing. This includes `check-gba-link` on the release ROM. Look for `iwramAfterReserve` and `afterReserve` in its output. Negative values fail the build. The [memory table](gba.md#audio-reserves) gives the current margins.
+
+The two timing checks serve different purposes.
+
+1. The timer ROM samples simulation and rendering in 64-cycle increments. The check rejects a measured peak above 557,792 cycles on any standard gameplay route. Publication and transfers still have to fit.
+2. A separate release configuration in `build/gba-holdout-4000/` uses Timer 3 to wait at least 4,000 elapsed cycles after rendering, before each flip. Both camera replays, both direct combat starts and the 96 inspection stress paths must still publish every two refreshes. The probe passed 3,695 intervals per camera and 20,884 inspection intervals. Its captures are in `build/shop/holdout/`. The public ROM contains no delay.
+
+This checks spare time under the recorded inputs. The fixed delay cannot reproduce audio IRQ alignment or FIFO starvation. Test the real player separately. The backward-vault detour described below is outside these standard routes.
+
 ### Last Copy on mGBA 0.10.5
 
 The release ROM first displayed the shop at refresh 19. Both modes cleared combat in 356 tics with three health points and seven shots. All 3,695 intervals per mode took two refreshes. These include 3,340 from the regular replay and 355 from a separate combat run that starts directly from boot. The second run checks a different sequence of player tile uploads on the first aim. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
@@ -114,6 +125,8 @@ When a screenshot differs, compare `build/captures` with [the reference images](
 
 ## Developer builds
 
+Run the release checks above first. The division trace, division benchmark and self-test binaries include instrumentation that consumes 32, 1,080 and 1,112 bytes of the EWRAM reserve respectively on this revision. The three commands below explicitly omit that reserve only for these diagnostics. The IWRAM reserve and physical memory limits still apply.
+
 Each configuration has a separate directory under `build/`. The public `main.elf`, `main.map` and `main.gba` follow the last selected configuration. Run these commands in sequence. Use the normal build for release comparisons.
 
 ```sh
@@ -125,13 +138,13 @@ python3 tools/profile_renderer.py --pacing --out build/uncapped.json
 make BENCHMARK=1 main.gba check-gba-link
 python3 tools/profile_renderer.py --out build/benchmark.json
 
-make BENCHMARK=1 DIVISION_TRACE=1 main.gba check-gba-link
+make BENCHMARK=1 DIVISION_TRACE=1 EWRAM_RESERVE=0 main.gba check-gba-link
 python3 tools/profile_renderer.py --division-trace --out build/trace.json
 
-make DIVISION_BENCHMARK=1 main.gba check-gba-link
+make DIVISION_BENCHMARK=1 EWRAM_RESERVE=0 main.gba check-gba-link
 python3 tools/profile_renderer.py --division-benchmark --out build/division.json
 
-make SELF_TEST=1 main.gba check-gba-link
+make SELF_TEST=1 EWRAM_RESERVE=0 main.gba check-gba-link
 python3 tools/generate_mgba_scenarios.py --elf main.elf
 python3 tools/profile_renderer.py --self-test --out build/self-test.json
 

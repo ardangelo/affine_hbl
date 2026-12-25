@@ -44,7 +44,7 @@ COMMON_SOURCES := $(ENTRY) $(SHOP_HUD) game/Game.cpp game/Game.iwram.cpp system/
 ifneq (,$(UNCAPPED))
 GBA_CXXFLAGS += -DUNCAPPED
 endif
-CONFIG := gba$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
+CONFIG := gba$(if $(AUDIO_HOLDOUT),-holdout-$(AUDIO_HOLDOUT))$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
 # Even an empty ARM object changes linker stub ordering. Preserve the
@@ -94,6 +94,10 @@ ifneq (,$(DIVISION_BENCHMARK))
 $(GB)/math/division_benchmark.iwram.gba.o: CXXFLAGS += -Os
 $(GB)/math/division_benchmark.iwram.gba.o: COLD = 1
 endif
+# Only the disposable timing probe spends cycles on the audio placeholder.
+ifneq ($(AUDIO_HOLDOUT),)
+$(GB)/main.gba.o: GBA_CXXFLAGS += -DAUDIO_HOLDOUT=$(AUDIO_HOLDOUT)
+endif
 $(GB)/%.gba.o: ARCH = $(GBA_RARCH)
 $(GB)/%.iwram.gba.o: ARCH = $(GBA_IARCH)
 $(GB)/game/shop/Corner.gba.o $(GB)/game/level/Sector.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/game/render/SideWalls.gba.o $(GB)/game/render/Portal.gba.o: ARCH = $(GBA_IARCH)
@@ -123,15 +127,18 @@ main.gba: main.elf $(GB)/main.gba
 
 -include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
-EWRAM_RESERVE ?= $(if $(PROFILE_DIR),0,$(if $(SHOP_GAME),24576,0))
+# Keep the audio allocation available in the product, including its silent control.
+AUDIO_RESERVES = $(if $(PROFILE_DIR),,$(if $(SHOP_GAME),--audio)) \
+                 $(if $(EWRAM_RESERVE),--reserve $(EWRAM_RESERVE)) \
+                 $(if $(IWRAM_RESERVE),--iwram-reserve $(IWRAM_RESERVE))
 check-gba-link: $(ROMNAME).gba
-	python3 tools/check_gba_link.py --reserve $(EWRAM_RESERVE) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+	python3 tools/check_gba_link.py $(AUDIO_RESERVES) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
 generate:
 	python3 tools/generate_demo_assets.py
 
 check:
-	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_profiles.py
+	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
 
 viewer:

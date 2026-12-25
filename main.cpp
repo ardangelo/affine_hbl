@@ -27,6 +27,10 @@ int main() {
 #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
     sys.timer2Control.writeRaw(0x81);
 #endif
+#if defined(AUDIO_HOLDOUT) && defined(SYS_GBA)
+    static_assert(AUDIO_HOLDOUT > 0 && AUDIO_HOLDOUT < 32768);
+    sys.timer3Control.writeRaw(0x80);
+#endif
     for (;;) {
 #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
         const auto start = sys.timer2Data.read();
@@ -36,6 +40,11 @@ int main() {
 #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
         frameCost[0] = sys.timer2Data.read() - start;
         ++frameCost[1];
+#endif
+#if defined(AUDIO_HOLDOUT) && defined(SYS_GBA)
+        // Charge each build before the publication deadline, with video IRQs live.
+        const auto before = sys.timer3Data.read();
+        while (uint16_t(sys.timer3Data.read() - before) < AUDIO_HOLDOUT) {}
 #endif
         game.FlipAffineBuffer();
     }

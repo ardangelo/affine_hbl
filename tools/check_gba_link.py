@@ -8,6 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__:
+    from . import audio_budget
+else:
+    import audio_budget
+
 IWRAM_LIMIT = 28 * 1024
 FORBIDDEN = (
     r"(?:^|\s)-lm(?:\s|$)", r"\b(?:sinf?|cosf?|tanf?|atan2f?|sqrtf?|powf?)\b",
@@ -48,6 +53,18 @@ def symbols(objdump: str, elf: Path) -> list[tuple[int, str, str]]:
     return result
 
 
+def iwram_peak(section_total, sections, addresses):
+    # The section sum omits alignment gaps before the overlay. Charge through
+    # the last byte of the largest live image, including resident data.
+    end = max((start + sections[name] - 0x03000000 for name, start in addresses.items()), default=0)
+    return max(section_total, end)
+
+
+def check_reserve(errors, memory, free, reserve):
+    if reserve < 0 or free < reserve:
+        errors.append(f"{memory} reserve of {reserve} bytes invalid with {free} bytes free")
+
+
 def audit(args: argparse.Namespace) -> list[str]:
     elf = Path(args.elf)
     map_path = Path(args.map)
@@ -63,8 +80,8 @@ def audit(args: argparse.Namespace) -> list[str]:
     turn = getattr(args, "turn_overlay", False)
     if turn and ".iwram2" not in overlays:
         errors.append("missing turn overlay")
+    addresses = {}
     if overlays:
-        addresses = {}
         for line in run(args.objdump, "-h", str(elf)).splitlines():
             fields = line.split()
             if len(fields) >= 5 and fields[1] in overlays:
@@ -81,11 +98,14 @@ def audit(args: argparse.Namespace) -> list[str]:
             expected.add(".iwram2")
         if set(addresses) != expected or len(set(addresses.values())) != 1:
             errors.append(f"expected shared IWRAM overlays {sorted(expected)}")
-        peak = max(addresses[name] + sections[name] for name in overlays) - 0x03000000
-        print(f"iwramPeakBytes={peak} iwramFree={IWRAM_LIMIT - peak}")
         iwram += max(sections[name] for name in overlays)
-    if iwram > IWRAM_LIMIT:
-        errors.append(f"IWRAM {iwram} exceeds {IWRAM_LIMIT} bytes")
+    peak = iwram_peak(iwram, sections, addresses)
+    free = IWRAM_LIMIT - peak
+    print(f"iwramPeakBytes={peak} iwramFree={free}")
+    reserve = getattr(args, "iwram_reserve", 0)
+    if reserve:
+        print(f"iwramReserve={reserve} iwramAfterReserve={free-reserve}")
+    check_reserve(errors, "IWRAM", free, reserve)
     map_text = map_path.read_text(errors="replace")
     for line in map_text.splitlines():
         if re.search(r"\.(?:preinit|init|fini)_array\s+0x[0-9a-fA-F]+\s+0x[0-9a-fA-F]+\s+\S+", line) \
@@ -227,8 +247,7 @@ def audit(args: argparse.Namespace) -> list[str]:
         reserve = getattr(args, "reserve", 0)
         if reserve:
             print(f"ewramReserve={reserve} afterReserve={free-reserve}")
-            if reserve < 0 or free < reserve:
-                errors.append(f"EWRAM reserve of {reserve} bytes invalid with {free} bytes free")
+        check_reserve(errors, "EWRAM", free, reserve)
     print(f"iwramBytes={iwram}")
     return errors
 
@@ -237,12 +256,18 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--turn-overlay", action="store_true", help="require the cached turn renderer's third overlay")
     parser.add_argument("--crowd", action="store_true", help="verify crowd overlay and cold paths")
-    parser.add_argument("--reserve", type=int, default=0, help="require this many free EWRAM bytes")
+    parser.add_argument("--audio", action="store_true", help="reserve the product audio budgets")
+    parser.add_argument("--iwram-reserve", type=int, help="require this many free peak IWRAM bytes")
+    parser.add_argument("--reserve", type=int, help="require this many free EWRAM bytes")
     parser.add_argument("--rom", help="also verify the padded multiboot file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)
     parser.add_argument("--objdump", default="arm-none-eabi-objdump")
     args = parser.parse_args()
+    if args.reserve is None:
+        args.reserve = audio_budget.EWRAM_BYTES if args.audio else 0
+    if args.iwram_reserve is None:
+        args.iwram_reserve = audio_budget.IWRAM_BYTES if args.audio else 0
     try:
         errors = audit(args)
     except (OSError, RuntimeError, ValueError) as exc:
