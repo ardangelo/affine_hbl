@@ -38,7 +38,7 @@ inline void mark(int x,int lo,int hi,int id,int depth) {
 // Visible, half-open range of doubled rows at the billboard plane.
 struct Span { uint8_t top,bottom; };
 extern Span runner[120];
-// The portal tile page is idle between scenery and actor admission.
+// The GBA can share ray storage when there is no portal tile upload.
 // Each ray records its solid stop and up to five counter intersections
 // (two rails, west return, two gallery displays). A lintel only limits
 // the top if the billboard is on its far side.
@@ -47,7 +47,7 @@ struct Sight {
 };
 extern Sight sight[120];
 constexpr int stride=6;
-static_assert(120*stride<=PortalFrame::capacity*16);
+static_assert(120*stride*sizeof(uint32_t)<=sizeof(PortalFrame::words));
 __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,int depth,int edge) {
     const auto* ray=page.portal.words+i*stride;
     const unsigned stop=*ray;

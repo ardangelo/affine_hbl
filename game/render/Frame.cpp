@@ -17,3 +17,7 @@ void initializeFrameConstants(RenderFrame& frame) {
 }
 
 EWRAM_BSS workspace::Storage workspace::storage;
+
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_SHARED_RAYS)
+EWRAM_BSS uint32_t PortalFrame::words[];
+#endif

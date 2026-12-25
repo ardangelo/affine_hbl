@@ -41,8 +41,17 @@ struct PortalFrame {
     enum View : uint16_t { Empty, Full, Reduced, Terminal, Graph, Runner };
     uint16_t firstTile;
     View view;
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_SHARED_RAYS)
+    // No portal pixels reach DMA in this profile. The scenery pass writes
+    // one stop and up to five counters per ray, consumed by actor admission.
+    // Keep the view and cache metadata on each page.
+    static_assert(!generated::profile::compact && generated::profile::pageTiles == 0);
+    static constexpr unsigned capacity = 0;
+    static uint32_t words[120 * 6];
+#else
     static constexpr unsigned capacity = 48;
     uint32_t words[capacity * 16];
+#endif
     const generated::profile::Layout& aperture() const {
         namespace p = generated::profile;
         return view == Full ? p::full : view == Terminal ? p::terminal : p::reduced;

@@ -33,9 +33,22 @@ TILE_SIZE = 8
 MAX_TILES = 256
 MAX_OBJ_BYTES = 32 * 1024
 # Product counts are checked against the actual GBA layout at compile time.
-SHOP_PAGE_BYTES = 36412
 SHOP_HUD_TILES = 68
 STREAM_TILES = 2 * 192
+
+
+def shop_page_layout(plan):
+    """Mirror the GBA Pages union member. Game.cpp checks the result against sizeof."""
+    gates = max(1, len(plan["holes"]))
+    # Compact profiles select tile uploads by view, independently of pageTiles.
+    shared = not plan["compact"] and plan["pageTiles"] == 0
+    # OAM, counters, wall tiles, three bytes per entrance, sector ID, two jamb fields.
+    obj = 128*8 + 12 + 192*32 + ((3*gates + 2 + 3) & ~3) + 8
+    portal = 4 + (0 if shared else 48*64)
+    if not plan["compact"]:
+        portal += 8*gates + 16  # GraphPage row masks and eye key
+    # Two OBJ/depth/palette pages and a single fragment stream.
+    return shared, 2*(obj + portal + 161*8 + 161*22) + 192*32
 
 
 def obj_budget(static_bytes, shop):
@@ -794,7 +807,10 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     append_shadow(obj_tiles)
     free_tiles = obj_budget(len(obj_tiles) * 2, shop)
     if shop:
-        lines += [f"inline constexpr unsigned shopPageBytes = {SHOP_PAGE_BYTES};",
+        shared, page_bytes = shop_page_layout(plan)
+        if shared:
+            lines.append("#define SHOP_SHARED_RAYS 1")
+        lines += [f"inline constexpr unsigned shopPageBytes = {page_bytes};",
                   f"inline constexpr unsigned shopHudTiles = {SHOP_HUD_TILES};",
                   f"inline constexpr unsigned streamTiles = {STREAM_TILES};"]
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
@@ -847,10 +863,10 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         total = sum(packed.values())
         lines.append(f"static_assert(sizeof(BootGraphics) == {total});")
         print("Boot streams (bytes)", " ".join(f"{k}={v}" for k,v in packed.items()))
-        charged = max((total+3) & ~3, SHOP_PAGE_BYTES)
-        print(f"Shared EWRAM boot={total} live={SHOP_PAGE_BYTES} "
-              f"charged={charged} bootSpare={max(0, SHOP_PAGE_BYTES-total)} "
-              f"spill={charged-SHOP_PAGE_BYTES}")
+        charged = max((total+3) & ~3, page_bytes)
+        print(f"Shared EWRAM boot={total} live={page_bytes} "
+              f"charged={charged} bootSpare={max(0, page_bytes-total)} "
+              f"spill={charged-page_bytes}")
         print(f"OBJ tiles static={len(obj_tiles)//16} streams={STREAM_TILES} "
               f"HUD={SHOP_HUD_TILES} free={free_tiles}")
         print(f"BG common IDs authored={first_plane} planes={len(banks[0])-first_plane} "

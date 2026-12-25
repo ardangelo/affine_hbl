@@ -1819,7 +1819,8 @@ inline constexpr uint16_t palette[] = {
     0, 2081, 5187, 7333, 10472, 14699, 19984, 28474, 12610, 20004, 29611, 31740, 9325, 12470, 19807, 23391,
 };
 inline constexpr unsigned shadowTile = 528;
-inline constexpr unsigned shopPageBytes = 36412;
+#define SHOP_SHARED_RAYS 1
+inline constexpr unsigned shopPageBytes = 30268;
 inline constexpr unsigned shopHudTiles = 68;
 inline constexpr unsigned streamTiles = 384;
 inline constexpr uint16_t objTiles[] = {

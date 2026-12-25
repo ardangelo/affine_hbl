@@ -156,6 +156,8 @@ def audit(args: argparse.Namespace) -> list[str]:
     for _, section, name in sym:
         if "::Writer::add(" in name and section != ".iwram1":
             errors.append("actor admission must be in the actor overlay")
+        if name == "PortalFrame::words" and section != ".sbss":
+            errors.append("shared ray storage must be in zero-filled EWRAM")
         if name == "frames::storage" and section != ".ewram":
             errors.append("startup art must be in initialized multiboot storage")
         if name.startswith(("generated::assets::packed", "generated::assets::boot")):

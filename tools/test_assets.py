@@ -13,7 +13,7 @@ from tools.portal_views import allocate_portal_tiles
 from tools.shop_walls import shop_columns, shopfront, distant, counter, filter_side
 from tools.generate_demo_assets import (
     allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
-    gba_color, joined_palette, material_cells, obj_budget, shop_planes, software_textures,
+    gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
 )
 
 from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
@@ -440,6 +440,16 @@ class AssetTests(unittest.TestCase):
         tiles, data = compose(faces, specs)
         banks, table = allocate_banks(tiles, data, world)
         self.assertEqual(allocate_portal_tiles(world,banks,table,faces),0)
+
+    def test_shop_portal_storage(self):
+        plan = compile_map(PRODUCT / "maps/doorway.json")["render_plan"]
+        self.assertEqual(shop_page_layout(plan), (True, 30268))
+        streamed = dict(plan, pageTiles=1)
+        self.assertEqual(shop_page_layout(streamed), (False, 36412))
+        # A compact page can upload a full or reduced view with no graph tiles.
+        self.assertEqual(shop_page_layout(dict(plan, compact=True)), (False, 36348))
+        # Another opening adds a row mask and an aligned entrance on each page.
+        self.assertEqual(shop_page_layout(dict(plan, holes=[None]*3)), (True, 30292))
 
     def test_obj_budget_includes_shop_hud(self):
         self.assertEqual(obj_budget(570*32, True), 2)
