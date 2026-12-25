@@ -17,6 +17,9 @@
 #endif
 
 #include "system/ActorTiles.hpp"
+#ifdef RUNNER64
+#include "system/RunnerTiles.hpp"
+#endif
 #ifdef STAGE_CAMERA
 #include "Elbow.hpp"
 #endif
@@ -685,6 +688,9 @@ struct Writer {
     unsigned nextTile() const { return FirstStreamTile + (out.wallWordCount + out.fragmentWords) / 8; }
     uint32_t* dst() const { return actorFragments(out) + out.fragmentWords; }
 };
+#ifdef RUNNER64
+#include "trials/runner64/Runner.hpp"
+#endif
 #ifdef SHOP_FOLDED
 // Rasterize one visible interval in tile order. Keep the source row and
 // mask in registers, including under shear, and pack from right to left.
@@ -1309,7 +1315,11 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = emit(w,c,masked,plan.cuts);
+        auto result =
+#ifdef RUNNER64
+            subject && plan.cuts && !masked ? emitRunner(w,c) :
+#endif
+            emit(w,c,masked,plan.cuts);
 #else
         auto result = emit(w,c,masked,false);
 #endif

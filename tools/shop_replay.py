@@ -29,16 +29,24 @@ local status = {status}
 local sprites = {table["spriteDiagnostics"]}
 local diag = {table["rendererDiagnostics"]}
 local cost = {table.get("frameCost", "nil")}
+local upload = {table.get("runnerUpload", "nil")}
 local out = {json.dumps(str(out))}
 """ + Path(__file__).with_suffix(".lua").read_text()
     lines = run(SimpleNamespace(rom=rom), script)
     expected = "PROFILE|FORK" if fork else "PROFILE|CHAIN" if chain else "PROFILE|END|4|3|7|356"
     assert lines[-1] == expected, lines[-1]
     groups = {}
+    uploads = []
     for line in lines[:-1]:
         _, kind, stage, *fields = line.split("|")
+        if kind == "UPLOAD":
+            uploads.append([stage, *map(int, fields)])
+            continue
         assert kind == ("COST" if "frameCost" in table else "FLIP")
         groups.setdefault(stage, []).append(tuple(map(int, fields)))
+    if "runnerUpload" in table:
+        assert len(uploads)==sum(map(len,groups.values()))
+        (out/"uploads.json").write_text(json.dumps(uploads))
     if fork:
         return groups
     # Diagnostics report Q8 travel from the start of the route. Require
@@ -70,11 +78,12 @@ local out = {json.dumps(str(out))}
     return groups
 
 
-def measure(handheld):
+def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
+            timer=Path("build/gba-bench/main.gba")):
     mode = "handicam" if handheld else "steady"
-    out = Path("build/shop", mode).resolve()
+    out = (root/mode).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    frames = replay(Path("main.gba"), out, handheld)
+    frames = replay(release, out, handheld)
     for name, hp, ammo in [("ready",0,3), ("free-run",0,3), ("hit",2,3), ("down",0,3), ("block",3,3),
                            ("fire",3,2), ("gate",3,3), ("clear",3,0), ("clean",0,0)]:
         with Image.open(out / (name+".png")) as capture:
@@ -84,7 +93,7 @@ def measure(handheld):
             return sum(image.getpixel((x+i*8,8)) == color for i in range(3))
         assert count(23,(255,74,99)) == hp, name
         assert count(213,(255,189,90)) == ammo, name
-    timing = replay(Path("build/gba-bench/main.gba"), out, handheld)
+    timing = replay(timer, out, handheld)
     # The combat crossing contains only the first elbow. Include the
     # exit build, whose elapsed clock already reads zero again.
     crossing = timing["crossing"]

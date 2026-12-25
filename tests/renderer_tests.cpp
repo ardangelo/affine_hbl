@@ -24,6 +24,18 @@ void capture(const char* name) {
 void checkFrame() {
     paint();
     ++count;
+#ifdef RUNNER64
+    assert(objects.portal.view==PortalFrame::Runner && !objects.portal.tileCount());
+    int runnerEntries=0;
+    for (int i=0;i<objects.actorCount;++i) {
+        const auto& o=objects.oam[i];
+        if ((o.attr2&1023)!=objects.portal.firstTile) continue;
+        ++runnerEntries;
+        assert((o.attr0&0xc300)==0x300 && o.attr1>>14==3);
+        assert(bool(o.attr0&0x1000)==bool(world->heading.elapsed));
+    }
+    assert(runnerEntries==1);
+#endif
     // Both straights and bends must keep the same doubled wall grid
     // and the native-resolution BG2 plane, including either gate plane.
     assert(objects.wallWordCount==WallWordCapacity && objects.wallCycles==4*objCycles(64));

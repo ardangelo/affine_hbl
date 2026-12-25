@@ -35,7 +35,7 @@ struct OamEntry {
 // ranges. Stage it alongside the OBJ data for the same frame in EWRAM.
 struct PortalFrame {
     // Equal-sized holes can have different locations and occlusion semantics.
-    enum View : uint16_t { Empty, Full, Reduced, Terminal, Graph };
+    enum View : uint16_t { Empty, Full, Reduced, Terminal, Graph, Runner };
     uint16_t firstTile;
     View view;
     static constexpr unsigned capacity = 48;

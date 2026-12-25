@@ -13,6 +13,8 @@ from tools.profile_renderer import run
 # Free Run. Sprint until planted, exit, turn about, then retrace.
 SPRINT = 64 + 512
 KEYS = [SPRINT] * 160 + [128 + 2] + [0] * 13 + [SPRINT] * 136
+TRIAL = '--runner64' in sys.argv
+ROM = Path('build/runner64/release/main.gba' if TRIAL else 'main.gba')
 START = 31
 SIZE = 240 * 160 * 4
 
@@ -37,7 +39,7 @@ for i, keys in ipairs({{{','.join(map(str, [*KEYS, 0]))}}}) do
 end
 print("PROFILE|done")
 """
-    assert run(SimpleNamespace(rom=Path("main.gba")), lua) == ["PROFILE|done"]
+    assert run(SimpleNamespace(rom=ROM), lua) == ["PROFILE|done"]
     turns = []
     for tic in range(START, len(KEYS)+1):
         offset = (tic-1)*(SIZE+1)
@@ -62,6 +64,7 @@ print("PROFILE|done")
 with TemporaryDirectory() as tmp:
     folder = Path(tmp)
     subprocess.run(['g++','-std=c++17','-O2','-DSHOP_GAME','-I.',
+                    *(['-DRUNNER64','-Ibuild/runner64'] if TRIAL else []),
                     str(Path(__file__).with_name('capture.cpp')),
                     *Path('game/core.sources').read_text().split(),
                     'game/render/SoftwareRenderer.cpp','system/Hud.cpp','-o', folder / 'host'], check=True)

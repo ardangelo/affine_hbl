@@ -44,6 +44,10 @@ local function step(keys)
     if cost and sequence ~= emu:read16(cost+2) then
         sequence = emu:read16(cost+2)
         if route then
+            if upload then
+                print("PROFILE|UPLOAD|"..route.."|"..sequence.."|"..emu:read16(upload)..
+                      "|"..(emu:read16(upload+2)*64).."|"..emu:read16(upload+4))
+            end
             print("PROFILE|COST|"..route.."|"..sequence.."|"..(emu:read16(cost)*64).."|"..travel())
         end
     end

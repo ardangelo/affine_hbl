@@ -3,13 +3,14 @@
 #include "system/Hud.hpp"
 #include <cstdio>
 
-int main() {
+int main(int argc, char**) {
     unsigned handheld, keys, previous=0;
     if (std::scanf("%u",&handheld)!=1) return 1;
     restart(1);
     shop::Session session{};
     session.handheld=handheld;
-    session.input(*world,8,8);
+    const unsigned start=argc>1 ? 264 : 8;
+    session.input(*world,start,start);
     while (std::scanf("%u",&keys)==1) {
         session.input(*world,keys,keys&~previous);
         previous=keys;
