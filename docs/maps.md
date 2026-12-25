@@ -34,7 +34,7 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 
 Use one timed turn per gate in a linear shop of up to three matching room cross sections. Center each aperture. Keep the pad and exit level, clear of actors and vault landings, with at least three units between the turn stop and exposure. Allow a five-unit boom when choosing the eyes. The two ends of the pad are valid stationary starting positions. Check both in the editor.
 
-The Arcade track advances 620/256 units on each axis. The center of the side opening is at Z `travel[0] + 620/256`. Its wall is at X `gate.z - travel[1] + 620/256`. Leave at least half a unit of wall after the far jamb. The approach, return and turn use this same opening.
+The Arcade track advances 620/256 units on each axis. The center of the side opening is at Z `travel[0] + 620/256`. Its wall is at X `gate.z - travel[1] + 620/256`. The near jamb must clear the **back** of the Arcade counter. With the track at 12–16 the gap is 0.421875 units. Leave at least half a unit of wall after the far jamb. The Stockroom must clear the arch wall and its shutter must fit before the Gallery return. The approach, return and turn use this same opening.
 
 The shutter wall sits `shutter.z - travel[1] + 620/256` units north of the Gallery centerline, using the second bend’s travel. This distance must clear the far arch jamb. The shop’s second bend runs from 34.375 to 38.375, leaving 6.046875 units to the wall. The folded wall limits lateral movement in the Gallery just as the arch wall limits movement in the Arcade.
 

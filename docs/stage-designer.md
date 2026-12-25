@@ -61,6 +61,14 @@ Select **1 · archway** or **2 · shutter** to jump to the midpoint. The gold re
 
 The native worker starts the runner at the chosen end of the pad, holds forward and replays the shop’s movement, follow and Handicam code to the requested tic. It keeps gallery guards on watch and suppresses combat interruptions. Each seek starts from rest. A full playthrough can enter the gate with a different stride, zoom or camera velocity. Runner X, movement, playback speed and impulses are study settings and stay out of the map.
 
+### Check the whole approach and exit
+
+On the folded shop, **Turn → Review traversal** opens the most recent background check. A new build runs 20 round trips from spawn through both turns to the Stockroom and back. It uses left, center and right approaches, walking, sprinting and aiming near turns, and both camera modes. Two additional trips briefly reverse input and inject recoil. These are free-run scenarios. The normal turn slider remains available for editing an individual bend.
+
+The left pane shows the game and marks suspect samples red. The right shows which walls, counters and openings should be visible, using flat colors. The dark area represents the floor or ceiling. Use **‹ Issue** and **Issue ›** to jump between flagged frames, or step a tic at a time to see when a gap opens. The strip shows the current trip, red marks and a white playhead. Click the route name to cycle through trips. Editing the map or changing the normal pose closes the review.
+
+The [checker](../tools/stage_designer/Traversal.hpp) casts the game's quantized rays against bounded planes and counter boxes, then compares depth and surface ownership with the wall pass and its packed tile transparency. It ignores one sample along silhouettes. It also reports sprite admission and composition failures. Treat flags as review prompts. A trip that cannot finish blocks Apply. Static placement checks run before the preview build. This check covers visible geometry in the folded shop. Palette, texture alignment, actor poses and movement quality still need visual review.
+
 ### Preview a fork
 
 Use this separate four-room exercise for distance-driven paths and stacked doors. Create it once in a new directory. The generator refuses to overwrite existing work.

@@ -51,6 +51,18 @@ def exercise_camera(s):
     c.gait = 'RUN'
     mid = s.validate()
     still = s.comparison
+    assert len(worker.routes)==20 and all(r.complete for r in worker.routes.values())
+    assert not worker.issues, worker.issues[:3]
+    assert ops.review() == {'FINISHED'}
+    view = s.review
+    assert len(view.game) == len(view.reference) == len(mid) and view.game != view.reference
+    ops.review(action="FORWARD")
+    assert s.review.tic == view.tic+1
+    ops.review(action="BACK")
+    assert s.review == view
+    ops.review(action="CLOSE")
+    assert not s.review and s.validate() == mid
+    print("Passed: round trips and deterministic reference review",flush=True)
     assert s.stats["turning"] and s.stats["tic"] == 8 and s.stats["duration"] == 16
     assert initial != mid and still != mid
     c.handheld = False
@@ -96,7 +108,7 @@ def exercise_camera(s):
     root = addon.find("turn","Camera")
     root["exposure"] = 14.
     expect_error(s.validate,"precede exposure")
-    root["exposure"] = 18.
+    root["exposure"] = 19.
     assert s.validate() == mid
     print("Passed: fixed turn duration, opposite return, safe exit, all gaits and poses", flush=True)
     bpy.ops.ed.undo_push(message="Original turn")
@@ -128,7 +140,7 @@ def exercise_camera(s):
     del before["camera_paths"]
     assert doc == before and new != mid and path["side_opening"]["end_wall"] == 22
     assert path["left"][2] == [-1.25,0.75,36] and len(path["left"]) == 5
-    assert path["anchors"] == [7.5,17] and path["travel"] == [11,15]
+    assert path["anchors"] == [7.5,17] and path["travel"] == [12,16]
     assert path["height"] == [0.75,2.75] and path["lane"] == [-6,4.75]
     assert path["pitch"] == [-17,-5] and path["fov"] == [50,65]
     bpy.ops.ed.undo()
@@ -154,6 +166,23 @@ def exercise_camera(s):
     ops.camera(active=False)
     assert reopened.validate() == initial and not reopened.comparison
     print("Passed: knots and ranges, side opening, undo/redo, invalid yaw, Apply + Generate, reopen", flush=True)
+
+
+def exercise_leak(root):
+    # Restore the old first-counter-only rule in a disposable build.
+    checkout(root, castle=False)
+    raster = root / "game/render/ElbowRaster.hpp"
+    raster.write_text(raster.read_text().replace("if (room!=2)", "if (gap==80 && room!=2)"))
+    s = addon.open_stage(root=root)
+    ops.camera()
+    s.validate()
+    defects = s.good.issues
+    assert any(i.expected==7 and i.samples>10 for i in defects)
+    assert ops.review() == {'FINISHED'} and s.review[:2] == defects[0][:2]
+    assert bytes.fromhex("ff3232ff") in s.review.game
+    ops.review(action="NEXT")
+    assert s.review[:2] == defects[1][:2]
+    print("Passed: missed Gallery counter flagged in", len(defects), "frames",flush=True)
 
 
 def exercise(root):
@@ -490,6 +519,7 @@ if __name__ == "__main__":
             assert any(k.startswith("vault_") and gallery[k] == "both" for k in gallery.keys())
             print("Passed: DVD shop profile, native preview, cover and vault", flush=True)
             exercise_camera(current)
+            exercise_leak(root / "leak")
             exercise_route(shop)
             exercise_fork(shop)
             exercise(root)

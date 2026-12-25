@@ -28,28 +28,30 @@ The release ROM first displayed the shop at refresh 34. Both modes cleared comba
 
 | Mode | Sample | Median cycles | p95 | Peak |
 | --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 425,088 | 470,464 | 521,024 |
-| Steady | Free Run round trip | 418,560 | 466,112 | 517,312 |
-| Handicam | First archway in combat | 447,680 | 494,656 | 494,656 |
-| Steady | First archway in combat | 442,816 | 488,768 | 488,768 |
-| Handicam | All turn interiors | 412,480 | 503,296 | 506,944 |
-| Steady | All turn interiors | 404,608 | 475,968 | 497,728 |
-| Handicam | Full clear | 445,248 | 489,792 | 515,712 |
-| Steady | Full clear | 440,960 | 478,848 | 513,856 |
+| Handicam | Free Run round trip | 426,048 | 472,960 | 512,192 |
+| Steady | Free Run round trip | 420,032 | 469,632 | 509,568 |
+| Handicam | First archway in combat | 462,080 | 482,112 | 482,112 |
+| Steady | First archway in combat | 457,344 | 477,056 | 477,056 |
+| Handicam | All turn interiors | 411,456 | 480,640 | 483,904 |
+| Steady | All turn interiors | 402,560 | 475,776 | 478,400 |
+| Handicam | Full clear | 462,208 | 493,696 | 518,080 |
+| Steady | Full clear | 458,304 | 486,976 | 516,224 |
 
 The archway sample includes all 16 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns.
 
-Across all gameplay routes, preparation peaked at 531,392 cycles with Handicam and 517,312 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 53 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
+Across all gameplay routes, preparation peaked at 522,368 cycles with Handicam and 516,224 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use was 55 of 128 entries and 1,120 of 1,210 row cycles. Turn and full clear samples overlap the individual routes. The timer build checks every intermediate turn tic. The release build measures actual page changes, since the next build can update diagnostics before the emulator observes a flip.
 
 The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
 
-The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 443,328 cycles at p95 and peaked at 460,096. The upper arm reached 442,240 at p95 and peaked at 462,208. This ROM used 236,992 bytes of EWRAM and 27,516 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
+The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 443,648 cycles at p95 and peaked at 460,416. The upper arm reached 442,496 at p95 and peaked at 462,528. This ROM used 237,136 bytes of EWRAM and 27,668 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
 
-The native replay checks 4,149 frames, including forward travel from both outer lanes and a return from the right jamb. The host sweep admitted the player in 49,950 follow views across the playable lanes. A second sweep checked 11,514 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 33 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
+The native replay checks 4,159 frames, including forward travel from both outer lanes and a return from the right jamb. The host sweep admitted the player in 49,842 follow views across the playable lanes. A second sweep checked 11,514 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 32 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
 
 ## Blender Stage Designer
 
 Run `make stage-test` with the [editor prerequisites](stage-designer.md). The test runs Blender in the background on a disposable checkout. It checks engine pixels and guide meshes, camera changes, actor and geometry edits, undo and redo, stale drafts, save conflicts and deterministic regeneration. It also opens a fork and a single room with their own art packs and checks that saving them leaves the product outputs unchanged.
+
+The shop traversal test compares 10,108 gameplay tics with the independent surface check. A second disposable build restores the old rule that skipped a second counter behind the first. It must flag the missing counter and open the marked frame in Review.
 
 The fork test checks room-specific edits, linked endpoints, and matching Steady pixels on the common bend. A disposable three-room map checks successive right turns through two openings, including the shared frame and the return trip. The shop tests edit the side opening and compare the two camera modes at a shared tic, seek in both directions, change gait and impulse, and check that playback and scrubbing leave the draft unchanged. They verify that live edits match the rebuilt frame, invalid yaw blocks saving and the authored rails and ranges survive undo, redo and reopening.
 

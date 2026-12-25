@@ -190,7 +190,21 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
 #endif
 }
 
-int main() {
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+#include "Traversal.hpp"
+#include <cstdlib>
+#endif
+
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    if (argc==3) {
+        if (!readCurve()) return 1;
+        const int route=std::atoi(argv[1]), review=std::atoi(argv[2]);
+        if (route>=0) return traversal::run(route,review);
+        for (int i=0;i<20;++i) traversal::run(i,-1);
+        return 0;
+    }
+#endif
     const uint32_t hash = previewProfileHash();
     std::fwrite(&hash, sizeof(hash), 1, stdout);
     std::fflush(stdout);

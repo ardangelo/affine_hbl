@@ -42,7 +42,7 @@ class Session:
         self.status = "Loading"
         self.error = ""
         self.stats = {}
-        self.pixels = self.comparison = None
+        self.pixels = self.comparison = self.review = None
         self.hidden = set()
         self.playing = False
         self.live = None
@@ -99,6 +99,7 @@ class Session:
                for k, ob in handles.items() if k[0] != "eye"]
         changed = key != self.signature
         if changed:
+            self.review = None
             self.signature = key
             self.error = ""
             self.failed_pose = None
@@ -154,6 +155,10 @@ class Session:
             self.pose = None
         if self.live and not self.ready:
             self.status = "Live draft · checking" if preview.active else "Compiling · stale preview"
+        if self.ready and self.good.finish_audit(wait):
+            changed = True
+        if self.pose != pose or not self.ready:
+            self.review = None
         if not self.showing or self.pose == pose:
             return changed
         try:
@@ -197,6 +202,10 @@ class Session:
         self.poll()
         if not self.ready or self.good is not previous:
             raise ValueError(self.error or "Preview the current revision before applying")
+
+        self.good.finish_audit(True)
+        if any(not r.complete for r in self.good.routes.values()):
+            raise ValueError("Incomplete round trip. Review traversal before applying.")
 
     def apply(self):
         self.check_preview()

@@ -24,7 +24,7 @@ The shop follows a north, east, north route. The route is drawn folded in Stage 
 
 | Outbound turn | Turn area Z | Door Z | Return turn |
 | --- | --- | --- | --- |
-| Right toward the Gallery | 11–15 | 18 | Left |
+| Right toward the Gallery | 12–16 | 19 | Left |
 | Left toward the Stockroom | 34.375–38.375 | 42 | Right |
 
 Forward input at the near end commits a single 16-tic pan. Holding forward moves the runner four units through the bend. Sprint resumes on the following tic. Aiming halves the stride. The pan finishes even if the player stops or backs up. A reverse crossing requires facing back and moving forward. Each bend ends at least three units before exposure. The Gallery guards only start their countdown when the runner reaches the archway.

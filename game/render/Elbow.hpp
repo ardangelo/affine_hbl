@@ -37,6 +37,23 @@ struct View {
     }
 };
 
+#ifdef STAGE_CAMERA
+// Editor-only ownership buffer, before actor composition. Zero means
+// that the transparent wall layer exposes the affine plane.
+namespace trace {
+enum Surface { Plane, ArcadeWall, GalleryWall, StockWall, Arch, Door, LowRail, HighRail };
+inline View eye{};
+inline uint8_t owner[80][120];
+inline int distance[80][120];
+inline void mark(int x,int lo,int hi,int id,int depth) {
+    for (int y=lo;y<hi;++y) {
+        owner[y][x]=id;
+        distance[y][x]=depth;
+    }
+}
+}
+#endif
+
 inline int advance(int q) {
     if (q<=0) return 0;
     if (q>=steps*64) return reach+q-steps*64;

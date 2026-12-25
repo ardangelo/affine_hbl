@@ -167,8 +167,12 @@ def compile_path(path, world):
                 raise ValueError("side opening requires level 2 by 0.75 shop counters")
         center = start+620
         wall = round(number(side["end_wall"], 0, 64)*256)
+        back = world["vertices"][lines["Arcade-bed1"]["v1"]]["z"]
+        jamb = center+gate["left"]
+        if jamb <= back:
+            raise ValueError(f"Arcade-bed1 ends at {back/256:g}, archway begins at {jamb/256:g}. "
+                             f"Leave clearance beyond the counter (overlap {(back-jamb)/256:g} units)")
         if not (center+gate["right"]+128 <= wall <= center+before["half"] and
-                center+gate["left"] > world["vertices"][lines["Arcade-bed1"]["v0"]]["z"] and
                 4*256 <= 620+gate["z"]-end < before["half"]):
             raise ValueError("side opening needs a visible jamb and a clear return")
         extra["side_opening"] = dict(end_wall=wall)
@@ -230,9 +234,16 @@ def compile_route(doc, world):
                (rooms[0]["half"], rooms[0]["low"], rooms[0]["high"]) for r in rooms):
             raise ValueError("two-way turns require matching room cross sections")
         if "side_opening" in baked[0]:
+            if len(baked) != 2:
+                raise ValueError("side opening needs both shop turns")
             left = baked[1]
             shutter = world["openings"][1]
             clearance = shutter["z"]-left["end"]+620
+            arch = world["openings"][0]
+            run = left["start"]-arch["z"]+620
+            east = baked[0]["side_opening"]["end_wall"]-baked[0]["start"]-620
+            if run <= rooms[1]["half"] or shutter["right"] >= east:
+                raise ValueError("Stockroom would intersect the arch or cut off the Gallery return")
             if (not left["mirror"] or left["end"]-left["start"] != 4*256 or
                     not world["openings"][0]["right"] <= clearance < rooms[1]["half"] or
                     shutter["bottom"] != rooms[1]["low"] or shutter["top"]-shutter["bottom"] != 1600):

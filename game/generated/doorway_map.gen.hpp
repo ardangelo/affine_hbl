@@ -11,8 +11,8 @@ inline constexpr bool forwardTextureV = true;
 inline constexpr bsp::Vertex vertices[] = {
     {-768, 0},
     {1792, 0},
-    {1792, 4608},
-    {-768, 4608},
+    {1792, 4864},
+    {-768, 4864},
     {-768, 2048},
     {-256, 2048},
     {-256, 1856},
@@ -149,19 +149,19 @@ inline constexpr bsp::Seg segs[] = {
     {15, 14, 17, 17, 0, 16384},
 };
 inline constexpr bsp::BspNode nodes[] = {
-    {-768, 4608, 2560, 0, 0, 1, 0, 1, 7},
-    {-768, 2048, 0, 2560, 1, 2, 0, 2, 65535},
-    {1792, 4608, 0, -4608, 3, 1, 0, 3, 65535},
+    {-768, 4864, 2560, 0, 0, 1, 0, 1, 7},
+    {-768, 2048, 0, 2816, 1, 2, 0, 2, 65535},
+    {1792, 4864, 0, -4864, 3, 1, 0, 3, 65535},
     {-768, 1856, 512, 0, 4, 1, 0, 4, 5},
     {1792, 0, -2560, 0, 5, 1, 0, 65535, 65535},
     {-256, 1856, 0, 192, 6, 1, 0, 65535, 6},
     {-256, 2048, -512, 0, 7, 1, 0, 65535, 65535},
     {-768, 10752, 2560, 0, 8, 1, 0, 8, 14},
     {-256, 6208, 0, 192, 9, 1, 0, 9, 10},
-    {1792, 10752, 0, -6144, 10, 1, 0, 65535, 65535},
+    {1792, 10752, 0, -5888, 10, 1, 0, 65535, 65535},
     {-256, 6400, -512, 0, 11, 1, 0, 11, 12},
     {-768, 6400, 0, 4352, 12, 1, 0, 65535, 65535},
-    {-768, 4608, 0, 1600, 13, 1, 0, 13, 65535},
+    {-768, 4864, 0, 1344, 13, 1, 0, 13, 65535},
     {-768, 6208, 512, 0, 14, 1, 0, 65535, 65535},
     {-768, 10752, 0, 6144, 15, 1, 0, 15, 65535},
     {1792, 16896, 0, -6144, 16, 1, 0, 16, 65535},
@@ -217,29 +217,29 @@ inline constexpr bsp::LinedefId boundaryLinedefs[] = {
     15,
 };
 inline constexpr bsp::ChainEdge visibilityChains[] = {
-    {4608, 0, -4608, 6, 6, 65535},
-    {4608, 2560, 0, 7, 7, 1},
-    {4608, 0, 2560, 3, 3, 65535},
+    {4864, 0, -4864, 6, 6, 65535},
+    {4864, 2560, 0, 7, 7, 1},
+    {4864, 0, 2816, 3, 3, 65535},
     {2048, -512, 0, 5, 5, 65535},
     {2048, 0, 192, 2, 2, 65535},
     {1856, 512, 0, 4, 4, 65535},
     {1856, 0, 1856, 1, 1, 65535},
     {0, -2560, 0, 0, 0, 65535},
-    {10752, 0, -6144, 13, 14, 65535},
+    {10752, 0, -5888, 13, 14, 65535},
     {10752, 2560, 0, 14, 15, 2},
     {10752, 0, 4352, 10, 11, 65535},
     {6400, -512, 0, 12, 13, 65535},
     {6400, 0, 192, 9, 10, 65535},
     {6208, 512, 0, 11, 12, 65535},
-    {6208, 0, 1600, 8, 9, 65535},
-    {4608, 2560, 0, 7, 8, 0},
+    {6208, 0, 1344, 8, 9, 65535},
+    {4864, 2560, 0, 7, 8, 0},
     {16896, 0, -6144, 16, 18, 65535},
     {16896, 2560, 0, 17, 19, 65535},
     {16896, 0, 6144, 15, 17, 65535},
     {10752, 2560, 0, 14, 16, 1},
 };
 inline constexpr bsp::Opening openings[] = {
-    {7, 1, 2048, 4608, -1536, 1536, -768, 832},
+    {7, 1, 2048, 4864, -1536, 1536, -768, 832},
     {14, 2, 6400, 10752, -512, 512, -768, 832},
 };
 inline constexpr bsp::LayerId stacks[] = {
@@ -368,8 +368,8 @@ inline constexpr bsp::MapThing mapThings[] = {
     {3117883387u, 0, -768, 1664, 0, 0, 0, 1, 0, 0, 0},
 };
 inline constexpr bsp::Probe probes[] = {
-    {0, 0, 4352, 0, 7, 0, 0},
-    {0, 0, 4864, 1, 7, 1, 0},
+    {0, 0, 4608, 0, 7, 0, 0},
+    {0, 0, 5120, 1, 7, 1, 0},
     {-768, 0, 768, 0, 65535, 0, 0},
     {0, -410, 768, 0, 65535, 0, 0},
     {0, 0, 5120, 1, 65535, 0, 0},
@@ -386,7 +386,7 @@ struct Path {
 };
 #define SHOP_FOLDED 1
 struct Pad { int ticks, exposure; };
-inline constexpr Pad pads[] = {{16, 4608}, {16, 10752}};
+inline constexpr Pad pads[] = {{16, 4864}, {16, 10752}};
 #define SHOP_ELBOW 1
 inline constexpr int endWall = 5376;
 inline constexpr Knot left0[] = {
@@ -533,7 +533,7 @@ inline constexpr unsigned count = 2, imageCount = 8;
 struct Image { int z; unsigned room; };
 inline constexpr Image images[] = {{1792, 0}, {4352, 0}, {7936, 1}, {10496, 1}};
 inline constexpr Path paths[] = {
-    {2816, 3840, {-1536, 1536}, {128, 704}, {-3277, -910}, {9102, 12197}, false, 0, 1, left0, right0},
+    {3072, 4096, {-1536, 1536}, {128, 704}, {-3277, -910}, {9102, 12197}, false, 0, 1, left0, right0},
     {8800, 9824, {-1536, 1536}, {128, 704}, {-3277, -910}, {9102, 12197}, true, 2, 3, left1, right1},
 };
 struct Route { uint16_t rooms; uint8_t size, indices[count]; };
@@ -541,7 +541,7 @@ inline constexpr Route routes[] = {
     {7, 2, {0, 1}},
 };
 }
-inline constexpr uint32_t profileHash = 4043288779u;
+inline constexpr uint32_t profileHash = 1032507175u;
 inline constexpr bsp::MapData map = {{vertices, 16}, {materials, 11}, {layers, 3}, {authored, 18}, {linedefs, 18}, {sidedefs, 20}, {renderSurfaces, 20}, {segs, 18}, {nodes, 17}, {sectors, 3}, {polygonVertices, 20}, {boundaryLinedefs, 20}, {visibilityChains, 20}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 19}, {spriteStates, 19}, {thingTypes, 3}, {mapThings, 4}, {probes, 7}, 0, 0x553c8a97u};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

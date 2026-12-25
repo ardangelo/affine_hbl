@@ -1,4 +1,5 @@
 """One private build at a time. Only publish bytes from a successfully previewed draft."""
+from collections import namedtuple
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,11 @@ import tempfile
 
 from ..camera_path import compile_route, paths as camera_paths
 
+Issue = namedtuple("Issue", "route tic z samples actual expected x y cycles entries flags")
+Route = namedtuple("Route", "steps cycles complete")
+Review = namedtuple("Review", "route tic game reference")
+SURFACES = ("plane", "Arcade", "Gallery", "Stockroom", "arch", "shutter", "Arcade counter", "Gallery counter")
+
 FIELDS = ("sector", "rejected", "conflicts", "admitted", "dropped", "pitch", "fov",
           "tic", "duration", "runner_x", "runner_z", "eye_x", "eye_y", "eye_z",
           "runner_room", "turning", "heading", "mirror", "right", "forward", "cosine", "sine", "lateral", "height", "horizon")
@@ -21,6 +27,7 @@ def project_state(sources):
     root = sources.root
     # Don't overwrite a concurrent regeneration or publish a preview from a changed compiler.
     files = [root / "Makefile", root / "game/core.sources", root / "tools/stage_designer/worker.cpp",
+             root / "tools/stage_designer/Traversal.hpp",
              root / "tools/bsp-viewer/viewer_core.cpp", *root.glob("tools/*.py")]
     if sources.product:
         files += [root / "tools/bsp-viewer/src/diagnostics.gen.ts",
@@ -60,7 +67,9 @@ class Build:
         self.temp = tempfile.TemporaryDirectory(prefix="stage-")
         self.path = Path(self.temp.name)
         self.draft = draft
-        self.worker = None
+        self.worker = self.audit = None
+        self.routes = {}
+        self.issues = []
         doc = json.loads(draft)
         groups = {layer["name"]: layer.get("objects", []) for layer in doc["layers"]}
         self.crossing = (bool(camera_paths(doc)) and len(groups["sectors"]) >= 2 and
@@ -99,6 +108,42 @@ class Build:
         self.hash, = struct.unpack("<I", self.read(4))
         if self.hash != world["profile_hash"]:
             raise ValueError("Preview and draft profile hashes differ")
+
+        if self.crossing and world["camera_paths"][0].get("side_opening"):
+            # A file keeps the diagnostic stream off Blender's event loop,
+            # even when a broken draft fails on every frame.
+            self.report = self.path / "traversal.txt"
+            curve = self.path / "rails.txt"
+            curve.write_text(self.curve + "\n")
+            with curve.open() as src, self.report.open("w") as dst:
+                self.audit = subprocess.Popen([self.path / "preview", "-1", "-1"], stdin=src, stdout=dst)
+
+    def finish_audit(self, wait):
+        if not self.audit or (not wait and self.audit.poll() is None):
+            return False
+        if self.audit.wait(timeout=30):
+            raise ValueError("Traversal checker failed")
+        routes, issues = {}, []
+        for record in self.report.read_text().splitlines():
+            kind, *values = record.split()
+            if kind == "route":
+                routes[int(values[0])] = Route(*map(int, values[1:]))
+            elif kind == "issue":
+                issues.append(Issue(*map(int, values)))
+        if set(routes) != set(range(20)):
+            raise ValueError("Incomplete traversal report")
+        self.routes, self.issues = routes, issues
+        self.audit = None
+        return True
+
+    def review(self, route, tic):
+        tic = min(max(tic, 0), self.routes[route].steps-1)
+        result = subprocess.run([self.path / "preview", str(route), str(tic)],
+                                input=(self.curve+"\n").encode(), capture_output=True, timeout=5)
+        size = 240*160*4
+        if result.returncode or len(result.stdout) != size*2:
+            raise ValueError("Cannot reconstruct traversal frame")
+        return Review(route, tic, result.stdout[:size], result.stdout[size:])
 
     def read(self, size):
         data = bytearray()
@@ -170,6 +215,9 @@ class Build:
             except ProcessLookupError:
                 pass
             self.job.wait()
+        if self.audit:
+            self.audit.terminate()
+            self.audit.wait()
         if self.worker:
             self.worker.stdin.close()
             self.worker.stdout.close()

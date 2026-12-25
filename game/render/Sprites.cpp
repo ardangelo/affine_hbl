@@ -804,6 +804,9 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
             l += max(0, lo - l) & ~7;
             r = min(r, hi);
         }
+        // All screen tiles on this band charge the same eight rows.
+        // Delay committing their OAM counts until one combined charge succeeds.
+        unsigned tiles = 0;
         for (int x = l; x < r; x += 8) {
             uint32_t words[8]{};
             unsigned any = 0;
@@ -840,12 +843,20 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
             }
             if (!any) continue;
             if (w.out.fragmentWords + 8u > FragmentWords) return Result::Tiles;
-            auto result = w.add(x, y, 8, false, w.nextTile(), {256, 0, 0, 256});
-            if (result != Result::Ok) return result;
+            if (w.out.entryCount + tiles >= MaxObjEntries) return Result::Entries;
+            auto& obj = w.out.oam[w.out.actorCount + tiles++];
+            obj.attr0 = y & 255;
+            obj.attr1 = x & 511;
+            obj.attr2 = w.nextTile() | (w.palette << 12) | 0x400;
+            auto* dst = w.dst();
+#pragma GCC unroll 8
             for (int k = 0; k < 8; ++k)
-                w.dst()[k] = words[k];
+                dst[k] = words[k];
             w.out.fragmentWords += 8;
         }
+        if (tiles && !charge(y, 8, tiles * objCycles(8, false))) return Result::Line;
+        w.out.entryCount += tiles;
+        w.out.actorCount += tiles;
     }
     return Result::Ok;
 }

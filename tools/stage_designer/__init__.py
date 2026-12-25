@@ -10,6 +10,7 @@ from mathutils import Euler, Vector
 
 from . import camera, overlay, stage
 from .session import Session
+from .preview import SURFACES
 from .sources import PRODUCT
 
 bl_info = {"name": "Stage Designer", "version": (1, 0, 0),
@@ -400,6 +401,7 @@ class StagePlay(Editing, bpy.types.Operator):
     bl_label = "Play Crossing"
 
     def execute(self, context):
+        current.review = None
         current.playing = not current.playing
         current.last_step = time.monotonic()
         return {'FINISHED'}
@@ -434,7 +436,92 @@ class StagePick(Editing, bpy.types.Operator):
         return {'FINISHED'}
 
 
+class StageReview(Editing, bpy.types.Operator):
+    bl_idname = "stage.review"
+    bl_label = "Review Traversal"
+    action: EnumProperty(items=[(k,k.title(),"") for k in
+        ("OPEN","CLOSE","PREVIOUS","NEXT","BACK","FORWARD","ROUTE")])
+
+    def execute(self, context):
+        current.poll()
+        build = current.good
+        if not current.ready or not build.routes:
+            return {'CANCELLED'}
+        current.playing = False
+        if self.action == "CLOSE":
+            current.review = None
+            return {'FINISHED'}
+        review = current.review
+        route, tic = review[:2] if review else (1, 52)
+        if self.action in ("OPEN", "PREVIOUS", "NEXT"):
+            keys = [(i.route,i.tic) for i in build.issues]
+            if keys:
+                if self.action == "PREVIOUS":
+                    route,tic = next((k for k in reversed(keys) if k < (route,tic)),keys[-1])
+                elif self.action == "NEXT":
+                    route,tic = next((k for k in keys if k > (route,tic)),keys[0])
+                else:
+                    route,tic = keys[0]
+        elif self.action == "ROUTE":
+            route = (route+1) % len(build.routes)
+        else:
+            tic += 1 if self.action == "FORWARD" else -1
+        try:
+            current.review = build.review(route,tic)
+        except (OSError,ValueError) as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def draw_audit(ui):
+    if not current.ready:
+        return
+    build = current.good
+    if build.audit:
+        ui.label(text="Checking round trips…", icon="TIME")
+    if not build.routes:
+        return
+    box = ui.box()
+    bad = sum(not r.complete for r in build.routes.values())
+    steps = sum(r.steps for r in build.routes.values())
+    box.label(text=f"{len(build.routes)} trips · {steps} tics · {len(build.issues)} flagged",
+              icon="ERROR" if bad or build.issues else "CHECKMARK")
+    if bad:
+        box.label(text=f"{bad} incomplete trips", icon="ERROR")
+    review = current.review
+    if not review:
+        box.operator("stage.review", text="Review traversal").action = "OPEN"
+        return
+    route,tic = review[:2]
+    lane = ("Center","Left","Right")[route//6] if route<18 else "Recoil"
+    gait = ("Walk","Run","Aim")[route//2%3]
+    camera = "Handicam" if route%2 else "Steady"
+    box.operator("stage.review", text=f"{route+1} · {lane} {gait} · {camera}  ›").action = "ROUTE"
+    row = box.row(align=True)
+    row.operator("stage.review", text="‹ Tic").action = "BACK"
+    row.label(text=f"{tic} / {build.routes[route].steps-1}")
+    row.operator("stage.review", text="Tic ›").action = "FORWARD"
+    if build.issues:
+        row = box.row(align=True)
+        row.operator("stage.review", text="‹ Issue").action = "PREVIOUS"
+        row.operator("stage.review", text="Issue ›").action = "NEXT"
+        for i in build.issues:
+            if (route,tic) != (i.route,i.tic):
+                continue
+            box.label(text=f"Z {i.z/256:.2f} · {i.entries} OBJ · peak row {i.cycles}")
+            if i.samples:
+                box.label(text=f"{i.samples} samples from ({i.x}, {i.y})")
+                box.label(text=f"{SURFACES[i.actual]} → expected {SURFACES[i.expected]}")
+            for n,label in enumerate(("Actor dropped","No actors","Rejected hit","Composition conflict")):
+                if i.flags & (1<<n):
+                    box.label(text=label, icon="ERROR")
+            break
+    box.operator("stage.review", text="Return to turn preview").action = "CLOSE"
+
+
 def draw_turn(ui, context):
+    draw_audit(ui)
     preview = context.scene.stage_camera
     box = ui.box()
     row = box.row(align=True)
@@ -608,7 +695,7 @@ class StagePanel(bpy.types.Panel):
 
 
 CLASSES = (camera.Preview, StageOpen, StageSaveAs, StageMove, StageView, StageActor, StageSplit,
-           StageApply, StageCamera, StageTurn, StagePlay, StagePick, StageKnot, StagePanel)
+           StageApply, StageCamera, StageTurn, StagePlay, StageReview, StagePick, StageKnot, StagePanel)
 
 
 def draw_overlay():

@@ -64,7 +64,7 @@ step(128|256,280);
 assert.equal(stats[1],3);
 assert.equal(stats[9],0);
 game.restart(1);
-step(96,26);
+step(96,28);
 compare('approach');
 step(96,8);
 compare('turn');

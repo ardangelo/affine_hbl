@@ -380,6 +380,8 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(compile_route({"camera_paths":[path,second]},world),[baked,other])
         self.assertEqual(baked["duration"],16)
         self.assertEqual(baked["side_opening"]["end_wall"],21*256)
+        with self.assertRaisesRegex(ValueError, "Arcade-bed1.*0.578125"):
+            compile_path(dict(path,travel=[11,15],exposure=18),world)
         for wall in [18, 30, True]:
             with self.assertRaises(ValueError):
                 compile_path(dict(path,side_opening={"end_wall":wall}),world)

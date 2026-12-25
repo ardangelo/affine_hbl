@@ -116,7 +116,18 @@ def draw(session):
     try:
         # The gate remains in map space. The chart uses canonical right / forward
         # offsets, also for mirrored turns, so edits keep the same sign in JSON.
-        if session.comparison:
+        if session.review and session.ready:
+            review = session.review
+            frame(-1, review.game, f"GAME    /    TIC {review.tic}    /    RED ERRORS", True)
+            frame(18, review.reference, "EXPECTED SURFACES", False)
+            def seek(tic):
+                return -10+37*tic/max(1,session.good.routes[review.route].steps-1),27.2
+            line([(-10,27.2),(27,27.2)],DIM)
+            for i in session.good.issues:
+                if i.route==review.route:
+                    dot(seek(i.tic), (1,.1,.1,1), 4)
+            dot(seek(review.tic),WHITE,6)
+        elif session.comparison:
             active = session.display_handheld
             frames = (session.pixels, session.comparison)
             suffix = "" if session.showing else "  ·  STALE"
@@ -169,6 +180,14 @@ def draw(session):
                 end = route[0]["side_opening"]["end_wall"]
                 line([point((wall,0)),point((wall,center-gate["right"]/256))],AMBER)
                 line([point((wall,center-gate["left"]/256)),point((wall,end)),point((-12,end))],AMBER)
+                world = session.good.world
+                for edge in world["linedefs"]:
+                    z = world["vertices"][edge["v0"]]["z"]/256
+                    if edge["id"]=="Arcade-bed1":
+                        line([point((-12,z)),point((wall,z))],DIM,3)
+                    elif edge["id"]=="Gallery-bed1":
+                        x = wall+z-gate["z"]/256
+                        line([point((x,center-12)),point((x,center+12))],DIM,3)
             label(point(points[0]),"START",BLUE,dx=-32)
             label(point(points[-1]),"END",MINT,dx=25)
             pivot = point(points[index+1])

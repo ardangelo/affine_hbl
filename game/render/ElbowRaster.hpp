@@ -13,7 +13,7 @@ constexpr int northRail=shop::firstRail, eastRail=wall+shop::secondExit-gate.z-1
 constexpr auto& jamb=level::renderSurfaces[level::linedefs[gate.linedef].sidedefOffset];
 constexpr auto& surround=level::renderSurfaces[level::linedefs[shutter.linedef].sidedefOffset];
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
-static_assert(nearJamb>northRail && farJamb<endWall);
+static_assert(nearJamb>northRail+192 && farJamb<endWall);
 
 // Both openings use the compiled portal rectangles. Unpack their panels
 // into columns once so the inner stripe loop reads sequential bytes.
@@ -67,11 +67,11 @@ struct Column {
         const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
         stripe(data()+lo,tex,unsigned(t)<<14,unsigned(step)<<15,hi-lo);
     }
-    __attribute__((always_inline)) int counter(int d,int back,int u) {
+    __attribute__((always_inline)) int counter(int d,int back,int u,int cut) {
         const int frontScale=scale(d);
-        const int top=projectY(floorY+512,frontScale);
-        const int bottom=projectY(floorY,frontScale);
-        int a=projectY(floorY+512,scale(back));
+        const int top=limit(cut,projectY(floorY+512,frontScale));
+        const int bottom=limit(cut,projectY(floorY,frontScale));
+        int a=limit(cut,projectY(floorY+512,scale(back)));
         // Reuse the indexed counter face, with its turquoise top edge.
         const uint8_t* texture=rail[(u>>6)&31];
         for (int i=a;i<top;++i) data()[i]=3;
@@ -83,6 +83,9 @@ struct Column {
 };
 
 GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,uint32_t* out) {
+#ifdef STAGE_CAMERA
+    trace::eye=eye;
+#endif
     const int inv=fixedRatioQ16(1,eye.focal);
     Column col{eye,(inv*102+128)>>8,{}};
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
@@ -95,6 +98,9 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         const auto tz=[&](int z){return rayLength(__builtin_abs(z-eye.z),dz);};
 #pragma GCC unroll 20
         for (int j=0;j<20;++j) col.samples[j]=0;
+#ifdef STAGE_CAMERA
+        trace::mark(i,0,80,trace::Plane,0);
+#endif
         int room=origin, start=0, gap=80;
         unsigned seen=0;
         // Walk strictly forward through the two possible partitions.
@@ -115,8 +121,9 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const int top=col.projectY(ceilingY,scale);
             const int bottom=col.projectY(floorY,scale);
             const int first=top>start ? top : start;
-            // The nearest rail owns the lower edge of the view.
-            if (gap==80 && room!=2) {
+            // Only the part above the previous counter remains visible.
+            // Clip the tread at the room boundary as well.
+            if (room!=2) {
                 const int rail=room ? eastRail : northRail;
                 const int sign=room ? dx : dz;
                 const int from=room ? eye.x : eye.z;
@@ -124,8 +131,15 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     const int front=rail+(sign<0 ? 192 : 0);
                     const int back=rail+(sign>0 ? 192 : 0);
                     const int d=room ? tx(front) : tz(front);
-                    if (d<depth) gap=col.counter(d,room ? tx(back) : tz(back),
-                                           room ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d));
+                    if (d<depth) {
+                        const int cut=gap;
+                        gap=col.counter(d,limit(depth,room ? tx(back) : tz(back)),
+                                        room ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),cut);
+#ifdef STAGE_CAMERA
+                        trace::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),
+                                    trace::LowRail+room,d);
+#endif
+                    }
                 }
             }
             const uint8_t* panel;
@@ -147,6 +161,12 @@ GBA_OPTIMIZE("O3", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
                 panel=elevation[room==1][side][((along*(room==1 ? 683 : 780))>>16)&63];
             }
+#ifdef STAGE_CAMERA
+            const int surface=alongX && xEnd==wall ? int(trace::Arch) :
+                              !alongX && zEnd==north ? int(trace::Door) : trace::ArcadeWall+room;
+            trace::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
+                        surface,depth);
+#endif
             if (next<0) {
                 col.face(panel,depth,first,limit(bottom,gap));
                 break;

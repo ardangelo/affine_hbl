@@ -323,7 +323,8 @@ bend::View localEye(World& w, bool turning) {
             x=clamp(x,-bend::half+64,bend::wall-64);
         z=clamp(z,64,bend::endWall-64);
     } else if (h.leg==1) {
-        if ((x<bend::wall) != (p.z.raw()<gate.z))
+        if ((x<bend::wall) != (p.z.raw()<gate.z) ||
+            (x<bend::wall && p.z.raw()>=bend::path.end))
             z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
         const bool door=__builtin_abs(x-bend::shutterCenter)<bend::shutter.right;
         const bool arch=z>=bend::nearJamb && z<bend::farJamb;

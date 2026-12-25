@@ -104,9 +104,9 @@ void sweep() {
             p.z=MapCoord::fromRaw(z);
             p.x=WorldX::fromRaw(x);
             p.sector=room;
-            world->heading.leg = z>2752;
-            world->camera.passage = z>2752 ? 0 : profile::gates;
-            status.phase=z<=2752 ? Arcade : Crossing;
+            world->heading.leg = z>3008;
+            world->camera.passage = z>3008 ? 0 : profile::gates;
+            status.phase=z<=3008 ? Arcade : Crossing;
             for (int zoom=0;zoom<=zoomTicks;++zoom) {
                 world->actor(0).active=status.phase==Arcade;
                 status.runner.zoom=zoom;
@@ -124,7 +124,7 @@ void sweep() {
             }
         }
     }
-    assert(views==49950);
+    assert(views==49842);
     std::printf("%u camera views with the player admitted\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
@@ -238,7 +238,7 @@ void movingCamera() {
         world->actor(0).active=false;
         p.x=WorldX::fromRaw(x);
         for (int i=0;i<80;++i) {
-            int z=shop::gate.z-320+(i<40 ? i : 79-i)*40;
+            int z=shop::gate.z-320+(i<40 ? i : 79-i)*38;
             p.z=MapCoord::fromRaw(z);
             p.sector=z>=shop::gate.z;
             auto& runner=status.runner;
@@ -257,7 +257,7 @@ void movingCamera() {
             assert(visible(playerSlot)>50);
         }
         assert(world->diagnostics.stackTransitions>=2);
-        p.z=MapCoord::fromRaw(shop::gate.z+1472);
+        p.z=MapCoord::fromRaw(shop::secondExit+movement.body.radius+64);
         p.sector=1;
         status.runner.zoom=0;
         assert(status.follow(*world,cameraMode,true));
@@ -298,7 +298,7 @@ void cameraCurve() {
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
     restart(1);
     // The same side opening is visible before yaw, not on the terminal wall.
-    playFor(Push|Sprint,26);
+    playFor(Push|Sprint,28);
     namespace elbow = turns::elbow;
     assert(!status.turnHint && !world->heading.elapsed && player().z.raw()==elbow::path.start);
     assert(elbow::opening(208,true).right>0 && !elbow::opening(120,true).right);
@@ -413,7 +413,7 @@ void freeRunTests() {
         assert(player().z.raw()<firstRail);
     }
     // The Gallery opening is wider than the Arcade's right-hand lane.
-    // Walk back from that jamb without having to nudge sideways at Z=11.
+    // Walk back from that jamb without having to nudge sideways at Z=12.
     restart(1);
     playFor(Push,68);
     playFor(Right,22);
@@ -628,7 +628,7 @@ int main(int argc,char** argv) {
     assert(status.phase==Clear && player().sector==0);
     playFor(0,8);
     playFor(Action,20);
-    playFor(Push,10);
+    playFor(Push,14);
     playFor(0,44);
     assert(status.health==3 && !status.hurt && !status.turnHint && status.bearing==1);
     // Walk into the solid part of the gate, slide into the aperture,
@@ -638,7 +638,7 @@ int main(int argc,char** argv) {
     playFor(Aim|Action,14);
     playFor(0,8);
     playFor(Action,20);
-    playFor(Push,10);
+    playFor(Push,14);
     playFor(0,16);
     playFor(Left|Sprint,18);
     playFor(Left|Push|Sprint,26);

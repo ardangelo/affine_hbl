@@ -120,9 +120,9 @@
         4352
       ],
       "duration": 16,
-      "end": 3840,
+      "end": 4096,
       "exit_image": 1,
-      "exposure": 4608,
+      "exposure": 4864,
       "image": 0,
       "lane": [
         -1536,
@@ -550,7 +550,7 @@
       "side_opening": {
         "end_wall": 5376
       },
-      "start": 2816
+      "start": 3072
     },
     {
       "anchors": [
@@ -1447,12 +1447,12 @@
       "seg_count": 1,
       "seg_offset": 0,
       "y": -768,
-      "z": 4608
+      "z": 4864
     },
     {
       "back": 65535,
       "dy": 0,
-      "dz": 2560,
+      "dz": 2816,
       "front": 2,
       "seg_count": 2,
       "seg_offset": 1,
@@ -1462,12 +1462,12 @@
     {
       "back": 65535,
       "dy": 0,
-      "dz": -4608,
+      "dz": -4864,
       "front": 3,
       "seg_count": 1,
       "seg_offset": 3,
       "y": 1792,
-      "z": 4608
+      "z": 4864
     },
     {
       "back": 5,
@@ -1532,7 +1532,7 @@
     {
       "back": 65535,
       "dy": 0,
-      "dz": -6144,
+      "dz": -5888,
       "front": 65535,
       "seg_count": 1,
       "seg_offset": 10,
@@ -1562,12 +1562,12 @@
     {
       "back": 65535,
       "dy": 0,
-      "dz": 1600,
+      "dz": 1344,
       "front": 13,
       "seg_count": 1,
       "seg_offset": 13,
       "y": -768,
-      "z": 4608
+      "z": 4864
     },
     {
       "back": 65535,
@@ -1619,7 +1619,7 @@
       "right": 1536,
       "start": 2048,
       "top": 832,
-      "z": 4608
+      "z": 4864
     },
     {
       "bottom": -768,
@@ -1640,7 +1640,7 @@
       "expect_sector": 0,
       "x": 0,
       "y": 0,
-      "z": 4352
+      "z": 4608
     },
     {
       "connection": 7,
@@ -1648,7 +1648,7 @@
       "expect_sector": 1,
       "x": 0,
       "y": 0,
-      "z": 4864
+      "z": 5120
     },
     {
       "connection": 65535,
@@ -1691,7 +1691,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 4043288779,
+  "profile_hash": 1032507175,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,
@@ -1846,7 +1846,7 @@
       "nearBottom": 15,
       "nearTop": 14,
       "nested": 0,
-      "pitchLimit": 3072,
+      "pitchLimit": 3328,
       "sideHeight": 1,
       "sideTop": 0,
       "surface": 19,
@@ -1856,7 +1856,7 @@
     "rooms": [
       {
         "bottom": 3,
-        "end": 4608,
+        "end": 4864,
         "endLine": 7,
         "flatTint": 48,
         "gate": 0,
@@ -1905,7 +1905,7 @@
             512
           ]
         ],
-        "start": 4608,
+        "start": 4864,
         "surface": 15,
         "top": 8,
         "wallTint": 80,
@@ -4707,11 +4707,11 @@
     },
     {
       "y": 1792,
-      "z": 4608
+      "z": 4864
     },
     {
       "y": -768,
-      "z": 4608
+      "z": 4864
     },
     {
       "y": -768,
@@ -4766,8 +4766,8 @@
     {
       "destination": 65535,
       "dy": 0,
-      "dz": -4608,
-      "far_z": 4608,
+      "dz": -4864,
+      "far_z": 4864,
       "linedef": 6,
       "surface": 6
     },
@@ -4775,15 +4775,15 @@
       "destination": 1,
       "dy": 2560,
       "dz": 0,
-      "far_z": 4608,
+      "far_z": 4864,
       "linedef": 7,
       "surface": 7
     },
     {
       "destination": 65535,
       "dy": 0,
-      "dz": 2560,
-      "far_z": 4608,
+      "dz": 2816,
+      "far_z": 4864,
       "linedef": 3,
       "surface": 3
     },
@@ -4830,7 +4830,7 @@
     {
       "destination": 65535,
       "dy": 0,
-      "dz": -6144,
+      "dz": -5888,
       "far_z": 10752,
       "linedef": 13,
       "surface": 14
@@ -4878,7 +4878,7 @@
     {
       "destination": 65535,
       "dy": 0,
-      "dz": 1600,
+      "dz": 1344,
       "far_z": 6208,
       "linedef": 8,
       "surface": 9
@@ -4887,7 +4887,7 @@
       "destination": 0,
       "dy": 2560,
       "dz": 0,
-      "far_z": 4608,
+      "far_z": 4864,
       "linedef": 7,
       "surface": 8
     },

@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 13;
 inline constexpr int horizontalBoost = 2;
 inline constexpr int fadeDistance = 32;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 4043288779u;
+inline constexpr uint32_t hash = 1032507175u;
 inline constexpr int actorBase = 11;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 1;
@@ -39,7 +39,7 @@ inline constexpr uint16_t endLines[] = {
     7, 14, 17,
 };
 inline constexpr int32_t ends[] = {
-    4608, 10752, 16896,
+    4864, 10752, 16896,
 };
 struct Copy { unsigned offset, u, v, width, transpose, reverse, block; };
 inline constexpr int copyCount = 0;
@@ -71,7 +71,7 @@ inline constexpr int hasTerminal = 0;
 inline constexpr int nested = 0;
 inline constexpr int joined = 0;
 inline constexpr int maxLateral = 2304;
-inline constexpr int pitchLimit = 3072;
+inline constexpr int pitchLimit = 3328;
 inline constexpr int jambOffset = 0;
 inline constexpr int jambWidth = 0;
 inline constexpr int jambMargin = 0;

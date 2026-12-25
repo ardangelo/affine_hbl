@@ -296,7 +296,7 @@ hold(0,4)
 setup()
 route="reverse"
 untilTick(A,54)
-untilTick(up+L,60)
+untilTick(up+L,62)
 untilTick(0,220)
 assert(travel()==0 and word(1)==3 and word(22)==68, "unsafe staging")
 untilTick(up,221)
