@@ -3,6 +3,9 @@
 #include <new>
 
 #include "game/Game.hpp"
+#ifdef SHOP_AUDIO
+#include "game/audio/Listener.hpp"
+#endif
 #include "math/trig.hpp"
 #include "math/division.hpp"
 
@@ -37,6 +40,9 @@ int main() {
 #endif
         game.Simulate();
         game.Render();
+#ifdef SHOP_AUDIO
+        audio::listen(game.world, game.session, game.heldKeys());
+#endif
 #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
         frameCost[0] = sys.timer2Data.read() - start;
         ++frameCost[1];

@@ -22,6 +22,10 @@ using namespace generated::assets::walls;
 static_assert(sizeof(elevation) == 4*64*sizeof(uint16_t));
 static_assert(sizeof(farElevation) == sizeof(elevation));
 
+#ifdef SHOP_AUDIO
+#include "RadioShelf.hpp"
+#endif
+
 struct Tables {
     int inverse[513]{};
     uint16_t scale[1537]{};
@@ -99,7 +103,12 @@ TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src
 // sample needs one extra ARM instruction, so its unrolled stride is 20 bytes.
 TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offset,
                                                    unsigned v,unsigned dv,int count,const uint8_t* lut) {
+#ifdef SHOP_AUDIO
+    const auto* src=offset&32768 ? shelfInk+(offset&32760u) :
+        (offset&4 ? textures::pixels() : textures::column(0))+(offset&~7u);
+#else
     const auto* src=(offset&4 ? textures::pixels() : textures::column(0))+(offset&~7u);
+#endif
     if (offset&1) {
         if (offset&2) sampleRows<25,1>(dst,src,v,dv,count,lut);
         else sampleRows<25,0>(dst,src,v,dv,count,lut);
@@ -374,7 +383,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // 6.4 source texels per world unit, sampled every two
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
+#ifdef SHOP_AUDIO
+            const auto& shelves=room==0 ? arcade : room==1 ? gallery : shelf.values;
+#else
             const auto& shelves=room==0 ? arcade : room==1 ? gallery : terminal;
+#endif
             const uint16_t* panel;
             int next=-1;
             if (alongX && xEnd==wall) {

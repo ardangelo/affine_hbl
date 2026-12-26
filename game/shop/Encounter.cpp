@@ -1,5 +1,8 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
+#ifdef SHOP_AUDIO
+#include "Patrol.hpp"
+#endif
 #include "Layout.hpp"
 #include "system/Optimize.hpp"
 #include "game/render/Elbow.hpp"
@@ -744,6 +747,9 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
             world.Tick(reset);
         } else {
             status.reset(world, !(held & mask(Key::R)));
+#ifdef SHOP_AUDIO
+            if (held & mask(Key::B)) startPatrol(world);
+#endif
             mode = Running;
         }
         return;

@@ -45,8 +45,38 @@ ifneq (,$(UNCAPPED))
 GBA_CXXFLAGS += -DUNCAPPED
 endif
 CONFIG := gba$(if $(AUDIO_HOLDOUT),-holdout-$(AUDIO_HOLDOUT))$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
+# Private profiles and the timing controls keep the silent engine layout.
+AUDIO ?= 1
+ifeq ($(CONFIG),gba)
+ifneq ($(strip $(SHOP_GAME)),)
+ifeq ($(strip $(PROFILE_DIR)),)
+ifeq ($(AUDIO),1)
+SHOP_AUDIO := 1
+else
+CONFIG := gba-silent
+endif
+endif
+endif
+endif
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
+ifneq ($(SHOP_AUDIO),)
+GBA_CXXFLAGS += -DSHOP_AUDIO -I$(GB)/audio
+# Preserve the measured overlay and veneer ordering of the audio build.
+AUDIO_TAIL := $(addprefix $(GB)/,main.gba.o game/audio/Listener.gba.o system/Video.iwram.gba.o game/render/Turn.iwram.gba.o system/Audio.gba.o)
+GBA_OBJS := $(filter-out $(AUDIO_TAIL),$(GBA_OBJS)) $(AUDIO_TAIL)
+$(GB)/system/Audio.gba.o: GBA_CXXFLAGS += -Os
+$(GB)/system/Audio.gba.o: $(GB)/audio/bank.hpp
+$(GB)/game/render/Turn.iwram.gba.o: $(GB)/audio/RadioShelf.hpp
+$(GB)/audio/bank.hpp: tools/audio/bank.py tools/audio/effects.py tools/audio/score.py $(wildcard audio/*.json) audio/guards.pcm
+	@mkdir -p $(@D)
+	python3 -m tools.audio.bank $(@D)
+$(GB)/audio/RadioShelf.hpp: tools/audio/shelf.py tools/shopfront.py tools/shop_walls.py game/generated/demo_assets.gen.hpp
+	@mkdir -p $(@D)
+	python3 -m tools.audio.shelf $(@D)
+else
+GBA_OBJS := $(filter-out $(GB)/game/audio/Listener.gba.o,$(GBA_OBJS))
+endif
 # Even an empty ARM object changes linker stub ordering. Preserve the
 # original multiboot image for profiles that do not enable cached turns.
 TURN_PROFILE := $(if $(SHOP_GAME),shop,$(wildcard $(PROFILE_DIR)/turn_profile.hpp))
@@ -128,10 +158,14 @@ main.gba: main.elf $(GB)/main.gba
 -include $(GBA_OBJS:.o=.d) $(SDL_OBJS:.o=.d)
 
 # Keep the audio allocation available in the product, including its silent control.
-AUDIO_RESERVES = $(if $(PROFILE_DIR),,$(if $(SHOP_GAME),--audio)) \
+AUDIO_RESERVES = $(if $(or $(PROFILE_DIR),$(SHOP_AUDIO)),,$(if $(SHOP_GAME),--audio)) \
                  $(if $(EWRAM_RESERVE),--reserve $(EWRAM_RESERVE)) \
                  $(if $(IWRAM_RESERVE),--iwram-reserve $(IWRAM_RESERVE))
 check-gba-link: $(ROMNAME).gba
+ifneq ($(SHOP_AUDIO),)
+	$(MAKE) AUDIO=0 build/gba-silent/main.gba
+	python3 -m tools.audio.audit $(GB) build/gba-silent
+endif
 	python3 tools/check_gba_link.py $(AUDIO_RESERVES) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
 generate:

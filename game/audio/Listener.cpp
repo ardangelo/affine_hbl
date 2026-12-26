@@ -1,0 +1,144 @@
+#ifdef SHOP_AUDIO
+#include "Listener.hpp"
+#include "Spatial.hpp"
+#include "game/shop/Corner.hpp"
+#include "system/Audio.hpp"
+#include "system/Optimize.hpp"
+
+namespace audio {
+namespace {
+struct Previous {
+    int gait, tick;
+    unsigned pending;
+};
+EWRAM_BSS Previous last;
+
+// Title audition. Leave the game's actual input and combat rules intact.
+EWRAM_BSS unsigned held, serial, weapon;
+GBA_COLD_CODE void audition(unsigned keys) {
+    const unsigned pressed=keys&~held;
+    held=keys;
+    unsigned event=0;
+    if (pressed&32) weapon=event=3;
+    if (pressed&64) weapon=event=9;
+    if (pressed&16) weapon=event=10;
+    if (pressed&128) event=6;
+    if (pressed&1) event=keys&256 ? 8 : 7;
+    radioCommand=(0x66u<<20)|64|((++serial&3)<<16)|(event<<8)|((keys&512) ? 32 : 0);
+}
+// One stereo update per tic. Attacks publish the new owner's gain
+// immediately. Rotate held sounds with three of four turns for guards.
+struct Rotation {
+    uint8_t owner[4][16]{};
+    constexpr Rotation() {
+        for (unsigned t=0;t<4;++t) for (unsigned mask=1;mask<16;++mask) {
+            if (!t && (mask&1)) continue;
+            if ((mask&14)==12) { owner[t][mask]=2+(t&1); continue; }
+            for (unsigned j=0;j<3;++j) {
+                const unsigned i=1+((t+j)%3);
+                if (mask&(1<<i)) { owner[t][mask]=i; break; }
+            }
+        }
+    }
+};
+constexpr Rotation rotate{};
+struct Station {
+    unsigned mix, phase;
+    int range;
+};
+EWRAM_BSS Station station;
+__attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned cue,int tic) {
+    const unsigned active=activeOwner;
+    const int leg=world.heading.leg;
+    if (!leg) {
+        station.phase=station.mix=0;
+        if (!(cue || active)) return 0;
+    }
+    const auto& eye=shop::displayed;
+    const auto& p=world.actor(shop::playerSlot);
+    const auto ears=room::position(leg,p.x.raw(),p.z.raw());
+    if (cue || active) {
+        const unsigned owner=cue ? cue>>18 : rotate.owner[tic&3][active];
+        unsigned pair;
+        if (owner) {
+            const auto& g=world.actor(owner-1);
+            const auto source=room::position(owner!=1,g.x.raw(),g.z.raw());
+            pair=effect(eye,ears,source);
+        } else {
+            // Even at maximum extension 30% of the boom is in the
+            // first range band. The shoulder still sets the pan.
+            pair=gain(lateral(eye,ears),0);
+        }
+        return (owner<<28)|(pair<<20)|station.mix;
+    }
+    // Share the station's path and stereo calculations across quiet tics.
+    if (station.phase==0) {
+        station.range=path(ears,p.y.raw()+shop::viewConfig.normal.eye);
+        station.phase=1;
+    } else if (station.phase==1) {
+        station.range=blend(station.range,path({eye.x,eye.z},eye.y));
+        station.phase=2;
+    } else {
+        const unsigned mix=radioAt(eye,station.range);
+        station.mix=((mix&0xf0)<<8)|(mix&15);
+        station.phase=0;
+    }
+    return station.mix;
+}
+
+__attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::Status& s,int foot) {
+    const auto* g=s.enemies;
+    if (s.hurt==10 || s.block==9) {
+        const int owner=g[0].untilShot==shop::cycle ? 1 : g[1].untilShot==shop::cycle ? 2 : 3;
+        const unsigned attack=(owner<<18)|((s.hurt==10 ? 5 : 6)<<8);
+        if (s.recoil!=4) return attack;
+        last.pending=attack;
+    }
+    if (s.recoil==4) return (weapon ? weapon : 3)<<8;
+    if (s.reload==shop::reloadTime || s.reload==12) return 4<<8;
+    if ((last.gait&3)==play::Vault && s.runner.motion!=play::Vault) return 2<<8;
+    if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|((foot&512)>>5);
+    if (!s.freeRun) {
+        if (s.ticks==9) return (1<<18)|(7<<8);
+        if (g[1].untilShot==62 && g[1].health && (s.phase==shop::Gallery || s.phase==shop::Crossing)) return (2<<18)|(8<<8);
+    }
+    // Patrols advance 32 Q8 per tic. Offset the Gallery guards by
+    // one tic so their two-unit steps can overlap.
+    static constexpr uint8_t steps[]={0,0,0,0,1,0,0,0,2,3,0,0,0,0,0,0};
+    if (const unsigned owner=steps[s.ticks&15]) {
+        const auto& actor=world.actor(owner-1);
+        if (actor.active && actor.velocityX.raw() && world.heading.leg==int(owner!=1))
+            return (owner<<18)|(1<<8)|((s.ticks&16)^(owner==3 ? 16 : 0));
+    }
+    return 0;
+}
+} // namespace
+
+GBA_COLD_CODE GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigned keys) {
+    if (session.mode==shop::Ready) {
+        audition(keys);
+        return;
+    }
+    if (session.mode==shop::Inspect || session.mode==shop::Paused) {
+        // Inspect the full arrangement at the center of the stereo field.
+        radioCommand=session.mode==shop::Inspect ? 0x5005 : 128;
+        return;
+    }
+    const auto& s=session.status;
+    const int gait=(s.runner.stride&512)|s.runner.motion;
+    // One event fits the word. Preserve the other shooter on a tie,
+    // even if the encounter just ended and its tick counter stopped.
+    unsigned cue;
+    if (last.pending) {
+        cue=s.ticks>=last.tick ? last.pending : 0;
+        last.pending=0;
+    } else {
+        cue=s.ticks>last.tick ? eventAt(world,s,gait) : 0;
+    }
+    last.gait=gait;
+    last.tick=s.ticks;
+    const unsigned word=((unsigned(s.ticks)&3)<<16)|cue;
+    radioCommand=word|spatialMix(world,cue,s.ticks);
+}
+} // namespace audio
+#endif

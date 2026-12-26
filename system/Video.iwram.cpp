@@ -1,5 +1,8 @@
 #include "Video.hpp"
 #include "System.hpp"
+#ifdef SHOP_AUDIO
+#include "Audio.hpp"
+#endif
 #include "game/render/Buffers.hpp"
 #include "game/render/VistaPalette.hpp"
 #include "game/level/Level.hpp"
@@ -124,6 +127,9 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
 
 IWRAM_CODE void onVBlank() {
     ++refreshCount;
+#ifdef SHOP_AUDIO
+    pearl::tick();
+#endif
     programDisplayedFrame();
 }
 } // namespace
@@ -134,6 +140,10 @@ namespace isr {
 GBA_COLD_CODE void install() {
 #ifdef SYS_GBA
     irqInit();
+#ifdef SHOP_AUDIO
+    irqSet(IRQ_TIMER1, pearl::refill);
+    irqEnable(IRQ_TIMER1);
+#endif
     irqSet(IRQ_VBLANK, onVBlank);
     irqEnable(IRQ_VBLANK);
 #endif

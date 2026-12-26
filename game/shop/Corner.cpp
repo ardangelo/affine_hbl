@@ -41,7 +41,13 @@ EWRAM_BSS bool visible[route::imageCount][3];
 #endif
 EWRAM_BSS turns::CurveView current{};
 #ifdef SHOP_ELBOW
+#ifdef SHOP_AUDIO
+} // namespace
 EWRAM_BSS turns::elbow::View displayed{};
+namespace {
+#else
+EWRAM_BSS turns::elbow::View displayed{};
+#endif
 #endif
 
 int clamp(int value, int low, int high) {
