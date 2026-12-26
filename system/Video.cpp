@@ -114,9 +114,13 @@ void video::publishColors(const ObjFrame& o) {
         const auto& ramp=colors(o.wash);
         upload(ramp.bg,GBA::palette()+32,160);
         upload(o.roomLighting ? ramp.obj : generated::assets::objPalette+160,GBA::objPalette()+160,96);
+#ifndef SHOP_EXPOSURE
         upload(o.roomLighting ? shopLamps.ramp[o.roomLighting][o.wash] :
                generated::assets::objPalette+ShopLamps::first,
                GBA::objPalette()+ShopLamps::first,ShopLamps::count);
+#else
+        if (o.roomLighting>1) upload(shopLamps.ramp[o.roomLighting][o.wash],GBA::objPalette()+160,16);
+#endif
         if (o.roomLighting>1) {
             for (int b=0;b<5;++b) for (int k=0;k<4;++k) {
                 const auto color=reflected::accents.colors[o.roomLighting][b][k];

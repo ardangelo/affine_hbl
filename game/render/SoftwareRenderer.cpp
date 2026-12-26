@@ -101,7 +101,7 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         if (!affine && (entry.attr1 & 0x1000)) sourceX = sourceWidth - 1 - sourceX;
         if (!affine && (entry.attr1 & 0x2000)) sourceY = sourceHeight - 1 - sourceY;
         if (entry.attr0 & 0x2000u) {
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_EXPOSURE)
             const unsigned tile=(entry.attr2&1022u)+2*((sourceY>>3)*(sourceWidth>>3)+(sourceX>>3));
             const unsigned offset=(tile-FirstStreamTile)*32+(sourceY&7)*8+(sourceX&7);
             if (offset>=4u*frame.wallWordCount) continue;
@@ -144,6 +144,11 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         // HUD bank zero retains full saturation during damage recovery.
         if (!bank && index==hud::beamInk && (entry.attr0&0xc00)==0x400)
             return {hud::beamRed,0,true,true};
+#ifdef SHOP_EXPOSURE
+        if (frame.roomLighting>1 && bank==10)
+            return {shopLamps.ramp[frame.roomLighting][frame.wash][index],
+                    uint8_t((entry.attr2 >> 10) & 3u),true,(entry.attr0 & 0xc00)==0x400};
+#endif
         if (frame.roomLighting>1 && bank>=11)
             color=reflected::actor(frame.roomLighting,bank,index);
         else if (frame.roomLighting && bank >= 10)

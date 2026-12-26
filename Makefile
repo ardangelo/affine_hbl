@@ -72,6 +72,13 @@ CONFIG := $(CONFIG)-cart
 GBA_CXXFLAGS += -DSHOP_CARTRIDGE
 GBA_SPECS = -specs=$(GB)/shop.specs
 endif
+LIGHTING ?= spectrum
+ifeq ($(LIGHTING),exposure)
+CONFIG := $(CONFIG)-exposure
+PROFILE_INCLUDE := -Ibuild/exposure -DSHOP_EXPOSURE
+else ifneq ($(LIGHTING),spectrum)
+$(error LIGHTING must be spectrum or exposure)
+endif
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
 ifneq ($(SHOP_AUDIO),)
@@ -147,7 +154,7 @@ $(GB)/%.iwram.gba.o: ARCH = $(GBA_IARCH)
 $(GB)/game/shop/Corner.gba.o $(GB)/game/level/Sector.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/game/render/SideWalls.gba.o $(GB)/game/render/Portal.gba.o: ARCH = $(GBA_IARCH)
 $(GB)/%.gba.o: %.cpp Makefile game/core.sources
 	@mkdir -p $(@D)
-	arm-none-eabi-g++ $(CXXFLAGS) $(GBA_CXXFLAGS) $(ARCH) -MMD -MP -c $< -o $@
+	arm-none-eabi-g++ $(PROFILE_INCLUDE) $(CXXFLAGS) $(GBA_CXXFLAGS) $(ARCH) -MMD -MP -c $< -o $@
 	$(if $(OVERLAY),arm-none-eabi-objcopy --rename-section .text=.iwram$(OVERLAY) $@)
 	$(if $(COLD),arm-none-eabi-objcopy --rename-section .text=.ewram.slow $@)
 $(GB)/%.asm.gba.o: %.gba.s Makefile
@@ -180,13 +187,22 @@ main.gba: main.elf $(GB)/main.gba
 AUDIO_RESERVES = $(if $(or $(PROFILE_DIR),$(SHOP_AUDIO)),,$(if $(SHOP_GAME),--audio)) \
                  $(if $(EWRAM_RESERVE),--reserve $(EWRAM_RESERVE)) \
                  $(if $(IWRAM_RESERVE),--iwram-reserve $(IWRAM_RESERVE))
-SILENT_DIR = build/gba-silent$(if $(filter 1,$(CART)),-cart)
+SILENT_DIR = build/gba-silent$(if $(filter 1,$(CART)),-cart)$(if $(filter exposure,$(LIGHTING)),-exposure)
 check-gba-link: $(ROMNAME).gba
 ifneq ($(SHOP_AUDIO),)
 	$(MAKE) AUDIO=0 $(SILENT_DIR)/main.gba
 	python3 -m tools.audio.audit $(GB) $(SILENT_DIR)
 endif
 	python3 tools/check_gba_link.py $(AUDIO_RESERVES) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+
+EXPOSURE_ASSETS := $(addprefix build/exposure/game/generated/,demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp)
+$(EXPOSURE_ASSETS) &: tools/build_assets.py $(wildcard game/generated/*.gen.hpp)
+	python3 -m tools.build_assets
+ifeq ($(LIGHTING),exposure)
+$(filter-out %.asm.gba.o,$(GBA_OBJS)): $(EXPOSURE_ASSETS)
+endif
+.PHONY: cartridge
+cartridge: main.gba check-gba-link
 
 generate:
 	python3 tools/generate_demo_assets.py

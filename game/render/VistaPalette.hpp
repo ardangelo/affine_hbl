@@ -49,12 +49,22 @@ constexpr uint16_t backgroundColor(unsigned index) {
 }
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+#ifndef SHOP_EXPOSURE
 // OBJ banks 2..10 belong to opaque scenery during gameplay. Apply the
 // lamp transition, side lighting and damage in that order. Restore the
 // inspection banks together when leaving the folded view.
+#else
+// Only the scenery OBJ bank changes temperature. Keep hands and beam
+// highlights independent of the market lamps. Table rows contain one
+// complete hardware palette, so one short DMA handles a change of zone.
+#endif
 struct ShopLamps {
+#ifndef SHOP_EXPOSURE
     static constexpr unsigned first=32, count=144;
     uint16_t ramp[14][16][count]{};
+#else
+    uint16_t ramp[14][16][16]{};
+#endif
     static constexpr unsigned rgb(unsigned r,unsigned g,unsigned b) {
         return r|(g<<5)|(b<<10);
     }
@@ -74,6 +84,7 @@ struct ShopLamps {
             rgb(13,16,17),rgb(16,18,19),rgb(20,22,22),rgb(27,29,27),
             rgb(3,8,12),rgb(7,15,19),rgb(18,29,30),
             rgb(9,5,3),rgb(19,11,7),rgb(31,24,15)};
+#ifndef SHOP_EXPOSURE
         for (int i=1;i<14;++i) {
             const auto lamp=[&](int j,int k) {
                 const int a=i<6 ? generated::assets::roomPalette[j] : i<10 ? cafe[j] : stalls[j];
@@ -102,6 +113,16 @@ struct ShopLamps {
                     for (int w=0;w<16;++w) ramp[i][w][side*48+j]=washed(ink,w);
                 }
             }
+#else
+        for (int i=1;i<14;++i) for(int j=0;j<16;++j) {
+            const int a=i<6 ? generated::assets::roomPalette[j] : i<10 ? cafe[j] : stalls[j];
+            const int b=i<6 ? cafe[j] : i<10 ? stalls[j] : ice[j];
+            const int f=i<6 ? i-1 : i<10 ? i-5 : i-9;
+            int ink=0;
+            for(int k=0;k<15;k+=5)
+                ink|=((((a>>k&31)*(4-f)+(b>>k&31)*f)+2)>>2)<<k;
+            for (int w=0;w<16;++w) ramp[i][w][j]=washed(ink,w);
+#endif
         }
     }
 };

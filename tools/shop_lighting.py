@@ -14,6 +14,16 @@ STOPS = (8,12,15,17,20,22,24,26,28,31)
 # Each bank spans 25 steel shades and two 11-step neon ramps.
 # Quarter-steps across eight steel intervals would overrun the page,
 # so retain three substeps per steel tone and five per lamp interval.
+RAMPS = (
+    (1,1,1,1,1,1,1,1,1,1), (1,1,1,2,2,2,2,2,2,2),
+    (2,2,2,2,3,3,3,3,3,4), (2,2,3,3,3,4,4,5,5,5),
+    (3,3,3,4,4,5,5,6,6,7), (3,3,4,4,5,6,6,7,8,8),
+    (4,5,5,6,7,7,8,8,9,9),
+    # Keep the arrow and lamp highlights bright through the 17 stop.
+    (10,)*10, (10,)*4+(11,)*6, (10,)*2+(11,)*6+(12,)*2, (11,)*3+(12,)*7,
+    (13,)*10, (13,)*4+(14,)*6, (13,)*2+(14,)*6+(15,)*2, (14,)*3+(15,)*7,
+)
+
 def chromatic(source, stop):
     if source == 0:
         return 0
@@ -87,7 +97,7 @@ class Field:
         v = self.at((x+.5)*k-16-pad,(y+.5)*k-2-pad)
         return self.grades[nearest(self.grades,v)]
 
-    def emit(self,emit_array):
+    def emit(self,emit_array, *, spectrum=True):
         lines = ['namespace rooms {']
         def table(name,values):
             lines.extend(emit_array(name,'uint8_t',list(values)))
@@ -95,10 +105,13 @@ class Field:
         table('gain',(round(128*gain(d/2)) for d in range(65)))
         table('grade',(16*nearest(STOPS,k/4) for k in range(128)))
         lines.extend(['#ifdef SYS_GBA','__attribute__((section(".iwram")))','#endif'])
-        inks = [chromatic(i, level) for level in STOPS for i in range(16)]
-        table('ink',inks)
-        lines.extend(['#ifdef SYS_GBA','__attribute__((section(".ewram")))','#endif'])
-        table('sideInk',(v+shift if v else 0 for shift in (48,96) for v in inks))
+        if spectrum:
+            inks = [chromatic(i, level) for level in STOPS for i in range(16)]
+            table('ink',inks)
+            lines.extend(['#ifdef SYS_GBA','__attribute__((section(".ewram")))','#endif'])
+            table('sideInk',(v+shift if v else 0 for shift in (48,96) for v in inks))
+        else:
+            table('ink',(v for row in zip((0,)*10,*RAMPS) for v in row))
         for i,name in enumerate(('archLight','doorLight')):
             # One-unit longitudinal bins and mirrored half-widths. Zero is
             # sampled separately on both sides to keep the center continuous.

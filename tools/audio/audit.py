@@ -26,7 +26,7 @@ def check(release, silent):
         '.iwram': ('pearl::tick','pearl::refill','pearl::play','pearl::update'),
         '.ewram.slow': ('pearl::stop','pearl::activate')
     }
-    code = '.text' if release.name.endswith('-cart') else '.ewram.slow'
+    code = '.text' if re.search(r'^0*8000000\s+.*\s_start$', symbols, re.M) else '.ewram.slow'
     placements[code] = (*placements.get(code, ()), 'audio::listen', 'pearl::phrase')
     for section, names in placements.items():
         for name in names:

@@ -396,10 +396,13 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
 #endif
 #ifdef SHOP_GAME
 GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
+#if defined(SHOP_ELBOW) && defined(SHOP_EXPOSURE)
+    page.roomLighting = true;
+#endif
     page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
     page.matrixCount = page.actorCount = page.entryCount = 0;
     page.portal.view = PortalFrame::Empty;
-#ifdef SHOP_ELBOW
+#if defined(SHOP_ELBOW) && !defined(SHOP_EXPOSURE)
     page.roomLighting=true;
     static_assert(WallWordCapacity==304*8 && FirstStreamTile%2==0);
     internMatrix(page,{0,128,128,0});
@@ -418,6 +421,7 @@ GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
     page.entryCount=12;
     page.wallWordCount=WallWordCapacity;
 #else
+    static_assert(WallWordCapacity==12*128);
     publish(page);
     for (int i=0; i<page.entryCount; ++i) page.oam[i].attr2 |= 0x400;
     page.wallWordCount = page.fragmentWords;

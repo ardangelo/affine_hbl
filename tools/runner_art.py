@@ -189,15 +189,15 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
     return list(tiles), ids, legs, actions
 
 
-def compile_art(patches, sheet_path, actors):
+def compile_art(patches, sheet_path, actors, *, spectrum=True):
     cover, aimed, sockets, eyes = [], [], [], []
     tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets, eyes)
-    data = pack(tiles, ids, aimed)
+    data = pack(tiles, ids, aimed, spectrum=spectrum)
     data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes)
     return data
 
 
-def pack(tiles, ids, aimed):
+def pack(tiles, ids, aimed, *, spectrum=True):
     # Intern reflected tiles before comparing across equipment and poses.
     # The high bit records a reflection until the final key is assigned.
     # The cache needs a distinct key for each facing on either OBJ page.
@@ -229,7 +229,7 @@ def pack(tiles, ids, aimed):
             for part in (pair & 255, pair >> 8):
                 start = 32*(aimed[first]+part)
                 target.update(refs[i] & 32767 for i in ids[start:start+32])
-    fast.update(close)
+    fast.update(i for i in close if spectrum or words[i].count(0) <= 4)
     fast.discard(0)
 
     # Choose bases by frequency. Only a plain tile may become a base, so

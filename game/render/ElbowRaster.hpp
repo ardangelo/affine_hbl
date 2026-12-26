@@ -8,7 +8,11 @@
 
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "register.hpp"
+#ifndef SHOP_EXPOSURE
 #include "RoomLighting.hpp"
+#else
+#include "WallLights.hpp"
+#endif
 #include "game/generated/streetlife.gen.hpp"
 #include "system/RunnerTiles.hpp"
 #include "system/TurnTiles.hpp"
@@ -340,6 +344,7 @@ inline unsigned district(int z) {
     // The drawing eye can extend past the last wall during a reversal.
     return elevations[bank].zones[clamp((z+shutter.z-north)>>8,128)];
 }
+#ifndef SHOP_EXPOSURE
 // Beyond the shutter light's last half-cell the Stockroom level is
 // constant. Fold the existing gain and grade lookups together there.
 struct StockLight {
@@ -350,6 +355,7 @@ struct StockLight {
     }
 };
 constexpr StockLight stockLight{};
+#endif /* ! SHOP_EXPOSURE */
 // Both tread colors depend on the same distance sample. Store them
 // together so the hot preparation loop only needs one ROM read.
 struct TreadShades {
@@ -358,7 +364,11 @@ struct TreadShades {
         for (unsigned i=0;i<65;++i)
             for (int k=0;k<2;++k) {
                 const int ink=((light::ambient[k]+4)*light::gain[i]+128)>>11;
+#ifndef SHOP_EXPOSURE
                 pair[i]|=(32+3*(ink ? ink-1 : 0))<<(8*k);
+#else
+                pair[i]|=(ink ? ink : 1)<<(8*k);
+#endif
             }
     }
 };
@@ -376,12 +386,17 @@ struct Column {
         return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
     }
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
+#ifdef SHOP_EXPOSURE
+    int exposure=0;
+#endif
     int room=0;
     int base=floorY;
     Ray ray{};
     uint32_t cap[2][20]{};
     bool prepared=false;
+#ifndef SHOP_EXPOSURE
     const uint8_t* sides=nullptr;
+#endif /* ! SHOP_EXPOSURE */
     uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
     // A room beyond the last shutter may never draw a rail. Prepare
     // its lighting rows only on the first exposed tread of the frame.
@@ -420,11 +435,16 @@ struct Column {
         // a second copy of the bottom of the painted panel.
         if (base<floorY && t<0) {
             while (lo<hi && t<0) {
+#ifndef SHOP_EXPOSURE
                 data()[lo++]=bank==Street ? 0 : 35;
+#else
+                data()[lo++]=bank==Street ? 0 : 2;
+#endif
                 t+=step*2;
             }
             if (lo==hi) return;
         }
+#ifndef SHOP_EXPOSURE
         const int z=eye.z+ray.zAt(d);
         const uint8_t* lut;
         if (!bank && room==2 && z>=north+8*256-128)
@@ -435,6 +455,11 @@ struct Column {
             lut=sides+((offset>>16)-1)*sizeof(light::ink)+(lut-light::ink);
             offset&=65535;
         }
+#else
+        // Preserve cross-door spill for the arch, shutter and terminal walls.
+        const int level=exposure ? exposure : light::local(room,eye.x+ray.xAt(d),eye.z+ray.zAt(d));
+        const auto* lut=light::ramp(level,light::fade(d));
+#endif
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,lut);
     }
     TURN_CODE __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
@@ -646,7 +671,11 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
     if (i<partitionCount) view.box(i,x,z);
 }
 
+#ifndef SHOP_EXPOSURE
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through,const uint8_t* sideInk) {
+#else
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through) {
+#endif
     const int terminal=stockEnd+eye.endInset;
     const auto& section=elevations[bank];
     const auto* fronts=section.front;
@@ -661,7 +690,9 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     audit::wrongPanel=false;
 #endif
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
+#ifndef SHOP_EXPOSURE
     col.sides=sideInk;
+#endif /* ! SHOP_EXPOSURE */
     auto* out=page.words;
     col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
     // Eastbound rays through the arch cannot cross the Arcade rail.
@@ -708,6 +739,9 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             }
             if (lintel) {
                 const int u=panelIndex(center+half-eye.z-ray.zAt(crossing),crossing,eye.focal);
+#ifdef SHOP_EXPOSURE
+                col.exposure=0;
+#endif
                 col.face(archFace.values[u],crossing,head,lintel);
 #ifdef STAGE_CAMERA
                 audit::mark(i,head,lintel,audit::Arch,crossing);
@@ -840,8 +874,13 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const bool distant=depth>eye.focal*32;
             const auto& shelves=room ? galleryFace.values : arcadeFace.values;
             const uint16_t* panel;
+#ifndef SHOP_EXPOSURE
             unsigned tint=0;
+#endif /* ! SHOP_EXPOSURE */
             int next=-1;
+#ifdef SHOP_EXPOSURE
+            col.exposure=0;
+#endif
             if (alongX && xEnd==wall) {
                 const int u=panelIndex(center+half-coord,depth,eye.focal);
                 panel=&archFace.values[u];
@@ -865,7 +904,13 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     // The back of a partition is a separate, readable
                     // elevation when facing back towards the shutter.
                     const int index=panelIndex(half+(dz<0 ? -u : u),depth,eye.focal);
+#ifndef SHOP_EXPOSURE
                     panel=&(dz<0 ? returns : fronts)[district(zEnd)][index];
+#else
+                    const auto id=district(zEnd);
+                    col.exposure=light::walls[bank].face[id][dz<0][((u>>6)+64)&127];
+                    panel=&(dz<0 ? returns : fronts)[id][index];
+#endif
                 }
             } else if (!alongX && zEnd==0) {
                 panel=&arcadeFace.values[panelIndex(half-coord,depth,eye.focal)];
@@ -874,7 +919,12 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
                 const int u=((along*(room==1 ? 683 : 780))>>16)&63;
                 const unsigned districtId=room==2 ? district(coord) : 7+room;
+#ifndef SHOP_EXPOSURE
                 tint=(1+side)<<16;
+#else
+                const auto& strip=light::walls[room==2 ? int(bank) : light::WallLights::roof+room];
+                col.exposure=strip.side[side][((along+(room==2 ? shutter.z : 0))>>6)&511];
+#endif
                 panel=&sides[districtId][distant][side][side ? 63-u : u];
             }
 #ifdef STAGE_CAMERA
@@ -905,7 +955,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             audit::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
                         surface,depth);
 #endif
+#ifndef SHOP_EXPOSURE
             const unsigned offset=*panel|tint;
+#else
+            const unsigned offset=*panel;
+#endif
             if (next<0) {
                 if (depth<subjectDepth) col.visible=0;
                 col.hits[0]=depth|(col.count<<16)|(arches<<24);
@@ -920,7 +974,25 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             room=next;
         }
         runner[i]={uint8_t(above),uint8_t(col.visible)};
+#ifndef SHOP_EXPOSURE
         packColumn(col.samples,out+columnOffset(i),lowerOffset(i),pair);
+#else
+        const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
+#ifdef SYS_GBA
+        packColumn(col.samples,out+offset,pair);
+#else
+        for (int j=0;j<10;++j) {
+            auto a=col.samples[j*2], b=col.samples[j*2+1];
+            a=(a|(a>>4))&0x00ff00ff;
+            b=(b|(b>>4))&0x00ff00ff;
+            const int addr=offset+(j>>2)*512+(j&3)*8;
+            const auto packed=((a|(a>>8))&65535)|((b|(b>>8))<<16);
+            out[addr]=packed;
+            // Store both columns now to avoid rereading the first from EWRAM.
+            if (pair) out[addr+1]=packed;
+        }
+#endif
+#endif
         if (pair) {
             runner[i+1]=runner[i];
             sight[i+1]=sight[i];
@@ -1103,7 +1175,11 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Spr
 
 // The seller is scenery, with no combat slot, collision or OAM entry.
 // Test the same half-resolution openings as an actor, then replace only
+#ifndef SHOP_EXPOSURE
 // the covered bytes of the already packed wall layer.
+#else
+// the covered nibbles of the already packed wall layer.
+#endif
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
@@ -1131,13 +1207,23 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void drawVendor(const View& eye,ObjFrame
         if (first>=end) continue;
         const int u=((i-left)*du+du/2)>>16;
         int v=(first-top)*dv+dv/2;
+#ifndef SHOP_EXPOSURE
         auto* column=page.words+columnOffset(i);
         const int lower=lowerOffset(i);
+#else
+        auto* column=page.words+(i>>3)*32+(i&7);
+#endif
         for (int y=first;y<end;++y,v+=dv) {
             const unsigned ink=art[v>>16][u];
             if (!ink) continue;
+#ifndef SHOP_EXPOSURE
             auto* row=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower));
             row[y&7]=lut[ink];
+#else
+            auto& word=column[(y>>5)*512+((y>>3)&3)*8];
+            const int shift=(y&7)*4;
+            word=(word&~(15u<<shift))|(unsigned(lut[ink])<<shift);
+#endif
         }
     }
 }
@@ -1152,10 +1238,14 @@ GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFr
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
         eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
+#ifndef SHOP_EXPOSURE
     // Keep the side lookups in fast memory throughout the wall pass.
     alignas(4) uint8_t sideInk[sizeof(light::sideInk)];
     __builtin_memcpy(sideInk,light::sideInk,sizeof(sideInk));
     rasterElbow(eye,subjectDepth,page,inv,origin,through,sideInk);
+#else
+    rasterElbow(eye,subjectDepth,page,inv,origin,through);
+#endif
     if (bank==Hall) drawVendor(eye,page,vendorHiding);
 }
 }

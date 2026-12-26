@@ -68,13 +68,13 @@ def resident_actors(world, tiles):
     return tiles[:416*16]
 
 
-def shop_page_layout(plan):
+def shop_page_layout(plan, wall_tiles=WALL_TILES):
     """Mirror the GBA Pages union member. Game.cpp checks the result against sizeof."""
     gates = max(1, len(plan["holes"]))
     # Compact profiles select tile uploads by view, independently of pageTiles.
     shared = not plan["compact"] and plan["pageTiles"] == 0
     # OAM, counters, wall tiles, three bytes per entrance, sector ID, two jamb fields.
-    obj = 128*8 + 12 + WALL_TILES*32 + ((3*gates + 2 + 3) & ~3) + 8
+    obj = 128*8 + 12 + wall_tiles*32 + ((3*gates + 2 + 3) & ~3) + 8
     portal = 4 + (0 if shared else 48*64)
     if not plan["compact"]:
         portal += 8*gates + 16  # GraphPage row masks and eye key
@@ -82,9 +82,9 @@ def shop_page_layout(plan):
     return shared, 2*(obj + portal + 161*8 + 161*22) + 192*32
 
 
-def obj_budget(static_bytes, shop):
+def obj_budget(static_bytes, shop, stream_tiles=STREAM_TILES):
     hud = SHOP_HUD_TILES if shop else 0
-    stream = STREAM_TILES if shop else 2*192
+    stream = stream_tiles if shop else 2*192
     remaining = MAX_OBJ_BYTES - static_bytes - (stream + hud) * 32
     if remaining < 0:
         raise ValueError(f"OBJ overflow by {-remaining} bytes with {static_bytes} static bytes, "
@@ -773,7 +773,9 @@ def shop_planes(banks, tilemap, colors, world):
         banks[b].extend(group[b] for group in slots)
 
 
-def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER):
+def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER, *, spectrum=True):
+    wall_tiles = WALL_TILES if spectrum else 192
+    stream_tiles = wall_tiles + 192
     plan = world["render_plan"]
     cfg = plan["lighting"]
     map_size, tilemap = compact_affine_map(tilemap)
@@ -836,19 +838,19 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     lines += emit_array("tiles", "uint8_t", tile_bytes)
     lines += emit_array("tilemap", "uint8_t", tilemap)
     lines += emit_array("palette", "uint16_t", palette)
-    if shop:
+    if shop and spectrum:
         obj_tiles[:] = resident_actors(world, obj_tiles)
-    lines.append(f"inline constexpr unsigned shopWallTiles = {WALL_TILES if shop else 192};")
+    lines.append(f"inline constexpr unsigned shopWallTiles = {wall_tiles if shop else 192};")
     lines.append(f"inline constexpr unsigned shadowTile = {len(obj_tiles) // 16};")
     append_shadow(obj_tiles)
-    free_tiles = obj_budget(len(obj_tiles) * 2, shop)
+    free_tiles = obj_budget(len(obj_tiles) * 2, shop, stream_tiles)
     if shop:
-        shared, page_bytes = shop_page_layout(plan)
+        shared, page_bytes = shop_page_layout(plan, wall_tiles)
         if shared:
             lines.append("#define SHOP_SHARED_RAYS 1")
         lines += [f"inline constexpr unsigned shopPageBytes = {page_bytes};",
                   f"inline constexpr unsigned shopHudTiles = {SHOP_HUD_TILES};",
-                  f"inline constexpr unsigned streamTiles = {STREAM_TILES};"]
+                  f"inline constexpr unsigned streamTiles = {stream_tiles};"]
     lines += emit_array("objTiles", "uint16_t", obj_tiles)
     # Bank zero is for joined strips. Partition the rest at compile time.
     actors = obj_palette.copy()
@@ -903,7 +905,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         print(f"Shared EWRAM boot={total} live={page_bytes} "
               f"charged={charged} bootSpare={max(0, page_bytes-total)} "
               f"spill={charged-page_bytes}")
-        print(f"OBJ tiles static={len(obj_tiles)//16} streams={STREAM_TILES} "
+        print(f"OBJ tiles static={len(obj_tiles)//16} streams={stream_tiles} "
               f"HUD={SHOP_HUD_TILES} free={free_tiles}")
         print(f"BG common IDs authored={first_plane} planes={len(banks[0])-first_plane} "
               f"free={MAX_TILES-len(banks[0])} CPU texture bytes={plan['textureBytes']}")
@@ -911,7 +913,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     lines.append("inline constexpr BootGraphics boot{};")
     lines.append("#endif")
     if shop:
-        lines += shop_lighting.Field(world).emit(emit_array)
+        lines += shop_lighting.Field(world).emit(emit_array, spectrum=spectrum)
         # Gameplay owns banks 10..15 only while the folded backdrop is active.
         if base != 11:
             raise ValueError("Doorway needs ten wall and five actor banks")
