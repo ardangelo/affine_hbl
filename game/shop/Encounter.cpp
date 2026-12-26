@@ -62,6 +62,8 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
     // Project against the final drawing eye after rendering. HUD pixels
     // are output only and cannot feed back into selection or damage.
 #ifdef SHOP_ELBOW
+    if (recovery>recoveryDelay-arcLife)
+        threatDirection(world,source,lateral,forward);
     aimX=120; aimY=80;
     if (lock>=0 || obstructed || hit) projectContact(aim,aimX,aimY);
 #endif
@@ -263,6 +265,11 @@ int Status::roundCorner(World& w,unsigned keys) {
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase==Lost) return;
     ++ticks;
+    // A downed runner still sees the last shot's arc expire. Hold the
+    // final color ramp and HP gain until the runner is back on foot.
+    if (recovery && (recovery>recoveryStep || !(cover.down || cover.rising))) {
+        if (!--recovery && ++health<3) recovery=recoveryStep;
+    }
 #ifdef SHOP_FOLDED
     auto& h = world.heading;
     bool rebased=false;
@@ -441,8 +448,9 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
             if (!clearPath(p,0,832-runner.crouch*92,actor)) block=9;
             else {
                 hurt=10;
+                recovery=recoveryDelay;
                 handicam.hitSide=actor.x<p.x ? -1 : 1;
-                if (health>healthFloor && !--health) { phase=Lost; break; }
+                if (health>healthFloor) --health;
             }
             play::SetMobjState(level::runtime,actor,guardPose(actor,true));
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,guardPose(actor,false));
@@ -507,12 +515,11 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
                 t.rush=104;
         } else {
             hurt=10;
+            recovery=recoveryDelay;
+            source={from.x,from.z};
             handicam.hitSide=a.x<p.x ? -1 : 1;
-            if (health>healthFloor) {
-                if (!--health) { phase=Lost; break; }
-            } else if (!cover.down && !cover.rising) {
-                cover.knockOut(w,*this);
-            }
+            if (health>healthFloor) --health;
+            else if (!cover.down) cover.knockOut(w,*this);
         }
     }
 }
@@ -528,9 +535,9 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     view.aim.shoulder = 544;
     // The second rail is just over three units beyond the first arch.
     // Bring the eye inside the Gallery before the runner slides to a flank.
-    if (world.heading.leg==1 && !world.heading.backward && p.z.raw()>gate.z+384) {
+    if (world.heading.leg==1 && !world.heading.backward && p.z.raw()>gate.z+192) {
         const int past=p.z.raw()-gate.z;
-        const int near=past<832 ? past-384 : past<1344 ? 448 : 1792-past;
+        const int near=past<832 ? (past-192)*7/10 : past<1344 ? 448 : 1792-past;
         if (near>0) {
             view.normal.distance-=near+near/7;
             view.normal.shoulder-=near/3;

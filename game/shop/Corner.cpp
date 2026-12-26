@@ -274,6 +274,17 @@ bool targetVisible(World& w, int slot) {
 }
 
 #ifdef SHOP_ELBOW
+// The hit originates at a fixed floor point, even after a patrol moves.
+// Rotate the runner-to-source vector with the final published eye basis.
+GBA_COLD_CODE void threatDirection(World& w,turns::elbow::Point source,int16_t& lateral,int16_t& forward) {
+    const auto& p=w.actor(playerSlot);
+    const auto feet=turns::elbow::position(w.heading.leg,p.x.raw(),p.z.raw());
+    const int x=source.x-feet.x,z=source.z-feet.z;
+    const int range=usqrt(x*x+z*z);
+    if (!range) { lateral=0; forward=256; return; }
+    lateral=sdiv((x*displayed.cosine-z*displayed.sine)>>4,range);
+    forward=sdiv((x*displayed.sine+z*displayed.cosine)>>4,range);
+}
 bool projectContact(turns::elbow::Contact point,int& x,int& y) {
     const auto p=displayed.relative({point.x,point.z});
     if (p.z<=ObjNearDepthQ8) return false;

@@ -1,6 +1,6 @@
 # Affine HBlank · Last Copy
 
-Press **Start** to play or reset the encounter. Guards can pursue, flank and shoot you. Damage stops at one health point during testing. Clear the patrol or run past them and turn around in the Stockroom. You can keep exploring after the last guard falls.
+Press **Start** to play or reset the encounter. Guards can pursue, flank and shoot you. Damage stops at one health point during testing. The red arc points toward the last attacker as you turn. Color drains with damage and returns as you recover. If you fall, crawl to safety and tap A to get up. Clear the patrol or run past them and turn around in the Stockroom. You can keep exploring after the last guard falls.
 
 1. Vault the Arcade counter and look for the opening on the right. Keep holding **Up** as the camera turns toward the Gallery.
 2. Keep moving through the archway. Vault the Gallery counter and follow the automatic left turn. Walk through the shutter into the Stockroom.

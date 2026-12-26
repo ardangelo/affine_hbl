@@ -18,7 +18,7 @@ Press **Start** to begin or reset. The runner starts standing beside a counter. 
 
 The runner keeps the last lateral facing while tucked at a rail. Aimed and blind shots use the same obstruction checks. Blind shots alternate wide and centered rounds. Moving across a doorway exposes the runner.
 
-A third exposed hit knocks the runner down. Further hits still give feedback at one HP. After the six-tic fall, release aim and tap A to start an eight-tic recovery. Staying tucked restores one HP per 60 safe tics. The encounter continues after the last guard falls.
+A third exposed hit knocks the runner down. Further hits still give feedback at one HP. After the six-tic fall, release aim and tap A to start an eight-tic recovery. The [Vitality rules](../vitality/README.md) govern recovery. The encounter continues after the last guard falls.
 
 ## Geometry and references
 
@@ -44,9 +44,9 @@ done
 Each JSON file gives buttons and durations in tics. Frame zero is Start. The embedded Wasm replay checks controls, selected poses, health, shot count and rendering diagnostics.
 
 * In `route.json`, look for left-facing blind fire and aim on tics 8 and 64, then the right-facing versions on tics 122 and 140. The vault starts on tic 160. The runner slides to the left jamb and stops before crossing on tic 268. The return starts on tic 290.
-* In `recovery.json`, the third hit lands on tic 268. Tics 275–338 exercise eight crawl directions. The rail blocks the attempted ground shot. The runner gets up in cover on tic 363 and has recovered to two HP by tic 458.
+* In `recovery.json`, the third hit lands on tic 268. Tics 275–338 exercise eight crawl directions. The rail blocks the attempted ground shot. The runner gets up in cover on tic 363 and has recovered to three HP by tic 458.
 
-The cartridge replay in mGBA 0.10.5 published every interval in two refreshes. Preparation cycles come from the separate benchmark cartridge.
+The original Cover cartridge replay in mGBA 0.10.5 published every interval in two refreshes. Preparation cycles come from the separate benchmark cartridge.
 
 | Route | Intervals | Peak OBJ row cycles | Peak objects | Peak preparation cycles |
 | --- | ---: | ---: | ---: | ---: |

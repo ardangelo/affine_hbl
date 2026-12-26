@@ -2,6 +2,7 @@
 #include "game/shop/Encounter.hpp"
 #include "game/shop/Corner.hpp"
 #include "game/render/SoftwareRenderer.hpp"
+#include "system/Hud.hpp"
 #include <new>
 
 namespace {
@@ -28,6 +29,7 @@ extern "C" void advance(unsigned keys) { status.advance(*world, keys); }
 extern "C" uintptr_t paint() {
     world->Render(frame, lights, depth, &objects);
     status.project(*world);
+    hud::injury(objects,status);
     buildLightingOutput(lights, palette);
     renderSoftwareFrame(frame, palette, objects, pixels);
     status.drops = world->spriteDiagnostics.droppedObjects;

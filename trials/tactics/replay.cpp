@@ -190,7 +190,7 @@ int main() {
     begin();
     playFor(0,11);
     walkOut();
-    playFor(0,320);
+    playFor(0,55);
     recover();
     playFor(Reload|Back,1);
     playFor(0,11);
@@ -201,15 +201,14 @@ int main() {
     assert(world->heading.leg==0);
     crossRail();
     playFor(Push|Sprint,38);
-    playFor(0,29);
-    recover();
-    playFor(0,2);
-    playFor(Reload|Back,5);
-    playFor(0,18);
+    // Healing on the return keeps the runner on foot for the next pass.
+    assert(!status.cover.down && status.health==healthFloor);
+    playFor(Reload|Back,1);
+    playFor(0,11);
     assert(!world->heading.backward);
     playFor(Push,15);
     walkOut();
-    playFor(0,96);
-    assert(status.health==healthFloor && !status.shots && status.phase==Gallery);
+    playFor(0,90);
+    assert(status.cover.down && status.health==healthFloor && !status.shots && status.phase==Gallery);
     std::puts("Passed staging, cover, peek, clear, flank and two-door pursuit.");
 }

@@ -83,6 +83,7 @@ struct ObjFrame {
     uint16_t wallCycles; // Each abutting strip charges every row once.
     uint16_t wallWordCount, fragmentWords;
 #ifdef SHOP_GAME
+    uint8_t wash;
     bool roomLighting; // Published with the OAM page, in existing alignment padding.
 #endif
 #ifdef SYS_GBA

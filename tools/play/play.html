@@ -104,7 +104,8 @@ function draw(){
   if(mode===5)stop();
   if(overlay){
     if(running)tag(bearing,8,cream);
-    if(hurt>0){const v=hurt>6?4:2;rect(0,0,240,v,red);rect(0,160-v,240,v,red);rect(0,0,v,160,red);rect(240-v,0,v,160,red)}
+    if(running&&mode===4&&hit)tag('SHIFT CLEAR',19);
+    else if(running&&hp===1)tag('CRITICAL',19,red);
     rect(5,5,44,11,ink);text('HP',9,8,cream);
     if(weapon){rect(191,5,44,11,ink);text('MAG',196,8,cream)}
     for(let i=0;i<3;i++){
@@ -169,12 +170,14 @@ function draw(){
   set('signal',mode===5?'Down':location);
   set('count',kit+' • '+(3-alive)+' / 3 cleared'+(drops+rejects+conflicts?' • render warning':''));
   set('hint',started&&!running&&mode!==5?'Use ← or → to change weapons. Press Enter or tap Resume.':
-    !started?'Press Start to engage the patrol. Health bottoms out at one. Pause to change weapons.':
-    turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
+    !started?'Press Start to begin. Tap Z at the rail to take cover. Pause to change weapons.':
     mode===5?'Press Enter or tap the screen to retry.':
     down?'Crawl with the arrows. C + Z fires from the floor. Release C and tap Z to get up.':
     rising?'Getting up. Remain in cover to recover health.':
     crossing?'Crossing the doorway. You can still take damage here.':
+    turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
+    hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
+    hp<3?'The red arc points to the shooter. Tap Z near a rail or jamb to take cover.':
     !weapon?'Unarmed. Pause and use ← or → to equip a weapon.':
     loading?'Changing magazines. Keep moving or stay low at the rail.':
     !ammo?'Empty magazine. Press X to reload.':

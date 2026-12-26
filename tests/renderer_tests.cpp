@@ -51,7 +51,8 @@ void foldedLighting() {
     int previous=0;
     for (int tic=0;tic<190;++tic) {
         advance(Push|Sprint|HandCam|railAction());
-        paint();
+        world->Render(frame,lights,depth,&objects);
+        buildLightingOutput(lights,palette);
         assert(objects.roomLighting);
         for (int y=0;y<160;++y) shaded |= palette.effects.rows[y].blendY!=0;
         const int count=world->spriteDiagnostics.shadows;
@@ -777,7 +778,7 @@ void coverTrial() {
     assert(player().x.raw()==x-7*24);
     playFor(Action,1);
     assert(status.cover.rising && status.health==1 && status.cover.attached==Rail);
-    playFor(0,128,true);
+    playFor(0,129,true);
     assert(status.health==3);
     restart();
     playFor(Back,12);
@@ -1023,7 +1024,7 @@ void cameraCurve() {
 }
 
 void hudRowBudget() {
-    // Eleven top-line glyphs, a HIT tag, then the compass and two guards.
+    // Eleven top-line glyphs, a CRITICAL tag, then the compass and two guards.
     // The clipped final group only shares row 5 with the first guard.
     Session session{};
     session.mode=Running;
@@ -1032,7 +1033,7 @@ void hudRowBudget() {
     s.alerted=true;
     s.lock=-1;
     s.ammo=magazine;
-    s.hurt=1;
+    s.health=1;
     s.enemies[1]={80,28,3,50};
     s.enemies[2]={120,21,3,50};
     ObjFrame page{};
@@ -1046,8 +1047,59 @@ void hudRowBudget() {
         }
     }
     assert(counts[5]==hudCycles/8 && counts[6]==15);
-    assert(counts[0]==1 && counts[19]==4);
-    assert(page.entryCount==20 && page.actorCount==page.entryCount);
+    assert(counts[0]==1 && counts[19]==9);
+    assert(page.entryCount==25 && page.actorCount==page.entryCount);
+}
+
+void injuryTests() {
+    restart();
+    auto tick=[](unsigned keys,int n) { while (n--) advance(keys); };
+    tick(Aim,52);
+    paint();
+    assert(status.health==2 && objects.wash==4 && status.hurt==10);
+    assert(status.lateral<0 && status.forward>0);
+    const int side=status.lateral,front=status.forward;
+    tick(Reload|Back,1);
+    tick(0,11);
+    paint();
+    assert(status.lateral==-side && status.forward==-front);
+    capture("threat");
+    tick(Reload|Back,1);
+    tick(0,11);
+    tick(Aim,cycle-24);
+    paint();
+    assert(status.health==1 && objects.wash==8 && status.recovery==Status::recoveryDelay);
+    // HUD red survives the full monochrome pass. Check the world alone
+    // after the marker expires, including actors and the moving palette.
+    int red=0;
+    for (auto px:pixels)
+        if ((px&255)>200 && ((px>>8)&255)<60) ++red;
+    assert(red>60);
+    capture("critical");
+    tick(Action,1);
+    tick(0,Status::arcLife-1);
+    paint();
+    for (auto px:pixels)
+        assert((px&255)==((px>>8)&255) && (px&255)==((px>>16)&255));
+    tick(0,cycle-Status::arcLife);
+    assert(status.block==9 && status.health==1 && status.recovery==Status::recoveryStep);
+    tick(0,Status::recoveryStep);
+    paint();
+    assert(status.health==2 && objects.wash==4);
+    tick(0,Status::recoveryStep);
+    paint();
+    assert(status.health==3 && !status.recovery && !objects.wash);
+    capture("recovered");
+    restart();
+    tick(Aim,267);
+    assert(status.health==1 && status.phase==Arcade);
+    tick(Aim,1);
+    assert(status.phase==Arcade && status.ticks==268 && status.health==1 && status.cover.down);
+    tick(0,200);
+    assert(status.phase==Arcade && status.ticks==468 && status.health==1 && status.cover.down);
+    restart();
+    paint();
+    assert(status.health==3 && !status.recovery && !objects.wash);
 }
 
 void equipmentTests() {
@@ -1162,6 +1214,12 @@ void sessionTests() {
     assert(session.status.health==3 && !session.status.ticks);
     render();
     assert(pixels[8*240 + 23] == 0xff624affu);
+    for (int i=0;i<52;++i) session.input(*world,event::mask(Key::R),0);
+    press(Key::Select);
+    for (int i=0;i<150;++i) session.input(*world,0,0);
+    render();
+    assert(session.mode==Paused && session.status.health==2 && objects.wash==4);
+    assert(session.status.recovery==Status::recoveryDelay);
 }
 
 void vaultClipping() {
@@ -1386,6 +1444,7 @@ int main(int argc,char** argv) {
     }
     if (argc==1) { foldedLighting(); coverTrial(); }
     hudRowBudget();
+    injuryTests();
     equipmentTests();
     sessionTests();
     vaultClipping();

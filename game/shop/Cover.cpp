@@ -148,12 +148,6 @@ void Cover::settle(World& w,Status& s,int dz) {
         p.zoom=0;
         p.close=false;
     }
-    if (attached && !crossing && !p.aiming && !blind && !s.hurt && !rising && s.health<3) {
-        if (++rest>=60) {
-            ++s.health;
-            rest=0;
-        }
-    } else rest=0;
 }
 
 void Cover::knockOut(World& w,Status& s) {

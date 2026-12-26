@@ -13,7 +13,7 @@ inline constexpr WeaponSpec weapons[WeaponCount]={{0},{10},{6},{18}};
 enum TurnHint { AboutFace=2 };
 // Reserve four doubled backdrop strips and up to four simultaneous actor boxes.
 constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
-// Set to zero for lethal damage in development builds.
+// A hit at the floor causes knockdown and leaves the encounter live.
 inline constexpr int healthFloor = 1;
 enum Phase { Arcade, Clear, Crossing, Gallery, Won, Lost };
 inline constexpr play::Movement movement{};
@@ -87,6 +87,19 @@ struct Status {
     void counterattack(World&);
     int turnGap{}, turnSpeed{}, turnX{};
     int roundCorner(World&, unsigned keys);
+#endif
+    // A single countdown drives the hit arc, color ramp and healing.
+    // Each guard can fire again before the first HP is restored.
+    static constexpr int recoveryStep=20, recoveryDelay=cycle+recoveryStep, arcLife=40;
+    uint8_t recovery{};
+    unsigned desaturation() const {
+        if (health==3) return 0;
+        if (!health) return 8;
+        return 4*(2-health)+(recovery>=recoveryStep ? 4 : (recovery+4)/5);
+    }
+#ifdef SHOP_ELBOW
+    turns::elbow::Point source{};
+    int16_t lateral{}, forward{};
 #endif
     unsigned controls(World&,unsigned keys);
 

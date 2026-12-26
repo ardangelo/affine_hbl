@@ -11,11 +11,11 @@ namespace {
 // No joined strips in this map. Bank 0 and the tail above both OBJ streams are free.
 static_assert(!generated::profile::joined);
 constexpr unsigned base = FirstStreamTile + (WallWordCapacity + FragmentWords) / 8;
-enum Color { ClearPixel, Ink, Cream, Ice, Red, Gold, Dim };
-constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548};
+enum Color { ClearPixel, Ink, Cream, Ice, Red, Gold, Dim, Scarlet, Wine };
+constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548,0x043f,0x043b};
 enum Icon {
     Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
-    Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Count = Progress + 9
+    Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count
 };
 struct Tiles {
     uint16_t data[Count][16]{};
@@ -58,6 +58,12 @@ struct Tiles {
                     if (t>=Wait && t<=Danger && x>=2 && x<6 && y>=2 && y<5)
                         c = t==Wait ? Gold : t==Open ? Ice : Red;
                     if (t>=Timer && y>=2 && y<=4 && x<(t-Timer)%9) c = t<Progress ? Red : Ice;
+                    if (t==Drop || t==Fleck) {
+                        const int u=2*x-7,v=2*y-7,r=u*u+v*v;
+                        if (t==Drop)
+                            c=r>64 ? ClearPixel : r>50 ? Wine : Scarlet;
+                        else c=r<=15 ? Scarlet : r<=26 ? Wine : ClearPixel;
+                    }
                     dot(t,x,y,c);
                 }
     }
@@ -66,7 +72,7 @@ struct Tiles {
 // HUD glyphs reuse many identical four-byte rows. Index them at compile
 // time and expand once on upload, leaving the runtime OBJ layout intact.
 struct HudRows {
-    uint32_t rows[64]{}; // 60 distinct rows in this font
+    uint32_t rows[80]{};
     uint8_t ids[Count*8]{};
     constexpr HudRows() {
         const Tiles src{};
@@ -87,7 +93,7 @@ constexpr Tiles tiles{};
 #endif
 static_assert(base + Count <= 1024);
 #ifdef SHOP_ELBOW
-static_assert(Count == generated::assets::shopHudTiles);
+static_assert(Drop == generated::assets::shopHudTiles);
 static_assert(base - FirstStreamTile == generated::assets::streamTiles);
 #endif
 
@@ -234,6 +240,45 @@ static void banners(Overlay& h, const Session& session) {
     }
 }
 
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static void reticle(Overlay& h,const Status& s) {
+    if (!s.runner.aiming) return;
+#ifdef SHOP_ELBOW
+    const int x=s.aimX, y=s.aimY;
+#else
+    const int x = s.lock<0 ? 120 : s.enemies[s.lock].x;
+    const int y = s.lock<0 ? 80 : s.enemies[s.lock].y;
+#endif
+    const int radius = s.recoil ? 14 : 10;
+    for (int i=0; i<4; ++i)
+        h.put(x+(i&1 ? radius-6 : -radius-1), y+(i&2 ? radius-6 : -radius-1),
+              s.hit ? Hit : s.lock>=0 ? Lock : Aim, i<<12);
+}
+
+// Only one action prompt can be visible. Keep its selection outside
+// resident IWRAM alongside the menu, impact arc and guard markers.
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static void prompt(Overlay& h,const Status& s,bool danger) {
+    if (s.cover.down) h.tag(135,"A GET UP",true);
+    else if (s.cover.rising) h.tag(135,"RECOVER");
+    else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
+    else if (s.reload) {
+        h.tag(137,"RELOADING");
+        h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
+    } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
+    else if (s.block) h.tag(140,"BLOCKED");
+    else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
+    else if (s.cover.crossing) h.tag(140,"MOVING");
+    else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"B RELOAD",true);
+    else if (s.cover.attached>=LeftJamb && !s.runner.aiming) h.tag(140,s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
+    else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
+    else if (s.cover.near && !s.runner.aiming) h.tag(140,"A COVER");
+    else if (danger) h.tag(140,"INCOMING",true);
+    else if (s.runner.motion==Run) h.tag(140,"SPRINT");
+    else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);
+    else if (s.lock>=0) h.tag(140,"ON TARGET");
+}
+
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
 IWRAM_CODE __attribute__((noipa))
 #endif
@@ -256,47 +301,38 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
             engaged |= 1u<<i;
             if (s.enemies[i].untilShot<=26) danger=true;
         }
-        if (s.runner.aiming) {
-#ifdef SHOP_ELBOW
-            const int x=s.aimX, y=s.aimY;
-#else
-            const int x = s.lock<0 ? 120 : s.enemies[s.lock].x;
-            const int y = s.lock<0 ? 80 : s.enemies[s.lock].y;
-#endif
-            const int radius = s.recoil ? 14 : 10;
-            for (int i=0; i<4; ++i)
-                h.put(x+(i&1 ? radius-6 : -radius-1), y+(i&2 ? radius-6 : -radius-1),
-                      s.hit ? Hit : s.lock>=0 ? Lock : Aim, i<<12);
-        }
-        if (s.hurt) h.tag(19,"HIT",true);
-        else if (s.phase==Won && s.hit) h.tag(19,"SHIFT CLEAR");
+        reticle(h,s);
+        if (s.phase==Won && s.hit) h.tag(19,"SHIFT CLEAR");
+        else if (s.health==1) h.tag(19,"CRITICAL",true);
 #ifdef SHOP_FOLDED
         h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");
 #endif
-        if (s.cover.down) h.tag(135,"A GET UP",true);
-        else if (s.cover.rising) h.tag(135,"RECOVER");
-        else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
-        else if (s.reload) {
-            h.tag(137,"RELOADING");
-            h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
-        } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
-        else if (s.block) h.tag(140,"BLOCKED");
-        else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
-        else if (s.cover.crossing) h.tag(140,"MOVING");
-        else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"B RELOAD",true);
-        else if (s.cover.attached>=LeftJamb && !s.runner.aiming) h.tag(140,s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
-        else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
-        else if (s.cover.near && !s.runner.aiming) h.tag(140,"A COVER");
-        else if (danger) h.tag(140,"INCOMING",true);
-        else if (s.runner.motion==Run) h.tag(140,"SPRINT");
-        else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);
-        else if (s.lock>=0) h.tag(140,"ON TARGET");
+        prompt(h,s,danger);
         if (engaged) guards(h,s,engaged);
     }
 }
 
-GBA_OPTIMIZE("Os") void draw(ObjFrame& page, const Session& session) {
-    if (session.hideHud && session.mode == Running && session.status.phase != Lost) return;
+#ifdef SHOP_ELBOW
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static void arc(Overlay& h,const Status& s) {
+    const int t=s.recoveryDelay-s.recovery;
+    const int radius=46+(t<6 ? 6-t : 0);
+    for (int i=0;i<8;++i) {
+        const int k=i>>1;
+        if (t>=s.arcLife-2*k) break;
+        const int u=k ? (i&1 ? -4 : 4)*k : 0;
+        const int v=radius+(i==1 ? 4 : -k);
+        h.put(116+((s.lateral*v+s.forward*u+128)>>8),
+              76+((s.lateral*u-s.forward*v+128)>>8),
+              i==1 || k>=3 || t>=s.arcLife-5 ? Fleck : Drop);
+    }
+}
+#endif
+
+GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Session* session) {
+    page.wash=s.desaturation();
+    if (session && session->hideHud && session->mode==Running && s.phase!=Lost) session=nullptr;
+    if (!session && s.recovery<=s.recoveryDelay-s.arcLife) return;
     // Transient scratch only. Publishing copies attributes into the build
     // page before this call returns, including on a paused frame.
     Overlay h;
@@ -307,7 +343,14 @@ GBA_OPTIMIZE("Os") void draw(ObjFrame& page, const Session& session) {
 #ifdef SHOP_ELBOW
     if (page.wallCycles==4*objCycles(64)) chargeHudEdges(h.rows);
 #endif
-    labels(h,session);
+#ifdef SHOP_ELBOW
+    if (s.recovery>s.recoveryDelay-s.arcLife) arc(h,s);
+#endif
+    if (session) labels(h,*session);
     h.publish(page);
 }
+void draw(ObjFrame& page,const Session& session) { compose(page,session.status,&session); }
+#ifndef SYS_GBA
+void injury(ObjFrame& page,const Status& s) { compose(page,s,nullptr); }
+#endif
 } // namespace hud

@@ -125,7 +125,7 @@ def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
     out = (root/mode).resolve()
     out.mkdir(parents=True, exist_ok=True)
     frames = replay(release, out, handheld)
-    for name, hp, ammo in [("ready",0,3), ("stockroom",1,3), ("hit",2,3), ("survive",1,3), ("block",3,3),
+    for name, hp, ammo in [("ready",0,3), ("stockroom",2,3), ("hit",2,3), ("survive",1,3), ("block",3,3),
                            ("fire",3,2), ("gate",3,3), ("clear",3,0), ("clean",0,0)]:
         with Image.open(out / (name+".png")) as capture:
             assert capture.size == (240,160)

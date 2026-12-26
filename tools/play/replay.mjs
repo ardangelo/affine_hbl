@@ -72,6 +72,24 @@ game.restart();
 step(68,10);
 compare('rear');
 game.restart();
+// Match injuryTests in tests/renderer_tests.cpp. The first reversal
+// puts the original shot behind the runner. The next returns to the rail.
+step(128,52);
+assert.equal(stats[1],2);
+step(20,1);
+step(0,11);
+compare('threat');
+step(20,1);
+step(0,11);
+step(128,84);
+assert.equal(stats[1],1);
+compare('critical');
+step(8,1);
+assert.equal(game.readCover() & 3,1);
+step(0,147);
+assert.equal(stats[1],3);
+compare('recovered');
+game.restart();
 step(128|256,280);
 assert.equal(stats[1],1);
 assert.equal(stats[9],0);

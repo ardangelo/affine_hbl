@@ -73,6 +73,6 @@ assert.equal(replay('recovery',(tic,c,pose)=>{
   if (tic===363) assert.equal(c&99,65);
   if (tic===458) {
     assert.equal(c&99,1);
-    assert.equal(s[1],2);
+    assert.equal(s[1],3);
   }
 }),458);

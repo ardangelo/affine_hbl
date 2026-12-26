@@ -30,7 +30,7 @@ Each JSON file lists button combinations and durations in simulation tics. A das
 | `clear.json` | Take cover at both counters. All three guards fall in seven shots by tic 356 with full health. |
 | `flank.json` | Wait behind the Gallery counter. The Chief vaults while the Mechanic holds back. Turn around to see the Chief behind you. |
 | `chase.json` | Sprint past the guards without shooting. Turn around in the Stockroom to watch them spread out and continue moving after the runner falls. |
-| `return.json` | Get up in the Stockroom, return through both bends, recover again in the Arcade and cross both counters on the way back. |
+| `return.json` | Get up in the Stockroom, regain health on the return through both bends, then cross both counters again and take a second fall. |
 
 To measure publication intervals and preparation cycles separately with the shared mGBA recorder, run the following from the checkout root. Omit `--measure` on the first recorder command to save screenshots.
 

@@ -19,9 +19,6 @@ volatile uint32_t refreshCount;
 bool displayReady;
 uint8_t programmedObjIndex = 0xff;
 uint8_t previousCount;
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-bool roomLighting;
-#endif
 
 IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& palette) {
     const auto& affine = frame.affine[0];
@@ -58,15 +55,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
         const auto& objects = frames::storage.live.objects[displayIndex];
         uploadOam(GBA::oam(), objects, previousCount);
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-        // The inspector and the folded shop share six OBJ banks. Publish
-        // the matching colors once on entry or exit, never during HBlank.
-        if (roomLighting != objects.roomLighting) {
-            roomLighting = objects.roomLighting;
-            constexpr unsigned start = 10*16;
-            const auto* src = roomLighting ? generated::assets::roomPalette
-                                           : generated::assets::objPalette + start;
-            for (unsigned i=0; i<96; ++i) GBA::objPalette()[start+i] = src[i];
-        }
+        video::publishColors(objects);
 #endif
         // DMA3 is idle during VBlank. Upload the completed page before
         // rearming the window stream. A repeated frame needs no copy.
@@ -89,6 +78,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
                 uint32_t(reinterpret_cast<uintptr_t>(GBA::charBase0() + portal.firstTile * 32)));
             sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount() * 32));
         }
+#if !defined(SHOP_GAME) || !defined(SHOP_ELBOW)
         const auto& shades = frames::storage.live.palettes[frames::paletteDisplayIndex];
         for (unsigned i = 0; i < profile::dynamicBanks; ++i) {
             auto* dst = GBA::palette() + (profile::gateBase + i) * 16;
@@ -99,6 +89,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
         // Keep the animated color tied to the OBJ page even when lighting is reused.
         if constexpr (generated::assets::cycleIndex)
             GBA::palette()[generated::assets::cycleIndex] = generated::assets::cycleColors[objects.cycleTick];
+#endif
         previousCount = objects.entryCount;
         programmedObjIndex = displayIndex;
     }

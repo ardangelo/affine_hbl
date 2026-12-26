@@ -130,6 +130,9 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         if (frame.roomLighting && bank >= 10)
             color = generated::assets::roomPalette[(bank - 10) * 16u + index];
 #endif
+#ifdef SHOP_GAME
+        color=washed(color,frame.wash);
+#endif
         return {color,
                 uint8_t((entry.attr2 >> 10) & 3u), true, (entry.attr0 & 0xc00) == 0x400};
     }
@@ -170,6 +173,9 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
                 if (index == generated::assets::cycleIndex) color = generated::assets::cycleColors[objects.cycleTick];
             const unsigned gate = (index >> 4) - profile::gateBase;
             if (gate < profile::dynamicBanks) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
+#ifdef SHOP_GAME
+            color=washed(color,objects.wash);
+#endif
             if (object.shadow && sampledLayer < 2) {
                 const unsigned evb = palette.effects.rows[y].blendAlpha >> 8;
                 const unsigned rb = ((color & 0x7c1f) * evb >> 4) & 0x7c1f;

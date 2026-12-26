@@ -1,6 +1,17 @@
 #pragma once
 
 #include "Lighting.hpp"
+
+// Eight steps from the lit palette to luma. Packed red and blue have
+// five spare bits between them, enough to interpolate both at once.
+__attribute__((always_inline)) constexpr uint16_t washed(unsigned color,unsigned amount) {
+    if (!amount) return color;
+    const unsigned green=(color>>5)&31;
+    const unsigned gray=((color&31)+2*green+(color>>10)+2)>>2;
+    const unsigned neutral=gray*amount+4;
+    const unsigned rb=((color&0x7c1f)*(8-amount)+neutral*1025)>>3;
+    return (rb&0x7c1f) | (((green*(8-amount)+neutral)>>3)<<5);
+}
 #include "game/generated/demo_assets.gen.hpp"
 #include "game/level/Level.hpp"
 

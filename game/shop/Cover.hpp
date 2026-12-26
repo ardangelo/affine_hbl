@@ -18,7 +18,7 @@ struct Cover {
     Shelter near{}, attached{};
     bool crossing{}, held{}, blind{}, vault{}, down{}, blindRecoil{}, left{}, consumed{};
     uint8_t crawlView{};
-    uint8_t falling{}, rising{}, rest{}, blindShots{};
+    uint8_t falling{}, rising{}, blindShots{};
     int inward() const { return attached==LeftJamb ? 1 : attached==RightJamb ? -1 : 0; }
     int lean() const { return inward()*320; }
     void probe(World&,const Status&);

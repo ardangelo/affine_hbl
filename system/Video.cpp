@@ -1,4 +1,5 @@
 #include "Video.hpp"
+#include "Optimize.hpp"
 #include "game/render/Buffers.hpp"
 #include <new>
 #include "System.hpp"
@@ -9,6 +10,36 @@
 #ifdef SYS_GBA
 namespace isr {
 void install();
+}
+#endif
+
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+namespace {
+// Gameplay uses BG banks 2..11 and OBJ banks 10..15. Dynamic gate and
+// cycle colors are resolved separately on publication. Bake the nine
+// ramps once so damage costs a pair of short DMAs, even on multiboot.
+// Each palette page can house two ramps beyond its lighting history.
+struct Colors { uint16_t bg[160],obj[96]; };
+struct Pair { Colors data[2]; };
+static_assert(648+sizeof(Pair)<=sizeof(PaletteFrame::reserved));
+static_assert(648>=sizeof(LightingFrame)+alignof(LightingFrame)-1);
+EWRAM_BSS Colors extra[5];
+EWRAM_BSS uint8_t published;
+Colors& colors(unsigned i) {
+    if (i>=4) return extra[i-4];
+    auto* storage=frames::storage.live.palettes[i/2].reserved+648;
+    return std::launder(reinterpret_cast<Pair*>(storage))->data[i%2];
+}
+void buildColors() {
+    for (auto& p:frames::storage.live.palettes) new (p.reserved+648) Pair;
+    for (unsigned i=0;i<=8;++i) {
+        auto& ramp=colors(i);
+        for (unsigned j=0;j<160;++j)
+            ramp.bg[j]=washed(backgroundColor(32+j),i);
+        for (unsigned j=0;j<96;++j)
+            ramp.obj[j]=washed(generated::assets::roomPalette[j],i);
+    }
+}
 }
 #endif
 
@@ -52,6 +83,9 @@ void video::initialize() {
     // No IRQ can observe a partial page. Resetting the level later only
     // resets simulation and does not require the original tile streams.
     ::new (&frames::storage.live) frames::Pages{};
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    buildColors();
+#endif
     for (uint16_t i = 0; i < 256; ++i)
         GBA::objPalette()[i] = generated::assets::objPalette[i];
     for (uint16_t entry = 0; entry < MaxObjEntries; ++entry) {
@@ -65,3 +99,29 @@ void video::initialize() {
     isr::install();
 #endif
 }
+
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+void video::publishColors(const ObjFrame& o) {
+    const unsigned key=o.wash+16*o.roomLighting;
+    if (key!=published) {
+        const auto upload=[](const uint16_t* from,volatile uint16_t* to,unsigned n) {
+            sys.dma3Control.writeRaw(0);
+            sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(from));
+            sys.dma3Destination.writeRaw(reinterpret_cast<uintptr_t>(to));
+            sys.dma3Control.writeRaw(tonc::DMA_NOW_16|n);
+        };
+        const auto& ramp=colors(o.wash);
+        upload(ramp.bg,GBA::palette()+32,160);
+        upload(o.roomLighting ? ramp.obj : generated::assets::objPalette+160,GBA::objPalette()+160,96);
+        published=key;
+    }
+    const auto& shades=frames::storage.live.palettes[frames::paletteDisplayIndex];
+    for (unsigned i=0;i<profile::dynamicBanks;++i) {
+        auto* dst=GBA::palette()+(profile::gateBase+i)*16;
+        const auto* src=gateShades.colors[shades.gateLevels[i]];
+        for (unsigned j=0;j<16;++j) dst[j]=washed(src[j],o.wash);
+    }
+    if constexpr (generated::assets::cycleIndex)
+        GBA::palette()[generated::assets::cycleIndex]=washed(generated::assets::cycleColors[o.cycleTick],o.wash);
+}
+#endif
