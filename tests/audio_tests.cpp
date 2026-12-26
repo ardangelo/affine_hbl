@@ -37,7 +37,10 @@ int main() {
         listen(game.world,game.session,0);
         assert(((radioCommand>>8)&15)==event);
         assert(((radioCommand>>18)&3)==owner);
-        if (event) assert((radioCommand>>28)==owner);
+        if (event==1) {
+            const unsigned take=radioCommand>>28;
+            assert(owner ? take>=5 && take<8 : take<5);
+        } else if (event) assert((radioCommand>>28)==owner);
         return (radioCommand>>20)&255;
     };
     auto left=[](unsigned pair) { return (pair>>4)>(pair&15); };
@@ -103,7 +106,7 @@ int main() {
     status.runner.motion=play::Walk;
     status.runner.stride=512;
     tick(32,1,0);
-    assert(radioCommand&16);
+    assert((radioCommand>>28)<3);
 
     status.phase=shop::Clear;
     status.enemies[1].untilShot=62;
@@ -114,6 +117,21 @@ int main() {
     tick(34,5,3);
     tick(34,0,0);
     status.recoil=status.hurt=0;
+    // All phases, wraparound and switching gait at each contact.
+    for (int mode : {0,1,2}) {
+        unsigned previous=9, seen=0;
+        for (int i=0;i<24;++i) {
+            const bool sprint=mode==1 || (mode==2 && (i&1));
+            status.runner.motion=sprint ? play::Run : play::Walk;
+            status.runner.stride^=512;
+            tick(35+mode*24+i,1,0);
+            const unsigned take=radioCommand>>28;
+            assert(take!=previous && (sprint ? take>=2 : take<3));
+            previous=take;
+            seen|=1u<<take;
+        }
+        if (mode<2) assert(seen==(mode ? 28u : 7u));
+    }
     // Same camera and source. Moving only the player changes volume.
     constexpr room::View eye{0,0,4096,0,384,128,80};
     constexpr Point threat{256,12*256};
@@ -157,15 +175,15 @@ int main() {
     player.y=MapCoord::fromRaw(room::floorY);
     status.runner.motion=play::Stand;
     shop::displayed=near;
-    for (int i=35;i<=44;++i) tick(i,0,0);
+    for (int i=108;i<=117;++i) tick(i,0,0);
     assert((radioCommand&0xf00f)==0x3005);
     shop::displayed=reversed;
-    for (int i=45;i<=50;++i) tick(i,0,0);
+    for (int i=118;i<=123;++i) tick(i,0,0);
     assert((radioCommand&0xf00f)==0x5003);
 
     // Keep emitting footsteps for a complete Stockroom approach at both
     // speeds. Hold the runner's PCM lane for two more tics after each hit.
-    int tic=51;
+    int tic=124;
     for (int speed : {shop::movement.walk,shop::movement.sprint}) {
         game.world.heading.leg=0;
         activeOwner=1;

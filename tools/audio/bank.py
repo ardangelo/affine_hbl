@@ -1,16 +1,20 @@
-"""Generate the Stage stereo mixer's coefficients for the two song charts."""
+"""Compile the stereo bank for the two songs and the shop sound effects."""
 import argparse
+import json
 from math import cos, exp, pi, sin, sqrt, tau, tanh
 from pathlib import Path
-from random import Random
 
-from .score import (FPS, HITS, KIT, LENGTH, compile_song, dictionary, waves)
-from .effects import rng, spoken_effects
+from .score import (FPS, KIT, STEPS, LENGTH, compile_song, dictionary, waves)
+from .effects import ASSETS, rng, spoken_effects
 
-# Lengths in refreshes, in the same order as the source kit. Keep both
-# speech tails. The first two source refreshes in each are nearly silent.
+# Durations in display refreshes. Source recordings include extra release
+# time for filtering. The two guard calls start with two quiet refreshes.
 RATE = 56
-DURATION = dict(zip(KIT, (4,4,2,6,6,11,6,13,3,3,5,10,6,20,18,4,4,4,4), strict=True))
+DURATION = dict(kick=4, clap=4, rim=2, shot=6, rifle=6, scatter=11, flyby=6,
+                echo=13, rail=5, swell=10, chime=6, halt=20, hurry=18,
+                tom=4, both=4, airkick=4, airclap=4, **dict.fromkeys(STEPS, 3))
+SOURCE_FRAMES = dict(kick=5, clap=5, flyby=7, echo=17, rail=6, chime=7, halt=22, hurry=20)
+FOLEY = {*STEPS, 'shot', 'rifle', 'scatter'}
 CALLS = ('halt','hurry')
 # Centered material can use every code even for quiet instruments.
 LEVEL = dict(kick=5, clap=2, tom=6, both=6, airkick=3, airclap=1,
@@ -87,34 +91,23 @@ def samples(name, source, rate, peak):
         data = resample(source[:frames*96],rate)
     if name in LEVEL and peak!=127:
         peak *= LEVEL[name]
-    if name in ('boot','heel','rail','rim','echo'):
+    if name in ('rail','rim','echo'):
         peak = max(1,(peak+1)//2)
     assert len(data)==frames*rate and len(data)%4==0
     return list(quantize(data,peak,.28 if name in CALLS else .62))
-
-
-def contact(name, data):
-    # A short textured sole strike followed by the lighter toe contact.
-    # Keep the existing heel and boot thumps as the low-frequency body.
-    floor = Random(name+' floor')
-    heel = name=='heel'
-    output = []
-    for i,x in enumerate(data):
-        t = i/(96*FPS)
-        age = t-(.019 if heel else .014)
-        tap = exp(-125*age) if age>=0 else 0
-        grit = floor.uniform(-1,1)*(exp(-150*t)+.55*tap)
-        body = sin(tau*((540 if heel else 390)*t+.65*(1-exp(-230*t))))
-        sole = (exp(-84*t)+.45*tap)*body
-        output.append(.77*x+19*sole+34*grit)
-    return output
 
 
 def sources():
     # The original percussion generator has a single shared PRNG.
     rng.seed(415)
     instruments = {}
-    for name,frames in HITS:
+    for name in KIT:
+        if name in FOLEY:
+            continue
+        if name=='rail':
+            # Preserve the noise sequence after replacing the old four-refresh boot.
+            for _ in range(4*96):
+                rng.random()
         if name=='both':
             data = [a+.5*b for a,b in zip(instruments['kick']+[0]*96,instruments['tom'])]
         elif name=='tom':
@@ -122,11 +115,8 @@ def sources():
         elif name.startswith('air'):
             data = instruments[name[3:]]
         else:
-            if name=='swell':
-                frames=DURATION[name]
+            frames = SOURCE_FRAMES.get(name, DURATION[name])
             data = list(spoken_effects(name,frames))
-        if name in ('boot','heel'):
-            data = contact(name,data)
         if name=='rim':
             data = [.18*x+21*sin(.23*i+6*(1-exp(-i/16)))*exp(-i/66)
                     for i,x in enumerate(data)]
@@ -162,8 +152,17 @@ def build(folder):
     emit('uint32_t','commands',map(hex,dictionary))
     emit('uint32_t','waves',words(b''.join(bytes.fromhex(x) for x in waves)))
     pcm,offset,size=[],[0],[0]
-    for name, source in sources().items():
-        data = samples(name,source,RATE,7)
+    foley = json.loads((ASSETS/'foley.json').read_text())
+    assert set(foley) == FOLEY
+    original = sources()
+    for name in KIT:
+        if name in foley:
+            data = foley[name]
+            assert len(data) == RATE*DURATION[name]
+            assert all(type(x) is int for x in data)
+            assert data[-1] == 0 and 0 < max(map(abs,data)) <= (4 if name in STEPS else 7)
+        else:
+            data = samples(name,original[name],RATE,7)
         assert len(data) % 28 == 0
         assert max(map(abs, data)) * (1 if name in LEVEL else 8) <= 56
         offset.append(len(pcm)//4)

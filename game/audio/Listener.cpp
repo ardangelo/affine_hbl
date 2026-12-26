@@ -10,6 +10,7 @@ namespace {
 struct Previous {
     int gait, tick;
     unsigned pending;
+    uint8_t step[4];
 };
 EWRAM_BSS Previous last;
 
@@ -69,7 +70,22 @@ __attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned 
             // first range band. The shoulder still sets the pan.
             pair=gain(lateral(eye,ears),0);
         }
-        return (owner<<28)|(pair<<20)|station.mix;
+        // On a contact the lower owner field is sufficient. Carry the
+        // sample index in the nibble used to steer sustained sounds.
+        unsigned select=owner;
+        if ((cue&0xf00)==0x100) {
+            // Advance on contacts, not ticks. Guards keep independent
+            // phases. Walk and sprint share the firm plant at index 2.
+            static constexpr uint8_t takes[5][8]={
+                {0,1,2,0,2,1,0,1},
+                {5,6,7,6,5,7,5,6},
+                {6,7,5,6,5,7,6,5},
+                {7,5,6,7,6,5,7,6},
+                {3,4,2,3,2,4,3,4}
+            };
+            select=takes[owner+((cue&16)>>2)][last.step[owner]++ & 7];
+        }
+        return (select<<28)|(pair<<20)|station.mix;
     }
     // Share the station's path and stereo calculations across quiet tics.
     if (station.phase==0) {
@@ -100,7 +116,7 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
     }
     if (s.reload==shop::reloadTime || s.reload==12) return 4<<8;
     if ((last.gait&3)==play::Vault && s.runner.motion!=play::Vault) return 2<<8;
-    if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|((foot&512)>>5);
+    if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|(s.runner.motion==play::Run ? 16 : 0);
     if (!s.freeRun) {
         if (s.ticks==9) return (1<<18)|(7<<8);
         if (g[1].untilShot==62 && g[1].health && (s.phase==shop::Gallery || s.phase==shop::Crossing)) return (2<<18)|(8<<8);
@@ -114,7 +130,7 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
     if (const unsigned owner=steps[s.ticks&15]) {
         const auto& actor=world.actor(owner-1);
         if (world.heading.leg==int(owner!=1) && actor.active && actor.velocityX.raw())
-            return (owner<<18)|(1<<8)|((s.ticks&16)^(owner==3 ? 16 : 0));
+            return (owner<<18)|(1<<8);
     }
     return 0;
 }

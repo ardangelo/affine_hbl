@@ -38,6 +38,8 @@ ROUTES = {
     "effects": (PEARL / "vox/test.txt").read_text(),
     "walk": (PEARL / "route.txt").read_text(),
     "pause": "0 60\n8 8\n64 760\n4 6\n0 60\n4 6\n0 120\n",
+    # Walk left, then sprint right through the bank's gait transition.
+    "stride": "0 80\n8 2\n32 62\n528 94\n0 10\n",
     # During the vocal, alternate weapon auditions each simulation step, then
     # in a separate take play both guard calls with time for each to finish.
     "alternating": "0 1438\n" + "544 2\n576 2\n" * 640,
@@ -50,6 +52,10 @@ ROUTES = {
 # Break twice for guard calls, preserving the phase across the pauses.
 BURST = "576 2\n0 6\n"
 for phase in range(4):
+    # Run past moving guards and back at four different music alignments.
+    ROUTES[f"sprint{phase}"] = (
+        f"0 {80 + 2*phase}\n10 4\n576 330\n0 44\n130 8\n0 12\n576 380\n0 60\n"
+    )
     ROUTES[f"stress{phase}"] = (
         f"0 {1440 + phase * 2}\n" + BURST * 30 + "0 16\n1 4\n0 76\n" +
         BURST * 130 + "0 16\n257 4\n0 76\n" + BURST * 128

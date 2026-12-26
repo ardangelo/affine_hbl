@@ -152,7 +152,9 @@ def trigger(prev, row):
             assert row.points[owner] != prev.points[owner] and row.leg == int(owner!=1)
         else:
             assert row.motion >= 2 and (row.stride^prev.stride)&512
-        return 'heel' if row.cmd&16 else 'boot'
+        take = row.cmd >> 28
+        assert take in (range(5,8) if owner else range(2,5) if row.motion==3 else range(3))
+        return bank.STEPS[take]
     if event in (5,6):
         assert owner and getattr(row,f'count{owner}') == 108
         assert getattr(prev,f'count{owner}') == 1
@@ -233,7 +235,7 @@ def verify(name,rows,ends,pans,tiers,cues):
         counts['aiming'] += bool(row.aiming)
         counts['turning'] += bool(row.cos and row.sin)
         event,owner = row.cmd>>8&15,row.cmd>>18&3
-        selected = row.cmd>>28
+        selected = owner if event==1 else row.cmd>>28
         sent = row.cmd>>24&15,row.cmd>>20&15
         if not row.leg:
             target=0
@@ -276,6 +278,8 @@ def verify(name,rows,ends,pans,tiers,cues):
             assert event==1 and row.guard, (name,row.frame,owner,event,active)
             counts['masked steps'] += 1
             continue
+        if event==1:
+            counts[clip] += 1
         cues[owner,event] += 1
         counts['effects'] += 1
     counts['poses'] = len(poses)
@@ -305,9 +309,9 @@ def audible_overlap(scratch,trace,ends):
     subprocess.run([profile.OUT/'capture',ROM,info,cmd,raw,'/dev/null'],
                    input=SCENARIOS['duo'],text=True,stdout=subprocess.DEVNULL,check=True)
     stereo = np.fromfile(raw,dtype='<i2').reshape(-1,2).astype(float)
-    # Boot and heel each span three display refreshes. The linked size
+    # Each contact spans three display refreshes. The linked size
     # supplies the actual sample count even while testing other rates.
-    rate = len(strike('heel',ends))//3
+    rate = len(strike('guard1',ends))//3
     block = rate//2
     period = profile.CYCLES/(512*rate)
     assert rate%8==0 and profile.CYCLES%rate==0
@@ -360,7 +364,7 @@ def aim_control(rows,ends):
     assert gains(aim,1)[1]!=gains(idle,1)[1]
     # Same guard, same foot, same position. Compare after FIFO priming.
     aim,idle = rows['aim'][155],rows['idle'][155]
-    assert voices(aim,ends)[1][0]==voices(idle,ends)[1][0]=='boot'
+    assert voices(aim,ends)[1][0]==voices(idle,ends)[1][0] in bank.STEPS[5:]
     assert abs(aim.left-aim.right)<aim.left*.05 and idle.left>idle.right*1.5
 
 
@@ -375,6 +379,7 @@ def main():
             stats.update(counts)
         assert all(cues[o,1] for o in range(4)) and all(cues[0,e] for e in (2,3,4,9,10))
         assert cues[1,7] and cues[2,8] and cues[1,5] and all(cues[o,6] for o in (1,2,3))
+        assert all(stats[k] for k in bank.STEPS), stats
         assert stats['queued shots'] and stats['two guards']
         assert stats['player only'] and stats['camera only']
         assert set(pans)==set(range(-4,5)) and set(tiers)==set(range(1,7))

@@ -3,15 +3,17 @@ from collections import defaultdict
 import json
 from math import pi, sin
 
-from .effects import ASSETS, short
+from .effects import ASSETS
 
 SUNNY = json.loads((ASSETS/'singer.json').read_text())
 FPS = 16777216/280896
 LENGTH = {'menu': 4025, 'radio': 3762}
 # Top five bits select a channel. Bits 16..26 are a hardware period.
 BASS, PICK, NOISE, DRUM, WAVE, RELEASE, BEND = (i << 27 for i in range(1,8))
-HITS = short + [('tom',6), ('both',6), ('airkick',5), ('airclap',5)]
-KIT = [name for name,_ in HITS]
+# Step order is shared with the take selector in game/audio/Listener.cpp.
+STEPS = ['walk1','walk2','walk3','run1','run2','guard1','guard2','guard3']
+KIT = ['kick','clap','rim','shot','rifle','scatter','flyby','echo','rail',
+       'swell','chime','halt','hurry','tom','both','airkick','airclap'] + STEPS
 dictionary = {0:0}
 waves = list(SUNNY['waves'])
 

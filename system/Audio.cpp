@@ -313,7 +313,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void update() {
     --t.wait;
     radioInfo[6]=frame;
     t.frame=frame+1==t.length ? 0 : frame+1;
-    if (event==1) play(cmd&16 ? heel : boot,1,cmd>>18&3,cmd>>20&255);
+    if (event==1) play(walk1+(cmd>>28),1,cmd>>18&3,cmd>>20&255);
     else if (event || t.delay || t.pass) effects(event,cmd);
     else if (cmd!=t.last && mode==2 && activeOwner) {
         const unsigned selected=cmd>>28;
