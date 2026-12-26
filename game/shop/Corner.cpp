@@ -663,7 +663,11 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (auto& e : page.entrances) e = {};
     auto& d = w.diagnostics;
 #ifdef SHOP_FOLDED
+#ifdef SHOP_ELBOW
+    d.reserved = w.heading.orbit;
+#else
     d.reserved = w.heading.elapsed;
+#endif
 #else
     const auto& walk = route::routes[profile::forks ? w.cameraRoute : 0];
     d.reserved = w.actor(playerSlot).z.raw()-path::paths[walk.indices[0]].start;

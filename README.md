@@ -2,8 +2,8 @@
 
 Reach the courtyard EXIT beyond the fish market and the glass arcade. Press **Start** to play or restart. Eleven guards stand between the roof and the exit. Fight through them, outrun them or double back. During testing, damage stops at one HP. Color drains as you take damage, and the red arc points toward your attacker. After a knockdown use the D-pad to crawl and tap **A** to get back up.
 
-1. **Roofline and laundry.** At the first vent press **A** for cover. Hold **R** to lean out, steer the laser with the D-pad and fire with **A**. Release both buttons, then press **Up + A** while in cover to vault. Keep holding Up through the right turn and vault the second vent the same way.
-2. **Service landing and café.** Follow the bend left. Sprint off the lip to drop, or walk down the slope. Pass to the right of the fans. Take cover at the café island, watch the far corner and cross left in front of the striped awning.
+1. **Roofline and laundry.** At the first vent press **A** for cover. Hold **R** to lean out, steer the laser with the D-pad and fire with **A**. Release both buttons, then press **Up + A** while in cover to vault. Sprint up to the opening, press **B + Right** to turn east and vault the second vent the same way.
+2. **Service landing and café.** Press **B + Left** at the next opening to face north. Sprint off the lip to drop, or walk down the slope. Pass to the right of the fans. Take cover at the café island, watch the far corner and cross left in front of the striped awning.
 3. **Market and stairs.** Go right around the stall and down the center of the steps. Follow the DVD sign to the right.
 4. **DVD shop.** Pass either side of the rack and head for the blue chevron in the middle of the rear wall. Walk through the doorway.
 5. **Middle hall and Submarket.** Stay right past the screens and produce counter. Move left around the shuttered arcade, then back to the middle at the butcher stalls.
@@ -55,6 +55,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Transfer between nearby jambs | Left or Right + A | Left or Right + Z | Left or Right + Z |
 | Leave cover | Down | Down | Down |
 | Crawl after knockdown | D-pad | Arrows | Arrows or WASD |
+| Turn 90° | B + Left / Right | X + Left / Right | X + Left / Right |
 | Face back anywhere | B + Down | X + Down | X + Down |
 | Follow a corner | Hold Up | Hold Up | Hold Up or W |
 | Reload | Release B alone | Release X alone | Release X alone |
@@ -65,7 +66,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 
 The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. On straights, floors, ceilings and actors use the full 240 × 160 display. The HUD stays at this resolution throughout.
 
-Both [corners](docs/turns.md) take ten tics, about a third of a second. Hold Up to keep moving through the bend. Release it to brake while the camera finishes turning. B + Down swings the [camera around the runner](docs/camera.md#about-face) in 12 tics, about 0.4 seconds. He plants his feet and finishes facing the camera. Hold Up to head back down the aisle. Release B between commands.
+[Quarter-turns](trials/manual/README.md) take eight tics, about a quarter of a second. They stop the runner and release cover. You can walk past an opening and back up to it. B + Down swings the [camera around the runner](docs/camera.md#about-face) in 12 tics, about 0.4 seconds. He plants his feet and finishes facing the camera. Hold Up to head back down the aisle. Release B between commands.
 
 Try sprinting sideways, stopping, then moving diagonally toward the camera. The runner holds his facing at rest and turns from there on restart. Aiming plants your feet. The camera follows your aim slightly while the weapon changes direction. Switch to Steady to compare the same movement without [Handicam’s lag, sway and recoil](docs/camera.md#handicam).
 

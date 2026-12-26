@@ -102,7 +102,7 @@
     },
     {
       "op": "run_frames",
-      "count": 34
+      "count": 20
     },
     {
       "op": "adapter_action",
@@ -117,24 +117,40 @@
       "name": "hold_mask",
       "args": {
         "mask": 576,
-        "count": 30
+        "count": 28
       }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 18,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 6
     },
     {
       "op": "screenshot",
       "file": "screenshots/turn.png"
     },
     {
+      "op": "run_frames",
+      "count": 8
+    },
+    {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 576,
-        "count": 14
+        "count": 12
       }
     },
     {
       "op": "run_frames",
-      "count": 12
+      "count": 14
     },
     {
       "op": "screenshot",
@@ -247,139 +263,139 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33673750,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "sector",
-      "address": 33673752,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "primary",
-      "address": 33673754,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "secondary",
-      "address": 33673756,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "empty",
-      "address": 33673758,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "rejected",
-      "address": 33673760,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "conflicts",
-      "address": 33673762,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "transitions",
-      "address": 33673764,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "active_mobjs",
-      "address": 33673720,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "visible_objects",
-      "address": 33673722,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "visible_primitives",
-      "address": 33673724,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "dropped_objects",
-      "address": 33673726,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "masked_objects",
-      "address": 33673728,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "admitted",
-      "address": 33673730,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "fragment_bytes",
-      "address": 33673732,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "peak_cycles",
-      "address": 33673734,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "line_drops",
-      "address": 33673736,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "tile_drops",
-      "address": 33673738,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "entry_drops",
-      "address": 33673740,
-      "width": 16
-    },
-    {
-      "op": "read",
-      "id": "matrix_drops",
       "address": 33673742,
       "width": 16
     },
     {
       "op": "read",
-      "id": "matrices",
+      "id": "sector",
       "address": 33673744,
       "width": 16
     },
     {
       "op": "read",
-      "id": "entries",
+      "id": "primary",
       "address": 33673746,
       "width": 16
     },
     {
       "op": "read",
-      "id": "shadows",
+      "id": "secondary",
       "address": 33673748,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "empty",
+      "address": 33673750,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "rejected",
+      "address": 33673752,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "conflicts",
+      "address": 33673754,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "transitions",
+      "address": 33673756,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "active_mobjs",
+      "address": 33673712,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "visible_objects",
+      "address": 33673714,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "visible_primitives",
+      "address": 33673716,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "dropped_objects",
+      "address": 33673718,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "masked_objects",
+      "address": 33673720,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "admitted",
+      "address": 33673722,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "fragment_bytes",
+      "address": 33673724,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "peak_cycles",
+      "address": 33673726,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "line_drops",
+      "address": 33673728,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "tile_drops",
+      "address": 33673730,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "entry_drops",
+      "address": 33673732,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "matrix_drops",
+      "address": 33673734,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "matrices",
+      "address": 33673736,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "entries",
+      "address": 33673738,
+      "width": 16
+    },
+    {
+      "op": "read",
+      "id": "shadows",
+      "address": 33673740,
       "width": 16
     }
   ],
@@ -444,15 +460,15 @@
     },
     {
       "artifact": "screenshots/turn.png",
-      "sha256": "73ce7c8c42d31aab758ef6170082bcc8a47c30fd72296ca5711148435fc4576f"
+      "sha256": "b789a6de01f388d9bc5c230e9400222217a97a018ba7f2001283df521ba0cf63"
     },
     {
       "artifact": "screenshots/gate.png",
-      "sha256": "9e0a8694bb65f08ff2f9a1ba49d50669533fe52abef772e3be413f62b798bfff"
+      "sha256": "212d53848ddc10d97855cfc0065968ac9679d760023b2467070ca6cbd361fe65"
     },
     {
       "artifact": "screenshots/clear.png",
-      "sha256": "73e9c37a88f880ee291a1e614f97ac78bc9372adcfd14b2fa554d4b41ad8fcf1"
+      "sha256": "bbe8f84a893632ec2683af7b8ba89d94b1fe7b6122a6e96ad63eb953c0792bf5"
     }
   ]
 }

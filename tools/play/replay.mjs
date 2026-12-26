@@ -42,13 +42,16 @@ step(2,25);
 step(0,3);
 step(40,10);
 compare('vault');
-step(0,17);
+step(0,10);
 step(32,4);
 compare('walk');
 step(96,6);
 compare('run');
-step(96,16);
-step(0,6);
+step(96,8);
+step(18,1);
+step(0,7);
+step(96,6);
+step(0,7);
 compare('portal');
 step(96,12);
 step(2,13);
@@ -99,7 +102,9 @@ step(96,1);
 step(104,1);
 step(96,32);
 compare('approach');
-step(96,5);
+step(96,3);
+step(18,1);
+step(0,3);
 compare('turn');
 game.restart();
 for (const back of [false,true]) {
@@ -110,8 +115,17 @@ for (const back of [false,true]) {
     const down = game.readCover() & 32;
     const vault = stats[34] && (stats[37]<stats[36])===back;
     held = !held && (down ? game.readCoverPose()%12!==11 : vault);
-    step(256|(down && held ? 8 : 96|(held ? 8 : 0)),1);
-    assert.ok([0,2].includes(game.readTurn()));
+    const first = back ? 33 : 38;
+    const second = back ? 107 : 112;
+    const turning = i>=first && i<first+8 || i>=second && i<second+8;
+    const command = i===first ? 18 : i===second ? 17 : 0;
+    step(256|(turning ? command : down && held ? 8 : 96|(held ? 8 : 0)),1);
+    const hint=game.readTurn();
+    if (!back && i===first-1) assert.equal(hint,1);
+    if (!back && i===second-1) assert.equal(hint,3);
+    assert.ok(hint===0 || hint===2 ||
+      !back && hint===1 && game.readBearing()===0 && game.readRoom()===0 ||
+      !back && hint===3 && game.readBearing()===1 && game.readRoom()===1);
     if (game.readBearing()!==last) sequence.push(last=game.readBearing());
   }
   assert.deepEqual(sequence,back ? [3,2] : [1,0]);
@@ -214,6 +228,7 @@ for (const [route,zones,delivery] of [
     assert.ok(hints.has(1) && hints.has(2));
     game.restart();
     assert.equal(game.readRoute(),0);
+    assert.equal(game.readRoster(),11<<8);
   }
   console.log(route,'matched both cameras with all eleven guards accounted for');
 }

@@ -17,18 +17,28 @@ else:
     from profile_renderer import run, symbols, percentile
 
 
+QUARTER = 8
+ABOUT_FACE = 12
+TURNS = {
+    "pursuit": (QUARTER, QUARTER, ABOUT_FACE, QUARTER, QUARTER),
+    "west": (QUARTER, QUARTER),
+    "east": (QUARTER, QUARTER),
+    "offset": (QUARTER, QUARTER),
+}
+
 suffix = "-cart" if os.environ.get("CART") == "1" else ""
 
 
 def replay(rom, out, handheld, chain=None, *, fork=False, direct=False):
     elf = rom.with_suffix(".elf")
     table = symbols(elf)
-    status, attached, fallen, crossing = subprocess.check_output([
+    status, attached, fallen, crossing, bearing = subprocess.check_output([
         "arm-none-eabi-gdb", "-nx", "-batch", "-ex",
-        'printf "%u %u %u %u\\n", &((Game*)gameStorage)->session.status, '
+        'printf "%u %u %u %u %u\\n", &((Game*)gameStorage)->session.status, '
         '&((Game*)gameStorage)->session.status.cover.attached, '
         '&((Game*)gameStorage)->session.status.cover.down, '
-        '&((Game*)gameStorage)->session.status.cover.crossing', str(elf)
+        '&((Game*)gameStorage)->session.status.cover.crossing, '
+        '&((Game*)gameStorage)->session.status.bearing', str(elf)
     ], text=True).splitlines()[-1].split()
     script = f"""
 local direct = {json.dumps(direct)}
@@ -37,6 +47,7 @@ local chain = {json.dumps(chain is not None)}
 local handheld = {json.dumps(handheld)}
 local display = {table["frames::displayIndex"]}
 local status = {status}
+local bearing = {bearing}
 local attached, fallen, crossing = {attached}, {fallen}, {crossing}
 local sprites = {table["spriteDiagnostics"]}
 local diag = {table["rendererDiagnostics"]}
@@ -66,13 +77,11 @@ local out = {json.dumps(str(out))}
     if chain:
         walks = [("chain",chain)]
     else:
-        world = json.loads(Path("game/generated/doorway.json").read_text())
         walks = []
         # A fast following build can replace live diagnostics by the time
         # Lua observes a page flip. The timer sequence samples every build.
         if not direct and "frameCost" in table:
-            paths = world["camera_paths"]
-            expected = [i for p in paths + paths[::-1] for i in range(1, p["duration"])]
+            expected = [i for duration in TURNS["pursuit"] for i in range(1, duration)]
             assert [r[-1] for r in groups["pursuit"] if r[-1]] == expected, "incomplete committed turn"
     for name,paths in walks:
         rows = groups[name]
@@ -140,23 +149,21 @@ def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
     frames["direct"] = replay(release, cold, handheld, direct=True)["clear"]
     timing["direct"] = replay(timer, cold, handheld, direct=True)["clear"]
     # The combat crossing contains only the first elbow. Include the
-    # exit build, whose elapsed clock already reads zero again.
+    # exit build, whose orbit counter already reads zero again.
     crossing = timing["crossing"]
-    paths = json.loads(Path("game/generated/doorway.json").read_text())["camera_paths"]
-    duration = paths[0]["duration"]
+    duration = QUARTER
     start = next(i for i, row in enumerate(crossing) if row[-1] == 1)
     arch = crossing[start:start+duration]
     assert [r[-1] for r in arch] == [*range(1, duration), 0]
     costs = [r[1] for r in arch]
     print(mode, "archway", len(costs), "tics, median", percentile(costs,1,2),
           "p95", percentile(costs,95,100), "peak", max(costs))
-    for route, order in (("pursuit",paths+paths[::-1]), ("west",paths), ("east",paths), ("offset",paths)):
+    for route, order in TURNS.items():
         samples = timing[route]
         starts = [i for i,r in enumerate(samples) if r[-1]==1]
         assert len(starts)==len(order)
         peaks = []
-        for i,path in zip(starts, order):
-            n = path["duration"]
+        for i,n in zip(starts, order):
             window = samples[i:i+n]
             assert [r[-1] for r in window] == [*range(1,n),0]
             peaks.append(max(r[1] for r in window))

@@ -136,12 +136,13 @@ local function gait(id,sprint)
         tic(i==1 and key+A or key)
         assert(word(30)==1, "manual vault "..label)
     end
-    -- Follow the automatic bend. The counter hides the feet before it.
-    repeat tic(key) until travel()>0
-    repeat
-        if travel()==4 then capture(label.."corner") end
-        tic(key)
-    until travel()==0
+    -- Approach the opening, command one planted turn, then walk east.
+    for i=1,(sprint and 16 or 28) do tic(key) end
+    for i=1,8 do
+        tic(i==1 and B+Right or 0)
+        assert(travel()==i%8, "quarter turn "..label)
+        if i==4 then capture(label.."corner") end
+    end
     local phases={}
     for i=1,(sprint and 9 or 16) do
         local old=stride()

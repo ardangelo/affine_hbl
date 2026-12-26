@@ -122,8 +122,8 @@ void checkFrame() {
     assert(!status.drops && !status.rejects && !status.conflicts);
     assert(world->spriteDiagnostics.peakCycles<=ObjScanlineCycles);
     assert(objects.entryCount+hudEntries<=MaxObjEntries);
-    const int sign = world->heading.backward ? -1 : 1;
-    const int gap = sign*(player().z.raw()-world->camera.z.raw());
+    const auto& h=world->heading;
+    const int gap=h.ahead(player().x.raw()-world->camera.x.raw(),player().z.raw()-world->camera.z.raw());
     assert(player().active && gap > ObjNearDepthQ8);
     assert(world->spriteDiagnostics.admittedObjects || culled);
     const auto& span = spatial::bounds(player().sector);
@@ -185,6 +185,13 @@ void playFor(unsigned keys,int n,bool checkEdges=false) {
         std::fprintf(trace,"%d\n",s.lock<0 ? -1 : s.enemies[s.lock].y);
         assert(std::fwrite(pixels,sizeof pixels,1,framesOut)==1);
     }
+}
+constexpr int quarterTicks=8;
+void quarterTurn(unsigned side,bool checkEdges=false) {
+    const int bearing=status.bearing;
+    playFor(Reload|side,1,checkEdges);
+    playFor(0,quarterTicks-1,checkEdges);
+    assert(!world->heading.orbit && status.bearing==((bearing+(side==Right ? 1 : 3))&3));
 }
 int visible(int slot, int* lastRow=nullptr, bool checkClip=false) {
     uint32_t before[240*160];
@@ -436,19 +443,15 @@ void operatorMotion() {
                 r.normal.pitch==c.normal.pitch && r.normal.fov==c.normal.fov);
         }
     }
-    // Hesitation before the trigger must not commit or replay a turn.
+    // Sprint straight past the old trigger, stop and resume. None of
+    // these inputs may start an orbit or steer the handheld camera.
     restart();
-    for (int i=0;i<34;++i) advance(Push|Sprint|HandCam|railAction());
-    assert(status.handicam.approach>0 && !world->heading.elapsed);
-    for (int i=0;i<8;++i) advance(HandCam);
-    assert(!status.handicam.approach && !status.handicam.carry && !world->heading.elapsed);
-    for (int i=0;i<2;++i) advance(Push|Sprint|HandCam|railAction());
-    assert(world->heading.elapsed==1);
-    for (int i=0;i<9;++i) advance(HandCam);
-    assert(!world->heading.elapsed && status.handicam.carry);
-    advance(Back|Reload|HandCam);
-    for (int t=1;t<2*orbitHalf;++t) advance(HandCam);
-    assert(world->heading.backward && !status.handicam.carry);
+    for (int i=0;i<54;++i) {
+        advance(HandCam|(i>=34 && i<42 ? 0 : Push|Sprint|railAction()));
+        assert(!status.handicam.approach && !status.handicam.carry);
+        assert(!world->heading.elapsed && !world->heading.orbit && status.bearing==0);
+    }
+    assert(player().z.raw()>turns::elbow::center);
 
     // A sprint into the rear stop must leave the clearance lens alone.
     int lens[16];
@@ -513,7 +516,9 @@ void galleryZoom() {
     playFor(Action|Push,1);
     playFor(0,27);
     playFor(Push|Right,29);
-    playFor(Push|Sprint,49);
+    playFor(Push|Sprint,5);
+    quarterTurn(Right);
+    playFor(Push|Sprint,17);
     playFor(Aim,8);
     assert(world->spriteDiagnostics.admittedObjects==3);
     cameraMode=0;
@@ -569,7 +574,12 @@ void directionalGait() {
         restart();
         for (auto& guard:status.enemies) guard.untilShot=4096; // Isolate the gait from knockdowns.
         for (auto& r:status.reserve) r.guard.untilShot=4096;
-        crossRails(Push|Sprint,156);
+        crossRails(Push|Sprint,38);
+        quarterTurn(Right);
+        crossRails(Push|Sprint,66);
+        quarterTurn(Left);
+        playFor(Push|Sprint,36);
+        assert(player().sector==2);
         // Use the clear floor behind the final rack for the full eight-way gait.
         player().z=MapCoord::fromRaw(stockContact-4*256);
         status.runner.ground=turns::elbow::groundAt(player().z.raw());
@@ -638,32 +648,33 @@ void directionalGait() {
 void movingLanes() {
     namespace e=turns::elbow;
     auto feet=[] { return e::position(world->heading.leg,player().x.raw(),player().z.raw()); };
-    // Every release point must exit in the right lane without teleporting.
-    for (int side : {Left,Right}) {
-        for (int release=1;release<=10;++release) {
+    // Release a quarter-turn on every possible tic. A held chord
+    // cannot cause a second turn. Movement and firing stay suppressed.
+    for (unsigned side : {Left,Right}) {
+        for (int release=1;release<=quarterTicks;++release) {
             restart();
             playFor(side,19);
-            crossRails(Push|Sprint,35);
-            const int x=feet().x;
-            assert(!world->heading.elapsed && feet().z<e::center);
-            for (int t=1;t<=10;++t) {
-                const auto prev=feet();
-                playFor(t<=release ? Push|Sprint : 0,1);
-                const int dx=feet().x-prev.x,dz=feet().z-prev.z;
-                assert(dx>=0 && dz>=0 && dx*dx+dz*dz<=128*128);
-                assert(world->heading.elapsed==t%10);
-                if (t<=release) assert(status.runner.motion==play::Run && dx+dz>0);
-                if (world->heading.elapsed) {
+            crossRails(Push|Sprint,38);
+            const auto start=feet();
+            const int bearing=side==Right ? 1 : 3;
+            assert(!status.bearing && !world->heading.orbit);
+            for (int t=1;t<=quarterTicks;++t) {
+                playFor(t<=release ? Reload|side : Push|Sprint|Aim|Action,1);
+                assert(feet().x==start.x && feet().z==start.z && !status.shots && !status.runner.aiming);
+                assert(world->heading.orbit==t%quarterTicks && !world->heading.elapsed);
+                assert(status.bearing==(t<quarterTicks/2 ? 0 : bearing));
+                assert(displayed.doubled==bool(world->heading.orbit));
+                if (world->heading.orbit) {
                     for (int y=0;y<160;y+=2) for (int u=0;u<240;u+=2) {
                         const auto* pixel=pixels+240*y+u;
                         assert(pixel[0]==pixel[1] && pixel[0]==pixel[240] && pixel[0]==pixel[241]);
                     }
                 }
             }
-            assert(status.bearing==1 && feet().x>x && feet().z==e::center);
-            const auto exit=feet();
-            playFor(Push,1);
-            assert(feet().x==exit.x+movement.walk && feet().z==e::center);
+            if (release==quarterTicks) playFor(Reload|side,quarterTicks);
+            assert(!world->heading.orbit && !world->heading.pending && status.bearing==bearing);
+            playFor(Back,1);
+            assert(feet().x==start.x+(side==Right ? -movement.walk : movement.walk) && feet().z==start.z);
         }
     }
     // Strafe across the rear stop and through guard admission changes.
@@ -792,9 +803,9 @@ void coverTrial() {
     playFor(Push|Action,1);
     assert(status.runner.travel);
     playFor(0,20);
-    playFor(Push,28);
-    playFor(0,14);
-    playFor(Push,28);
+    playFor(Push,29);
+    quarterTurn(Right);
+    playFor(Push,30);
     playFor(Left,12);
     playFor(Action,1);
     playFor(0,12,true);
@@ -908,10 +919,11 @@ void combatGeometry() {
         playFor(Action|Push,10);
         playFor(0,10);
         playFor(Push,4);
-        playFor(Push|Sprint,12);
-        playFor(0,9);
+        playFor(Push|Sprint,14);
+        quarterTurn(Right);
+        playFor(Push|Sprint,1);
         assert(!world->heading.elapsed && !status.alerted);
-        playFor(Right,9);
+        playFor(Right,7);
         playFor(Action,1);
         playFor(0,4);
         playFor(Aim,8);
@@ -998,14 +1010,11 @@ void deepPlanes() {
 }
 void shutterLanes() {
     namespace e=turns::elbow;
-    constexpr int duration=level::cameraPath::pads[1].ticks;
     auto feet=[] { return e::position(world->heading.leg,player().x.raw(),player().z.raw()); };
     for (bool back : {false,true}) for (int sign : {-1,1}) {
-        for (int release=1;release<=duration;++release) {
+        for (int release=1;release<=quarterTicks;++release) {
             restart();
             auto& h=world->heading;
-            // Start on the actual approach, with enough room for the
-            // full boom. Exercise both edges of the return aperture.
             h.leg=back ? 2 : 1;
             h.backward=back;
             auto& p=player();
@@ -1014,34 +1023,35 @@ void shutterLanes() {
             p.sector=1;
             status.controls(*world,0);
             assert(status.follow(*world,0,true));
-            playFor(Push|Sprint,4);
-            assert(!h.elapsed && __builtin_abs(p.z.raw()-e::trigger(1,back))==448);
-            for (int tic=1;tic<=duration;++tic) {
-                const auto before=feet();
-                playFor(tic<=release ? Push|Sprint : Left|Back,1);
-                assert(h.elapsed==tic%duration);
-                const int dx=feet().x-before.x,dz=feet().z-before.z;
-                assert(dx*dx+dz*dz<=128*128);
-                if (tic<=release) assert(status.runner.motion==play::Run && (dx || dz));
-                if (h.elapsed) {
+            playFor(Push|Sprint,8);
+            assert(!h.elapsed && !h.orbit && (back ? feet().z==e::center : feet().x==e::shutterCenter));
+            const auto before=feet();
+            for (int tic=1;tic<=quarterTicks;++tic) {
+                playFor(tic<=release ? Reload|(back ? Right : Left) : Left|Back,1);
+                assert(h.orbit==tic%quarterTicks);
+                assert(feet().x==before.x && feet().z==before.z);
+                if (h.orbit) {
                     for (int y=0;y<160;y+=2)
                         assert(!std::memcmp(pixels+y*240,pixels+(y+1)*240,240*sizeof(*pixels)));
                 }
             }
-            assert(p.x.raw()==0 && h.leg==(back ? 1 : 2));
-            const auto exitFeet=feet();
+            assert(status.bearing==(back ? 3 : 0));
             playFor(Push|Sprint,1);
-            assert(feet().x==exitFeet.x-(back ? movement.sprint : 0));
-            assert(feet().z==exitFeet.z+(back ? 0 : movement.sprint));
+            assert(feet().x==before.x-(back ? movement.sprint : 0));
+            assert(feet().z==before.z+(back ? 0 : movement.sprint));
         }
     }
-    // Reproduce the old hidden shutter stop with real strafe input.
+    // Off-center approach to the shutter with real strafe input.
     restart();
-    crossRails(Push|Sprint,81);
+    crossRails(Push|Sprint,38);
+    quarterTurn(Right);
+    crossRails(Push|Sprint,43);
     playFor(Left,10);
-    assert(player().x.raw()==-640);
-    playFor(Push|Sprint,55);
-    assert(player().sector==2 && !player().x.raw());
+    assert(player().x.raw()==44-640);
+    playFor(Push|Sprint,23);
+    quarterTurn(Left);
+    playFor(Push|Sprint,20);
+    assert(player().sector==2 && player().x.raw()==-28);
 }
 void cameraCurve() {
     restart();
@@ -1072,7 +1082,7 @@ void cameraCurve() {
     // The same side opening is visible before yaw, not on the terminal wall.
     namespace elbow = turns::elbow;
     crossRails(Push|Sprint,35);
-    assert(status.turnHint==AboutFace && !world->heading.elapsed && player().z.raw()<elbow::center);
+    assert(status.turnHint==TurnRight && !world->heading.elapsed && player().z.raw()<elbow::center);
     // Rebuild the scenery in isolation before the runner upload
     // reclaims portal scratch. Only the side rays enter the Gallery.
     auto approachView=elbow::View{world->camera.x.raw(),world->camera.z.raw(),4096,0,
@@ -1081,42 +1091,51 @@ void cameraCurve() {
     elbow::draw(approachView,1280,scene,frame,lights,depth);
     assert((scene.portal.words[92*elbow::stride]>>24) && !(scene.portal.words[60*elbow::stride]>>24));
     capture("approach");
+    playFor(Push|Sprint,3);
     auto feet=[] {return elbow::position(world->heading.leg,player().x.raw(),player().z.raw());};
-    auto prev=feet();
-    constexpr int duration=level::cameraPath::pads[0].ticks;
-    for (int i=1;i<=duration;++i) {
-        playFor(Push|Sprint,1);
-        const int t=i%duration;
-        assert(world->heading.elapsed==t && world->diagnostics.reserved==t);
-        assert(status.runner.motion==play::Run && !status.turnHint);
-        assert(feet().x>prev.x && feet().z>=prev.z);
-        prev=feet();
-        if (i==duration/2) {
-            assert(shop::runnerView(*world)==2);
+    const auto start=feet();
+    for (int i=1;i<=quarterTicks;++i) {
+        playFor(i==1 ? Reload|Right : 0,1);
+        assert(world->heading.orbit==i%quarterTicks && !world->heading.elapsed);
+        assert(world->diagnostics.reserved==i%quarterTicks);
+        assert(feet().x==start.x && feet().z==start.z);
+        if (i<quarterTicks/2) assert(!visible(1) && !visible(2));
+        if (i==quarterTicks/2) {
+            assert(shop::runnerView(*world)==1);
             assert(frame.affine[130].bg2Pa>0 && frame.affine[130].bg2Pc<0);
             capture("turn");
-            assert(!visible(1) && !visible(2)); // The jamb still occludes the Gallery.
+            assert(!visible(1) && visible(2)>0); // Only the far guard clears the jamb.
         }
     }
     assert(visible(1)+visible(2)>0);
-    assert(status.bearing==1 && player().z.raw()==elbow::pivot+prev.x && prev.z==elbow::center);
+    assert(status.bearing==1 && world->heading.sideways);
     assert(frame.affine[130].bg2Pa==0 && frame.affine[130].bg2Pc<0);
-    playFor(0,4);
-    playFor(Push,1);
-    assert(feet().x==prev.x+movement.walk && feet().z==prev.z);
-    playFor(Back,1);
-    assert(status.bearing==1 && !world->heading.elapsed);
+    // Cross the local chart boundary in both directions. No snap in
+    // physical position or compass bearing is allowed on either side.
+    for (bool back : {false,true}) {
+        for (int i=0;i<16;++i) {
+            const auto prev=feet();
+            playFor(Push,1);
+            assert(feet().x==prev.x+(back ? -movement.walk : movement.walk) && feet().z==prev.z);
+            assert(status.bearing==(back ? 3 : 1) && !world->heading.orbit);
+        }
+        assert(world->heading.leg==!back);
+        if (!back) {
+            playFor(Reload|Back,1);
+            playFor(0,2*orbitHalf-1);
+        }
+    }
+    // A second command waits for the first orbit to finish.
+    playFor(Reload|Left,1);
+    playFor(0,1);
     playFor(Reload|Back,1);
-    playFor(0,2*orbitHalf-1);
-    assert(status.bearing==3 && !world->heading.elapsed);
-    for (int i=0;i<15 && !world->heading.elapsed;++i) playFor(Push,1);
-    assert(world->heading.elapsed==1);
-    playFor(Reload|Back,1);
-    playFor(0,duration-2);
+    playFor(0,quarterTicks-3);
+    assert(!world->heading.orbit && status.bearing==2 && world->heading.pendingFlip);
+    playFor(0,1);
     assert(world->heading.orbit==1 && !world->heading.elapsed);
     playFor(0,2*orbitHalf-1);
     assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
-    assert(!feet().x && feet().z<prev.z);
+    assert(feet().x==start.x && feet().z==start.z);
     restart();
     status.ammo=1;
     playFor(Reload,2);
@@ -1364,6 +1383,22 @@ void sessionTests() {
     assert(session.mode == Inspect && world->camera.z.raw() == 3*256);
     press(Key::Start);
     assert(session.mode == Running && !session.status.ticks && !session.hideHud);
+    // A held B chord cannot rearm on a different direction or reload
+    // on release. Start clears both the active pan and any queued turn.
+    const auto left=event::mask(Key::B)|event::mask(Key::Left);
+    const auto right=event::mask(Key::B)|event::mask(Key::Right);
+    session.status.ammo=1;
+    session.input(*world,left,left);
+    for (int i=1;i<quarterTicks;++i) session.input(*world,right,0);
+    session.input(*world,0,0);
+    assert(session.status.bearing==3 && !session.status.reload && session.status.ammo==1);
+    assert(!world->heading.orbit && !world->heading.pending);
+    session.input(*world,right,right);
+    session.input(*world,0,0);
+    session.input(*world,left,left);
+    assert(world->heading.orbit==3 && world->heading.pending==-1);
+    press(Key::Start);
+    assert(!session.status.bearing && !world->heading.sideways && !world->heading.orbit && !world->heading.pending);
     const auto chord=event::mask(Key::B)|event::mask(Key::Down);
     session.input(*world,chord,chord);
     assert(world->heading.orbit==1);
@@ -1420,10 +1455,21 @@ void vaultClipping() {
 
 void doorwayClipping() {
     namespace e=turns::elbow;
+    // Two diagonal pairs land exactly on the centerline. This lets us
+    // test clipping at the jamb and the side display to the pixel.
+    auto lineUp=[] {
+        crossRails(Push|Sprint,35,true);
+        playFor(Push,1,true);
+        playFor(Push|Left|Sprint,2,true);
+        playFor(Push|Right|Sprint,2,true);
+        assert(player().z.raw()==e::center);
+        quarterTurn(Right,true);
+    };
     // Walk a real input path through the arch. Stop inside the old
     // three-unit camera exclusion zone and slide all the way to the wall.
     restart();
-    crossRails(Push|Sprint,52,true);
+    lineUp();
+    playFor(Push|Sprint,14,true);
     auto& p=player();
     const int z=p.z.raw();
     assert(p.sector==1 && z>=gate.z+movement.body.radius && z<gate.z+viewConfig.minimum);
@@ -1447,7 +1493,8 @@ void doorwayClipping() {
     // The lengthwise display hides only the side of the runner that
     // reaches over it. Pixels above its top and beside it stay visible.
     restart();
-    crossRails(Push|Sprint,81,true);
+    lineUp();
+    crossRails(Push|Sprint,48,true);
     playFor(Right,40,true);
     playFor(0,8,true);
     assert(p.x.raw()==e::center-e::south-movement.body.radius);
@@ -1468,9 +1515,13 @@ void runToDVD() {
         playFor(0,19);
     };
     vault();
-    playFor(Push|Sprint,38);
+    playFor(Push|Sprint,16);
+    quarterTurn(Right);
+    playFor(Push|Sprint,22);
     vault();
-    playFor(Push|Sprint,40);
+    playFor(Push|Sprint,25);
+    quarterTurn(Left);
+    playFor(Push|Sprint,19);
     playFor(Push|Right|Sprint,15);
     playFor(Push|Sprint,49);
     playFor(Left|Sprint,21);
@@ -1483,11 +1534,11 @@ void runToDVD() {
 
 void marketCombat() {
     namespace e=turns::elbow;
-    // Match trials/district/counter.json. Eliminate one guard, transfer
+    // Eliminate one guard at the counter, transfer
     // to his display, then double back to check both sets of occupants.
     runToDVD();
     playFor(Left|Sprint,10);
-    playFor(Push|Sprint,18);
+    playFor(Push|Sprint,15);
     assert(e::bank && objects.wash==15);
     playFor(Right|Sprint,9);
     assert(!status.shade);
@@ -1716,27 +1767,25 @@ void traversalTests() {
     crossRails(Push|Sprint,60);
     assert(player().x==blocked && player().z.raw()<=turns::elbow::counterZ-movement.body.radius);
     playFor(Right|Sprint,22);
-    crossRails(Push|Sprint,90);
+    crossRails(Push|Sprint,10);
+    quarterTurn(Right);
+    crossRails(Push|Sprint,80);
     assert(player().sector>=1);
     for (unsigned pace : {0u,unsigned(Sprint)}) {
         restart();
         for (bool back : {false,true}) {
-            int turns=0, elapsed=0;
+            const int first=pace ? (back ? 33 : 38) : (back ? 58 : 51);
+            const int second=first+quarterTicks+(pace ? 66 : 101);
             for (int i=0;i<280;++i) {
-                if (status.cover.down && !status.cover.falling && !status.cover.held) playFor(Action|HandCam,1);
+                const int t=i-(i<second ? first : second);
+                if (t>=0 && t<quarterTicks) {
+                    playFor(HandCam|(t ? 0 : Reload|(i==first ? Right : Left)),1);
+                    assert(world->heading.orbit==(t+1)%quarterTicks);
+                } else if (status.cover.down && !status.cover.falling && !status.cover.held) playFor(Action|HandCam,1);
                 else crossRails(Push|pace|HandCam,1);
-                const auto& h=world->heading;
-                if (h.elapsed) {
-                    assert(h.elapsed==elapsed+1 && !status.turnHint);
-                    assert(status.runner.motion==(pace ? play::Run : play::Walk));
-                    ++elapsed;
-                } else if (elapsed) {
-                    assert(elapsed==h.duration-1);
-                    ++turns;
-                    elapsed=0;
-                }
+                const int across=i>=first+quarterTicks/2-1 && i<second+quarterTicks/2-1;
+                assert(!world->heading.elapsed && status.bearing==2*back+across);
             }
-            assert(turns==2);
             if (!back) {
                 // Going straight reaches the solid service block at the landing.
                 const int stop=level::cameraPath::partitions[0].z0-movement.body.radius;
@@ -1898,13 +1947,14 @@ int main(int argc,char** argv) {
     assert(!std::memcmp(vault,pixels,sizeof vault));
     playFor(0,10);
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
-    playFor(0,7);
     playFor(Push,4);
     sample("walk");
     playFor(Push|Sprint,6);
     sample("run");
-    playFor(Push|Sprint,16);
-    playFor(0,6);
+    playFor(Push|Sprint,8);
+    quarterTurn(Right);
+    playFor(Push|Sprint,6);
+    playFor(0,7);
     assert(player().sector==1 && world->diagnostics.currentSector==0);
     sample("portal");
     playFor(Push|Sprint,12);
@@ -1992,7 +2042,8 @@ int main(int argc,char** argv) {
     assert(status.phase==Clear && player().sector==0);
     playFor(0,8);
     playFor(Action|Push,20);
-    playFor(Push,31);
+    playFor(Push,29);
+    quarterTurn(Right);
     playFor(0,44);
     assert(status.health==3 && !status.hurt && !status.turnHint && status.bearing==1);
     // Walk into the solid part of the gate, slide into the aperture,
@@ -2004,8 +2055,8 @@ int main(int argc,char** argv) {
     playFor(Aim|Action,14);
     playFor(0,8);
     playFor(Action|Push,20);
-    playFor(Push,26);
-    playFor(0,16);
+    playFor(Push,29);
+    quarterTurn(Right);
     playFor(Left|Sprint,18);
     playFor(Left|Push|Sprint,26);
     assert(player().z.raw()<shop::gate.z && player().sector==0);
