@@ -81,6 +81,8 @@ struct Status {
     int8_t swayX{}, swayY{};
     uint8_t raise{};
     bool laser{};
+    bool aimLeft{};
+    int8_t aimBlend{4};
     void sight(World&,unsigned keys);
     bool alerted;
     struct Tactic {

@@ -592,8 +592,7 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Spr
         auto& o=page.oam[i];
         const unsigned base=(o.attr2&1023)-RunnerTile;
         if (base>18 || (o.attr1>>14)!=3) continue;
-        page.muzzleUV=0;
-        const unsigned pose=runner64::select(base,plan,&page.muzzleUV);
+        page.gripUV=0;
         const int left=o.attr1&511, top=o.attr0&255;
         const auto* matrix=page.oam+4*((o.attr1>>9)&31);
         RunnerClip clip;
@@ -601,6 +600,16 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Spr
         const int x=left+64-(left>=256 ? 512 : 0), y=top+64-(top>128 ? 256 : 0);
         const int a=matrix[0].affine, d=matrix[3].affine;
         projectClip(clip,x,y,a,d);
+        runner64::Sight sight{a*(plan.sightX-x),d*(plan.sightY-y)};
+        const unsigned pose=runner64::select(base,plan,&page.gripUV,
+                                             plan.sightX==-256 ? nullptr : &sight);
+        // The scenery repair mask needs axis-aligned source columns.
+        // Only turn a free silhouette. A clipped pose keeps its nearest key.
+        if (clip.clear && sight.turn) {
+            const int b=(-d*sight.turn+128)>>8, c=(a*sight.turn+128)>>8;
+            const unsigned id=internMatrix(page,{int16_t(a),int16_t(b),int16_t(c),int16_t(d)});
+            if (id<MaxObjAffineMatrices) o.attr1=(o.attr1&~0x3e00u)|(id<<9);
+        }
         const runner64::Pose map(pose);
         o.attr2=(o.attr2&~1023u)|streamRunner(page,pose,map,clip);
         if (!clip.clear) {

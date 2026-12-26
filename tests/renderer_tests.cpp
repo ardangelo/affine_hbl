@@ -133,14 +133,19 @@ void checkVisibleTexels() {
     auto plan=world->spritePlan;
     plan.runnerView=shop::runnerView(*world);
     ObjFrame uncut=objects;
+    runner64::Sight sight{};
     for (int i=0;i<objects.actorCount;++i) {
         const auto& o=objects.oam[i];
         if ((o.attr2&1023)!=objects.portal.firstTile) continue;
-        const int d=objects.oam[4*((o.attr1>>9)&31)+3].affine;
+        const auto* m=objects.oam+4*((o.attr1>>9)&31);
+        const int d=m[3].affine;
+        const int x=o.attr1&511,y=o.attr0&255;
+        sight.x=m[0].affine*(plan.sightX-x-64+(x>=256 ? 512 : 0));
+        sight.y=d*(plan.sightY-y-64+(y>128 ? 256 : 0));
         if (pose==13 && !plan.actionBeat && !plan.coverPose && !plan.raise) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
         break;
     }
-    const runner64::Pose source(runner64::select(pose,plan));
+    const runner64::Pose source(runner64::select(pose,plan,nullptr,plan.sightX==-256 ? nullptr : &sight));
     for (unsigned i=0;i<64;++i) {
         uint16_t tile[16];
         runner64::unpack(source.tile[i],tile);
@@ -516,7 +521,7 @@ void freeAim() {
         playFor(Aim,3);
         assert(status.laser && status.lock<0);
         const int low=status.aimY;
-        assert(objects.muzzleUV);
+        assert(objects.gripUV);
         const auto h=world->heading.leg;
         const auto bearing=status.bearing;
         playFor(Aim,9);
@@ -535,8 +540,10 @@ void freeAim() {
         assert(status.enemies[0].health==1 && status.ammo==2);
         playFor(Aim|Left|Push,32);
         assert(status.lock<0 && status.pitch>0 && status.yaw<0);
+        assert(world->spritePlan.mirrorAim() && status.aimBlend==-4);
         playFor(Aim|Right|Back,72);
         assert(status.lock<0 && status.pitch<0 && status.yaw>0);
+        assert(!world->spritePlan.mirrorAim() && status.aimBlend==4);
         assert(player().x==x && player().z==z && !world->heading.elapsed);
         assert(world->heading.leg==h && status.bearing==bearing && !world->heading.orbit);
         assert(world->spritePlan.raise==status.raise);
@@ -721,6 +728,7 @@ void sceneClipping() {
         uint32_t empty[240*160], full[240*160];
         renderSoftwareFrame(frame,palette,objects,empty);
         ObjFrame uncut=objects;
+    runner64::Sight sight{};
         for (int i=0;i<120;++i) {
             const auto span=e::opening(objects,i,d,edges[0]);
             assert(span.bottom==e::runner[i].bottom && (!span.bottom || span.top==e::runner[i].top));
@@ -1195,44 +1203,60 @@ void equipmentTests() {
 void aimPoseTests() {
     SpritePlan plan{};
     plan.raise=12;
-    auto muzzle=[&](int base) {
+    using runner64::Sight;
+    auto socket=[&](int base,Sight& target) {
         uint16_t uv=0;
-        const runner64::Pose source(runner64::select(base,plan,&uv));
+        const runner64::Pose source(runner64::select(base,plan,&uv,&target));
         const int x=uv&255,y=uv>>8;
         assert(x<64 && y<64);
         uint16_t tile[16];
         runner64::unpack(source.tile[(y/8)*8+x/8],tile);
-        assert((tile[(y%8)*2+(x%8)/4]>>((x%4)*4))&15);
+        const int ink=(tile[(y%8)*2+(x%8)/4]>>((x%4)*4))&15;
+        assert(ink>=7 && ink<=10);
         return uv;
     };
     for (int kit=Pistol;kit<=Shotgun;++kit) for (int fire : {0,1}) {
         plan.weapon=kit;
         plan.actionBeat=fire;
-        for (int pitch : {-512,0,512}) {
-            plan.pitch=pitch;
-            int last=-1;
-            for (int yaw : {-1280,-768,-512,-256,0,512,1280}) {
-                plan.yaw=yaw;
-                plan.coverPose=Ordinary;
-                muzzle(13);
-                const int x=muzzle(14+fire)&255;
-                assert(x>last);
-                last=x;
-                auto reflected=[&](int base,int pose) {
-                    plan.yaw=yaw;
-                    plan.coverPose=pose;
-                    const auto right=muzzle(base);
-                    plan.yaw=-yaw;
-                    plan.coverPose=pose+(pose>=RailRise ? 3 : Mirrored);
-                    assert(muzzle(base)==(right^63));
-                };
-                reflected(14+fire,RailAim+fire);
-                reflected(13,RailAim+fire);
-                reflected(13,Lean+fire);
-                reflected(13,GroundAim+fire);
-                reflected(13,RailRise);
+        unsigned seen=0;
+        // Exercise each angular bin plus intermediate directions over
+        // both shoulders. The input is already in unmirrored coordinates.
+        for (int j=0;j<=96;++j) {
+            const Sight ray{(96-j)*256,-j*256};
+            const auto first=91*(kit-1)+9*fire;
+            const auto bin=ray.closest(runner64::eyes[first+4]);
+            assert(bin<9);
+            seen|=1u<<bin;
+            const auto eye=runner64::eyes[first+bin];
+            auto target=ray;
+            plan.coverPose=Ordinary;
+            plan.aimBlend=4;
+            assert(!plan.mirrorAim());
+            const auto grip=socket(14+fire,target);
+            assert(grip==runner64::sockets[first+bin]);
+            // Inverse-rotate the target just as the hardware does and
+            // measure the sight line at the grip, to one source pixel.
+            const int dx=(Sight::u(grip)-Sight::u(eye))/256;
+            const int dy=(Sight::v(grip)-Sight::v(eye))/256;
+            const int tx=ray.x-(ray.y*target.turn>>8)-Sight::u(eye);
+            const int ty=ray.y+(ray.x*target.turn>>8)-Sight::v(eye);
+            assert(tx*dx+ty*dy>0);
+            assert(__builtin_abs(tx*dy-ty*dx)<=__builtin_abs(tx)+__builtin_abs(ty));
+            plan.aimBlend=-4;
+            auto reflected=ray;
+            assert(plan.mirrorAim() && socket(14+fire,reflected)==grip);
+            assert(target.turn==reflected.turn);
+            for (int pose : {int(RailAim)+fire,int(Lean)+fire,int(GroundAim)+fire,int(RailRise)}) {
+                plan.coverPose=pose;
+                auto right=ray,left=ray;
+                assert(!plan.mirrorAim());
+                const auto uv=socket(13,right);
+                plan.coverPose=pose+(pose>=RailRise ? 3 : Mirrored);
+                assert(plan.mirrorAim() && socket(13,left)==uv);
+                assert(left.turn==right.turn);
             }
         }
+        assert(seen==511);
     }
 }
 

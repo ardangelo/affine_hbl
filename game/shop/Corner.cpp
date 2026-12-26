@@ -495,6 +495,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         const auto& pose=w.spritePlan;
         if (i==playerSlot && pose.raise) {
             const int lift=pose.raise<8 ? (8-pose.raise)*12 : 0;
+            // All close crops share the same sighting eye at the hinge.
             m.x+=WorldX::fromRaw(pose.swayX+pose.yaw/16);
             m.y+=MapCoord::fromRaw(pose.swayY+pose.pitch/12-lift);
         }
@@ -551,6 +552,15 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     const bool turning=curveView(w,current);
 #ifdef SHOP_ELBOW
     const auto& view=displayed=localEye(w,turning);
+    auto& sight=w.spritePlan;
+    sight.sightX=sight.sightY=-256;
+    if (sight.sightActive) {
+        int x,y;
+        if (projectContact({sight.hitX,sight.hitY,sight.hitZ},x,y)) {
+            sight.sightX=x;
+            sight.sightY=y;
+        }
+    }
     turns::beginBackdrop(page);
     const auto& p=w.actor(playerSlot);
     const auto feet=bend::position(w.heading.leg,p.x.raw(),p.z.raw());

@@ -54,18 +54,55 @@ void check(const ObjFrame& page) {
         assert(distance(previous,p)==1 && distance(p,hit)==distance(previous,hit)+1);
         previous=p;
     }
-    // Map the other endpoint back through the actual runner matrix. One
-    // screen pixel of rounding is allowed at the muzzle texel center.
+    // The projected hand is the beginning of one uninterrupted line.
+    // Check actual OBJ pixels, including the opaque weapon, instead of
+    // accepting a red beam that merely touches the end of a painted gun.
     for (int i=0;i<page.actorCount;++i) {
         const auto& o=page.oam[i];
         if ((o.attr0&0xc300)!=0x300 || o.attr1>>14!=3 || (o.attr2&1023u)-RunnerTile>=128) continue;
         const auto* m=page.oam+4*((o.attr1>>9)&31);
-        const int x=o.attr1&511,y=o.attr0&255;
-        const int dx=previous.x-(x+64-(x>=256 ? 512 : 0));
-        const int dy=previous.y-(y+64-(y>128 ? 256 : 0));
-        const int u=(m[0].affine*dx+m[1].affine*dy+8192)>>8;
-        const int v=(m[2].affine*dx+m[3].affine*dy+8192)>>8;
-        assert(page.muzzleUV && distance({u,v},{page.muzzleUV&255,page.muzzleUV>>8})<=1);
+        assert(page.gripUV);
+        const int a=m[0].affine,b=m[1].affine,c=m[2].affine,d=m[3].affine;
+
+        const int det=a*d-b*c;
+        auto origin=[&](int offset,int n) {
+            return offset+64+((int(int64_t(n)*65536/det)+256)>>9);
+        };
+        const int x=o.attr1&511, y=o.attr0&255;
+        const int center=x+64-(x>=256 ? 512 : 0);
+        if (status.runner.close) {
+            assert((a<0)==(hit.x<center));
+        } else assert((a<0)==world->spritePlan.mirrorAim());
+        const int u=(page.gripUV&255)*2-63, v=(page.gripUV>>8)*2-63;
+        const Point grip{origin(x-(x>=256 ? 512 : 0),u*d-v*b),
+                         origin(y-(y>128 ? 256 : 0),v*a-u*c)};
+        const int length=distance(grip,hit);
+        if (unsigned(grip.x)>=240 || unsigned(grip.y)>=160 || !length) return;
+        assert(int(points.size())<=length);
+        const int barrel=length-int(points.size());
+        assert(barrel<=48 && (length==1 || barrel>0));
+        const int dx=hit.x-grip.x, dy=hit.y-grip.y;
+        for (auto p:points)
+            assert(2*std::abs((p.x-grip.x)*dy-(p.y-grip.y)*dx)<=length);
+        for (int j=0;j<barrel;++j) {
+            auto step=[&](int delta){
+                const int offset=(2*j*std::abs(delta)+length)/(2*length);
+                return delta<0 ? -offset : offset;
+            };
+            const Point p{grip.x+step(dx),grip.y+step(dy)};
+            bool ink=false;
+            for (int t=1;t<i;++t) {
+                const auto& b=page.oam[t];
+                if ((b.attr0&0xff00) || (b.attr2>>12)!=(o.attr2>>12)) continue;
+                const int u=(p.x-(b.attr1&511))&511,v=(p.y-(b.attr0&255))&255;
+                if (u>=8 || v>=8) continue;
+                const int word=((b.attr2&1023)-FirstStreamTile)*8;
+                if (word<page.wallWordCount || word>=page.wallWordCount+page.fragmentWords) continue;
+                const int source=(b.attr1&0x1000) ? 7-u : u;
+                if ((page.words[word+v]>>(4*source))&15) ink=true;
+            }
+            assert(ink && "barrel centerline must meet the beam");
+        }
         return;
     }
     assert(false && "missing runner");

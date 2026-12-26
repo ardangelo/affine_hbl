@@ -158,7 +158,8 @@ void Cover::knockOut(World& w,Status& s) {
     rising=0;
     s.reload=s.recoil=s.runner.zoom=s.runner.aiming=0;
     s.lock=-1;
-    s.laser=false;
+    s.laser=s.aimLeft=false;
+    s.aimBlend=4;
     s.raise=s.yaw=s.pitch=s.swayX=s.swayY=0;
     w.heading.pendingFlip=false;
 }
@@ -166,7 +167,10 @@ void Cover::knockOut(World& w,Status& s) {
 uint8_t Cover::pose(const Status& s) const {
     const auto& p=s.runner;
     if (p.motion==Vault) return Ordinary;
-    const int mirror=left ? Mirrored : 0;
+    // Steering may switch shoulders without changing the remembered
+    // slide or crawl direction used for the next blind shot or raise.
+    const bool mirrored=s.raise && !inward() ? s.aimBlend<0 : left;
+    const int mirror=mirrored ? Mirrored : 0;
     if (falling) return Fall+mirror;
     if (down) {
         if (p.aiming) return (s.recoil>=3 ? GroundShot : GroundAim)+mirror;
@@ -185,7 +189,7 @@ uint8_t Cover::pose(const Status& s) const {
         if (!p.aiming && !p.close && p.crouch>=5) return Kneel+mirror;
         const int pose=p.close || (p.aiming && p.crouch<4) ?
                        (s.recoil>=3 ? RailShot : RailAim) : RailRise;
-        return pose+(left ? 3 : 0);
+        return pose+(mirrored ? 3 : 0);
     }
     return Ordinary;
 }

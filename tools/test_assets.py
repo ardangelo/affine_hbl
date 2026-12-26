@@ -541,18 +541,23 @@ class AssetTests(unittest.TestCase):
         sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
         from tools.runner_poses import CLOSE, WALK_ANGLES, aim_layout, cover_available, cover_layout
-        cover, aimed, sockets = [], [], []
-        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets)
+        cover, aimed, sockets, eyes = [], [], [], []
+        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets, eyes)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions)), (81, 72))
         # Read back the encoded ROM data, including blank cells, prefix
         # escapes and literals. No pose may lose a palette index.
-        data = pack(tiles, ids)
+        data = pack(tiles, ids, aimed)
         for pose, start in enumerate(data['starts']):
             entries = iter(data['entries'][start:])
             for i in range(32):
                 mask = data['masks'][pose*4+i//8]
                 offset = next(entries) if mask & (1 << (i%8)) else 0
+                if offset & 32768:
+                    first = (offset & 32767)*16
+                    raw = data['direct'][first:first+16]
+                    self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*32+i]])
+                    continue
                 src = iter(data['stream'][4*offset:4*offset+50])
                 bits = next(src) + 256*next(src)
                 raw = []
@@ -637,29 +642,35 @@ class AssetTests(unittest.TestCase):
                     if kit:
                         for index, t in enumerate(CLOSE+(33, 34, 35), 63):
                             compare_pose(index, cell(22, kit, t).transpose(Image.Transpose.FLIP_LEFT_RIGHT))
-            # Check every muzzle, including recoil, against both packed
-            # halves and the mirrored texel used by the left shoulder.
-            self.assertEqual(len(aimed), 6*116)
-            self.assertEqual(len(sockets), 3*115)
+            # The laser's screen-space weapon starts at the same glove
+            # texel as the indexed art, including during recoil.
+            self.assertEqual(len(aimed), 3*92)
+            self.assertEqual(len(sockets), 3*91)
+            self.assertEqual(len(eyes), len(sockets))
             with Image.open(art/'aim.png') as source:
-                tips = {}
+                previous = {}
                 for i, key in enumerate(aim_layout()):
-                    kit, view, fire, yaw, pitch = key
+                    kit, view, fire, angle = key
                     x, y = i%16*64, i//16*64
                     cell = source.crop((x,y,x+64,y+64))
                     u, v = sockets[i]&255, sockets[i]>>8
-                    tips[key] = (u, v)
-                    for left in (False, True):
-                        start = 116*(2*(kit-1)+left)
-                        pair = aimed[start+1+i%115]
-                        ref = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if left else cell
-                        compare(aimed[start]+(pair&255), ref, 0)
-                        compare(aimed[start]+(pair>>8), ref, 32)
-                        self.assertNotEqual(ref.getpixel((63-u if left else u, v)), 0)
-                    if view == 'shoulder' and yaw > -4:
-                        self.assertGreater(u, tips[kit,view,fire,yaw-1,pitch][0])
-                    if view == 'shoulder' and pitch > -1:
-                        self.assertLess(v, tips[kit,view,fire,yaw,pitch-1][1])
+                    ex, ey = eyes[i]&255, eyes[i]>>8
+                    start = 92*(kit-1)
+                    pair = aimed[start+1+i%91]
+                    compare(aimed[start]+(pair&255), cell, 0)
+                    compare(aimed[start]+(pair>>8), cell, 32)
+                    self.assertIn(cell.getpixel((u, v)), (7, 8, 9, 10))
+                    self.assertNotEqual(cell.getpixel((ex, ey)), 0)
+                    # With increasing elevation the cross product of
+                    # successive eye-to-grip vectors must remain positive.
+                    dx, dy = u-ex, ey-v
+                    if view == 'shoulder':
+                        self.assertEqual((ex, ey), (32, 26))
+                        self.assertTrue(8**2 <= dx*dx+dy*dy <= 17**2)
+                    if view != 'rise' and angle:
+                        last_x, last_y = previous[kit, view, fire]
+                        self.assertGreater(last_x*dy-last_y*dx, 0)
+                    previous[kit, view, fire] = dx, dy
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp)/sheet.name
             bad.write_bytes(sheet.read_bytes())

@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from tools import audio_budget
+from tools import audio_budget, runner_art
+from tools.compile_map import compile_map
 from tools.profile_renderer import run, symbols
 
 OUTPUT = Path("build/shop/armory")
@@ -81,6 +82,13 @@ def check_captures(out, poses):
                 count = 0
             assert slots == [gold]*count + [dim]*(3-count), (name, slots)
 
+    # The live target can move or fall during a reload. Validate the
+    # actual hand and recoil banks against the indexed source art.
+    art = Path('gfx/lava-castle')
+    aimed = []
+    patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
+    runner_art.compile_sheet(patches, art/'armory.png', art/'actors.png', [], aimed, [], [])
+    stride = len(aimed)//3
     for id_, kit in enumerate(("unarmed", "pistol", "rifle", "shotgun")):
         for pace in ("walk", "sprint"):
             ids = [poses[f"{kit}-{pace}-{i}"] for i in range(4)]
@@ -90,8 +98,14 @@ def check_captures(out, poses):
             assert corner % 4 == id_ and corner != (ids[0] & 255), (kit, pace, corner)
         if id_:
             actions = [poses[f"{kit}-{key}"] for key in ("aim", "fire", "reload-30", "reload-18", "reload-6")]
-            assert len(set(actions)) == 5 and poses[f"{kit}-ready"] == actions[0], (kit, actions)
-            assert poses[f"{kit}-empty"] == actions[0], "dry trigger showed a flash"
+            assert len(set(actions)) == 5, (kit, actions)
+            first = (id_-1)*stride+1
+            steady = set(aimed[first:first+9])
+            recoil = set(aimed[first+9:first+18])
+            assert steady.isdisjoint(recoil)
+            assert actions[1] in recoil, (kit, "missing recoil", actions[1])
+            for key in ("aim", "ready", "empty"):
+                assert poses[f"{kit}-{key}"] in steady, (kit, key, "expected steady aim")
 
 
 def transitions(rom):

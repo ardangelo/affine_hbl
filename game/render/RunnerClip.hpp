@@ -28,8 +28,11 @@ static void projectClip(RunnerClip& clip,int x,int y,int a,int d) {
                 clear=false;
                 for (int k=0;k<64;++k) { top[k]=0; bottom[k]=64; }
             }
-            const int start=32+(((2*i-x)*a)>>8);
-            const int stop=33+(((2*j-1-x)*a)>>8);
+            // A negative horizontal OBJ scale visits source columns in reverse.
+            const int l=32+(((2*i-x)*a)>>8);
+            const int r=32+(((2*j-1-x)*a)>>8);
+            const int start=a<0 ? r : l;
+            const int stop=1+(a<0 ? l : r);
             const int first=span.top ? 33+(((2*span.top-1-y)*d)>>8) : 0;
             const int last=span.bottom==80 ? 64 : 32+(((2*span.bottom-y)*d)>>8);
             for (int k=start<0 ? 0 : start;k<stop && k<64;++k) {

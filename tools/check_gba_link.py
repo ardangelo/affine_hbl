@@ -159,7 +159,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                     if not any(section == ".iwram0" and prefix in name
                                for _, section, name in sym):
                         errors.append(f"expected {fn} in the geometry overlay")
-                for fn in ("projectClip(", "repairRunner(", "streamRunner("):
+                for fn in ("projectClip(", "repairRunner(", "streamRunner(", "runner64::unpack("):
                     if not any(section == ".iwram2" and name.startswith(fn) for _, section, name in sym):
                         errors.append(f"expected {fn} in .iwram2")
                 for fn in ("chargeHudEdges(", "reserveRunnerEdge(", "publishRunnerEdges("):

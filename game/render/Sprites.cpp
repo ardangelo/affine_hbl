@@ -929,7 +929,18 @@ GBA_COLD_CODE Result centeredPieces(Writer& w,const Candidate& c,bool masked) {
     const int start=c.cy+64*((c.top-c.cy+32)>>6);
     for (int y=start;y<c.bottom+32;y+=64)
         for (int x=first;x<c.right+32;x+=64) {
-            auto result=piece(w,c,x,y,masked);
+            // A rail can mask the guard's feet without touching the center
+            // box. Check every source row sampled by the full 64px box,
+            // including rows outside the clipped silhouette. An untouched
+            // center reuses the resident 32px patch without restreaming it.
+            bool cut=masked;
+            if (cut && x==c.cx && y==c.cy && c.patch->size==32) {
+                cut=false;
+                const int end=min(31,c.v(y+31));
+                for (int row=max(0,c.v(y-32));row<=end;++row)
+                    if (scratch.hidden[row]) { cut=true; break; }
+            }
+            auto result=piece(w,c,x,y,cut);
             if (result!=Result::Ok) return result;
         }
     return masked && scratch.repair ? boundary(w,c,false) : Result::Ok;
@@ -1412,7 +1423,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c,plan.actionBeat || plan.coverPose || plan.raise) :
+        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c,plan) :
                       emit(w,c,masked,plan.counterEdges);
 #else
         auto result = emit(w,c,masked,false);

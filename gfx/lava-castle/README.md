@@ -57,9 +57,13 @@ For a reproducible change to the poses, update [rig.py](../../tools/runner/rig.p
 
 ### Directional aim
 
-[aim.png](aim.png) contains 345 indexed 64×64 poses, 16 per row. [aim.json](aim.json) records each cell as `[kit, view, fire, yaw, pitch, muzzle_x, muzzle_y]`. The shoulder view has seven yaw samples and three elevations. Four inward samples turn the muzzle across the body. Standing, rail, lean and ground views use three yaw samples at each elevation. Every view has matching recoil frames. A separate rail rise bridges the transition from cover.
+[aim.png](aim.png) contains 273 indexed 64×64 poses, 16 per row. [aim.json](aim.json) records each cell as `[kit, view, fire, angle, grip_x, grip_y, eye_x, eye_y]`. Each shoulder, standing, rail, lean and ground view has nine sight angles from 0° to 88° in 11° steps, then nine matching recoil frames. The angle runs upward from screen right before mirroring. A separate 33° rail rise bridges the transition from cover.
 
-The [exporter](../../tools/runner/aim.py) poses the same character and weapons as the other sheets. It projects the evaluated muzzle socket through the render camera. The bake snaps each anchor to the closest opaque texel within two pixels. The compiler reflects the artwork for the opposite shoulder, and the renderer reverses yaw and mirrors the anchor with the pose. Tile offsets use units of four bytes so the stream can grow while the OBJ cache keeps its 16-bit entries.
+The [exporter](../../tools/runner/aim.py) poses the sighting eye, cheek, shoulders and both arms in 3D. The [rig](../../tools/runner/rig.py) places the right eye at `(.055, .187, .194)` in Head bone coordinates. The skinned eyelashes span 1.737–1.751 m in the rest pose, behind the sunglass lens. Their center is 0.194 m above the 1.55 m head pivot. Applying the evaluated Head matrix keeps this eye position attached as the head turns. The close camera centers the projected eye on texel (32, 26).
+
+The sight runs from the eye through the top of the gripping hand. As the projected angle rises, the arm reaches farther downrange, shortening the projected eye-to-grip distance. The [bake](../../tools/runner/bake.py) chooses a nearby hand pixel to minimize the angular error from quantization. It preserves the measured eye. The generated `eyes` and `sockets` arrays pack X in the low byte and Y in the high byte. One OBJ transform carries both anchors and the character when changing shoulders.
+
+[Barrels.hpp](../../game/render/Barrels.hpp) stores the pistol, rifle and shotgun profiles from the grip to the muzzle. Each column packs seven 4-bit palette indices with the top at bits 0–3. The center row in bits 12–15 follows the same line as the laser. Keep index zero transparent and each center pixel opaque.
 
 To rebuild only the aim poses with the original packed assets in `build/kl2/`, run
 

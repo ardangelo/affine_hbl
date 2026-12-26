@@ -1,5 +1,6 @@
 """Build the shop's 4bpp tile dictionary from the indexed Runner atlas."""
 import json
+from math import atan2, degrees
 from collections import Counter
 from struct import unpack
 from PIL import Image
@@ -15,7 +16,7 @@ else:
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
 
 
-def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None):
+def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
@@ -155,52 +156,64 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                     art.getextrema()[1] > 15 or art.info.get('transparency') != 0 or
                     art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
                 raise ValueError('expected indexed aim sheet with the armory palette')
+            weapon = None
             for i, (row, key) in enumerate(zip(manifest, expected)):
-                if (not isinstance(row, list) or len(row) != 7 or tuple(row[:5]) != key or
+                if (not isinstance(row, list) or len(row) != 8 or tuple(row[:4]) != key or
                         any(type(n) is not int for n in row[:1]+row[2:])):
                     raise ValueError(f'unexpected aim pose {key}')
-                u, v = row[5:]
+                u, v, ex, ey = row[4:]
                 x, y = i%16*64, i//16*64
                 cell = art.crop((x, y, x+64, y+64))
-                if not (0 <= u < 64 and 0 <= v < 64 and cell.getpixel((u, v))):
-                    raise ValueError(f'disconnected muzzle {key}')
+                if not (0 <= u < 64 and 0 <= v < 64 and 7 <= cell.getpixel((u, v)) <= 10):
+                    raise ValueError(f'disconnected grip {key}')
                 l, t, r, b = cell.getbbox()
                 if l == 0 or t == 0 or r == 64 or (b == 64 and key[1] != 'shoulder'):
                     raise ValueError(f'clipped aim pose {key}')
-                if key[2] and 6 not in cell.tobytes():
-                    raise ValueError(f'missing aim flash {key}')
-                cells[key] = cell
+                if not (0 <= ex < 64 and 0 <= ey < 64 and cell.getpixel((ex, ey)) and (ex, ey) != (u, v)):
+                    raise ValueError(f'invalid sighting eye {key}')
+                if key[1] == 'shoulder' and (ex, ey) != (32, 26):
+                    raise ValueError(f'unstable shoulder eye {key}')
+                measured = degrees(atan2(ey-v, u-ex))
+                if abs(measured-key[3]) > 6:
+                    raise ValueError(f'misaligned sight {key}')
                 sockets.append(u | v<<8)
-        for kit in (1, 2, 3):
-            for mirror in (False, True):
-                parts.clear()
-                first = len(ids)//32
-                aimed.append(first)
-                for key in expected:
-                    if key[0] != kit:
-                        continue
-                    cell = cells[key]
-                    if mirror:
-                        cell = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-                    aimed.append((half(cell)-first) | (half(cell, True)-first)<<8)
+                eyes.append(ex | ey<<8)
+                if key[0] != weapon:
+                    weapon = key[0]
+                    parts.clear()
+                    first = len(ids)//32
+                    aimed.append(first)
+                aimed.append((half(cell)-first) | (half(cell, True)-first)<<8)
                 if len(ids)//32-first > 256:
                     raise ValueError('aim part ID overflow')
     return list(tiles), ids, legs, actions
 
 
 def compile_art(patches, sheet_path, actors):
-    cover, aimed, sockets = [], [], []
-    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets)
-    data = pack(tiles, ids)
-    data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets)
+    cover, aimed, sockets, eyes = [], [], [], []
+    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets, eyes)
+    data = pack(tiles, ids, aimed)
+    data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes)
     return data
 
 
-def pack(tiles, ids):
+def pack(tiles, ids, aimed):
+    # A whole shoulder change can coincide with a close guard crossing a
+    # rail. Keep only the unique tiles for those close-ups in native 4bpp
+    # format, in place of their compressed equivalents. Both shoulders
+    # share the same tile IDs. The high bit tags a directly readable tile.
+    fast = set()
+    for first in range(0, len(aimed), 92):
+        for pair in aimed[first+1:first+19]:
+            for part in (pair & 255, pair >> 8):
+                start = 32*(aimed[first]+part)
+                fast.update(ids[start:start+32])
+    fast.discard(0)
+    direct = []
     # A halfword is four palette indices. Give common groups one byte,
     # common prefixes two and literal groups three. Zero groups cost one bit.
     words = [unpack('<16H', tile) for tile in tiles]
-    counts = Counter(w for tile in words for w in tile if w)
+    counts = Counter(w for i, tile in enumerate(words) if i not in fast for w in tile if w)
     table = [w for w, _ in counts.most_common(192)]
     high = Counter()
     for w, n in counts.items():
@@ -216,7 +229,11 @@ def pack(tiles, ids):
     offsets, stream = [], []
     if any(words[0]):
         raise ValueError('Runner tile zero must be blank')
-    for tile in words:
+    for index, tile in enumerate(words):
+        if index in fast:
+            offsets.append(32768+len(direct)//16)
+            direct.extend(tile)
+            continue
         # Word offsets retain compact 16-bit map and OBJ cache entries.
         stream.extend([0] * (-len(stream) % 4))
         offsets.append(len(stream)//4)
@@ -232,23 +249,23 @@ def pack(tiles, ids):
             cells = ids[row:row+8]
             masks.append(sum(1 << i for i, k in enumerate(cells) if k))
             entries.extend(offsets[k] for k in cells if k)
-    if max(offsets[-1]+1, len(entries)) > 65535:
+    if len(stream)>32768*4 or len(direct)>=32768*16 or len(entries)>65535:
         raise ValueError('Runner dictionary exceeds 16-bit offsets')
-    return dict(groups=table, prefixes=prefixes, stream=stream,
+    return dict(groups=table, prefixes=prefixes, stream=stream, direct=direct,
                 starts=starts, masks=masks, entries=entries)
 
 
 def sizes(data):
-    return (2*len(data['groups']) + len(data['prefixes']) + len(data['stream']),
+    return (2*len(data['groups']) + len(data['prefixes']) + len(data['stream']) + 2*len(data['direct']),
             2*(len(data['starts'])+len(data['entries'])) + len(data['masks'])
-            +len(data['legs'])+2*(len(data['actions'])+len(data['cover'])+len(data['aimed'])+len(data['sockets'])))
+            +len(data['legs'])+2*(len(data['actions'])+len(data['cover'])+len(data['aimed'])+len(data['sockets'])+len(data['eyes'])))
 
 
 def emit(data, out):
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
         for name, values in data.items():
-            bits = 16 if name in ('groups','entries','starts','actions','cover','aimed','sockets') else 8
+            bits = 16 if name in ('groups','direct','entries','starts','actions','cover','aimed','sockets','eyes') else 8
             print(f'inline constexpr uint{bits}_t {name}[] = {{', file=header)
             for i in range(0, len(values), 24):
                 print('    ' + ','.join(map(str, values[i:i+24])) + ',', file=header)

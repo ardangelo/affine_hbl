@@ -1,5 +1,6 @@
 """Convert the cast to two indexed sheets with a common 4bpp palette."""
 import json
+from math import cos, radians, sin
 import sys
 from pathlib import Path
 
@@ -207,30 +208,31 @@ def bake_cover(reduce):
 
 def bake_aim(reduce):
     layout = list(aim_layout())
-    anchors = json.loads((OUT/'aim/muzzle.json').read_text())
+    anchors = json.loads((OUT/'aim/grip.json').read_text())
     if len(anchors) != len(layout):
         raise ValueError('Incomplete directional poses')
     atlas = Image.new('P', (1024, 64*((len(layout)+15)//16)))
     atlas.putpalette(PALETTE)
     manifest = []
-    for i, (key, (u, v)) in enumerate(zip(layout, anchors)):
+    for i, (key, (u, v, ex, ey)) in enumerate(zip(layout, anchors)):
         cell = reduce(f'aim/{i}', 64)
-        # Quantization sometimes drops a narrow muzzle tip. Bind to the
-        # nearest surviving barrel texel within two pixels of the socket.
-        distance, x, y = min(((x-u)**2+(y-v)**2, x, y)
-                             for y in range(v-2, v+3) for x in range(u-2, u+3)
-                             if 0 <= x < 64 and 0 <= y < 64 and cell.getpixel((x, y)))
-        if distance > 4:
-            raise ValueError(f'Disconnected muzzle {key}')
-        # Small flashes can quantize to the cool white steel highlight.
-        # Give the white core its warm palette entry without adding ink.
-        if key[2] and 6 not in cell.tobytes():
-            for sy in range(max(0, y-2), min(y+3, 64)):
-                for sx in range(max(0, x-2), min(x+3, 64)):
-                    if cell.getpixel((sx, sy)) == 15:
-                        cell.putpixel((sx, sy), 6)
+        # Choose a nearby hand pixel that minimizes the quantized
+        # sight-line error. The measured eye must not move with this snap.
+        theta = radians(key[-1])
+        points = []
+        for y in range(v-2, v+3):
+            for x in range(u-2, u+3):
+                if not (0 <= x < 64 and 0 <= y < 64 and 7 <= cell.getpixel((x, y)) <= 10):
+                    continue
+                distance = (x-u)**2 + (y-v)**2
+                across = (x-ex)*sin(theta) + (y-ey)*cos(theta)
+                if distance <= 5:
+                    points.append((distance+16*across**2, x, y))
+        if not points:
+            raise ValueError(f'Disconnected grip {key}')
+        _, x, y = min(points)
         atlas.paste(cell, (i%16*64, i//16*64))
-        manifest.append((*key, x, y))
+        manifest.append((*key, x, y, ex, ey))
     atlas.save(ART/'aim.png', bits=4, transparency=0)
     (ART/'aim.json').write_text(json.dumps(manifest).replace('], [', '],\n [')+'\n')
 

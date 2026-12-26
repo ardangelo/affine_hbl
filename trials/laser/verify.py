@@ -12,8 +12,9 @@ def main():
     sources += ["game/render/SoftwareRenderer.cpp", "system/Hud.cpp", "trials/laser/beam.cpp"]
     subprocess.run(["make", "-s", "-f", "trials/tactics/Makefile",
                     f"OUT={out}", "SOURCES=" + " ".join(sources)], check=True)
-    for name in ("route", "gallery", "sweep"):
-        start, *route = json.loads(Path(f"trials/laser/{name}.json").read_text())
+    for name in ("laser/route", "laser/gallery", "laser/sweep", "sight/vertical",
+                 "sight/rails", "sight/duel", "cover/recovery"):
+        start, *route = json.loads(Path(f"trials/{name}.json").read_text())
         assert start == ["Start", 1]
         stream = "".join(f"{sum(keys[k] for k in held.split('+'))} {n}\n" for held, n in route)
         print(name, flush=True)

@@ -65,8 +65,8 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
 #ifdef SHOP_ELBOW
     if (recovery>recoveryDelay-arcLife)
         threatDirection(world,source,lateral,forward);
-    aimX=aimY=-256;
-    if (laser) projectContact(aim,aimX,aimY);
+    aimX=world.spritePlan.sightX;
+    aimY=world.spritePlan.sightY;
 #endif
     for (int i=0;i<3;++i) {
         auto& g=enemies[i];
@@ -99,7 +99,8 @@ void Status::equip(World& w,int direction) {
     bHeld=chord=false;
     if (weapon==Unarmed) runner.aiming=runner.zoom=0;
 #ifdef SHOP_ELBOW
-    laser=false;
+    laser=aimLeft=false;
+    aimBlend=4;
     raise=yaw=pitch=swayX=swayY=0;
 #endif
     animate(w);
@@ -283,6 +284,8 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     laser=false;
     swayX=swayY=0;
     if (!runner.aiming || reload) {
+        aimLeft=false;
+        aimBlend=4;
         raise=0;
         yaw=runner.zoom ? yaw*3/4 : 0;
         pitch=runner.zoom ? pitch*3/4 : 0;
@@ -292,12 +295,17 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     const auto& p=w.actor(playerSlot);
     const auto& h=w.heading;
     const int sign=h.backward ? -1 : 1;
-    const int side=cover.left && (cover.attached==Rail || cover.down) ? -sign : sign;
+    // Keep the physical line stable while the hands change shoulders.
+    // A new raise begins on the last side used to slide or crawl.
+    const bool startLeft=cover.left && (cover.attached==Rail || cover.down);
+    const int side=startLeft ? -sign : sign;
     const int x=p.x.raw()+(cover.inward() ? cover.lean() : side*muzzleOffset);
     const int z=p.z.raw()+sign*32;
     const int height=cover.down ? 336 : 800-runner.crouch*84;
     const int y=p.y.raw()+height+(lift[raise]>>3);
     if (entering) {
+        aimLeft=startLeft;
+        aimBlend=aimLeft ? -4 : 4;
         yaw=pitch=0;
         // A neutral raise may square up to a nearby line of fire. Never
         // change bearing under a held sight or reach beyond nine degrees.
@@ -320,6 +328,14 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     };
     yaw=axis(yaw,bool(keys&Right)-bool(keys&Left),48,1280);
     pitch=axis(pitch,bool(keys&Push)-bool(keys&Back),26,512);
+    // Hysteresis keeps a small adjustment near center from shuffling
+    // the gun back and forth. A planted lean always uses its open side.
+    if (!cover.inward()) {
+        if (yaw<=(startLeft ? 64 : -240)) aimLeft=true;
+        if (yaw>=(startLeft ? 240 : -64)) aimLeft=false;
+        if (aimLeft && aimBlend>-4) --aimBlend;
+        if (!aimLeft && aimBlend<4) ++aimBlend;
+    }
     swayX=Handheld::arc(unsigned(ticks)*5)>>2;
     swayY=Handheld::arc(unsigned(ticks)*7+301)>>2;
     laser=runner.crouch<3;
@@ -627,7 +643,6 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     // Both ends of each pad use the same five-unit boom.
     view.normal.distance = 5*256;
 #ifdef SHOP_ELBOW
-    view.aim.shoulder = 544;
     // The second rail is just over three units beyond the first arch.
     // Bring the eye inside the Gallery before the runner slides to a flank.
     if (world.heading.leg==1 && !world.heading.backward && p.z.raw()>gate.z+192) {
@@ -640,12 +655,15 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         }
     }
     if (cover.inward()) view.normal.shoulder=cover.inward()*576;
-    if (cover.attached==Rail && cover.left) view.aim.shoulder=-view.aim.shoulder;
     if (cover.down || cover.rising) {
         view.normal.eye=768;
         view.normal.pitch=-1520;
-        view.normal.shoulder=352;
+        view.normal.shoulder=raise ? 88*aimBlend : 352;
     }
+    // Put the free shoulder in frame at rest. Pass the eye behind the
+    // head during the handoff and leave space on the side of the shot.
+    const int shoulder=!raise && cover.attached==Rail && cover.left ? -4 : aimBlend;
+    view.aim.shoulder=80*shoulder+yaw/6;
     // Ease toward a wider lens at the edges of the stick. Move the
     // trailing eye across the shoulder without rotating the aisle.
     if (yaw || pitch) {
@@ -653,7 +671,6 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         const int edge=turn>tilt ? turn : tilt;
         const int t=edge<128 ? 0 : edge>1152 ? 512 : (edge-128)/2;
         const int wide=(t*t*(1536-2*t))>>18;
-        view.aim.shoulder+=yaw/5-view.aim.shoulder*wide/1280;
         view.aim.pitch+=pitch*2;
         view.aim.fov+=13*wide/2;
         if (cover.down || cover.inward()) {
@@ -1005,6 +1022,13 @@ void Status::animate(World& w) {
     w.spritePlan.swayX=swayX;
     w.spritePlan.swayY=swayY;
     w.spritePlan.raise=raise;
+    w.spritePlan.aimBlend=aimBlend;
+    w.spritePlan.sightActive=laser;
+    if (laser) {
+        w.spritePlan.hitX=aim.x;
+        w.spritePlan.hitY=aim.y;
+        w.spritePlan.hitZ=aim.z;
+    }
     if (runner.close) w.spritePlan.subjectLiftQ8=384;
 #endif
 }

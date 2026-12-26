@@ -22,7 +22,7 @@ The runner stays planted. The camera pans slightly and widens toward the extreme
 * The raise takes 12 simulation tics at 30 Hz. The trigger opens on tic 4. The three existing guns keep their firing intervals, ammunition and recoil poses.
 * Steering slows from 48 to 16 horizontal slope units and from 26 to 8 vertical units per tic while the beam touches a live guard. A value of 1,024 corresponds to a 45° slope. Raising with the pad centered can align the initial horizontal slope within about nine degrees. Once raised, the sight stays under manual control.
 * Each tic, the ray starts inside the player radius at the weapon shoulder. The [shared trace](../../game/shop/Folded.cpp) finds the closest intersection with the floor, ceiling, counters, walls or live guard volumes. Scenery wins ties. Three boxes approximate the head, torso and lower body. The bright spot shows the actual gameplay contact, which can differ slightly from the edge of the painted silhouette. Firing into scenery expends ammunition.
-* The [display](../../system/Hud.cpp) anchors the visible line to the actual weapon pose and its affine transform. One-pixel red fragments blend over affine scenery. GBA object layers cannot blend with one another, so the line is solid over actors and walls. The endpoint has a bright core. The same sampler draws the beam in SDL and Wasm. The shoulder pose leans with aim where the scenery mask permits. The ordinary renderer keeps the same wall sampling at all aim angles. The asset packer stores the projected barrel socket for each aimed pose.
+* The [display](../../system/Hud.cpp) anchors the visible line to the actual weapon pose and its affine transform. One-pixel red fragments blend over affine scenery. GBA object layers cannot blend with one another, so the line is solid over actors and walls. The endpoint has a bright core. The same sampler draws the beam in SDL and Wasm. The shoulder pose leans with aim where the scenery mask permits. The ordinary renderer keeps the same wall sampling at all aim angles. The [sight revision](../sight/README.md) uses the projected eye and grip to orient the whole weapon and barrel.
 
 ## Replays
 
@@ -30,7 +30,7 @@ From the project root run `make play-test` and `python3 trials/laser/verify.py`.
 
 In [route](route.json) the first shot hits the Lookout. [Sweep](sweep.json) holds aim through horizontal and vertical limits. [Gallery](gallery.json) crosses the first jamb and sweeps between two live guards. The [Cover route](../cover/route.json) uses both shoulders and the [recovery route](../cover/recovery.json) tests firing from the floor.
 
-The integrated cartridge measured these mGBA results. Every interval took two refreshes (29.86 Hz). A separate timing build measured preparation cycles.
+The original integrated laser cartridge measured these mGBA results. Every interval took two refreshes (29.86 Hz). A separate timing build measured preparation cycles.
 
 | Route | Intervals | Peak OBJ row | Peak preparation |
 | --- | ---: | ---: | ---: |

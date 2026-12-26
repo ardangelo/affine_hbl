@@ -6,6 +6,7 @@
 #include "system/Optimize.hpp"
 #include "system/ActorTiles.hpp"
 #include "math/division.hpp"
+#include "game/render/Barrels.hpp"
 
 namespace hud {
 using namespace shop;
@@ -322,52 +323,182 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 }
 
 #ifdef SHOP_ELBOW
-// One sparse 4bpp tile per eight major-axis pixels. Keep the translucent
-// beam separate from the full-bright contact on the same OBJ page.
+// The barrel and beam share the line from the front glove to the hit.
+// Advance through the opaque muzzle before switching to translucent ink.
+// Use major/minor coordinates. Only the minor axis can skip a step.
+struct SightLine {
+    int u,v,major,minor,du,dv,err;
+    __attribute__((always_inline)) void step() {
+        u+=du;
+        err+=minor;
+        if (err>=major) { err-=major; v+=dv; }
+    }
+};
+
+// One step in tile memory advances either one nibble or eight.
+struct BeamInk {
+    int along, across, first, major, minor, err;
+};
+
+// The next tile starts exactly where this tile's final step landed.
+// Continue advancing even if an offscreen tile has no destination.
+#ifdef SYS_GBA
+IWRAM_CODE __attribute__((noipa))
+#endif
+GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns")
+static int beamTile(BeamInk& ink,uint32_t* tile,int steps) {
+    if (tile) for (int i=0;i<8;++i) tile[i]=0;
+    int index=ink.first, err=ink.err;
+    do {
+        if (tile) tile[index>>3]|=beamInk<<((index&7)*4);
+        index+=ink.along;
+        err+=ink.minor;
+        if (err>=ink.major) { err-=ink.major; index+=ink.across; }
+    } while (--steps);
+    ink.err=err;
+    return index;
+}
+
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static uint32_t* fragment(Overlay& h,ObjFrame& page,int x,int y,unsigned bank) {
+    if (page.fragmentWords+8>int(FragmentWords)) return nullptr;
+    const auto count=h.size;
+    h.put(x,y,0);
+    if (count==h.size) return nullptr;
+    auto& sprite=h.list[count];
+    sprite.tile=bank | (FirstStreamTile+(page.wallWordCount+page.fragmentWords)/8);
+    if (!bank) sprite.y|=0x400;
+    auto* tile=actorFragments(page)+page.fragmentWords;
+    page.fragmentWords+=8;
+    return tile;
+}
+
+// Prepack the vertical view too, keeping the sights on the upper side
+// of the bore without reversing seven nibbles for every projected slice.
+constexpr int stockLength=12;
+template<unsigned N> struct Barrel {
+    uint32_t ink[2][stockLength+N+5]{};
+    constexpr Barrel(const uint32_t (&art)[N],unsigned accent) {
+        auto* front=ink[0]+stockLength;
+        // Dark butt, steel rail and a raised rear sight over the grip.
+        for (int i=-stockLength;i<-4;++i)
+            front[i]=i<-10 ? 0x0123310 : 0x0012310;
+        front[-4]=0x0013410;
+        front[-3]=0x01234f5;
+        front[-2]=front[-1]=accent;
+        for (unsigned i=0;i<N;++i) front[i]=art[i];
+        constexpr unsigned flash[]={0x0096900,0x0b9669b,0x0066600,0x00b6b00,0x000b000};
+        for (int i=0;i<5;++i) front[N+i]=flash[i];
+        for (unsigned i=0;i<stockLength+N+5;++i)
+            for (int j=0;j<7;++j)
+                ink[1][i]=(ink[1][i]<<4)|((ink[0][i]>>(4*j))&15);
+    }
+};
+constexpr Barrel sidearm{runner64::pistol,0x012de10};
+constexpr Barrel carbine{runner64::rifle,0x0124510};
+constexpr Barrel pump{runner64::shotgun,0x017ba10};
+
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,unsigned bank,int scale,bool vertical) {
+    const int major=line.major,minor=line.minor;
+    if (major<=1 || !scale) return;
+    const bool flip=vertical && line.du==line.dv;
+    const auto* art=(s.weapon==Pistol ? sidearm.ink[flip] : s.weapon==Rifle ?
+                     carbine.ink[flip] : pump.ink[flip])+stockLength;
+    const int count=(s.weapon==Pistol ? sizeof(runner64::pistol) : s.weapon==Rifle ?
+                     sizeof(runner64::rifle) : sizeof(runner64::shotgun))/sizeof(*art);
+    // Shorten the projection on diagonals. Leave room for the contact
+    // even when the target is closer than a full weapon length.
+    const int slope=fixedRatioQ16(minor,major)>>8;
+    const int factor=256-((slope*slope*75)>>16);
+    if (!s.runner.close) scale*=2;
+    const int reach=udiv(count*factor+scale/2,scale);
+    const int length=reach<major-1 ? reach : major-1;
+    if (!length) return;
+    const int stride=fixedRatioQ16(count,length);
+    const int flare=s.recoil==4 ? 5 : s.recoil==3 ? 3 : 0;
+    const int end=length+flare<major ? length+flare : major-1;
+
+    // Extend the receiver back over the glove. Rewind the accumulated
+    // error as well so the bore still passes through the exact socket.
+    const int stock=s.weapon==Rifle ? (reach*3+4)>>3 : (reach+2)>>2;
+    const int heel=stock<2 ? 2 : stock>stockLength ? stockLength : stock;
+    const int across=(slope*heel+128)>>8;
+    auto cursor=line;
+    const int du=line.du,dv=line.dv;
+    cursor.u-=heel*du;
+    cursor.v-=across*dv;
+    cursor.err+=across*major-heel*minor;
+    const auto mask=scale>216 ? 0x0fffff0u : 0xfffffffu;
+    for (int i=-heel;i<end;) {
+        // Eight steps span at most fourteen rows, even on a diagonal.
+        // Pack two adjacent tiles and skip either if it is transparent.
+        const int left=cursor.u-(du<0 ? 7 : 0);
+        const int top=cursor.v-(dv>0 ? 3 : slope<=32 ? 4 : 10);
+        uint32_t strip[16]{};
+        do {
+            unsigned slice=art[i<0 ? i : i<length ? (stride*i+stride/2)>>16 : count+i-length];
+            slice&=mask;
+            const int u=cursor.u, offset=cursor.v-top-3;
+            if (vertical) {
+                const int shift=4*offset;
+                strip[u-left]=slice<<shift;
+                strip[u-left+8]=(slice>>1)>>(31-shift);
+            } else {
+                const int shift=4*(u-left);
+                for (auto* row=strip+offset;slice;slice>>=4) *row++|=(slice&15)<<shift;
+            }
+            cursor.step();
+            ++i;
+        } while (i<end && unsigned(cursor.u-left)<8);
+        for (int j=0;j<16;j+=8) {
+            unsigned any=0;
+#pragma GCC unroll 8
+            for (int k=0;k<8;++k) any|=strip[j+k];
+            if (!any) continue;
+            auto* tile=fragment(h,page,vertical ? top+j : left,vertical ? left : top+j,bank);
+            if (tile) for (int k=0;k<8;++k) tile[k]=strip[j+k];
+        }
+    }
+    line=cursor;
+}
+
 GBA_COLD_CODE GBA_OPTIMIZE("Os") static void beam(Overlay& h,ObjFrame& page,const Status& s) {
     if (s.aimX==-256) return;
     for (int i=0;i<page.actorCount;++i) {
         const auto& o=page.oam[i];
         const unsigned id=(o.attr2&1023u)-RunnerTile;
         if (id>=128 || (o.attr0&0xc300)!=0x300 || (o.attr1>>14)!=3) continue;
-        if (!page.muzzleUV) return;
+        if (!page.gripUV) return;
         const auto* m=page.oam+4*((o.attr1>>9)&31);
         const int a=m[0].affine, b=m[1].affine, c=m[2].affine, d=m[3].affine;
-        // Invert the published OBJ matrix at the center of the muzzle
-        // texel, including the mirrored pose and any shoulder lean.
-        const int u=2*(page.muzzleUV&255)-63, v=2*(page.muzzleUV>>8)-63;
+        // Invert the published OBJ matrix at the glove socket, including
+        // the sign change when the runner aims over the other shoulder.
+        const int u=2*(page.gripUV&255)-63, v=2*(page.gripUV>>8)-63;
         const int det=a*d-b*c;
         if (!det) return;
         const int x0=o.attr1&511,y0=o.attr0&255;
-        int x=x0+64-(x0>=256 ? 512 : 0)+((fixedRatioQ16(u*d-v*b,det)+256)>>9);
-        int y=y0+64-(y0>128 ? 256 : 0)+((fixedRatioQ16(v*a-u*c,det)+256)>>9);
+        const int x=x0+64-(x0>=256 ? 512 : 0)+((fixedRatioQ16(u*d-v*b,det)+256)>>9);
+        const int y=y0+64-(y0>128 ? 256 : 0)+((fixedRatioQ16(v*a-u*c,det)+256)>>9);
         h.put(s.aimX-3,s.aimY-3,Aim);
         const int dx=__builtin_abs(x-s.aimX),dy=__builtin_abs(y-s.aimY);
         const int sx=x<s.aimX ? 1 : -1, sy=y<s.aimY ? 1 : -1;
-        int err=dx-dy;
-        // Walk the major axis up to the solid contact. An offscreen
-        // muzzle may enter the viewport, but a departing ray never returns.
-        for (int remaining=dx>dy ? dx : dy;remaining>0;remaining-=8) {
-            if ((sx<0 ? x<0 : x>=240) || (sy<0 ? y<0 : y>=160)) return;
-            const int left=x-(sx<0 ? 7 : 0), top=y-(sy<0 ? 7 : 0);
-            if (page.fragmentWords+8>int(FragmentWords)) return;
-            const auto count=h.size;
-            h.put(left,top,0);
-            uint32_t* tile=nullptr;
-            if (count<h.size) {
-                auto& sprite=h.list[count];
-                sprite.tile=FirstStreamTile+(page.wallWordCount+page.fragmentWords)/8;
-                sprite.y|=0x400;
-                tile=actorFragments(page)+page.fragmentWords;
-                page.fragmentWords+=8;
-                for (int k=0;k<8;++k) tile[k]=0;
-            }
-            for (int k=remaining<8 ? remaining : 8;k>0;--k) {
-                if (tile) tile[y-top]|=beamInk<<(4*(x-left));
-                const int e=err*2;
-                if (e>=-dy) { err-=dy; x+=sx; }
-                if (e<=dx) { err+=dx; y+=sy; }
-            }
+        const bool vertical=dy>dx;
+        SightLine line=vertical ? SightLine{y,x,dy,dx,sy,sx,dy/2}
+                                : SightLine{x,y,dx,dy,sx,sy,dx/2};
+        barrel(h,page,line,s,o.attr2&0xf000,__builtin_abs(a),vertical);
+        const int along=vertical ? sy*8 : sx, across=vertical ? sx : sy*8;
+        const int first=(sx<0 ? 7 : 0)+(sy<0 ? 56 : 0);
+        BeamInk ink{along,across,first,line.major,line.minor,line.err};
+        int remaining=__builtin_abs(line.u-(vertical ? s.aimY : s.aimX));
+        for (;remaining>0;remaining-=8) {
+            const int px=vertical ? line.v : line.u, py=vertical ? line.u : line.v;
+            if ((sx<0 ? px<0 : px>=240) || (sy<0 ? py<0 : py>=160)) return;
+            auto* tile=fragment(h,page,px-(sx<0 ? 7 : 0),py-(sy<0 ? 7 : 0),0);
+            const int next=beamTile(ink,tile,remaining<8 ? remaining : 8);
+            line.u+=line.du*8;
+            const int delta=next-first-along*8;
+            line.v+=vertical ? delta : delta>>3;
         }
         return;
     }
@@ -393,7 +524,7 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     page.wash=s.desaturation();
     if (session && session->hideHud && session->mode==Running && s.phase!=Lost) session=nullptr;
 #ifdef SHOP_ELBOW
-    const bool sight=s.laser && s.phase!=Lost && (!session || session->mode==Running);
+    const bool sight=s.laser && s.phase!=Lost && (!session || session->mode==Running || session->mode==Paused);
     if (!session && !sight && s.recovery<=s.recoveryDelay-s.arcLife) return;
 #else
     if (!session) return;

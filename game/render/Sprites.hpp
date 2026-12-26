@@ -35,6 +35,16 @@ struct SpritePlan {
     int16_t yaw{}, pitch{};
     int8_t swayX{}, swayY{};
     uint8_t raise{};
+    int8_t aimBlend{4};
+    // The weapon, beam and HUD use a single projection of the traced hit.
+    int16_t hitX{}, hitY{}, hitZ{};
+    bool sightActive{};
+    int16_t sightX{-256}, sightY{-256};
+    bool mirrorAim() const {
+        if (!raise || !weapon || actionBeat>=2) return false;
+        if (!coverPose) return aimBlend<0;
+        return (coverPose>=13 && coverPose<=24) || (coverPose>=28 && coverPose<=30);
+    }
     uint8_t weapon = 1, gait = 0, actionBeat = 0, coverPose = 0;
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif

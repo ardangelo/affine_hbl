@@ -68,18 +68,19 @@ def cover_layout():
         yield i, False
 
 
-# Each cell holds a 64x64 pose and has a corresponding projected muzzle.
-# The rise is a transition. The close view has four extra yaw samples.
+# Each 64x64 cell has a projected grip and eye. Angles are measured
+# counterclockwise from screen right before shoulder mirroring.
+# Only the rail rise has no directional or recoil variants.
 AIM_VIEWS = ('shoulder', 'standing', 'rail', 'lean', 'ground', 'rise')
+AIM_ANGLES = tuple(range(0, 89, 11))
 
 
 def aim_layout():
     for kit in (1, 2, 3):
         for view in AIM_VIEWS:
             if view == 'rise':
-                yield kit, view, 0, 0, 0
+                yield kit, view, 0, 33
                 continue
             for fire in (0, 1):
-                for pitch in (-1, 0, 1):
-                    for yaw in range(-4, 3) if view == 'shoulder' else (-2, 0, 2):
-                        yield kit, view, fire, yaw, pitch
+                for angle in AIM_ANGLES:
+                    yield kit, view, fire, angle
