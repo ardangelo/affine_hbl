@@ -111,9 +111,13 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     sys.dma2Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&effects.rows[1])));
     sys.dma2Destination.writeRaw(uint32_t(tonc::BlendControl::address));
     sys.dma2Control.writeRaw(tonc::DMA_HBLANK_STREAM | 3u);
+#ifndef SHOP_LONGPLAY
+    // Longplay's single folded view has a constant full-width WIN1 on
+    // every visible row. Slot zero also supplies the remaining 159 rows.
     sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&display.window[1])));
     sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
     sys.dma3Control.writeRaw(tonc::DMA_HBLANK_STREAM | 5u);
+#endif
 }
 
 IWRAM_CODE void onVBlank() {

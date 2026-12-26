@@ -81,6 +81,29 @@ def audit(args: argparse.Namespace) -> list[str]:
     iwram = sum(size for name, size in sections.items()
                 if "iwram" in name.lower() and name not in overlays)
     turn = getattr(args, "turn_overlay", False)
+    longplay = getattr(args, "longplay", False)
+    if longplay:
+        lma = next((addr for addr, _, name in sym if name == "__iwram_lma"), None)
+        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140)):
+            if not any(n == name and a == address for a, _, n in sym):
+                errors.append(f"wrong VRAM slot for {name}")
+        reused = sections.get(".reused", 0)
+        if not lma or not (0 < reused <= sections[".iwram"]):
+            errors.append("invalid resident source reuse")
+        for address, section, name in sym:
+            if section == ".reused" and lma and not lma <= address < lma + reused:
+                errors.append(f"reused object outside resident load range: {name}")
+        if any(0x08000000 <= addr < 0x0a000000 and section != "*ABS*" for addr, section, _ in sym):
+            errors.append("Longplay has cartridge dependencies")
+        for fn in ("::finishRunner(", "::cutGuard(", "hud::fragment(", "hud::barrel("):
+            if not any(section == ".iwram" and fn in name for _, section, name in sym):
+                errors.append(f"expected {fn} in resident IWRAM")
+        if cartridge or not turn or not any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
+            errors.append("Longplay requires the multiboot shop renderer")
+        for name in ("rasterizeView(", "appendWalls(", "textures::storage", "textures::columns",
+                     "generated::assets::walls::facadeInk"):
+            if any(symbol.startswith(name) for _, _, symbol in sym):
+                errors.append(f"unexpected inspector allocation {name}")
     if turn and ".iwram2" not in overlays:
         errors.append("missing turn overlay")
     addresses = {}
@@ -96,7 +119,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                 start = addresses[fields[1]]
                 if start & 3 or start < 0x03000000 or start + size > 0x03000000 + IWRAM_LIMIT:
                     errors.append(f"invalid overlay destination: {fields[1]}")
-        expected = {".iwram0", ".iwram1"}
+        expected = {".iwram1"} if longplay else {".iwram0", ".iwram1"}
         if turn:
             expected.add(".iwram2")
         if set(addresses) != expected or len(set(addresses.values())) != 1:
@@ -119,6 +142,8 @@ def audit(args: argparse.Namespace) -> list[str]:
 
     # CRT-owned empty/init sentinels are permitted; project constructors are not.
     for function, target in (("rasterizeView", ".iwram0"), ("emitActors", ".iwram1")):
+        if longplay and function == "rasterizeView":
+            continue
         if not any(section == target and name.startswith(function + "(")
                    for _, section, name in sym):
             errors.append(f"{function} missing from {target}")
@@ -134,7 +159,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                    "(anonymous namespace)::staticRow", "(anonymous namespace)::project"]
         # Protected turns only cache scenery. Legacy pose capture and
         # rolling turns also sample actors during the turn overlay.
-        folded = shop and any(name == "reverseView::map" for _, _, name in sym)
+        folded = longplay or shop and any(name == "reverseView::map" for _, _, name in sym)
         actors = "(anonymous namespace)::objects"
         if shop:
             kernels.append("clearBackdrop")
@@ -156,7 +181,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                                    ("generated::assets::rooms::ink", ".iwram")):
                     if not any(section == target and fn in name for _, section, name in sym):
                         errors.append(f"expected {fn} in {target}")
-                for fn in ("Plan::emit(", "column<true>(", "column<false>("):
+                for fn in () if longplay else ("Plan::emit(", "column<true>(", "column<false>("):
                     prefix = "(anonymous namespace)::" + fn
                     if not any(section == ".iwram0" and prefix in name
                                for _, section, name in sym):
@@ -189,14 +214,14 @@ def audit(args: argparse.Namespace) -> list[str]:
     if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
         errors.append("trig table missing from read-only data")
     shop = any(name.startswith("shop::prepareCorner(") for _, _, name in sym)
-    if shop and not any(section == ".iwram" and name.startswith("appendWalls(")
+    if shop and not longplay and not any(section == ".iwram" and name.startswith("appendWalls(")
                         for _, section, name in sym):
         errors.append("shop wall planning must be resident in IWRAM")
     for _, section, name in sym:
         if "::Writer::add(" in name and section != ".iwram1":
             errors.append("actor admission must be in the actor overlay")
-        if name == "PortalFrame::words" and section != ".sbss":
-            errors.append("shared ray storage must be in zero-filled EWRAM")
+        if name == "PortalFrame::words" and section != (".reused" if longplay else ".sbss"):
+            errors.append("shared ray storage must be in its audited EWRAM section")
         if name == "frames::storage" and section != ".ewram":
             errors.append("startup art must be in initialized external RAM")
         if name.startswith(("generated::assets::packed", "generated::assets::boot")):
@@ -222,6 +247,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                     r"workspace::storage", r"frames::storage",
                     r"frames::buildIndex", r"frames::displayIndex", r"gameStorage",
                     r"rendererDiagnostics"):
+        if longplay and pattern == r"frames::buffers":
+            # Both affine pages are members of frames::storage, checked
+            # below. Buffers.hpp asserts the exact location and size.
+            continue
         matches = [(address, section) for address, section, name in sym if re.search(pattern, name)]
         if not matches:
             errors.append(f"required EWRAM symbol missing: {pattern}")
@@ -266,6 +295,7 @@ def audit(args: argparse.Namespace) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--longplay", action="store_true", help="multiboot gameplay without the inspector")
     parser.add_argument("--turn-overlay", action="store_true", help="require the cached turn renderer's third overlay")
     parser.add_argument("--crowd", action="store_true", help="verify crowd overlay and cold paths")
     parser.add_argument("--audio", action="store_true", help="reserve the product audio budgets")

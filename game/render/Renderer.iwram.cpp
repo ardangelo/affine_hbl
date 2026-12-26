@@ -7,10 +7,12 @@
 
 #include "game/level/Reverse.hpp"
 
+#ifndef SHOP_LONGPLAY
 namespace {
 int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
 
 } // namespace
+#endif
 
 
 GBA_OPTIMIZE("Os")
@@ -30,6 +32,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         return;
     }
 #endif
+#ifndef SHOP_LONGPLAY
     initializeFrameConstants(frame);
 #if defined(SHOP_FOLDED) && defined(SHOP_GAME)
     Camera local = camera.reverse ? shop::reversed(camera) : camera;
@@ -165,4 +168,5 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         emitActors(scene, local, pool, frame, lighting, depth, *objects,
                    spriteDiagnostics, shadowsEnabled, plan);
     }
+#endif
 }

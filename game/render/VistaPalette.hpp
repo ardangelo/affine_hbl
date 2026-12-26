@@ -62,6 +62,8 @@ struct ShopLamps {
 #ifndef SHOP_EXPOSURE
     static constexpr unsigned first=32, count=144;
     uint16_t ramp[14][16][count]{};
+#elif defined(SHOP_LONGPLAY)
+    uint16_t base[14][16]{};
 #else
     uint16_t ramp[14][16][16]{};
 #endif
@@ -121,7 +123,11 @@ struct ShopLamps {
             int ink=0;
             for(int k=0;k<15;k+=5)
                 ink|=((((a>>k&31)*(4-f)+(b>>k&31)*f)+2)>>2)<<k;
+#ifdef SHOP_LONGPLAY
+            base[i][j]=ink;
+#else
             for (int w=0;w<16;++w) ramp[i][w][j]=washed(ink,w);
+#endif
 #endif
         }
     }

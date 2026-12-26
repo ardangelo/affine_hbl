@@ -25,10 +25,10 @@ def verify(route, release, probe, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('routes', nargs='+', help='Recording paths under trials, without .json')
-    parser.add_argument('--target', choices=['cart', 'pocket'], default='cart')
+    parser.add_argument('--target', choices=['cart', 'pocket', 'longplay'], default='cart')
     args = parser.parse_args()
     build = Path('build')
-    release = build/('gba-cart' if args.target == 'cart' else 'gba-silent-pocket')/'main.gba'
+    release = build/('gba-cart' if args.target == 'cart' else 'gba-silent-'+args.target)/'main.gba'
     probe = build/('gba-bench-'+args.target)/'main.gba'
     for name in args.routes:
         verify(Path('trials')/(name+'.json'), release, probe, build/'replays'/args.target/name)

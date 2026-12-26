@@ -22,7 +22,12 @@ using ThingTypeId = uint16_t;
 inline constexpr uint16_t InvalidId = 0xffffu;
 inline constexpr uint16_t MaxRenderSegments = 64;
 inline constexpr uint16_t MaxSectorBoundaryEdges = 16;
+#ifdef SHOP_LONGPLAY
+// All three live guards and the player. Offscreen opponents persist in Status.
+inline constexpr uint16_t MaxMapThings = 4;
+#else
 inline constexpr uint16_t MaxMapThings = 32;
+#endif
 enum class LightingGroup : uint8_t {
     Horizontal = 0,
     Ambient = 1,
@@ -191,7 +196,15 @@ struct MapData {
 
 // Keep the full authoring graph for constexpr validation and tooling.
 // Only the compiled boundaries, chains and gameplay tables need to link.
+#ifdef SHOP_LONGPLAY
+extern "C" const SpritePatch longplayPatches[];
+static_assert(sizeof(SpritePatch)==140 && offsetof(SpritePatch, rows)==12);
+#endif
 constexpr MapData runtimeMap(MapData data) {
+#ifdef SHOP_LONGPLAY
+    data.renderSurfaces = {};
+    data.spritePatches.data = longplayPatches;
+#endif
     data.materials = {};
     data.sidedefs = {};
     data.authoredLinedefs = {};

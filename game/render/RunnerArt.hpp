@@ -123,12 +123,35 @@ struct Pose {
 
 // Reflect in scratch memory to avoid reading the inactive OBJ bank.
 // A mirrored key can only point back to a normal, unreflected tile.
-GBA_COLD_CODE GBA_OPTIMIZE("Os") static void reflect(unsigned offset,volatile uint16_t* dest);
+#if defined(SHOP_LONGPLAY) && defined(SYS_GBA)
+TURN_CODE __attribute__((noinline))
+#else
+GBA_COLD_CODE
+#endif
+GBA_OPTIMIZE("Os") static void reflect(unsigned offset,volatile uint16_t* dest);
 
 #ifdef SYS_GBA
 TURN_CODE __attribute__((noinline,target("thumb")))
 #endif
 GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
+#ifdef SHOP_LONGPLAY
+    if (offset&32768) return reflect(offset&32767,dest);
+    if (offset>=0x6000) {
+        const auto* src=dense+16*(offset-0x6000);
+        for (unsigned i=0;i<16;i+=4) {
+            dest[i]=groups[src[i]];
+            dest[i+1]=groups[src[i+1]];
+            dest[i+2]=groups[src[i+2]];
+            dest[i+3]=groups[src[i+3]];
+        }
+        return;
+    }
+    const auto* src=stream+2*offset;
+    unsigned mask=src[0] | (src[1]<<8);
+    src+=2;
+    for (unsigned i=0;i<16;++i,mask>>=1)
+        dest[i]=(mask&1) ? groups[*src++] : 0;
+#else
     constexpr unsigned mirror=49152;
     if (offset>=mirror) return reflect(offset-mirror,dest);
     if (offset>=45056) {
@@ -159,9 +182,12 @@ GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
         } else if (code&128) continue;
         dest[i]=word;
     }
+#endif
 }
 
-#ifdef SYS_GBA
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"),optimize("Os","no-unroll-loops")))
+#elif defined(SYS_GBA)
 __attribute__((target("thumb")))
 #endif
 static void reflect(unsigned offset,volatile uint16_t* dest) {

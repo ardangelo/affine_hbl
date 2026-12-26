@@ -4,6 +4,18 @@
 #include "system/GBA.hpp"
 #endif
 
+#ifdef SHOP_LONGPLAY
+// Immutable after boot. Writes always use the halfword tile decoder.
+inline const uint8_t* wallStripe(unsigned offset) {
+#ifdef SYS_GBA
+    const auto* tiles=const_cast<const uint16_t*>(GBA::charBase0());
+    return reinterpret_cast<const uint8_t*>(tiles)+offset;
+#else
+    return generated::assets::tiles+offset;
+#endif
+}
+#endif
+
 // The first three character blocks and their tilemap are immutable after
 // startup. A portal upload only touches the fourth block's writable cells.
 inline unsigned backgroundTile(unsigned cell) {

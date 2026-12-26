@@ -26,6 +26,26 @@ static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
 // Compare logical column addresses in the editor even when two panels
 // share their texels. Only resolve a byte offset when drawing a stripe.
 using namespace generated::assets::walls;
+#ifdef SHOP_LONGPLAY
+// Align the sign with the free edge, reversing the shift on the return.
+struct SignOffsets {
+    int16_t shift[3][7]{};
+    constexpr SignOffsets() {
+        for (int area=0;area<3;++area) {
+            const auto& boxes=area==Street ? level::cameraPath::street :
+                              area==Hall ? level::cameraPath::market : partitions;
+            for (int i=0;i<7;++i) {
+                const auto& b=boxes[i];
+                shift[area][i]=b.x0==-half ? half-b.x1 : b.x1==half ? -half-b.x0 : 0;
+            }
+        }
+    }
+};
+constexpr SignOffsets signs{};
+inline const uint16_t* facing(unsigned offset) {
+    return reinterpret_cast<const uint16_t*>(textures::column(offset));
+}
+#else
 // All addresses in a stripe must come from the same section as the
 // collision row. Only the three doorway views use the resident wall pool.
 struct Elevation {
@@ -60,6 +80,7 @@ static_assert([] {
     return true;
 }(), "invalid facade tag, mip or column address");
 
+#endif
 #ifdef SHOP_AUDIO
 #include "RadioShelf.hpp"
 #endif
@@ -72,8 +93,20 @@ struct Tables {
     // scale[2*i] rounds to the same reciprocal. Only 1 exceeds a halfword.
     constexpr int inverse(int i) const { return i==1 ? 65536 : scale[2*i]; }
 };
+#ifdef SHOP_LONGPLAY
+extern "C" const Tables longplayScale;
+constexpr auto& table=longplayScale;
+static_assert([] {
+    constexpr Tables table{};
+    constexpr unsigned scaleOffset=32768+133*64;
+    for (unsigned i=0;i<1537;++i) {
+        const auto* src=generated::assets::tiles+scaleOffset+2*i;
+        if (table.scale[i]!=(src[0]|src[1]<<8)) return false;
+    }
+#else
 constexpr Tables table{};
 static_assert([] {
+#endif
     if (table.inverse(0)!=0) return false;
     for (int i=1;i<=512;++i)
         if (table.inverse(i)!=(65536+i/2)/i) return false;
@@ -103,7 +136,14 @@ struct FloorProfile {
     FloorKnot p[knotCount]{};
     // One height sample per sixteenth of a unit. A riser is always
     // aligned to a sample. Do not interpolate across a vertical edge.
+#ifdef SHOP_LONGPLAY
+    // Intern identical blocks without changing any height samples.
+    uint8_t block[128]{};
+    int16_t samples[24][16]{};
+    constexpr int operator[](unsigned i) const { return samples[block[i>>4]][i&15]; }
+#else
     int16_t base[2048]{};
+#endif
     constexpr FloorProfile() {
         int i=0;
         p[i++]={-16384,floorY};
@@ -119,10 +159,33 @@ struct FloorProfile {
             }
         }
         p[i]={32767,p[i-1].y};
+#ifdef SHOP_LONGPLAY
+        unsigned n=0;
+        for (unsigned b=0;b<128;++b) {
+            unsigned k=0;
+            for (;k<n;++k) {
+                unsigned j=0;
+                while (j<16 && samples[k][j]==physicalGroundAt(256*b+16*j)) ++j;
+                if (j==16) break;
+            }
+            if (k==n) {
+                for (unsigned j=0;j<16;++j) samples[k][j]=physicalGroundAt(256*b+16*j);
+                ++n;
+            }
+            block[b]=k;
+        }
+#else
         for (unsigned j=0;j<2048;++j) base[j]=physicalGroundAt(j*16);
+#endif
     }
 };
 constexpr FloorProfile terrain{};
+#ifdef SHOP_LONGPLAY
+static_assert([] {
+    for (unsigned j=0;j<2048;++j) if (terrain[j]!=physicalGroundAt(j*16)) return false;
+    return true;
+}());
+#endif
 
 // The far ceiling map reserves a corner sample for stair nosing.
 // Sample one texel at constant UV on the projected row of a tread lip.
@@ -289,11 +352,15 @@ TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offse
     // A facade address counts 64-byte column pairs. The low nibble
     // carries the width, nibble selection and storage tag. Test this
     // tag before the radio bit as a large facade may also set bit 15.
+#ifdef SHOP_LONGPLAY
+    const auto* src=textures::column(offset&~3u);
+#else
     const auto* src=offset&8 ? elevations[bank].ink+((offset&0xfff0u)<<2) :
 #ifdef SHOP_AUDIO
         offset&32768 ? shelfInk+(offset&32760u) :
 #endif
         textures::column(offset&~7u);
+#endif
     if (offset&1) {
         if (offset&2) sampleRows<25,1>(dst,src,v,dv,count,lut);
         else sampleRows<25,0>(dst,src,v,dv,count,lut);
@@ -302,9 +369,11 @@ TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offse
         else sampleRows<26,0>(dst,src,v,dv,count,lut);
     }
 }
+#ifndef SHOP_LONGPLAY
 static_assert(sizeof(arch)==480 && sizeof(door)==sizeof(arch) &&
               sizeof(terminal)==sizeof(arch) && sizeof(arcade)==sizeof(arch) &&
               sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128);
+#endif
 inline int panelIndex(int u,int d,int focal,bool stock=false) {
     // The second part of each table holds a 96x64 area-filtered mip.
     // Use the filtered level below four wall samples per world unit
@@ -312,6 +381,7 @@ inline int panelIndex(int u,int d,int focal,bool stock=false) {
     const int x=clamp(u>>4,384);
     return d>focal*(stock ? 40 : 32) ? 384+(x>>2) : x;
 }
+#ifndef SHOP_LONGPLAY
 // The bank carries the height and inspection flags. Each byte ID
 // addresses a pair of packed stripes and selects the high or low nibble.
 constexpr unsigned stripeOffset(unsigned id,unsigned bank) {
@@ -340,6 +410,12 @@ constexpr Facing endFace{shelf.values};
 #else
 constexpr Facing endFace{terminal};
 #endif
+#else
+inline unsigned district(int z) {
+    return zones[bank][clamp((z+shutter.z-north)>>8,128)];
+}
+#endif
+#ifndef SHOP_LONGPLAY
 inline unsigned district(int z) {
     // The drawing eye can extend past the last wall during a reversal.
     return elevations[bank].zones[clamp((z+shutter.z-north)>>8,128)];
@@ -356,6 +432,7 @@ struct StockLight {
 };
 constexpr StockLight stockLight{};
 #endif /* ! SHOP_EXPOSURE */
+#endif
 // Both tread colors depend on the same distance sample. Store them
 // together so the hot preparation loop only needs one ROM read.
 struct TreadShades {
@@ -677,6 +754,14 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through) {
 #endif
     const int terminal=stockEnd+eye.endInset;
+#ifdef SHOP_LONGPLAY
+    const auto* endPanel=facing(!bank ? terminalOffset : bank==Street ? exitOffset : marketOffset);
+    const auto* rearPanel=facing(bank ? terminalOffset : doorOffset);
+    const auto* arcadePanel=facing(arcadeOffset);
+    const auto* galleryPanel=facing(galleryOffset);
+    const auto* archPanel=facing(archOffset);
+    const auto* sides=reinterpret_cast<const uint16_t (*)[2][2][64]>(facing(sideOffset));
+#else
     const auto& section=elevations[bank];
     const auto* fronts=section.front;
     const auto* returns=section.back;
@@ -688,6 +773,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     audit::eye=eye;
     audit::subject={};
     audit::wrongPanel=false;
+#endif
 #endif
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
 #ifndef SHOP_EXPOSURE
@@ -742,7 +828,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #ifdef SHOP_EXPOSURE
                 col.exposure=0;
 #endif
+#ifdef SHOP_LONGPLAY
+                col.face(archPanel[u],crossing,head,lintel);
+#else
                 col.face(archFace.values[u],crossing,head,lintel);
+#endif
 #ifdef STAGE_CAMERA
                 audit::mark(i,head,lintel,audit::Arch,crossing);
 #endif
@@ -795,7 +885,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const int top=col.projectY(crest,scale);
             // A terminal cutaway can see a side wall beyond the authored
             // end. Continue the last flat instead of wrapping its height.
+#ifdef SHOP_LONGPLAY
+            col.base=room==2 ? terrain[clamp((alongX ? coord : zEnd)>>4,2048)] : floorY;
+#else
             col.base=room==2 ? terrain.base[clamp((alongX ? coord : zEnd)>>4,2048)] : floorY;
+#endif
             const int bottom=col.projectY(col.base,scale);
             const int first=top>start ? top : start;
             // Only the part above the previous counter remains visible.
@@ -872,7 +966,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // 6.4 source texels per world unit, sampled every two
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
+#ifdef SHOP_LONGPLAY
+            const auto* shelves=room ? galleryPanel : arcadePanel;
+#else
             const auto& shelves=room ? galleryFace.values : arcadeFace.values;
+#endif
             const uint16_t* panel;
 #ifndef SHOP_EXPOSURE
             unsigned tint=0;
@@ -883,7 +981,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #endif
             if (alongX && xEnd==wall) {
                 const int u=panelIndex(center+half-coord,depth,eye.focal);
+#ifdef SHOP_LONGPLAY
+                panel=&archPanel[u];
+#else
                 panel=&archFace.values[u];
+#endif
                 if (coord>=nearJamb && coord<farJamb) next=1-room;
             } else if (!alongX && zEnd==north && coord>=shutterCenter-half) {
                 const int u=panelIndex(coord-shutterCenter+half,depth,eye.focal);
@@ -903,6 +1005,13 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 } else {
                     // The back of a partition is a separate, readable
                     // elevation when facing back towards the shutter.
+#ifdef SHOP_LONGPLAY
+                    const auto id=district(zEnd);
+                    col.exposure=light::facets[bank].face[id][dz<0][((u>>8)+16)&31];
+                    const bool dvd=!bank && id==5 && dz>0;
+                    const int x=dvd ? u : u+signs.shift[bank][id];
+                    panel=facing(dvd ? dvdOffset : serviceOffset)+panelIndex(half+(dz<0 ? -x : x),depth,eye.focal);
+#else
                     const int index=panelIndex(half+(dz<0 ? -u : u),depth,eye.focal);
 #ifndef SHOP_EXPOSURE
                     panel=&(dz<0 ? returns : fronts)[district(zEnd)][index];
@@ -911,19 +1020,33 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     col.exposure=light::walls[bank].face[id][dz<0][((u>>6)+64)&127];
                     panel=&(dz<0 ? returns : fronts)[id][index];
 #endif
+#endif
                 }
             } else if (!alongX && zEnd==0) {
+#ifdef SHOP_LONGPLAY
+                panel=&arcadePanel[panelIndex(half-coord,depth,eye.focal)];
+#else
                 panel=&arcadeFace.values[panelIndex(half-coord,depth,eye.focal)];
+#endif
             } else {
                 const int side=room==1 ? dz<0 : dx>0;
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
                 const int u=((along*(room==1 ? 683 : 780))>>16)&63;
+#ifdef SHOP_LONGPLAY
+                const unsigned districtId=room!=2 ? room : bank ? 3+bank :
+                    2+(coord-north+shutter.z>=102*256);
+#else
                 const unsigned districtId=room==2 ? district(coord) : 7+room;
+#endif
 #ifndef SHOP_EXPOSURE
                 tint=(1+side)<<16;
 #else
                 const auto& strip=light::walls[room==2 ? int(bank) : light::WallLights::roof+room];
+#ifdef SHOP_LONGPLAY
+                col.exposure=strip.side[side][((along+(room==2 ? shutter.z : 0))>>8)&127];
+#else
                 col.exposure=strip.side[side][((along+(room==2 ? shutter.z : 0))>>6)&511];
+#endif
 #endif
                 panel=&sides[districtId][distant][side][side ? 63-u : u];
             }
@@ -1135,7 +1258,7 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
 // Actor sorting and mosaic alignment are complete. Use the hardware
 // origin and matrix so the mask follows even a shifted or magnified pose.
 // Leave the turn overlay loaded for the following scenery pass.
-GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan) {
+ELBOW_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan) {
     for (unsigned i=0;i<page.actorCount;++i) {
         auto& o=page.oam[i];
         const unsigned base=(o.attr2&1023)-RunnerTile;

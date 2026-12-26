@@ -1,0 +1,194 @@
+"""Compile Doorway's gameplay atlas into unused BG characters for multiboot."""
+from collections import Counter
+from pathlib import Path
+from struct import pack
+
+from . import generate_demo_assets as demo, shopfront, street_art, market_art, street_props
+from .shop_walls import counter, distant, filter_side
+
+
+def dictionary(columns, rgb, limit):
+    """Reuse complete source stripes, favoring common and high-contrast details."""
+    import numpy as np
+    counts = Counter(columns)
+    if any(min(c) < 1 or max(c) > 15 for c in counts):
+        raise ValueError("non-opaque wall stripe")
+    row = np.array([list(c) for c in counts])
+    samples = np.array(rgb, dtype=np.int32)[row]
+    nearest = np.full(len(row), 1 << 30)
+    usage = np.array(list(counts.values()))
+    ids = np.zeros(len(row), dtype=np.int32)
+    stripes = []
+    for i in range(min(limit, len(row))):
+        choice = (nearest * usage).argmax()
+        stripes.append(bytes(row[choice].tolist()))
+        error = ((samples - samples[choice])**2).sum(axis=(1, 2))
+        ids[error < nearest] = i
+        nearest = np.minimum(error, nearest)
+    return stripes, dict(zip(counts, map(int, ids)))
+
+
+def shutter():
+    """A repeatable shop shutter with a lit exit at either free edge."""
+    p = shopfront.Panel()
+    r = p.rect
+    r(0, 0, 192, 46, 3)
+    for x in range(0, 192, 32):
+        r(x+3, 8, 26, 35, 1)
+        r(x+4, 9, 24, 32, 2)
+        r(x+4, 9, 24, 4, 5)
+        r(x+4, 29, 24, 1, 5)
+    r(0, 46, 192, 13, 1)
+    r(0, 46, 192, 2, 6)
+    r(0, 48, 192, 3, 4)
+    r(0, 52, 192, 2, 3)
+    r(0, 57, 192, 1, 9)
+    for y in range(62, 120, 8):
+        r(0, y, 192, 6, 3)
+        r(0, y, 192, 1, 5)
+        r(0, y+6, 192, 1, 1)
+    for x in range(0, 193, 32):
+        r(x-2, 59, 4, 69, 1)
+        r(x, 59, 1, 69, 5)
+    # Broken storefronts. The two ends face different doors. Reuse signs
+    # and a few common columns for stained panels and curb-height crates.
+    for x in (8, 36, 77, 151, 168):
+        r(x, 57, 3, 2, 1)
+        r(x, 59, 2, 6, 4)
+        r(x+1, 103, 1, 21, 2)
+    for y in (79, 82, 86, 90):
+        r(74, y, 10, 2, 8)
+    r(72, 73, 14, 3, 10)
+    r(73, 77, 2, 22, 5)
+    for x in (101, 121, 145):
+        r(x, 66, 8, 10, 6)
+        r(x, 66, 8, 3, 8)
+        r(x+3, 71, 4, 1, 3)
+    street_props.place(p, ("ac", 35, 78, 24, 34), ("boxes", 125, 127, 29, 43))
+    shopfront.sign(p, 5, 77, True)
+    shopfront.sign(p, 165, 77)
+    return p.columns()
+
+
+def walls(palette, world, tiles, tilemap, first):
+    """Keep the original affine floor, ceiling, skyline and zero tile."""
+    if first != 195:
+        raise ValueError("plane slots changed")
+    # The inspector was the only user of the first 24 atlas rows.
+    tilemap[:24*64] = [0] * (24*64)
+    tilemap[38*64:40*64] = [0] * (2*64)
+    for y in range(24, 38):
+        tilemap[y*64+56:y*64+64] = [0] * 8
+    # Reclaim BG3's portal characters too. The last 4 KiB is the map.
+    tiles[49152:] = bytes(12288)
+    # Relocate the lower sky to the first nonzero characters. Neither
+    # sky layer shares tiles with the floor across this map boundary.
+    for bank, start, finish, unused in ((1, 24, 28, 13), (2, 28, 31, 18)):
+        for row in range(start, finish):
+            for half in (0, 7):
+                for x in range(56):
+                    cell = (row+half)*64+x
+                    if not unused < tilemap[cell] < first:
+                        raise ValueError('sky slot out of range')
+                    tilemap[cell] -= unused
+        origin = bank*16384
+        tiles[origin+64:origin+64*(first-unused)] = tiles[origin+64*(1+unused):origin+64*first]
+    gaps = ((0, 1, 195), (1, 47, 195), (2, 133, 195))
+    for bank, low, high in gaps:
+        top = (24 if bank == 1 else 28) * 64
+        end = top + (4 if bank == 1 else 3)*64
+        sky = tilemap[top:end] + tilemap[top+448:end+448] if bank else []
+        if any(low <= index < high for index in sky + tilemap[40*64:]):
+            raise ValueError("stripe pool overlaps visible characters")
+        tiles[bank*16384+64*low:bank*16384+64*high] = bytes(64*(high-low))
+    rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
+    panels = shopfront.shopfront(world["openings"])
+    fronts, _, sides = shopfront.facades()
+    panels.update(service=shutter(), dvd=fronts[5], market=market_art.terminal(),
+                  exit=street_art.terminal())
+    strips = [sides[i] for i in (7, 8, 1, 5)] + [
+        market_art.facades()[2][3], street_art.facades()[2][3]]
+
+    edges = []
+    for pair in strips:
+        edges.extend(pair)
+        edges.extend([filter_side(col, rgb) for col in p] for p in pair)
+
+    def store(start, limit, source, height):
+        cols, ids = dictionary((c for p in source for c in p), rgb, limit)
+        if len(cols) & 1:
+            cols.append(cols[-1])
+        for n in range(0, len(cols), 2):
+            base = start + (n//2)*height
+            tiles[base:base+height] = [a | b << 4 for a,b in zip(cols[n],cols[n+1])]
+        return {c: (start + (i//2)*height) | (i%2)*2 | int(height==128)
+                for c,i in ids.items()}
+
+    # Absolute byte offsets from character block zero. Low bits carry
+    # nibble parity and height. No per-pixel dictionary decode is needed.
+    # Duplicate the exact validated SpritePatch layout for the CPU reader.
+    # The linked runtime span and scale table refer to these VRAM slots.
+    patches = b''.join(pack('<H7B3x32I', p['tile_index'], p['width'], p['pivot_x'],
+                            p['pivot_y'], *p['bounds'], *p['rows']) for p in world['sprite_patches'])
+    if len(patches) != 4620:
+        raise ValueError('Longplay SpritePatch pool changed')
+    tiles[64:64+len(patches)] = patches
+    scale = 32768+133*64
+    tiles[scale:scale+3074] = pack('<1537H', *(0 if i < 4 else (131072+i//2)//i for i in range(1537)))
+    # Preserve the illuminated terminal sign. Above the lintel the hanging
+    # lines can repeat across the sign, freeing unrelated column variants.
+    cols = panels['exit']
+    for i in range(132, 252):
+        cols[i] = cols[136][:52] + cols[i][52:]
+    priority = list(dict.fromkeys(cols[132:252]))
+    for x in (0, 160):
+        priority.extend(dict.fromkeys(panels['service'][2*x:2*(x+32)]))
+    priority.extend(panels['service'][70:118:6])
+    priority.extend(panels['service'][250:308:6])
+    far = [list(distant(cols, rgb)) for cols in panels.values()]
+    tall = store(4736, 114, [*panels.values(), priority*150], 128)
+    short = store(16384+47*64, 296, far+edges+[far[5]]*12, 64)
+    rails = {}
+    detail = [rails.setdefault(counter(x), len(rails)) for x in range(128)]
+    rail = 4736 + 57*128
+    if rail+len(rails)*64 > first*64:
+        raise ValueError("rail exceeds BG0 gap")
+    tiles[rail:rail+len(rails)*64] = b''.join(rails)
+    ids = []
+    header = [f'inline constexpr unsigned railBase = {rail};']
+    header += demo.emit_array("railDetail", "uint8_t", detail)
+    header += ["inline constexpr uint8_t zones[3][128] = {"]
+    for section in (None, 'market', 'street'):
+        cuts = [i*256 for i in (58, 71, 83, 91, 102, 108)]
+        if section:
+            boxes = world[section]
+            cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes, boxes[1:])]
+        zones = [sum(z*256 >= edge for edge in cuts) for z in range(128)]
+        header.append("    {" + ",".join(map(str, zones)) + "},")
+    header.append("};")
+    for (name, cols), mip in zip(panels.items(), far):
+        header.append(f'inline constexpr unsigned {name}Offset = {49152 + 2*len(ids)};')
+        ids.extend(tall[c] for c in cols)
+        ids.extend(short[c] for c in mip)
+    header.append(f'inline constexpr unsigned sideOffset = {49152 + 2*len(ids)};')
+    ids.extend(short[c] for row in edges for c in row)
+    if len(ids)*2 > 12288:
+        raise ValueError("wall tables collide with screen base 30")
+    tiles[49152:49152+2*len(ids)] = pack(f'<{len(ids)}H', *ids)
+    return header
+
+
+def build():
+    out = Path('build/longplay/game/generated')
+    out.mkdir(parents=True, exist_ok=True)
+    world, assets = demo.compile_level(demo.ROOT/'maps/doorway.json', demo.ASSET_MAP)
+    surfaces, materials, palette = demo.artwork()
+    tiles, _ = demo.compose(surfaces, materials)
+    banks, table = demo.allocate_banks(tiles, assets['tilemap'], world)
+    demo.allocate_portal_tiles(world, banks, table, surfaces)
+    demo.write_header(banks, table, palette, *demo.load_obj_assets(assets), surfaces, world,
+                      out/'demo_assets.gen.hpp', spectrum=False, longplay=walls)
+
+
+if __name__ == '__main__':
+    build()

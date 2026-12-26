@@ -411,7 +411,12 @@ uint32_t range(const Candidate& c, int y, int l, int r) {
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
-GBA_COLD_CODE GBA_OPTIMIZE("Os")
+#ifdef SHOP_LONGPLAY
+__attribute__((section(".iwram"), noinline))
+#else
+GBA_COLD_CODE
+#endif
+GBA_OPTIMIZE("Os")
 bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     const auto& art=*c.patch;
     int l=c.right,r=c.left,t=c.bottom,b=c.top;

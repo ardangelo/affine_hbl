@@ -72,12 +72,22 @@ CONFIG := $(CONFIG)-cart
 GBA_CXXFLAGS += -DSHOP_CARTRIDGE
 GBA_SPECS = -specs=$(GB)/shop.specs
 endif
+ifeq ($(LONGPLAY),1)
+ifneq ($(AUDIO)$(CART)$(SHOP_GAME),001)
+$(error Longplay requires AUDIO=0 CART=0 SHOP_GAME=1)
+endif
+CONFIG := $(CONFIG)-longplay
+GBA_SPECS = -specs=$(GB)/longplay.specs
+GBA_CXXFLAGS += -DSHOP_LONGPLAY
+PROFILE_INCLUDE := -Ibuild/longplay -DSHOP_EXPOSURE
+else
 LIGHTING ?= spectrum
 ifeq ($(LIGHTING),exposure)
 CONFIG := $(CONFIG)-exposure
 PROFILE_INCLUDE := -Ibuild/exposure -DSHOP_EXPOSURE
 else ifneq ($(LIGHTING),spectrum)
 $(error LIGHTING must be spectrum or exposure)
+endif
 endif
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
@@ -133,6 +143,23 @@ SHOP_SIZE_UNITS := game/Game game/World system/Video game/shop/Encounter \
 $(addprefix $(GB)/,$(addsuffix .gba.o,$(SHOP_SIZE_UNITS))): GBA_CXXFLAGS += -Os
 endif
 
+LONGPLAY_ASSETS := build/longplay/game/generated/demo_assets.gen.hpp build/longplay/game/generated/runner_art.gen.hpp
+$(LONGPLAY_ASSETS) &: tools/longplay.py tools/runner_longplay.py tools/generate_demo_assets.py \
+        tools/compile_map.py tools/runner_art.py tools/shop_walls.py tools/shopfront.py \
+        tools/street_props.py tools/market_art.py tools/street_art.py tools/shop_sky.py \
+        tools/shop_planes_art.py tools/shop_lighting.py tools/side_art.py tools/stonework.py \
+        $(wildcard maps/*.json gfx/lava-castle/*.png gfx/lava-castle/*/*.png game/generated/*.gen.hpp)
+	python3 -m tools.longplay
+	python3 -m tools.runner_longplay
+
+ifeq ($(LONGPLAY),1)
+# Require both private headers before the first dependency scan. The
+# corner camera and HUD need their speed settings on the return vault.
+$(filter-out %.asm.gba.o,$(GBA_OBJS)): $(LONGPLAY_ASSETS)
+LONGPLAY_SPEED := %.iwram.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/system/Hud.gba.o $(GB)/game/shop/Corner.gba.o
+$(filter-out $(LONGPLAY_SPEED),$(GBA_OBJS)): GBA_CXXFLAGS += -Os
+endif
+
 # Only local text belongs in the two overlays. Keep COMDAT helpers resident.
 $(GB)/game/render/Geometry.iwram.gba.o: OVERLAY = 0
 $(GB)/game/render/Sprites.gba.o: OVERLAY = 1
@@ -166,6 +193,11 @@ $(GB)/shop.specs $(GB)/shop.ld &: tools/cartridge.py
 	python3 $< $(DEVKITARM)/arm-none-eabi/lib $(GB)
 $(GB)/main.elf: $(GB)/shop.specs $(GB)/shop.ld
 endif
+ifeq ($(LONGPLAY),1)
+$(GB)/longplay.specs $(GB)/longplay.ld &: tools/longplay_link.py
+	python3 $< $(DEVKITARM)/arm-none-eabi/lib $(GB)
+$(GB)/main.elf: $(GB)/longplay.specs $(GB)/longplay.ld
+endif
 $(GB)/main.elf: $(GBA_OBJS)
 	arm-none-eabi-g++ $(GBA_OBJS) $(GBA_RARCH) $(GBA_LDFLAGS) -o $@
 $(GB)/main.gba: $(GB)/main.elf
@@ -193,7 +225,22 @@ ifneq ($(SHOP_AUDIO),)
 	$(MAKE) AUDIO=0 $(SILENT_DIR)/main.gba
 	python3 -m tools.audio.audit $(GB) $(SILENT_DIR)
 endif
-	python3 tools/check_gba_link.py $(AUDIO_RESERVES) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+	python3 tools/check_gba_link.py $(AUDIO_RESERVES) $(if $(filter 1,$(LONGPLAY)),--longplay) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
+
+.PHONY: multiboot longplay longplay-assets longplay-test
+multiboot: longplay
+longplay-assets: $(LONGPLAY_ASSETS)
+
+longplay: longplay-assets
+	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 build/gba-silent-longplay/main.gba
+	python3 tools/check_gba_link.py --audio --turn-overlay --longplay \
+	    --rom build/gba-silent-longplay/main.gba --elf build/gba-silent-longplay/main.elf \
+	    --map build/gba-silent-longplay/main.map --objdump arm-none-eabi-objdump
+	cp build/gba-silent-longplay/main.gba build/longplay.gba
+
+longplay-test: longplay
+	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 BENCHMARK=1 build/gba-bench-longplay/main.gba
+	python3 tools/check_routes.py --target longplay $(PANORAMA_ROUTES)
 
 EXPOSURE_ASSETS := $(addprefix build/exposure/game/generated/,demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp)
 $(EXPOSURE_ASSETS) &: tools/build_assets.py $(wildcard game/generated/*.gen.hpp)
@@ -227,12 +274,14 @@ pocket-test: pocket
 	$(MAKE) -C $(POCKET_BUILD)/src POCKET=1 AUDIO=0 CART=0 BENCHMARK=1 build/gba-bench-pocket/main.gba
 	cd $(POCKET_BUILD)/src && python3 "$(abspath tools/check_routes.py)" pocket/route pocket/recovery --target pocket
 
+PANORAMA_ROUTES := manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
+	wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
+	geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun
+
 panorama-test:
 	$(MAKE) CART=1 AUDIO=1 main.gba check-gba-link
 	$(MAKE) CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
-	python3 tools/check_routes.py manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
-		wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
-		geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun
+	python3 tools/check_routes.py $(PANORAMA_ROUTES)
 
 check:
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_profiles.py tools/test_audio_budget.py
@@ -245,7 +294,7 @@ viewer-test:
 
 clean:
 	$(MAKE) -C tests clean
-	rm -rf build/gba* build/sdl
+	rm -rf build/gba* build/sdl build/longplay build/longplay.gba
 	rm -f $(ROMNAME).elf $(ROMNAME).gba $(ROMNAME).map $(ROMNAME)-sdl.exe
 
 .PHONY: sprite-probe pixel-probe

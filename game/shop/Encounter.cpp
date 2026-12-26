@@ -1,7 +1,7 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
 #include "Itinerary.hpp"
-#ifdef SHOP_AUDIO
+#if defined(SHOP_AUDIO) || defined(SHOP_LONGPLAY)
 #include "Patrol.hpp"
 #endif
 #include "Layout.hpp"
@@ -1111,14 +1111,17 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
     using event::mask;
     if (pressed & mask(Key::Start)) {
         hideHud = false;
+#ifndef SHOP_LONGPLAY
         if (held & mask(Key::Select)) {
             mode = Inspect;
             TicCommand reset{};
             reset.reset = true;
             world.Tick(reset);
-        } else {
+        } else
+#endif
+        {
             status.reset(world);
-#ifdef SHOP_AUDIO
+#if defined(SHOP_AUDIO) || defined(SHOP_LONGPLAY)
             if (held & mask(Key::B)) startPatrol(world);
 #endif
             mode = Running;

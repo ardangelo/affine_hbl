@@ -310,6 +310,15 @@ def pack(tiles, ids, aimed, *, spectrum=True):
             row.append(offsets[ref&32767] + (0xc000 if ref & 32768 else 0))
         maps.append(tuple(row))
 
+    starts, entries = pack_maps(maps, aimed)
+    if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
+            any(offsets[i] >= 0x3fff for i in flipped)):
+        raise ValueError('Runner dictionary exceeds 16-bit offsets')
+    return dict(direct=direct, groups=table, prefixes=prefixes, stream=stream, masks=masks,
+                starts=starts, entries=entries)
+
+
+def pack_maps(maps, aimed):
     # A close-aim pose can stay fixed under very high scene load. Copy its
     # map as a single 64-byte block per half, even on an OBJ cache hit.
     # For the other poses, store either the nonblank tiles of a plain map or the replacements
@@ -345,16 +354,14 @@ def pack(tiles, ids, aimed, *, spectrum=True):
         entries.extend((mask&65535,mask>>16))
         entries.extend(x for j,x in diff)
     starts = [aliases[row] for row in maps]
-    if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
-            any(offsets[i] >= 0x3fff for i in flipped) or len(entries) >= 16384):
-        raise ValueError('Runner dictionary exceeds 16-bit offsets')
-    return dict(direct=direct, groups=table, prefixes=prefixes, stream=stream, masks=masks,
-                starts=starts, entries=entries)
+    if len(entries) >= 16384:
+        raise ValueError('Runner maps exceed 14-bit offsets')
+    return starts, entries
 
 
 def sizes(data):
-    dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks'))
-    dictionary += len(data['prefixes']) + len(data['stream'])
+    dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks') if k in data)
+    dictionary += len(data.get('prefixes', ())) + len(data.get('dense', ())) + len(data['stream'])
     maps = len(data['legs']) + 2*sum(len(data[k]) for k in
         ('entries','starts','actions','cover','aimed','sockets','eyes'))
     return dictionary, maps

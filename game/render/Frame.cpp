@@ -16,8 +16,8 @@ void initializeFrameConstants(RenderFrame& frame) {
     frame.flags[160] = 0;
 }
 
-EWRAM_BSS workspace::Storage workspace::storage;
+EWRAM_SCRATCH workspace::Storage workspace::storage;
 
 #if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_SHARED_RAYS)
-EWRAM_BSS uint32_t PortalFrame::words[];
+EWRAM_SCRATCH uint32_t PortalFrame::words[];
 #endif

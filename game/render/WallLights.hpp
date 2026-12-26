@@ -60,6 +60,34 @@ struct WallLights {
         }
     }
 };
+#ifdef SHOP_LONGPLAY
+// Average four quarter-unit samples into each world-space light. Keep
+// both orientations of every partition, including the return faces.
+struct PoolStrip {
+    uint8_t side[2][128]{};
+    constexpr explicit PoolStrip(int area) {
+        WallLights source(area);
+        for (int f=0;f<2;++f) for (int k=0;k<128;++k) {
+            const auto* s=source.side[f]+4*k;
+            side[f][k]=(s[0]+s[1]+s[2]+s[3]+2)/4;
+        }
+    }
+};
+struct Facets {
+    uint8_t face[7][2][32]{};
+    constexpr explicit Facets(int area) {
+        WallLights source(area);
+        for (int i=0;i<7;++i) for (int f=0;f<2;++f) for (int k=0;k<32;++k) {
+            const auto* s=source.face[i][f]+4*k;
+            face[i][f][k]=(s[0]+s[1]+s[2]+s[3]+2)/4;
+        }
+    }
+};
+inline constexpr PoolStrip walls[]={PoolStrip(Stock),PoolStrip(Hall),PoolStrip(Street),
+                                    PoolStrip(WallLights::roof),PoolStrip(WallLights::laundry)};
+inline constexpr Facets facets[]={Facets(Stock),Facets(Hall),Facets(Street)};
+#else
 inline constexpr WallLights walls[]={WallLights(Stock),WallLights(Hall),WallLights(Street),
                                     WallLights(WallLights::roof),WallLights(WallLights::laundry)};
+#endif
 }

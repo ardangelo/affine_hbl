@@ -24,7 +24,7 @@ struct Colors { uint16_t bg[160],obj[96]; };
 struct Pair { Colors data[2]; };
 static_assert(648+sizeof(Pair)<=sizeof(PaletteFrame::reserved));
 static_assert(648>=sizeof(LightingFrame)+alignof(LightingFrame)-1);
-EWRAM_BSS Colors extra[12];
+EWRAM_SCRATCH Colors extra[12];
 EWRAM_BSS uint8_t published;
 Colors& colors(unsigned i) {
     if (i>=4) return extra[i-4];
@@ -47,7 +47,13 @@ void buildColors() {
 void video::initialize() {
 #ifdef SYS_GBA
     sys.irqMaster.writeRaw(0);
-    sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_BG2 | tonc::DCNT_BG3 | tonc::DCNT_WIN0 |
+#ifdef SHOP_LONGPLAY
+    // The folded view has only BG2. Release BG3 fetch cycles for stripes.
+    constexpr unsigned back=0;
+#else
+    constexpr unsigned back=tonc::DCNT_BG3;
+#endif
+    sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_BG2 | back | tonc::DCNT_WIN0 |
                              tonc::DCNT_WIN1);
     static_assert(generated::assets::affineMapSize == 64);
     constexpr auto mapSize = tonc::BG_AFF_64x64;
@@ -96,7 +102,7 @@ void video::initialize() {
         GBA::oam()[entry * 4 + 3] = 0;
     }
     sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_OBJ_1D | tonc::DCNT_BG2 |
-                             tonc::DCNT_BG3 | tonc::DCNT_OBJ | tonc::DCNT_WIN0 | tonc::DCNT_WIN1);
+                             back | tonc::DCNT_OBJ | tonc::DCNT_WIN0 | tonc::DCNT_WIN1);
     isr::install();
 #endif
 }
@@ -118,6 +124,11 @@ void video::publishColors(const ObjFrame& o) {
         upload(o.roomLighting ? shopLamps.ramp[o.roomLighting][o.wash] :
                generated::assets::objPalette+ShopLamps::first,
                GBA::objPalette()+ShopLamps::first,ShopLamps::count);
+#elif defined(SHOP_LONGPLAY)
+        if (o.roomLighting>1) {
+            for (unsigned i=0;i<16;++i)
+                GBA::objPalette()[160+i]=washed(shopLamps.base[o.roomLighting][i],o.wash);
+        }
 #else
         if (o.roomLighting>1) upload(shopLamps.ramp[o.roomLighting][o.wash],GBA::objPalette()+160,16);
 #endif

@@ -375,7 +375,12 @@ static int beamTile(BeamInk& ink,uint32_t* tile,int steps) {
     return index;
 }
 
-GBA_COLD_CODE GBA_OPTIMIZE("Os")
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+IWRAM_CODE __attribute__((noinline))
+#else
+GBA_COLD_CODE
+#endif
+GBA_OPTIMIZE("Os")
 static uint32_t* fragment(Overlay& h,ObjFrame& page,int x,int y,unsigned bank) {
     if (page.fragmentWords+8>int(FragmentWords)) return nullptr;
     const auto count=h.size;
@@ -414,7 +419,12 @@ constexpr Barrel sidearm{runner64::pistol,0x012de10};
 constexpr Barrel carbine{runner64::rifle,0x0124510};
 constexpr Barrel pump{runner64::shotgun,0x017ba10};
 
-GBA_COLD_CODE GBA_OPTIMIZE("Os")
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+IWRAM_CODE __attribute__((noinline))
+#else
+GBA_COLD_CODE
+#endif
+GBA_OPTIMIZE("Os")
 static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,unsigned bank,int scale,bool vertical) {
     const int major=line.major,minor=line.minor;
     if (major<=1 || !scale) return;

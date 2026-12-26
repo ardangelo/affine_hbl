@@ -773,7 +773,7 @@ def shop_planes(banks, tilemap, colors, world):
         banks[b].extend(group[b] for group in slots)
 
 
-def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER, *, spectrum=True):
+def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER, *, spectrum=True, longplay=None):
     wall_tiles = WALL_TILES if spectrum else 192
     stream_tiles = wall_tiles + 192
     plan = world["render_plan"]
@@ -799,37 +799,41 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
     if shop:
-        ids, columns, bases, panels, ink = shop_columns(palette, world)
         lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
         lines += emit_array("skyPalette", "uint16_t", shop_lighting.pack(shop_sky.PALETTE))
         lines.append("namespace walls {")
-        lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
-        for name, base in bases.items():
-            lines.append(f"inline constexpr unsigned {name} = {base};")
-        for name, values in ids.items():
-            lines += emit_array(name, "uint8_t", values)
-        for name, values in panels.items():
-            lines += emit_panels(name, values)
-        lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
-        lines += emit_array("facadeInk", "uint8_t", ink)
-        if __package__:
-            from . import market_art, street_art
-        else:
-            import market_art, street_art
-        for name, art in (("market", market_art), ("street", street_art)):
-            if name not in world:
-                continue
-            extra, _, _, facades, pool = shop_columns(palette, world, art, name)
-            lines.append(f"namespace {name} {{")
-            lines += emit_array("zone", "uint8_t", extra["zone"])
-            for name, values in facades.items():
-                lines += emit_panels(name, values)
-            lines += emit_array("facadeInk", "uint8_t", pool)
+        if longplay:
+            lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
             lines.append("}")
-        lines.append("}")
-        count = sum(map(len, ids.values()))
-        print(f"Wall columns logical={count} bytes={len(columns)} "
-              f"ids={count} facadeInk={len(ink)} EWRAM={len(columns)+len(ink)}")
+        else:
+            ids, columns, bases, panels, ink = shop_columns(palette, world)
+            lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
+            for name, base in bases.items():
+                lines.append(f"inline constexpr unsigned {name} = {base};")
+            for name, values in ids.items():
+                lines += emit_array(name, "uint8_t", values)
+            for name, values in panels.items():
+                lines += emit_panels(name, values)
+            lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
+            lines += emit_array("facadeInk", "uint8_t", ink)
+            if __package__:
+                from . import market_art, street_art
+            else:
+                import market_art, street_art
+            for name, art in (("market", market_art), ("street", street_art)):
+                if name not in world:
+                    continue
+                extra, _, _, facades, pool = shop_columns(palette, world, art, name)
+                lines.append(f"namespace {name} {{")
+                lines += emit_array("zone", "uint8_t", extra["zone"])
+                for name, values in facades.items():
+                    lines += emit_panels(name, values)
+                lines += emit_array("facadeInk", "uint8_t", pool)
+                lines.append("}")
+            lines.append("}")
+            count = sum(map(len, ids.values()))
+            print(f"Wall columns logical={count} bytes={len(columns)} "
+                  f"ids={count} facadeInk={len(ink)} EWRAM={len(columns)+len(ink)}")
     cycle = cfg.get("cycle")
     colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
     lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")
@@ -893,14 +897,17 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         ("packedObj", obj_tiles),
         ("packedSoftware", halfwords(software)),
     ):
-        stream(name, data)
-    if shop:
+        if not longplay or name != "packedSoftware":
+            stream(name, data)
+    if shop and not longplay:
         stream("packedColumns", halfwords(columns))
     lines.append("};")
     if shop:
         total = sum(packed.values())
         lines.append(f"static_assert(sizeof(BootGraphics) == {total});")
         print("Boot streams (bytes)", " ".join(f"{k}={v}" for k,v in packed.items()))
+        if longplay:
+            page_bytes += 2 * 6924  # Two affine frames also displace boot streams.
         charged = max((total+3) & ~3, page_bytes)
         print(f"Shared EWRAM boot={total} live={page_bytes} "
               f"charged={charged} bootSpare={max(0, page_bytes-total)} "

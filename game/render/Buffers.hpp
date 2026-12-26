@@ -2,7 +2,9 @@
 #include "Renderer.hpp"
 
 namespace frames {
+#ifndef SHOP_LONGPLAY
 extern RenderFrame buffers[2];
+#endif
 extern LightingFrame lightingBuffers[2];
 struct Pages {
     ObjFrame objects[2];
@@ -12,6 +14,11 @@ struct Pages {
     // Uploaded once on publication. Repeated VBlanks only rearm the
     // display hardware, so the next build owns the entire staging area.
     uint32_t fragments[FragmentWords];
+#ifdef SHOP_LONGPLAY
+    // The full skyline and wall streams retire at the same point as
+    // the plane atlas, before the first HBlank can see either page.
+    RenderFrame buffers[2];
+#endif
 #endif
 };
 #ifdef SYS_GBA
@@ -27,6 +34,11 @@ struct Storage {
 };
 #endif
 extern Storage storage;
+#ifdef SHOP_LONGPLAY
+static_assert(sizeof(Pages)==generated::assets::shopPageBytes+2*sizeof(RenderFrame));
+static_assert(sizeof(Storage)==sizeof(Pages));
+inline constexpr auto& buffers=storage.live.buffers;
+#endif
 extern uint8_t paletteLightingReadyMask;
 extern uint8_t buildIndex;
 extern uint8_t displayIndex;

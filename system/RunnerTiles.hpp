@@ -31,6 +31,21 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
     frame.portal.view=PortalFrame::Runner;
 #endif
     constexpr unsigned blank=0;
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+    // A full shoulder change touches much of the sprite in a single tic.
+    // Visit contiguous cache entries while the clip mask is empty.
+    if (clip.clear) {
+        for (unsigned i=0;i<64;++i) {
+            const unsigned key=map.tile[i];
+            if (cached[front][i]==key+1) continue;
+            cached[front][i]=key+1;
+            unpack(key,dst+i*16);
+#ifdef RENDER_BENCHMARK
+            written+=32;
+#endif
+        }
+    } else
+#endif
     for (unsigned col=0; col<8; ++col) {
         const auto* top=clip.top+8*col;
         const auto* bottom=clip.bottom+8*col;

@@ -11,6 +11,25 @@
 #include "game/render/Buffers.hpp"
 #endif
 
+#ifdef SHOP_LONGPLAY
+void textures::load() {
+    static_assert(generated::assets::profileHash == generated::profile::hash);
+    // The atlas owns a direct VRAM copy of the validated sprite metadata.
+    static_assert([] {
+        const auto* bytes=generated::assets::tiles+64;
+        for (const auto& p : level::spritePatches) {
+            if (p.tileIndex!=(bytes[0]|bytes[1]<<8) || p.size!=bytes[2] ||
+                p.pivotX!=bytes[3] || p.pivotY!=bytes[4] || p.left!=bytes[5] ||
+                p.top!=bytes[6] || p.right!=bytes[7] || p.bottom!=bytes[8]) return false;
+            bytes+=12;
+            for (auto row:p.rows) {
+                for (int i=0;i<4;++i) if (*bytes++!=((row>>(8*i))&255)) return false;
+            }
+        }
+        return bytes==generated::assets::tiles+64+4620;
+    }());
+}
+#else
 EWRAM_BSS uint16_t textures::storage[textures::bytes / 2];
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
@@ -120,3 +139,4 @@ void textures::ensureRow(unsigned id, const uint8_t* row) {
             readTileRow(base + offset + x, start + backgroundTile(cell + x / 8) * 64);
     }
 }
+#endif

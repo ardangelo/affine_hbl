@@ -6,10 +6,12 @@
 #include "shop/Corner.hpp"
 #endif
 
+#ifndef SHOP_LONGPLAY
 EWRAM_BSS RenderFrame frames::buffers[2]{};
-EWRAM_BSS LightingFrame frames::lightingBuffers[2]{};
+#endif
+EWRAM_SCRATCH LightingFrame frames::lightingBuffers[2]{};
 #ifdef SYS_GBA
-#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && !defined(SHOP_LONGPLAY)
 static_assert(sizeof(frames::Pages) == generated::assets::shopPageBytes);
 #endif
 EWRAM_DATA frames::Storage frames::storage{{}};
