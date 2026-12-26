@@ -10,7 +10,7 @@ from PIL import Image
 from tools.camera_path import compile_path, compile_route
 from tools.compile_map import compile_assets, compile_map, emit_header
 from tools.portal_views import allocate_portal_tiles
-from tools.shop_walls import shop_columns, shopfront, distant, counter, filter_side
+from tools.shop_walls import column_ids, shop_columns, shopfront, distant, counter, filter_side
 from tools.generate_demo_assets import (
     profile_data, allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
@@ -458,14 +458,24 @@ class AssetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overflow by 32 bytes"):
             obj_budget(573*32, True)
 
+    def test_shop_column_id_limits(self):
+        for bank in (1, 4, 8192):
+            height = 64 << (bank & 1)
+            self.assertEqual(column_ids([bank, bank+2, bank+127*height+2], bank), [0, 1, 255])
+            for bad in (bank-height, bank+1, bank+4, bank+128*height):
+                with self.assertRaisesRegex(ValueError, "cannot pack"):
+                    column_ids([bad], bank)
+
     def test_shop_column_pool(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
         faces, _, colors = read_artwork()
         palette = list(map(gba_color, colors))
         pixels, _ = software_textures(faces, world, joined_palette(palette, faces, world)[1])
-        offsets, data = shop_columns(palette, pixels, world)
+        ids, data, bases = shop_columns(palette, pixels, world)
 
-        def decode(i):
+        def decode(index, bank):
+            self.assertIn(index, range(256))
+            i = bank + index//2*(64 << (bank & 1)) + 2*(index & 1)
             source = pixels if i & 4 else data
             base, height = i & ~7, 64 << (i & 1)
             self.assertEqual(base % 64, 0)
@@ -475,22 +485,23 @@ class AssetTests(unittest.TestCase):
         # Check every address in the order consumed by the two stripe loops.
         rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
         for name, near in shopfront().items():
-            self.assertEqual(list(map(decode, offsets[name][:384])), near)
-            self.assertEqual(list(map(decode, offsets[name][384:])), list(distant(near, rgb)))
+            self.assertEqual([decode(i, 1) for i in ids[name][:384]], near)
+            self.assertEqual([decode(i, bases["mipBase"]) for i in ids[name][384:]], list(distant(near, rgb)))
         for name in ("arch", "door"):
-            self.assertEqual(len(offsets[name]), 480)
-            self.assertTrue(all(len(decode(i)) == (128 if x < 384 else 64)
-                                for x, i in enumerate(offsets[name])))
-        self.assertEqual(len(offsets["railDetail"]), 128)
-        for x, i in enumerate(offsets["railDetail"]):
+            self.assertEqual(len(ids[name]), 480)
+            for x, i in enumerate(ids[name]):
+                self.assertEqual(len(decode(i, 1 if x < 384 else bases["mipBase"])), 128 if x < 384 else 64)
+        self.assertEqual(len(ids["railDetail"]), 128)
+        for x, index in enumerate(ids["railDetail"]):
+            i = bases["railBase"] + index*64
             self.assertEqual(data[i:i+64], counter(x))
         for room, spec in enumerate(world["render_plan"]["rooms"][:2]):
             for side, name in enumerate(spec["walls"]):
                 for x in range(64):
                     index = 128*room + 64*side + x
                     source = bytes(faces[name].getpixel((63-x if side else x, y)) for y in range(64))
-                    self.assertEqual(decode(offsets["elevation"][index]), source)
-                    self.assertEqual(decode(offsets["farElevation"][index]), filter_side(source, rgb))
+                    self.assertEqual(decode(ids["elevation"][index], 4), source)
+                    self.assertEqual(decode(ids["farElevation"][index], bases["sideMipBase"]), filter_side(source, rgb))
         # No transparent holes are allowed in the backdrop.
         pixels[0] = 0
         with self.assertRaisesRegex(ValueError, "opaque"):

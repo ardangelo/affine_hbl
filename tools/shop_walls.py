@@ -103,6 +103,20 @@ def filter_side(col, rgb):
     return bytes(mean(a, b, c) for a, b, c in zip(col[:1]+col, col, col[1:]+col[-1:]))
 
 
+def column_ids(offsets, bank):
+    """Pack a bank of tagged stripe offsets, retaining nibble parity."""
+    height = 64 << (bank & 1)
+    ids = []
+    for offset in offsets:
+        pair = (offset - bank) // height
+        index = 2*pair + ((offset >> 1) & 1)
+        decoded = bank + (index >> 1)*height + ((index & 1) << 1)
+        if not 0 <= index < 256 or decoded != offset:
+            raise ValueError(f'cannot pack wall offset {offset} in bank {bank}')
+        ids.append(index)
+    return ids
+
+
 def shop_columns(palette, software, world):
     # Offsets are 64-byte aligned. Bits 0, 1 and 2 choose 128 rows,
     # the upper nibble, and original inspection storage respectively.
@@ -145,11 +159,13 @@ def shop_columns(palette, software, world):
         panels[name] = [portal(x,l,r,tint,front) for x in range(384)]
     mips = {name: list(distant(cols, rgb)) for name, cols in panels.items()}
     near = bank('nearBase', (c for panel in panels.values() for c in panel), 128)
+    mip_base = len(pool)
     far = bank('mipBase', (c for panel in mips.values() for c in panel), 64)
     for name, cols in panels.items():
         if len(cols) != 384 or len(mips[name]) != 96:
             raise ValueError('unexpected facing panel width')
-        tables[name] = [near[c] for c in cols] + [far[c] for c in mips[name]]
+        tables[name] = (column_ids((near[c] for c in cols), 1) +
+                        column_ids((far[c] for c in mips[name]), mip_base))
 
     # The inspection renderer already owns the four unfiltered sides.
     plan = world['render_plan']
@@ -168,15 +184,18 @@ def shop_columns(palette, software, world):
             if not all(col):
                 raise ValueError('shop side elevations must be opaque')
             sides.append(filter_side(col, rgb))
+    tables['elevation'] = column_ids(tables['elevation'], 4)
+    side_mip_base = len(pool)
     side_ids = bank('sideMipBase', sides, 64)
-    tables['farElevation'] = [side_ids[c] for c in sides]
+    tables['farElevation'] = column_ids((side_ids[c] for c in sides), side_mip_base)
 
     # The short rail uses a single byte per sample in the hot counter loop.
+    rail_base = len(pool)
     rails = {}
-    tables['railDetail'] = [rails.setdefault(counter(x), len(pool)+64*len(rails)) for x in range(128)]
+    tables['railDetail'] = [rails.setdefault(counter(x), len(rails)) for x in range(128)]
     if any(len(c) != 64 or min(c) < 1 or max(c) > 15 for c in rails):
         raise ValueError('invalid counter column')
     pool.extend(b''.join(rails))
     if len(pool)>65536:
         raise ValueError('wall column offset overflow')
-    return tables, pool
+    return tables, pool, dict(mipBase=mip_base, sideMipBase=side_mip_base, railBase=rail_base)

@@ -37,23 +37,34 @@ palette = Path("game/generated/demo_assets.gen.hpp").read_text().split("uint16_t
 rgb = [tuple(int(v)>>k&31 for k in (0,5,10)) for v in palette.split(",") if v.strip()]
 far = list(distant(columns,rgb))
 data, patch = [], []
+first = 192
 for start, cols in [(248,columns[248:312]), (384+61,far[61:79])]:
     height = len(cols[0])
     unique = list(dict.fromkeys(map(bytes,cols)))
+    if first+len(unique)>256:
+        raise ValueError("radio shelf exceeds the compact column IDs")
+    if height==64:
+        mip = len(data)
     for i,col in enumerate(cols):
         index = unique.index(bytes(col))
-        address = len(data)+(index//2)*height+(index%2)*2+int(height==128)
-        patch.append(f"        values[{start+i}]={address|32768};")
+        patch.append(f"        values[{start+i}]={first+index};")
     if len(unique)%2:
         unique.append(unique[-1])
     for a,b in zip(unique[::2],unique[1::2]):
         data.extend(x|(y<<4) for x,y in zip(a,b))
 assert len(data) < 32768
 print("Shelf bytes",len(data))
-bank = """static_assert(generated::assets::walls::bytes < 32768);
+bank = f"constexpr unsigned shelfFirst={first}, shelfMip={mip};\n" + """
+static_assert([] {
+    const uint8_t* panels[]={terminal, arcade, gallery, arch, door};
+    for (const auto* panel : panels)
+        for (int i=0;i<480;++i) if (panel[i]>=shelfFirst) return false;
+    return true;
+}(), "wall IDs overlap the radio shelf");
+static_assert(generated::assets::walls::bytes < 32768);
 constexpr uint8_t shelfInk[] = {""" + ",".join(map(str,data)) + """};
 struct Panel {
-    uint16_t values[480]{};
+    uint8_t values[480]{};
     constexpr Panel() {
         for (int i=0;i<480;++i) values[i]=terminal[i];
 """ + "\n".join(patch) + """

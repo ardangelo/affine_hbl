@@ -19,7 +19,7 @@ static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
 // Compare logical column addresses in the editor even when two panels
 // share their texels. Only resolve a byte offset when drawing a stripe.
 using namespace generated::assets::walls;
-static_assert(sizeof(elevation) == 4*64*sizeof(uint16_t));
+static_assert(sizeof(elevation) == 4*64);
 static_assert(sizeof(farElevation) == sizeof(elevation));
 
 #ifdef SHOP_AUDIO
@@ -27,18 +27,24 @@ static_assert(sizeof(farElevation) == sizeof(elevation));
 #endif
 
 struct Tables {
-    int inverse[513]{};
     uint16_t scale[1537]{};
     constexpr Tables() {
-        for (int i=1;i<=512;++i) inverse[i]=(65536+i/2)/i;
         for (int i=4;i<=1536;++i) scale[i]=(131072+i/2)/i;
     }
+    // scale[2*i] rounds to the same reciprocal. Only 1 exceeds a halfword.
+    constexpr int inverse(int i) const { return i==1 ? 65536 : scale[2*i]; }
 };
 constexpr Tables table{};
+static_assert([] {
+    if (table.inverse(0)!=0) return false;
+    for (int i=1;i<=512;++i)
+        if (table.inverse(i)!=(65536+i/2)/i) return false;
+    return true;
+}());
 constexpr int limit(int a,int b) { return a<b ? a : b; }
 inline int bound(int x) { return x<0 ? 0 : limit(x,80); }
 inline int rayLength(int delta,int ray) {
-    return ray ? (delta*table.inverse[__builtin_abs(ray)]+128)>>8 : 65535;
+    return ray ? (delta*table.inverse(__builtin_abs(ray))+128)>>8 : 65535;
 }
 struct Ray {
     int dx,dz;
@@ -117,15 +123,28 @@ TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offse
         else sampleRows<26,0>(dst,src,v,dv,count,lut);
     }
 }
-static_assert(sizeof(arch)==480*sizeof(uint16_t) && sizeof(door)==sizeof(arch) &&
+static_assert(sizeof(arch)==480 && sizeof(door)==sizeof(arch) &&
               sizeof(terminal)==sizeof(arch) && sizeof(arcade)==sizeof(arch) &&
-              sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128*sizeof(uint16_t));
+              sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128);
 inline int panelIndex(int u,int d,int focal,bool stock=false) {
     // The second part of each table holds a 96x64 area-filtered mip.
     // Use the filtered level below four wall samples per world unit
     // (3.2 for the Stockroom end wall).
     const int x=clamp(u>>4,384);
     return d>focal*(stock ? 40 : 32) ? 384+(x>>2) : x;
+}
+// The bank carries the height and inspection flags. Each byte ID
+// addresses a pair of packed stripes and selects the high or low nibble.
+inline unsigned stripeOffset(unsigned id,unsigned bank) {
+#ifdef SHOP_AUDIO
+    // The radio replaces only Stockroom columns. Its IDs occupy the
+    // unused high end of the byte range in each height bank.
+    if (id>=shelfFirst && (bank==1 || bank==mipBase)) {
+        id-=shelfFirst;
+        bank=32768u | ((bank&1) ? 1 : shelfMip);
+    }
+#endif
+    return bank+((id>>1)<<(6+(bank&1)))+((id&1)<<1);
 }
 struct Column {
     const View& eye;
@@ -142,7 +161,19 @@ struct Column {
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
     int room=0;
     Ray ray{};
-    uint8_t cap[2][80]{};
+    uint32_t cap[2][20]{};
+    uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
+    // A close counter can cover most of the frame. Copy the aligned
+    // interior four pixels at a time, preserving both partial words.
+    TURN_CODE __attribute__((noinline)) void copyCap(int k,int from,int end) {
+        const auto* src=tread(k);
+        while ((from&3) && from<end) { data()[from]=src[from]; ++from; }
+        while (from+4<=end) {
+            samples[from>>2]=cap[k][from>>2];
+            from+=4;
+        }
+        for (;from<end;++from) data()[from]=src[from];
+    }
     TURN_CODE __attribute__((noinline)) void face(unsigned offset,int d,int lo,int hi) {
         if (lo>=hi) return;
         const int step=(d*recip)>>8;
@@ -160,9 +191,9 @@ struct Column {
         if (d<subjectDepth) visible=limit(visible,back<=subjectDepth ? edge : subjectEdge);
         hits[++count]=unsigned(d)|(unsigned(edge)<<16);
         int a=limit(cut,edge);
-        const auto* texture=textures::column(railDetail[(u>>4)&127]);
+        const auto* texture=textures::column(railBase+64*railDetail[(u>>4)&127]);
         constexpr int shift=16;
-        for (int i=a;i<top;++i) data()[i]=cap[room][i];
+        if (a<top) copyCap(room,a,top);
         const unsigned step=(d*recip*5)>>10;
         if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top,
             light::ramp(light::ambient[room],light::fade(d)));
@@ -218,11 +249,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     // outside the effective reach of either opening.
     for (int i=0;i<80;++i) {
         const int dy=2*i+1-eye.horizon;
-        const int depth=dy>0 ? (((eye.y-railY)*eye.focal>>8)*table.inverse[dy])>>8 : 8192;
+        const int depth=dy>0 ? (((eye.y-railY)*eye.focal>>8)*table.inverse(dy))>>8 : 8192;
         const auto gain=light::fade(depth);
         for (int k=0;k<2;++k) {
             const int ink=((light::ambient[k]+4)*gain+128)>>11;
-            col.cap[k][i]=ink ? ink : 1; // Ink zero punches through to the floor.
+            col.tread(k)[i]=ink ? ink : 1; // Ink zero punches through to the floor.
         }
     }
     auto* out=page.words;
@@ -266,14 +297,14 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     gap=col.projectY(railY,col.scale(tz(counterZ)));
                 col.hits[++col.count]=unsigned(gap)<<16;
                 col.visible=gap<col.subjectEdge ? col.subjectEdge : gap;
-                for (int j=gap;j<80;++j) col.data()[j]=col.cap[0][j];
+                col.copyCap(0,gap,80);
 #ifdef STAGE_CAMERA
                 trace::mark(i,gap,80,trace::LowRail,0);
 #endif
             }
             if (lintel) {
                 const int u=panelIndex(center+half-eye.z-ray.zAt(crossing),crossing,eye.focal);
-                col.face(arch[u],crossing,0,lintel);
+                col.face(stripeOffset(arch[u],u>=384 ? mipBase : 1),crossing,0,lintel);
 #ifdef STAGE_CAMERA
                 trace::mark(i,0,lintel,trace::Arch,crossing);
 #endif
@@ -388,7 +419,8 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #else
             const auto& shelves=room==0 ? arcade : room==1 ? gallery : terminal;
 #endif
-            const uint16_t* panel;
+            const uint8_t* panel;
+            unsigned bank=distant ? mipBase : 1;
             int next=-1;
             if (alongX && xEnd==wall) {
                 const int u=panelIndex(center+half-coord,depth,eye.focal);
@@ -407,11 +439,14 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 panel=&shelves[panelIndex(half+u,depth,eye.focal)];
             } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
                 const int u=zEnd ? coord-shutterCenter : -coord;
-                panel=&shelves[panelIndex(half+u,depth,eye.focal,zEnd==stockEnd)];
+                const int index=panelIndex(half+u,depth,eye.focal,zEnd==stockEnd);
+                panel=&shelves[index];
+                bank=index>=384 ? mipBase : 1;
             } else {
                 const int side=room==1 ? dz<0 : dx>0;
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
                 const int u=((along*(room==1 ? 683 : 780))>>16)&63;
+                bank=distant ? sideMipBase : 4;
                 panel=&(distant ? farElevation : elevation)[(room==1)*128+side*64+u];
             }
 #ifdef STAGE_CAMERA
@@ -425,14 +460,15 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             trace::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
                         surface,depth);
 #endif
+            const unsigned offset=stripeOffset(*panel,bank);
             if (next<0) {
                 if (depth<subjectDepth) col.visible=0;
                 col.hits[0]=depth|(col.count<<16)|(arches<<24);
-                col.face(*panel,depth,first,limit(bottom,gap));
+                col.face(offset,depth,first,limit(bottom,gap));
                 break;
             }
             const int lintel=col.projectY(gate.top,scale);
-            col.face(*panel,depth,first,limit(lintel,gap));
+            col.face(offset,depth,first,limit(lintel,gap));
             if (depth<subjectDepth) above=lintel;
             sight[i].lintel[arches++]=depth|(lintel<<16);
             start=lintel;
@@ -490,7 +526,7 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         // Q16 units per pixel. Bound only the singularity inside
         // the wall silhouettes, well beyond the longest sight line.
         constexpr int maxStride=192*256;
-        const int stride=r ? limit(maxStride,(height*table.inverse[r]+128)>>8) : maxStride;
+        const int stride=r ? limit(maxStride,(height*table.inverse(r)+128)>>8) : maxStride;
         const int d=(stride*v.focal)>>8;
         const int u=4*(v.x+((v.sine*d)>>12));
         const int w=4*(v.z+((v.cosine*d)>>12));

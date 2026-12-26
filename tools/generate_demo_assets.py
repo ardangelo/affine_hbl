@@ -800,15 +800,17 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
     if shop:
-        offsets, columns = shop_columns(palette, software, world)
+        ids, columns, bases = shop_columns(palette, software, world)
         lines.append("namespace walls {")
         lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
-        for name, values in offsets.items():
-            lines += emit_array(name, "uint16_t", values)
+        for name, base in bases.items():
+            lines.append(f"inline constexpr unsigned {name} = {base};")
+        for name, values in ids.items():
+            lines += emit_array(name, "uint8_t", values)
         lines.append("}")
-        count = sum(map(len, offsets.values()))
+        count = sum(map(len, ids.values()))
         print(f"Wall columns logical={count} bytes={len(columns)} "
-              f"offsets={count*2} resident={len(columns)+count*2}")
+              f"ids={count} resident={len(columns)+count}")
     cycle = cfg.get("cycle")
     colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
     lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")
