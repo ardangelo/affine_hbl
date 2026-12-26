@@ -195,6 +195,18 @@ sprite-probe pixel-probe:
 
 # Preview a generated profile without replacing the project's generated headers.
 BLENDER ?= blender
+# The game builds from the checked-in indexed atlas without Blender.
+RUNNER_BLENDER = ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy $(BLENDER) -b --factory-startup -t 8
+RUNNER_EXPORT = --python-exit-code 1 -P tools/runner/rig.py
+.PHONY: runner-rig runner-bake
+runner-rig:
+	$(RUNNER_BLENDER) $(RUNNER_EXPORT)
+
+runner-bake:
+	$(RUNNER_BLENDER) $(if $(RUNNER_SCENE),"$(RUNNER_SCENE)") $(RUNNER_EXPORT) -- $(if $(RUNNER_SCENE),--edited) --render
+	python3 tools/runner/bake.py
+	$(MAKE) generate
+
 .PHONY: stage-worker stage-designer stage-test
 stage-worker:
 	@test -f "$(STAGE)/game/generated/profile.gen.hpp"
@@ -211,6 +223,7 @@ stage-test:
 shop-mgba: main.gba check-gba-link
 	$(MAKE) BENCHMARK=1 build/gba-bench/main.gba
 	python3 -m tools.shop_replay
+	python3 -m tools.runner.verify
 
 .PHONY: play play-test
 play:

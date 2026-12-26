@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Copy · Armory replay</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b111b;color:#ececf4;margin:0;font:16px/1.45 system-ui,sans-serif}
+main{margin:clamp(18px,5vw,62px) auto;padding:0 20px;max-width:1100px}
+small,figcaption,button,select,a{font:700 13px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.05em}
+small,a{color:#82efe1}h1{font:italic 950 clamp(32px,6vw,56px)/1 Arial,sans-serif;text-transform:uppercase;letter-spacing:-.06em;margin:10px 0 24px}
+span{color:#ff5186}nav,header,footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,footer{justify-content:space-between}nav{margin-bottom:18px}button,select{cursor:pointer;background:#182a40;color:#deebff;padding:9px 14px;border:1px solid #456081;border-radius:5px}
+button:hover,button[aria-pressed=true]{background:#82efe1;color:#0b111b}
+select{margin-left:auto}section{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}
+figure{margin:0;min-width:0}figcaption{margin-bottom:5px;display:flex;justify-content:space-between;gap:6px}b{color:#a9b8d2}
+img{display:block;width:100%;image-rendering:pixelated;box-shadow:0 0 0 1px #364560}
+footer{margin-top:19px;color:#adbed0;font-size:14px}p{margin:0;max-width:640px}
+@media(max-width:620px){section{grid-template-columns:1fr}select{margin:0}}
+</style>
+<main>
+<header><small>Last Copy &nbsp; / &nbsp; mGBA captures</small><small>240 × 160</small></header>
+<h1>Armory <span>replay</span></h1>
+<nav aria-label="Capture"><button data-mode="walk">Walk</button><button data-mode="sprint">Sprint</button>
+<button data-mode="corner">Turn</button><button data-mode="fire">Fire</button>
+<button data-mode="reload">Reload</button><button data-mode="pause">Equip</button>
+<select aria-label="Camera"><option value="handicam">Handicam</option><option value="steady">Steady</option></select></nav>
+<section></section>
+<footer><p>Each panel shows a 240 × 160 release ROM capture. Use ← and → to step through the selected poses. The unarmed panel shows the suppressed trigger during weapon actions.</p>
+<div><button id="back" aria-label="Previous pose">←</button> <button id="play">Cycle</button> <button id="next" aria-label="Next pose">→</button></div></footer>
+</main>
+<script>
+const captures=__CAPTURES__;
+const kits=['unarmed','pistol','rifle','shotgun'];
+const sets={walk:[0,1,2,3].map(i=>'walk-'+i),sprint:[0,1,2,3].map(i=>'sprint-'+i),
+corner:['walk-corner','sprint-corner'],fire:['aim','fire','empty'],reload:['reload-30','reload-18','reload-6','ready'],pause:['pause']};
+const labels={fire:'Shot',empty:'Dry fire','reload-30':'Reach','reload-18':'Lift','reload-6':'Seat',ready:'Ready',trigger:'No shot',pause:'Paused','walk-corner':'Walk','sprint-corner':'Sprint'};
+const find=s=>document.querySelector(s), controls=[...document.querySelectorAll('[data-mode]')];
+let mode='fire',index=1,timer;
+const panels=kits.map(kit=>{
+  const box=document.createElement('figure');
+  box.innerHTML='<figcaption>'+kit+'<b></b></figcaption><img width="240" alt="">';
+  find('section').append(box);
+  return box;
+});
+function draw(){
+  for(const b of controls)b.setAttribute('aria-pressed',String(mode===b.dataset.mode));
+  panels.forEach((box,i)=>{
+    const action=(!i&&(mode==='fire'||mode==='reload'))?'trigger':sets[mode][index];
+    const image=box.querySelector('img'),label=labels[action]||('Phase '+(index+1));
+    image.src=captures[find('select').value+'/'+kits[i]+'-'+action];
+    image.alt=kits[i]+' · '+label;
+    box.querySelector('b').textContent=label;
+  });
+  for(const b of find('footer').querySelectorAll('button'))b.hidden=sets[mode].length===1;
+}
+function stop(){clearInterval(timer);timer=null;find('#play').textContent='Cycle'}
+function step(n){const length=sets[mode].length;index=(index+n+length)%length;draw()}
+for(const b of controls)b.onclick=()=>{stop();mode=b.dataset.mode;index=0;draw()};
+find('#play').onclick=()=>{
+  if(timer)return stop();
+  timer=setInterval(()=>step(1),520);find('#play').textContent='Stop';
+};
+find('select').onchange=draw;
+find('#next').onclick=()=>{stop();step(1)};
+find('#back').onclick=()=>{stop();step(-1)};
+window.onkeydown=e=>{
+  if(e.target.tagName==='SELECT'||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  e.preventDefault();stop();step(e.key==='ArrowLeft'?-1:1);
+};
+draw();
+</script></html>
