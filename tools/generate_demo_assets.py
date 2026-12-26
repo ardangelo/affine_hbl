@@ -947,24 +947,41 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     output.write_text("\n".join(lines) + "\n")
 
 
-def generate(map_path, asset_map, art):
+def generate(map_path, asset_map, art, *, profile='cartridge', out=None):
     """Bake one authored profile into this build's fixed C++ binding."""
     manifest = json.loads((asset_map.parent / "surfaces.json").read_text())
     surfaces, materials, palette = artwork(manifest, art)
     tiles, data = compose(surfaces, materials)
-    update_asset_map(materials, data, profile_data(manifest, surfaces), asset_map)
-    write_png(tiles, palette)
+    canonical = profile == "cartridge"
+    if canonical:
+        update_asset_map(materials, data, profile_data(manifest, surfaces), asset_map)
+        write_png(tiles, palette)
+        out = HEADER.parent
+    elif profile not in ("exposure", "multiboot") or out is None:
+        raise ValueError("alternate profiles require a private output directory")
+    out.mkdir(parents=True, exist_ok=True)
     world, assets = compile_level(map_path, asset_map)
     data = assets["tilemap"]
-    write_viewer_atlas(data, tiles, palette, surfaces, world)
+    if canonical:
+        write_viewer_atlas(data, tiles, palette, surfaces, world)
     banks, table = allocate_banks(tiles, data, world)
     allocate_portal_tiles(world, banks, table, surfaces)
-    out = HEADER.parent
-    if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
-        runner = runner_art.compile_art(world["sprite_patches"], art / "armory.png", assets["obj_image_path"])
-        runner_art.emit(runner, out / "runner_art.gen.hpp")
-        street_props.emit(out / "streetlife.gen.hpp")
-    write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
+    compact = profile == "multiboot"
+    pack_walls = None
+    if compact:
+        # Keep the NumPy dependency local to the reduced bank.
+        from . import longplay, runner_longplay
+        pack_walls = longplay.walls
+        runner = runner_longplay.build(patches=world["sprite_patches"])
+    else:
+        runner = runner_art.compile_art(world["sprite_patches"], art / "armory.png",
+                                        assets["obj_image_path"], spectrum=canonical)
+    runner_art.emit(runner, out / "runner_art.gen.hpp")
+    write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world,
+                 out / "demo_assets.gen.hpp", spectrum=canonical, longplay=pack_walls)
+    if not canonical:
+        return
+    street_props.emit(out / "streetlife.gen.hpp")
     write_outputs(
         world,
         "doorway",

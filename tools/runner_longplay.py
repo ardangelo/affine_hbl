@@ -9,7 +9,6 @@ from . import runner_art
 from .compile_map import compile_map
 
 ART = Path('gfx/lava-castle')
-OUT = Path('build/longplay/game/generated/runner_art.gen.hpp')
 
 
 def cluster(tiles, ids, required, distance, limit):
@@ -80,9 +79,10 @@ def classify(bank, keys, locks, counts, distance):
     return groups[table],packed
 
 
-def build(limit=4200):
+def build(limit=4200, *, patches=None):
     cover, aimed, sockets, eyes = [], [], [], []
-    patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
+    if patches is None:
+        patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
     source, ids, legs, actions = runner_art.compile_sheet(
         patches, ART/'armory.png', ART/'actors.png', cover, aimed, sockets, eyes)
     with Image.open(ART/'armory.png') as image:
@@ -141,8 +141,3 @@ def build(limit=4200):
     words = groups.dot([1,16,256,4096]).tolist()
     return dict(groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
                 legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes)
-
-
-if __name__ == '__main__':
-    OUT.parent.mkdir(exist_ok=True, parents=True)
-    runner_art.emit(build(), OUT)

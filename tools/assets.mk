@@ -1,0 +1,36 @@
+# Canonical assets include the shared map, collision, actor states and viewer data.
+# Alternate layouts shadow only the three headers that vary between targets.
+ART := gfx/lava-castle
+ASSET_INPUTS := maps/doorway.json maps/actors.json maps/surfaces.json \
+    $(wildcard $(ART)/*.png $(ART)/*.json $(ART)/*/*.png $(ART)/*/*.json) \
+    trials/streetlife/props.png trials/streetlife/props.json \
+    $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
+    diagnostics.py camera_path.py render_plan.py visibility.py graph_plan.py portal_views.py runner_art.py runner_poses.py shop_walls.py \
+    shopfront.py street_props.py market_art.py street_art.py shop_sky.py \
+    shop_planes_art.py shop_lighting.py side_art.py stonework.py)
+BINDINGS := demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp
+CANONICAL := $(addprefix game/generated/,$(BINDINGS) diagnostics.gen.hpp \
+    streetlife.gen.hpp doorway_map.gen.hpp doorway.json doorway.analysis.json) \
+    maps/demo-assets.json maps/demo-atlas.png maps/demo.png maps/demo.pal maps/demo.tsj
+EXPOSURE_ASSETS := $(addprefix build/exposure/game/generated/,$(BINDINGS))
+LONGPLAY_ASSETS := $(addprefix build/longplay/game/generated/,$(BINDINGS))
+
+generate: $(CANONICAL)
+$(CANONICAL) &: $(ASSET_INPUTS) $(if $(filter generate,$(MAKECMDGOALS)),force-assets)
+	python3 -m tools.build_assets cartridge
+.PHONY: force-assets
+$(EXPOSURE_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS)
+	python3 -m tools.build_assets exposure
+$(LONGPLAY_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS) tools/longplay.py tools/runner_longplay.py
+	python3 -m tools.build_assets multiboot
+
+# Order the first clean build before the compiler has written dependency files.
+ifeq ($(strip $(PROFILE_DIR)),)
+$(filter-out %.asm.gba.o,$(GBA_OBJS)): | $(CANONICAL)
+$(SDL_OBJS) check play viewer viewer-test: | $(CANONICAL)
+endif
+ifeq ($(LONGPLAY),1)
+$(filter-out %.asm.gba.o,$(GBA_OBJS)): $(LONGPLAY_ASSETS)
+else ifeq ($(LIGHTING),exposure)
+$(filter-out %.asm.gba.o,$(GBA_OBJS)): $(EXPOSURE_ASSETS)
+endif

@@ -56,23 +56,21 @@ ifeq ($(strip $(PROFILE_DIR)),)
 ifeq ($(AUDIO),1)
 SHOP_AUDIO := 1
 else
-# The integrated pose banks require cartridge storage. Keep the old layout for
-# private geometry fixtures and self-tests. CART=0 requests a multiboot audit.
-CART ?= $(if $(or $(PROFILE_DIR),$(SELF_TEST),$(DIVISION_BENCHMARK),$(DIVISION_TRACE)),0,$(if $(SHOP_GAME),1,0))
 CONFIG := gba-silent
 endif
 endif
 endif
 endif
 ifeq ($(CART),1)
-# The integrated pose banks require cartridge storage. Keep the old layout for
-# private geometry fixtures and self-tests. CART=0 requests a multiboot audit.
-CART ?= $(if $(or $(PROFILE_DIR),$(SELF_TEST),$(DIVISION_BENCHMARK),$(DIVISION_TRACE)),0,$(if $(SHOP_GAME),1,0))
 CONFIG := $(CONFIG)-cart
 GBA_CXXFLAGS += -DSHOP_CARTRIDGE
 GBA_SPECS = -specs=$(GB)/shop.specs
 endif
 ifeq ($(LONGPLAY),1)
+LIGHTING ?= exposure
+ifneq ($(LIGHTING),exposure)
+$(error Multiboot requires LIGHTING=exposure)
+endif
 ifneq ($(AUDIO)$(CART)$(SHOP_GAME),001)
 $(error Longplay requires AUDIO=0 CART=0 SHOP_GAME=1)
 endif
@@ -119,6 +117,9 @@ GBA_LDFLAGS := $(GBA_SPECS) -Wl,-Map,$(GB)/main.map -L$(DEVKITPRO)/libgba/lib -l
 
 .PHONY: all check clean check-gba-link generate viewer viewer-test
 all: $(TARGETS)
+ifeq ($(CONFIG),gba-cart)
+all: multiboot
+endif
 
 build/sdl/%.o: %.cpp Makefile game/core.sources
 	@mkdir -p $(@D)
@@ -143,19 +144,10 @@ SHOP_SIZE_UNITS := game/Game game/World system/Video game/shop/Encounter \
 $(addprefix $(GB)/,$(addsuffix .gba.o,$(SHOP_SIZE_UNITS))): GBA_CXXFLAGS += -Os
 endif
 
-LONGPLAY_ASSETS := build/longplay/game/generated/demo_assets.gen.hpp build/longplay/game/generated/runner_art.gen.hpp
-$(LONGPLAY_ASSETS) &: tools/longplay.py tools/runner_longplay.py tools/generate_demo_assets.py \
-        tools/compile_map.py tools/runner_art.py tools/shop_walls.py tools/shopfront.py \
-        tools/street_props.py tools/market_art.py tools/street_art.py tools/shop_sky.py \
-        tools/shop_planes_art.py tools/shop_lighting.py tools/side_art.py tools/stonework.py \
-        $(wildcard maps/*.json gfx/lava-castle/*.png gfx/lava-castle/*/*.png game/generated/*.gen.hpp)
-	python3 -m tools.longplay
-	python3 -m tools.runner_longplay
+include tools/assets.mk
 
 ifeq ($(LONGPLAY),1)
-# Require both private headers before the first dependency scan. The
-# corner camera and HUD need their speed settings on the return vault.
-$(filter-out %.asm.gba.o,$(GBA_OBJS)): $(LONGPLAY_ASSETS)
+# Keep the corner camera and HUD at full speed on the return vault.
 LONGPLAY_SPEED := %.iwram.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/system/Hud.gba.o $(GB)/game/shop/Corner.gba.o
 $(filter-out $(LONGPLAY_SPEED),$(GBA_OBJS)): GBA_CXXFLAGS += -Os
 endif
@@ -242,17 +234,20 @@ longplay-test: longplay
 	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 BENCHMARK=1 build/gba-bench-longplay/main.gba
 	python3 tools/check_routes.py --target longplay $(PANORAMA_ROUTES)
 
-EXPOSURE_ASSETS := $(addprefix build/exposure/game/generated/,demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp)
-$(EXPOSURE_ASSETS) &: tools/build_assets.py $(wildcard game/generated/*.gen.hpp)
-	python3 -m tools.build_assets
-ifeq ($(LIGHTING),exposure)
-$(filter-out %.asm.gba.o,$(GBA_OBJS)): $(EXPOSURE_ASSETS)
-endif
-.PHONY: cartridge
+PROFILE ?= cartridge
+.PHONY: cartridge test-cartridge test-multiboot test-parity preview
 cartridge: main.gba check-gba-link
 
-generate:
-	python3 tools/generate_demo_assets.py
+test-cartridge: panorama-test
+test-multiboot: longplay-test
+test-parity: cartridge multiboot
+	python3 tools/verify_status.py main.gba build/gba-silent-longplay/main.gba $(PANORAMA_ROUTES)
+
+# Capture the actual release ROM with mGBA. Never substitute a host sampler.
+ROUTE ?= wayfinding/avenue
+preview: $(if $(filter multiboot,$(PROFILE)),multiboot,cartridge)
+	$(if $(filter cartridge multiboot,$(PROFILE)),,$(error PROFILE must be cartridge or multiboot))
+	python3 tools/capture_route.py trials/$(ROUTE).json $(if $(filter multiboot,$(PROFILE)),build/gba-silent-longplay/main.gba,main.gba) build/preview/$(PROFILE)/$(ROUTE)
 
 # The DVD slice has its own asset layout, linker audit and source branch.
 # Stage a clean snapshot without switching branches or touching main.gba.
@@ -294,7 +289,7 @@ viewer-test:
 
 clean:
 	$(MAKE) -C tests clean
-	rm -rf build/gba* build/sdl build/longplay build/longplay.gba
+	rm -rf build/gba* build/sdl build/longplay build/exposure build/longplay.gba
 	rm -f $(ROMNAME).elf $(ROMNAME).gba $(ROMNAME).map $(ROMNAME)-sdl.exe
 
 .PHONY: sprite-probe pixel-probe

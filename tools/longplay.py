@@ -1,6 +1,5 @@
 """Compile Doorway's gameplay atlas into unused BG characters for multiboot."""
 from collections import Counter
-from pathlib import Path
 from struct import pack
 
 from . import generate_demo_assets as demo, shopfront, street_art, market_art, street_props
@@ -176,19 +175,3 @@ def walls(palette, world, tiles, tilemap, first):
         raise ValueError("wall tables collide with screen base 30")
     tiles[49152:49152+2*len(ids)] = pack(f'<{len(ids)}H', *ids)
     return header
-
-
-def build():
-    out = Path('build/longplay/game/generated')
-    out.mkdir(parents=True, exist_ok=True)
-    world, assets = demo.compile_level(demo.ROOT/'maps/doorway.json', demo.ASSET_MAP)
-    surfaces, materials, palette = demo.artwork()
-    tiles, _ = demo.compose(surfaces, materials)
-    banks, table = demo.allocate_banks(tiles, assets['tilemap'], world)
-    demo.allocate_portal_tiles(world, banks, table, surfaces)
-    demo.write_header(banks, table, palette, *demo.load_obj_assets(assets), surfaces, world,
-                      out/'demo_assets.gen.hpp', spectrum=False, longplay=walls)
-
-
-if __name__ == '__main__':
-    build()
