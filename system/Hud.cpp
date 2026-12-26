@@ -4,6 +4,8 @@
 #include "system/System.hpp"
 #endif
 #include "system/Optimize.hpp"
+#include "system/ActorTiles.hpp"
+#include "math/division.hpp"
 
 namespace hud {
 using namespace shop;
@@ -12,7 +14,9 @@ namespace {
 static_assert(!generated::profile::joined);
 constexpr unsigned base = FirstStreamTile + (WallWordCapacity + FragmentWords) / 8;
 enum Color { ClearPixel, Ink, Cream, Ice, Red, Gold, Dim, Scarlet, Wine };
-constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548,0x043f,0x043b};
+constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548,0x043f,0x043b,
+                               beamRed,0x001f,0x213f,0x67ff};
+static_assert(palette[beamInk]==beamRed);
 enum Icon {
     Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
     Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count
@@ -51,9 +55,14 @@ struct Tiles {
                     if (t==Trail || t==Deflect)
                         c = x>=2 && x<5 && y>=2 && y<5 ? (t==Trail ? Gold : Ice) : ClearPixel;
                     if (t>=Aim && t<=Hit) {
+#ifdef SHOP_ELBOW
+                        const int r=(x-3)*(x-3)+(y-3)*(y-3);
+                        c = r==0 ? 12 : r<=1 ? 11 : r<=4 ? 10 : ClearPixel;
+#else
                         c = (x<3 && y<7) || (y<3 && x<7) ? Ink : ClearPixel;
                         if ((x==1 && y>0 && y<6) || (y==1 && x>0 && x<6))
                             c = t==Aim ? Cream : t==Lock ? Ice : Red;
+#endif
                     }
                     if (t>=Wait && t<=Danger && x>=2 && x<6 && y>=2 && y<5)
                         c = t==Wait ? Gold : t==Open ? Ice : Red;
@@ -240,20 +249,18 @@ static void banners(Overlay& h, const Session& session) {
     }
 }
 
+#ifndef SHOP_ELBOW
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void reticle(Overlay& h,const Status& s) {
     if (!s.runner.aiming) return;
-#ifdef SHOP_ELBOW
-    const int x=s.aimX, y=s.aimY;
-#else
     const int x = s.lock<0 ? 120 : s.enemies[s.lock].x;
     const int y = s.lock<0 ? 80 : s.enemies[s.lock].y;
-#endif
     const int radius = s.recoil ? 14 : 10;
     for (int i=0; i<4; ++i)
         h.put(x+(i&1 ? radius-6 : -radius-1), y+(i&2 ? radius-6 : -radius-1),
               s.hit ? Hit : s.lock>=0 ? Lock : Aim, i<<12);
 }
+#endif
 
 // Only one action prompt can be visible. Keep its selection outside
 // resident IWRAM alongside the menu, impact arc and guard markers.
@@ -301,7 +308,9 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
             engaged |= 1u<<i;
             if (s.enemies[i].untilShot<=26) danger=true;
         }
+#ifndef SHOP_ELBOW
         reticle(h,s);
+#endif
         if (s.phase==Won && s.hit) h.tag(19,"SHIFT CLEAR");
         else if (s.health==1) h.tag(19,"CRITICAL",true);
 #ifdef SHOP_FOLDED
@@ -313,6 +322,57 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 }
 
 #ifdef SHOP_ELBOW
+// One sparse 4bpp tile per eight major-axis pixels. Keep the translucent
+// beam separate from the full-bright contact on the same OBJ page.
+GBA_COLD_CODE GBA_OPTIMIZE("Os") static void beam(Overlay& h,ObjFrame& page,const Status& s) {
+    if (s.aimX==-256) return;
+    for (int i=0;i<page.actorCount;++i) {
+        const auto& o=page.oam[i];
+        const unsigned id=(o.attr2&1023u)-RunnerTile;
+        if (id>=128 || (o.attr0&0xc300)!=0x300 || (o.attr1>>14)!=3) continue;
+        if (!page.muzzleUV) return;
+        const auto* m=page.oam+4*((o.attr1>>9)&31);
+        const int a=m[0].affine, b=m[1].affine, c=m[2].affine, d=m[3].affine;
+        // Invert the published OBJ matrix at the center of the muzzle
+        // texel, including the mirrored pose and any shoulder lean.
+        const int u=2*(page.muzzleUV&255)-63, v=2*(page.muzzleUV>>8)-63;
+        const int det=a*d-b*c;
+        if (!det) return;
+        const int x0=o.attr1&511,y0=o.attr0&255;
+        int x=x0+64-(x0>=256 ? 512 : 0)+((fixedRatioQ16(u*d-v*b,det)+256)>>9);
+        int y=y0+64-(y0>128 ? 256 : 0)+((fixedRatioQ16(v*a-u*c,det)+256)>>9);
+        h.put(s.aimX-3,s.aimY-3,Aim);
+        const int dx=__builtin_abs(x-s.aimX),dy=__builtin_abs(y-s.aimY);
+        const int sx=x<s.aimX ? 1 : -1, sy=y<s.aimY ? 1 : -1;
+        int err=dx-dy;
+        // Walk the major axis up to the solid contact. An offscreen
+        // muzzle may enter the viewport, but a departing ray never returns.
+        for (int remaining=dx>dy ? dx : dy;remaining>0;remaining-=8) {
+            if ((sx<0 ? x<0 : x>=240) || (sy<0 ? y<0 : y>=160)) return;
+            const int left=x-(sx<0 ? 7 : 0), top=y-(sy<0 ? 7 : 0);
+            if (page.fragmentWords+8>int(FragmentWords)) return;
+            const auto count=h.size;
+            h.put(left,top,0);
+            uint32_t* tile=nullptr;
+            if (count<h.size) {
+                auto& sprite=h.list[count];
+                sprite.tile=FirstStreamTile+(page.wallWordCount+page.fragmentWords)/8;
+                sprite.y|=0x400;
+                tile=actorFragments(page)+page.fragmentWords;
+                page.fragmentWords+=8;
+                for (int k=0;k<8;++k) tile[k]=0;
+            }
+            for (int k=remaining<8 ? remaining : 8;k>0;--k) {
+                if (tile) tile[y-top]|=beamInk<<(4*(x-left));
+                const int e=err*2;
+                if (e>=-dy) { err-=dy; x+=sx; }
+                if (e<=dx) { err+=dx; y+=sy; }
+            }
+        }
+        return;
+    }
+}
+
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void arc(Overlay& h,const Status& s) {
     const int t=s.recoveryDelay-s.recovery;
@@ -332,7 +392,12 @@ static void arc(Overlay& h,const Status& s) {
 GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Session* session) {
     page.wash=s.desaturation();
     if (session && session->hideHud && session->mode==Running && s.phase!=Lost) session=nullptr;
-    if (!session && s.recovery<=s.recoveryDelay-s.arcLife) return;
+#ifdef SHOP_ELBOW
+    const bool sight=s.laser && s.phase!=Lost && (!session || session->mode==Running);
+    if (!session && !sight && s.recovery<=s.recoveryDelay-s.arcLife) return;
+#else
+    if (!session) return;
+#endif
     // Transient scratch only. Publishing copies attributes into the build
     // page before this call returns, including on a paused frame.
     Overlay h;
@@ -341,9 +406,13 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     h.rowLimit = page.wallCycles==4*objCycles(64) ? elbowHudCycles/8 : hudCycles/8;
     for (auto& cost : h.rows) cost=0;
 #ifdef SHOP_ELBOW
-    if (page.wallCycles==4*objCycles(64)) chargeHudEdges(h.rows);
-#endif
-#ifdef SHOP_ELBOW
+    if (page.wallCycles==4*objCycles(64)) {
+        // Up to 31 partially visible beam tiles and the contact. Charge
+        // any extra slots against actual free cycles on each scanline.
+        if (sight) h.rowLimit=32;
+        chargeHudEdges(h.rows,h.rowLimit*8-elbowHudCycles);
+    }
+    if (sight) beam(h,page,s);
     if (s.recovery>s.recoveryDelay-s.arcLife) arc(h,s);
 #endif
     if (session) labels(h,*session);
@@ -351,6 +420,6 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
 }
 void draw(ObjFrame& page,const Session& session) { compose(page,session.status,&session); }
 #ifndef SYS_GBA
-void injury(ObjFrame& page,const Status& s) { compose(page,s,nullptr); }
+void effects(ObjFrame& page,const Status& s) { compose(page,s,nullptr); }
 #endif
 } // namespace hud

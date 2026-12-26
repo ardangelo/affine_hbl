@@ -176,7 +176,7 @@ def pose(kit, i):
     return f
 
 
-def export():
+def setup():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     r.setup()
     scene = bpy.context.scene
@@ -201,6 +201,11 @@ def export():
             obj.data.materials[0] = leather
     for k in range(1,4):
         r.weapon(k)
+
+
+def export():
+    setup()
+    scene = bpy.context.scene
     frames = {(k,i): pose(k,i) for k in (1,2,3,0) for i in range(len(NAMES)) if cover_available(k, i)}
     OUT.mkdir(exist_ok=True, parents=True)
     scene.frame_set(frames[1,0])

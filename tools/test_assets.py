@@ -540,9 +540,9 @@ class AssetTests(unittest.TestCase):
         art = PRODUCT / 'gfx/lava-castle'
         sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
-        from tools.runner_poses import CLOSE, WALK_ANGLES, cover_available, cover_layout
-        cover = []
-        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover)
+        from tools.runner_poses import CLOSE, WALK_ANGLES, aim_layout, cover_available, cover_layout
+        cover, aimed, sockets = [], [], []
+        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions)), (81, 72))
         # Read back the encoded ROM data, including blank cells, prefix
@@ -553,7 +553,7 @@ class AssetTests(unittest.TestCase):
             for i in range(32):
                 mask = data['masks'][pose*4+i//8]
                 offset = next(entries) if mask & (1 << (i%8)) else 0
-                src = iter(data['stream'][offset:offset+50])
+                src = iter(data['stream'][4*offset:4*offset+50])
                 bits = next(src) + 256*next(src)
                 raw = []
                 for j in range(16):
@@ -637,6 +637,29 @@ class AssetTests(unittest.TestCase):
                     if kit:
                         for index, t in enumerate(CLOSE+(33, 34, 35), 63):
                             compare_pose(index, cell(22, kit, t).transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+            # Check every muzzle, including recoil, against both packed
+            # halves and the mirrored texel used by the left shoulder.
+            self.assertEqual(len(aimed), 6*116)
+            self.assertEqual(len(sockets), 3*115)
+            with Image.open(art/'aim.png') as source:
+                tips = {}
+                for i, key in enumerate(aim_layout()):
+                    kit, view, fire, yaw, pitch = key
+                    x, y = i%16*64, i//16*64
+                    cell = source.crop((x,y,x+64,y+64))
+                    u, v = sockets[i]&255, sockets[i]>>8
+                    tips[key] = (u, v)
+                    for left in (False, True):
+                        start = 116*(2*(kit-1)+left)
+                        pair = aimed[start+1+i%115]
+                        ref = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if left else cell
+                        compare(aimed[start]+(pair&255), ref, 0)
+                        compare(aimed[start]+(pair>>8), ref, 32)
+                        self.assertNotEqual(ref.getpixel((63-u if left else u, v)), 0)
+                    if view == 'shoulder' and yaw > -4:
+                        self.assertGreater(u, tips[kit,view,fire,yaw-1,pitch][0])
+                    if view == 'shoulder' and pitch > -1:
+                        self.assertLess(v, tips[kit,view,fire,yaw,pitch-1][1])
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp)/sheet.name
             bad.write_bytes(sheet.read_bytes())

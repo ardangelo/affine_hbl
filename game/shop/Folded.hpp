@@ -124,5 +124,8 @@ constexpr Contact contact(int leg,int x,int y,int z) {
 }
 // Return the nearest obstruction, including a muzzle starting in cover.
 bool blocked(Contact from,Contact to,Contact& impact);
+// As for blocked(), with live actors competing for the same first contact.
+// A zero contact in targets is inactive. The room wins coplanar ties.
+int trace(Contact from,Contact to,Contact& impact,const Contact* targets);
 }
 #endif

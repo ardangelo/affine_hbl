@@ -99,7 +99,9 @@ struct ObjFrame {
         enum Route : uint8_t { Closed, Full, Front, Joined, Vista } route;
     } entrances[generated::profile::gates ? generated::profile::gates : 1];
     bsp::SectorId root;
-    int jambRatio, jambStep;
+    // Seam construction and folded gameplay occupy disjoint render paths.
+    union { int jambRatio; uint16_t muzzleUV; };
+    int jambStep;
     std::conditional_t<generated::profile::compact, PortalFrame, GraphPage> portal;
 };
 

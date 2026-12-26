@@ -348,10 +348,10 @@ route=nil
 if direct then print(result) return end
 
 local function setup()
-    retry()
+    hold(8,2) -- Start, then steer on the first live tic.
     untilTick(left,12)
     untilTick(R+A,26)
-    assert(phase()==1, "retry after clear")
+    assert(phase()==1, "retry after clear hp="..word(17).." shots="..word(9).." lock="..word(8).." tic="..ticks())
     untilTick(0,27)
     untilTick(A,28)
     untilTick(0,34)
@@ -460,7 +460,8 @@ assert(word(8)==1 and word(22)==68 and phase()==1, "missing early lock")
 shot("early-lock")
 untilTick(R+A,185)
 assert(word(21)==1 and word(22)==67 and word(9)==3, "early round lost")
-untilTick(R+up,202)
+untilTick(R,196)
+untilTick(R+right,202)
 shot("early-hit")
 untilTick(R+A,203)
 assert(word(21)==0 and word(1)==3, "lock lost at threshold")

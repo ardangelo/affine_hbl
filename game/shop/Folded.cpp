@@ -39,19 +39,40 @@ struct Segment {
 };
 }
 
-GBA_OPTIMIZE("Os") bool blocked(Contact from,Contact to,Contact& impact) {
+GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets) {
     Segment ray{from,to};
-    if (from.y<=floorY || from.y>=ceilingY) { impact=from; return true; }
+    if (from.y<=floorY || from.y>=ceilingY) { impact=from; return -1; }
     if (to.y<=floorY) ray.first={from.y-floorY,from.y-to.y};
     if (to.y>=ceilingY) ray.first={ceilingY-from.y,to.y-from.y};
     for (const auto& box:walls) ray.test(box);
     if (from.y<=railY || to.y<=railY)
         for (const auto& box:counters) ray.test(box);
+    int hit=-1;
+    if (targets) for (int i=0;i<3;++i) {
+        auto target=targets[i];
+        if (!(target.x || target.y || target.z)) continue;
+        // The base follows the actor over a rail and drops with a duck.
+        // The room's floor clips any submerged part of a crouched body.
+        const auto previous=ray.first;
+        const int16_t x=target.x, z=target.z;
+        auto body=[&](int radius,int lower,int upper) {
+            ray.test({int16_t(x-radius),int16_t(x+radius),int16_t(z-radius),int16_t(z+radius),
+                      int16_t(target.y+lower),int16_t(target.y+upper)});
+        };
+        body(94,0,442);
+        body(123,442,816);
+        body(72,816,970);
+        if (ray.first.before(previous)) hit=i;
+    }
     const auto t=ray.first;
-    if (t.n>t.d) return false;
+    if (t.n>t.d) { impact=to; return -2; }
     auto at=[&](int a,int b) { return a+sdiv((b-a)*t.n,t.d); };
     impact={at(from.x,to.x),at(from.y,to.y),at(from.z,to.z)};
-    return true;
+    return hit;
+}
+
+bool blocked(Contact from,Contact to,Contact& impact) {
+    return trace(from,to,impact,nullptr)==-1;
 }
 }
 #endif

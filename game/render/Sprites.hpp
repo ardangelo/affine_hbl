@@ -32,6 +32,9 @@ struct SpritePlan {
     const uint8_t* counterEdges = nullptr;
     uint16_t guardDrop[3]{};
     uint8_t zoom = 0, runnerView = 0;
+    int16_t yaw{}, pitch{};
+    int8_t swayX{}, swayY{};
+    uint8_t raise{};
     uint8_t weapon = 1, gait = 0, actionBeat = 0, coverPose = 0;
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
@@ -61,7 +64,7 @@ void emitActors(const bsp::MapData&, const Camera&, const Mobj (&)[MaxMobjs], co
 // Health, ammo and full-width prompts retain their complete row
 // allowance. Up to five middle-row HUD slots may repair split texels.
 constexpr int HudStart=16, HudEnd=132, EdgeAllowance=5*8;
-void chargeHudEdges(uint8_t* rows);
+void chargeHudEdges(uint8_t* rows, int extraCycles);
 // After admission, keep the row budget live for split player texels.
 // Edge tiles are ordinary 8x8 screen-space OBJ fragments.
 bool reserveRunnerEdge(ObjFrame&, int x, int y, unsigned reserved);

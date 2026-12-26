@@ -57,8 +57,8 @@ end
 local function fight(id,cancel)
     start(id,true)
     local name=names[id]
-    for i=1,10 do tic(Left) end
-    for i=1,10 do tic(R) end
+    for i=1,12 do tic(Left) end
+    for i=1,20 do tic(R) end
     if id==0 then
         tic(R+A)
         assert(word(8)==0xffffffff and word(29)==0 and shots()==0 and recoil()==0,
@@ -104,6 +104,8 @@ local function fight(id,cancel)
         assert(reload()==i and ammo()==(i==0 and 3 or 2) and shots()==1, "reload "..name)
         if i==30 or i==18 or i==6 then capture(name.."-reload-"..i) end
     end
+    -- Let the muzzle rise back to the level pose after reloading.
+    for i=1,12 do tic(R) end
     capture(name.."-ready")
     -- Hold the trigger through the zoom threshold, all three accepted
     -- shots, and a dry trigger past the slowest weapon's cooldown.

@@ -76,6 +76,12 @@ struct Status {
     } incoming[3];
     turns::elbow::Contact aim;
     int aimX,aimY;
+    // Slopes in Q10, positive right and up relative to the current aisle.
+    int16_t yaw{}, pitch{};
+    int8_t swayX{}, swayY{};
+    uint8_t raise{};
+    bool laser{};
+    void sight(World&,unsigned keys);
     bool alerted;
     struct Tactic {
         int16_t aimX, aimZ;

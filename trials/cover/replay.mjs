@@ -66,7 +66,7 @@ assert.equal(replay('recovery',(tic,c,pose)=>{
     const direction=crawl[(tic-275)>>3];
     assert.equal((pose-31)>>2,direction,'crawl at '+tic);
   }
-  if (tic===341) {
+  if (tic===346) {
     assert.equal(s[3],1,'the rail blocks ground fire');
     assert.equal(s[9],0);
   }

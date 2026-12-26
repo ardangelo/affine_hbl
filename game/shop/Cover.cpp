@@ -158,6 +158,8 @@ void Cover::knockOut(World& w,Status& s) {
     rising=0;
     s.reload=s.recoil=s.runner.zoom=s.runner.aiming=0;
     s.lock=-1;
+    s.laser=false;
+    s.raise=s.yaw=s.pitch=s.swayX=s.swayY=0;
     w.heading.pendingFlip=false;
 }
 

@@ -55,6 +55,21 @@ make runner-bake RUNNER_SCENE=build/runner/edit.blend
 
 For a reproducible change to the poses, update [rig.py](../../tools/runner/rig.py) or [runner_poses.py](../../tools/runner_poses.py) and run `make runner-bake`. It renders both framings, writes both indexed sheets and the pose manifest, and runs `make generate`. Review `build/runner/contact.png`, run `python3 tools/renderer_budget.py`, then verify with `make check play-test` and `make main.gba check-gba-link shop-mgba`. Compare the faces, hands, weapon tips and planted feet in `build/shop/Armory.html` and the gate, jamb and display captures in each camera directory. Run `python3 tools/regression.py --gba --stress` after changing the silhouette. A single pixel at the rail or a pitched screen edge can change the cost of clipping. Normal game builds require no Blender installation.
 
+### Directional aim
+
+[aim.png](aim.png) contains 345 indexed 64×64 poses, 16 per row. [aim.json](aim.json) records each cell as `[kit, view, fire, yaw, pitch, muzzle_x, muzzle_y]`. The shoulder view has seven yaw samples and three elevations. Four inward samples turn the muzzle across the body. Standing, rail, lean and ground views use three yaw samples at each elevation. Every view has matching recoil frames. A separate rail rise bridges the transition from cover.
+
+The [exporter](../../tools/runner/aim.py) poses the same character and weapons as the other sheets. It projects the evaluated muzzle socket through the render camera. The bake snaps each anchor to the closest opaque texel within two pixels. The compiler reflects the artwork for the opposite shoulder, and the renderer reverses yaw and mirrors the anchor with the pose. Tile offsets use units of four bytes so the stream can grow while the OBJ cache keeps its 16-bit entries.
+
+To rebuild only the aim poses with the original packed assets in `build/kl2/`, run
+
+```sh
+OCIO="$PWD/build/kl2/L01/native.ocio" blender -b --factory-startup -t 8 --python-exit-code 1 -P tools/runner/aim.py
+python3 tools/runner/bake.py --aim
+make generate
+python3 -m unittest tools.test_assets.AssetTests.test_runner_atlas
+```
+
 ### Guards and inspection
 
 The front guard camera is offset 14° to keep the muzzle visible beside the face. The close player camera uses a higher 34° view to separate the barrel from the rail. These are bake angles. The game keeps its existing view selectors.

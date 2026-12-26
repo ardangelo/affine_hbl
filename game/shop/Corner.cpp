@@ -490,6 +490,14 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         banks[i]=bend::light::actor(pt.x,pt.z,a.z);
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);
+        // Move the actual foreground pose before projecting, clipping and
+        // locating its muzzle. The beam follows the very same breathing cycle.
+        const auto& pose=w.spritePlan;
+        if (i==playerSlot && pose.raise) {
+            const int lift=pose.raise<8 ? (8-pose.raise)*12 : 0;
+            m.x+=WorldX::fromRaw(pose.swayX+pose.yaw/16);
+            m.y+=MapCoord::fromRaw(pose.swayY+pose.pitch/12-lift);
+        }
         m.sector=w.actor(playerSlot).sector;
         if (i!=playerSlot && a.z>0) {
             edges[i]=bend::counterEdge(v,a.z);

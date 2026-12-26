@@ -29,7 +29,7 @@ extern "C" void advance(unsigned keys) { status.advance(*world, keys); }
 extern "C" uintptr_t paint() {
     world->Render(frame, lights, depth, &objects);
     status.project(*world);
-    hud::injury(objects,status);
+    hud::effects(objects,status);
     buildLightingOutput(lights, palette);
     renderSoftwareFrame(frame, palette, objects, pixels);
     status.drops = world->spriteDiagnostics.droppedObjects;

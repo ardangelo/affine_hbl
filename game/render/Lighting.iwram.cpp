@@ -63,8 +63,14 @@ GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputI
         // Semi-transparent OBJ overrides brightness on the receiving
         // pixel. Fold the row's falloff into its background coefficient.
         const unsigned shadow = (profile::shadowWeight * (16 - amount) + 8) >> 4;
+        // The beam and black floor shadows share the OBJ blend registers.
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        constexpr unsigned foreground=10;
+#else
+        constexpr unsigned foreground=0;
+#endif
         const EffectLine effect{uint16_t(0xc00 | (amount ? 0xc0 | targets : 0)),
-                                uint16_t(shadow << 8), uint16_t(amount)};
+                                uint16_t((shadow << 8) | foreground), uint16_t(amount)};
         for (unsigned i = start; i <= row; ++i) {
             palette.controls[i] = control;
             palette.effects.rows[i] = effect;

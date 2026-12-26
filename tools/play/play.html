@@ -130,17 +130,6 @@ function draw(){
         ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(endX,endY);ctx.stroke();
       }
     }
-    if(aim){
-      const c=hit?red:lock>=0?ice:cream;
-      const [x,y]=contacts;
-      const r=kick?14:10;
-      for(const dx of [-1,1])for(const dy of [-1,1]){
-        for(const w of [3,1]){
-          rect(x+dx*r-(dx===1?3:0)-(w>>1),y+dy*r-(w>>1),3+w,w,w===1?c:ink);
-          rect(x+dx*r-(w>>1),y+dy*r-(dy===1?3:0)-(w>>1),w,3+w,w===1?c:ink);
-        }
-      }
-    }
     if(running&&mode!==5){
       if(down)tag('Z GET UP',140,red);
       else if(rising)tag('RECOVER',140);
@@ -176,6 +165,7 @@ function draw(){
     rising?'Getting up. Remain in cover to recover health.':
     crossing?'Crossing the doorway. You can still take damage here.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
+    aim?'Steer the laser with the arrows. Hold Z to fire. Release C to move.':
     hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
     hp<3?'The red arc points to the shooter. Tap Z near a rail or jamb to take cover.':
     !weapon?'Unarmed. Pause and use ← or → to equip a weapon.':
@@ -188,8 +178,6 @@ function draw(){
     !alive&&!vault?'Area clear. Explore or press Restart. X + ↓ turns you around.':
     mode===1&&!vault?'Hold ↑ to approach the doorway. Use X + ↓ to turn around.':
     danger&&!duck?'Incoming fire! Move to a rail or jamb and tap Z.':
-    lock>=0?'On target. Hold Z to fire. Release C to lower your weapon.':
-    aim?'Strafe to line up your shot. Cyan brackets mean a clear shot.':
     'Move with the arrows. Hold Shift to sprint toward the rail or C to aim.');
 
 }

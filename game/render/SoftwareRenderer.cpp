@@ -127,6 +127,9 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         const uint8_t bank = uint8_t(entry.attr2 >> 12);
         auto color = generated::assets::objPalette[bank * 16u + index];
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+        // HUD bank zero retains full saturation during damage recovery.
+        if (!bank && index==hud::beamInk && (entry.attr0&0xc00)==0x400)
+            return {hud::beamRed,0,true,true};
         if (frame.roomLighting && bank >= 10)
             color = generated::assets::roomPalette[(bank - 10) * 16u + index];
 #endif
@@ -175,6 +178,21 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
             if (gate < profile::dynamicBanks) color = gateShades.colors[palette.gateLevels[gate]][index & 15];
 #ifdef SHOP_GAME
             color=washed(color,objects.wash);
+#endif
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+            // A translucent OBJ blends only with the selected BG2/BG3 pixel.
+            if (object.shadow && object.color==hud::beamRed) {
+                if (sampledLayer>=2) color=object.color;
+                else {
+                    const auto weights=palette.effects.rows[y].blendAlpha;
+                    auto mix=[&](int shift) {
+                        const int c=(((color>>shift)&31)*(weights>>8)+
+                                     ((object.color>>shift)&31)*(weights&31))>>4;
+                        return (c<32 ? c : 31)<<shift;
+                    };
+                    color=mix(0)|mix(5)|mix(10);
+                }
+            } else
 #endif
             if (object.shadow && sampledLayer < 2) {
                 const unsigned evb = palette.effects.rows[y].blendAlpha >> 8;

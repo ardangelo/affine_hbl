@@ -7,6 +7,7 @@
 #include "system/Optimize.hpp"
 #include "game/render/Elbow.hpp"
 #include "Corner.hpp"
+#include "math/division.hpp"
 #include "game/play/PlayerAnimation.hpp"
 #include <initializer_list>
 
@@ -64,8 +65,8 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
 #ifdef SHOP_ELBOW
     if (recovery>recoveryDelay-arcLife)
         threatDirection(world,source,lateral,forward);
-    aimX=120; aimY=80;
-    if (lock>=0 || obstructed || hit) projectContact(aim,aimX,aimY);
+    aimX=aimY=-256;
+    if (laser) projectContact(aim,aimX,aimY);
 #endif
     for (int i=0;i<3;++i) {
         auto& g=enemies[i];
@@ -97,6 +98,10 @@ void Status::equip(World& w,int direction) {
     lock=-1;
     bHeld=chord=false;
     if (weapon==Unarmed) runner.aiming=runner.zoom=0;
+#ifdef SHOP_ELBOW
+    laser=false;
+    raise=yaw=pitch=swayX=swayY=0;
+#endif
     animate(w);
 }
 
@@ -262,6 +267,84 @@ int Status::roundCorner(World& w,unsigned keys) {
 }
 #endif
 
+#ifdef SHOP_ELBOW
+namespace {
+// Low ready clears the counter on the fourth tic. A short overshoot
+// settles with the last frames of the shoulder transition.
+constexpr int16_t lift[]={-752,-616,-472,-322,-172,-110,-65,-31,-8,8,12,7,0};
+constexpr int ready=4;
+}
+
+GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
+    const bool steady=laser && lock>=0;
+    const bool entering=!raise;
+    lock=-1;
+    obstructed=0;
+    laser=false;
+    swayX=swayY=0;
+    if (!runner.aiming || reload) {
+        raise=0;
+        yaw=runner.zoom ? yaw*3/4 : 0;
+        pitch=runner.zoom ? pitch*3/4 : 0;
+        return;
+    }
+    if (raise<12) ++raise;
+    const auto& p=w.actor(playerSlot);
+    const auto& h=w.heading;
+    const int sign=h.backward ? -1 : 1;
+    const int side=cover.left && (cover.attached==Rail || cover.down) ? -sign : sign;
+    const int x=p.x.raw()+(cover.inward() ? cover.lean() : side*muzzleOffset);
+    const int z=p.z.raw()+sign*32;
+    const int height=cover.down ? 336 : 800-runner.crouch*84;
+    const int y=p.y.raw()+height+(lift[raise]>>3);
+    if (entering) {
+        yaw=pitch=0;
+        // A neutral raise may square up to a nearby line of fire. Never
+        // change bearing under a held sight or reach beyond nine degrees.
+        if (!(keys&(Left|Right|Push|Back))) {
+            int best=161;
+            for (int i=0;i<3;++i) {
+                const auto& a=w.actor(i);
+                if (!enemies[i].health || h.leg!=a.sector) continue;
+                const int dz=sign*(a.z.raw()-z), dx=sign*(a.x.raw()-x);
+                if (dz<=0 || __builtin_abs(dx)*1024>=dz*best) continue;
+                const int slope=sdiv(dx*1024,dz);
+                best=__builtin_abs(slope);
+                yaw=__builtin_abs(dx)<=64 ? 0 : slope;
+            }
+        }
+    }
+    auto axis=[&](int value,int direction,int step,int limit) {
+        value+=direction*(steady ? step/3 : step);
+        return value<-limit ? -limit : value>limit ? limit : value;
+    };
+    yaw=axis(yaw,bool(keys&Right)-bool(keys&Left),48,1280);
+    pitch=axis(pitch,bool(keys&Push)-bool(keys&Back),26,512);
+    swayX=Handheld::arc(unsigned(ticks)*5)>>2;
+    swayY=Handheld::arc(unsigned(ticks)*7+301)>>2;
+    laser=runner.crouch<3;
+    if (!laser) {
+        obstructed=bool(keys&Action);
+        return;
+    }
+    const auto from=bend::contact(h.leg,x,y,z);
+    const int dx=yaw+swayX;
+    const int dy=pitch+lift[raise]+swayY+recoil*16;
+    const auto to=bend::contact(h.leg,x+sign*dx*16,y+dy*16,z+sign*16384);
+    bend::Contact targets[3]{};
+    for (int i=0;i<3;++i) {
+        const auto& a=w.actor(i);
+        if (a.active && enemies[i].health)
+            targets[i]=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
+    }
+    const int contact=bend::trace(from,to,aim,targets);
+    if (contact>=0) lock=contact;
+    // Prone shots cannot pass through the counter at the runner's feet.
+    if (cover.down && contact==-1 && __builtin_abs(aim.x-from.x)<3*256 && __builtin_abs(aim.z-from.z)<3*256)
+        obstructed=1;
+}
+#endif
+
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase==Lost) return;
     ++ticks;
@@ -296,6 +379,14 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         keys &= ~Sprint;
         h.elapsed = 0;
     }
+#endif
+#ifdef SHOP_ELBOW
+    // Let controls() consume B+Down before diverting directional input
+    // from movement. An aimed Up cannot commit the next corner.
+    const unsigned stick=keys;
+    if (h.elapsed) keys&=~Aim;
+    if ((keys&Aim) && weapon)
+        keys&=~(Left|Right|Push|((keys&Reload) ? 0 : Back));
 #endif
     keys = controls(world,keys);
 #ifdef SHOP_ELBOW
@@ -358,59 +449,63 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase!=Won && !enemies[0].health && (!h.leg || h.elapsed ||
         p.z.raw()<level::cameraPath::pads[0].exposure)) phase=Clear;
 #endif
-    const int sign = h.backward ? -1 : 1;
-#else
-    constexpr int sign = 1;
 #endif
 #ifdef SHOP_ELBOW
     maneuver(world);
+    sight(world,stick);
+    const bool blind=cover.blind && !cover.crossing;
+    if (blind) {
+        // Blind fire has no sight. Use the extended arm, retain the
+        // alternating wide shot, and test cover before spending a round.
+        const int sign=h.backward ? -1 : 1;
+        const int side=cover.left && cover.attached==Rail ? -sign : sign;
+        const int x=p.x.raw()+(cover.inward() ? cover.lean() : side*muzzleOffset);
+        const auto from=bend::contact(h.leg,x,p.y.raw()+704,p.z.raw());
+        int score=32767;
+        for (int i=0;i<3;++i) {
+            if (!enemies[i].health || !targetVisible(world,i)) continue;
+            const auto& a=world.actor(i);
+            const int range=sign*(a.z.raw()-p.z.raw());
+            const int offset=__builtin_abs(a.x.raw()-x);
+            if (range<=0 || offset>=score || offset>(cover.inward() ? 256+range/3 : 224+range/20)) continue;
+            if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,aim)) continue;
+            lock=i;
+            score=offset;
+        }
+        if (lock<0) {
+            const auto to=bend::contact(h.leg,x,p.y.raw()+704,p.z.raw()+sign*1024);
+            obstructed=bend::blocked(from,to,aim);
+        }
+    }
+    const bool firing=blind || (laser && raise>=ready);
+#else
+#ifdef SHOP_FOLDED
+    const int sign=h.backward ? -1 : 1;
+#else
+    constexpr int sign=1;
 #endif
     const int last=lock;
     lock=-1;
     obstructed=0;
     int score=32767;
-    const bool blind=cover.blind && !cover.crossing;
-    const int muzzle=cover.down ? 336 : blind ? 704 : 800-runner.crouch*84;
-    const int muzzleSide=cover.left && (cover.attached==Rail || cover.down) ? -sign : sign;
-    const int lateral=cover.inward() ? cover.lean() : muzzleSide*muzzleOffset;
-    for (int i=0;(runner.aiming || blind) && i<3;++i) {
-#ifdef SHOP_ELBOW
-        if (!enemies[i].health || !targetVisible(world,i)) continue;
-#else
+    const bool blind=false;
+    for (int i=0;runner.aiming && i<3;++i) {
         if (!engaged(i)) continue;
-#endif
         const auto& a=world.actor(i);
         const int range=sign*(a.z.raw()-p.z.raw());
-        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-lateral);
+        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-sign*muzzleOffset);
         const int error=offset-(i==last ? 64 : 0);
-        const int tolerance=cover.inward() ? 256+range/3 : 224+range/20;
-        if (range<=0 || error>tolerance || error>=score) continue;
-#ifdef SHOP_ELBOW
-        const auto from=bend::contact(h.leg,p.x.raw()+lateral,p.y.raw()+muzzle,p.z.raw());
-        bend::Contact point;
-        if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,point)) {
-            if (lock<0) { obstructed=1; aim=point; }
-            continue;
-        }
-        aim=point;
-#else
-        if (!clearPath(p,sign*muzzleOffset,muzzle,a)) { obstructed=1; continue; }
+        if (range<=0 || error>224+range/20 || error>=score) continue;
+        if (!clearPath(p,sign*muzzleOffset,800-runner.crouch*84,a)) { obstructed=1; continue; }
         if (!targetVisible(world,i)) continue;
-#endif
         lock=i;
         score=error;
     }
     if (lock>=0) obstructed=0;
-#ifdef SHOP_ELBOW
-    // Even an unaimed shot needs a clear path out of the muzzle.
-    if (lock<0 && !obstructed && (cover.down || blind) && (runner.aiming || blind)) {
-        auto from=bend::contact(h.leg,p.x.raw()+lateral,p.y.raw()+muzzle,p.z.raw());
-        auto to=bend::contact(h.leg,p.x.raw()+lateral,p.y.raw()+muzzle,p.z.raw()+sign*1024);
-        obstructed=bend::blocked(from,to,aim);
-    }
+    const bool firing=runner.aiming && runner.crouch<4;
 #endif
     // Holding R+A on entry waits for the muzzle to rise above the rail.
-    if ((runner.aiming || blind) && (keys&Action) && !obstructed && (runner.crouch<4 || blind || cover.down) && !reload && !cooldown && ammo) {
+    if (firing && (keys&Action) && !obstructed && !reload && !cooldown && ammo) {
 #ifdef SHOP_ELBOW
         if (h.leg==1 && !alerted) {
             alerted=true;
@@ -550,6 +645,22 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         view.normal.eye=768;
         view.normal.pitch=-1520;
         view.normal.shoulder=352;
+    }
+    // Ease toward a wider lens at the edges of the stick. Move the
+    // trailing eye across the shoulder without rotating the aisle.
+    if (yaw || pitch) {
+        const int turn=__builtin_abs(yaw), tilt=5*__builtin_abs(pitch)/2;
+        const int edge=turn>tilt ? turn : tilt;
+        const int t=edge<128 ? 0 : edge>1152 ? 512 : (edge-128)/2;
+        const int wide=(t*t*(1536-2*t))>>18;
+        view.aim.shoulder+=yaw/5-view.aim.shoulder*wide/1280;
+        view.aim.pitch+=pitch*2;
+        view.aim.fov+=13*wide/2;
+        if (cover.down || cover.inward()) {
+            view.normal.shoulder+=yaw/10;
+            view.normal.pitch+=pitch;
+            view.normal.fov+=4*wide;
+        }
     }
     // As the camera yaws, lateral travel in the old chart becomes
     // depth. Do not charge it to the shoulder spring until rebase.
@@ -889,6 +1000,11 @@ void Status::animate(World& w) {
     play::animate(w,runner,movement,art,reload,recoil);
 #ifdef SHOP_ELBOW
     w.spritePlan.coverPose=cover.pose(*this);
+    w.spritePlan.yaw=yaw;
+    w.spritePlan.pitch=pitch;
+    w.spritePlan.swayX=swayX;
+    w.spritePlan.swayY=swayY;
+    w.spritePlan.raise=raise;
     if (runner.close) w.spritePlan.subjectLiftQ8=384;
 #endif
 }

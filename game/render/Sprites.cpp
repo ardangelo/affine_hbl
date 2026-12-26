@@ -1105,7 +1105,7 @@ void floorContacts(ObjFrame& out, const Geometry& g, const Mobj* actors, const S
         auto& o=out.oam[out.entryCount++ - reserved];
         o.attr0=0x4400 | (plan.doubleContacts ? 0x1000 : 0) | (top&255);
         o.attr1=(large ? 0x8000 : 0) | ((cx-width/2)&511);
-        o.attr2=0x400 | (portals::actorBase<<12) | (generated::assets::shadowTile+(large ? 2 : 0));
+        o.attr2=0x400 | (1<<12) | (generated::assets::shadowTile+(large ? 2 : 0));
         ++diag.shadows;
     }
 }
@@ -1412,7 +1412,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c,plan.actionBeat || plan.coverPose) :
+        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c,plan.actionBeat || plan.coverPose || plan.raise) :
                       emit(w,c,masked,plan.counterEdges);
 #else
         auto result = emit(w,c,masked,false);
@@ -1544,13 +1544,16 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 }
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-// Restore spare HUD slots everywhere except the rows that actually
-// needed extra edge fragments. The actor scratch survives until HUD draw.
-GBA_COLD_CODE void chargeHudEdges(uint8_t* rows) {
+// The actor scratch survives until HUD draw. A long horizontal beam can
+// use spare cycles after actor admission. charge() split the runs at both
+// HUD boundaries before any runner edge fragments borrowed their budget.
+GBA_COLD_CODE void chargeHudEdges(uint8_t* rows, int extraCycles) {
     for (int i=0;i<scratch.count;++i) {
-        const int excess=scratch.runs[i].cost+EdgeAllowance-ObjScanlineCycles;
+        const int first=scratch.runs[i].first;
+        const int borrowed=first>=HudStart && first<HudEnd ? EdgeAllowance : 0;
+        const int excess=scratch.runs[i].cost+borrowed+extraCycles-ObjScanlineCycles;
         if (excess<=0) continue;
-        for (int y=max(HudStart,scratch.runs[i].first);y<min(HudEnd,scratch.runs[i+1].first);++y)
+        for (int y=first;y<scratch.runs[i+1].first;++y)
             rows[y]=(excess+7)/8;
     }
 }

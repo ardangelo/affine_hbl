@@ -8,7 +8,7 @@ Press **Start** to play or reset the encounter. Guards can pursue, flank and sho
 
 Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. Steer around the low counter on the left. Holding forward keeps your lane until the archway turn.
 
-You start within reach of the counter. Press A to take cover, move left and hold R to aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then press Up + A to vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
+You start within reach of the counter. Press A to take cover, move left and hold R to aim at the lookout. Use the D-pad to steer the red laser and fire when the dot touches the lookout. Lower your weapon to duck behind cover, then press Up + A to vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
 
 **Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
 
@@ -41,6 +41,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Move | D-pad | Arrows | Arrows or WASD |
 | Sprint | L | A | Shift |
 | Aim | R | S | C |
+| Steer the laser while aiming | D-pad | Arrows | Arrows or WASD |
 | Fire while aiming | R + A | S + Z | C + Z |
 | Enter cover, blind fire or get up | A | Z | Z |
 | Vault from cover | Up + A | Up + Z | Up + Z |
@@ -59,7 +60,7 @@ The same live view covers both directions through all three rooms. Walls and cou
 
 Both [corners](docs/turns.md) take ten tics, about a third of a second. Hold Up to keep moving through the bend. Release it to brake while the camera finishes turning. B + Down swings the [camera around the runner](docs/camera.md#about-face) in 12 tics, about 0.4 seconds. He plants his feet and finishes facing the camera. Hold Up to head back down the aisle. Release B between commands.
 
-Try sprinting sideways, stopping, then moving diagonally toward the camera. The runner holds his facing at rest and turns from there on restart. Aim keeps the weapon aligned with the view. Switch to Steady to compare the same movement without [Handicam’s lag, sway and recoil](docs/camera.md#handicam).
+Try sprinting sideways, stopping, then moving diagonally toward the camera. The runner holds his facing at rest and turns from there on restart. Aiming plants your feet. The camera follows your aim slightly while the weapon changes direction. Switch to Steady to compare the same movement without [Handicam’s lag, sway and recoil](docs/camera.md#handicam).
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 

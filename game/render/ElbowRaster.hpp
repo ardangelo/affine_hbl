@@ -592,7 +592,8 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Spr
         auto& o=page.oam[i];
         const unsigned base=(o.attr2&1023)-RunnerTile;
         if (base>18 || (o.attr1>>14)!=3) continue;
-        const unsigned pose=runner64::select(base,plan);
+        page.muzzleUV=0;
+        const unsigned pose=runner64::select(base,plan,&page.muzzleUV);
         const int left=o.attr1&511, top=o.attr0&255;
         const auto* matrix=page.oam+4*((o.attr1>>9)&31);
         RunnerClip clip;

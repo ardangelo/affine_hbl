@@ -31,7 +31,7 @@ class Sources:
         self.art = root / "gfx/lava-castle" if pack == root / "maps" else pack
         self.sprite = (pack / reference(self.actors, "obj_image")).resolve()
         self.sheets = {s["sheet"]: (self.art / s["sheet"]).resolve() for s in self.manifest["faces"]}
-        for name in ("armory.png", "armory.json", "cover.png"):
+        for name in ("armory.png", "armory.json", "cover.png", "aim.png", "aim.json"):
             runner = self.art / name
             if runner.is_file():
                 self.inputs[runner] = runner.read_bytes()

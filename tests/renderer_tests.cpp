@@ -137,7 +137,7 @@ void checkVisibleTexels() {
         const auto& o=objects.oam[i];
         if ((o.attr2&1023)!=objects.portal.firstTile) continue;
         const int d=objects.oam[4*((o.attr1>>9)&31)+3].affine;
-        if (pose==13 && !plan.actionBeat && !plan.coverPose) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
+        if (pose==13 && !plan.actionBeat && !plan.coverPose && !plan.raise) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
         break;
     }
     const runner64::Pose source(runner64::select(pose,plan));
@@ -338,7 +338,7 @@ void operatorMotion() {
             for (int i=0;i<tics;++i) advance(keys|mode);
             checkFrame();
             assert(status.lock==0);
-            return status.aimY;
+            return status.enemies[0].y;
         };
         for (int i=0;i<12;++i) advance(Left|mode);
         for (int i=0;i<44;++i) advance(mode);
@@ -506,6 +506,44 @@ void crossRails(unsigned keys,int tics,bool checkEdges=false) {
     for (int i=0;i<tics;++i) {
         playFor(keys|railAction(),1,checkEdges);
     }
+}
+void freeAim() {
+    for (unsigned mode:{0u,unsigned(HandCam)}) {
+        cameraMode=mode;
+        restart();
+        const auto x=player().x;
+        const auto z=player().z;
+        playFor(Aim,3);
+        assert(status.laser && status.lock<0);
+        const int low=status.aimY;
+        assert(objects.muzzleUV);
+        const auto h=world->heading.leg;
+        const auto bearing=status.bearing;
+        playFor(Aim,9);
+        assert(status.aimY<low-25 && status.raise==12);
+        const auto rest=status.aim;
+        playFor(Aim,8);
+        assert(status.aim.x!=rest.x || status.aim.y!=rest.y);
+        playFor(Aim|Left,1);
+        const int step=-status.yaw;
+        for (int i=0;i<32 && status.lock<0;++i) playFor(Aim|Left,1);
+        assert(status.lock==0 && step>0);
+        const int aligned=status.yaw;
+        playFor(Aim|Left,1);
+        assert(status.yaw<aligned && aligned-status.yaw<step);
+        playFor(Aim|Action,1);
+        assert(status.enemies[0].health==1 && status.ammo==2);
+        playFor(Aim|Left|Push,32);
+        assert(status.lock<0 && status.pitch>0 && status.yaw<0);
+        playFor(Aim|Right|Back,72);
+        assert(status.lock<0 && status.pitch<0 && status.yaw>0);
+        assert(player().x==x && player().z==z && !world->heading.elapsed);
+        assert(world->heading.leg==h && status.bearing==bearing && !world->heading.orbit);
+        assert(world->spritePlan.raise==status.raise);
+        playFor(Left,8);
+        assert(!status.laser && !status.yaw && !status.pitch && player().x<x);
+    }
+    cameraMode=0;
 }
 void directionalGait() {
     for (int reverse=0;reverse<=1;++reverse) {
@@ -755,7 +793,7 @@ void coverTrial() {
             playFor(0,1);
         }
         assert(status.incoming[1].blocked && status.incoming[2].blocked && status.health==3);
-        playFor(Aim,2,true);
+        playFor(Aim,8,true);
         assert(status.lock==(side==LeftJamb ? 2 : 1));
         playFor(0,1);
     }
@@ -852,12 +890,14 @@ void combatGeometry() {
         playFor(0,4);
         playFor(Aim,8);
         assert(player().z.raw()<gate.z && status.lock==1 && !status.engaged(1));
-        assert(status.enemies[1].untilShot==68 && status.aimX==status.enemies[1].x &&
-               status.aimY==status.enemies[1].y);
+        int px,py;
+        assert(status.enemies[1].untilShot==68 && projectContact(status.aim,px,py));
+        assert(status.aimX==px && status.aimY==py);
         playFor(Aim|Action,1);
         assert(status.ticks==185 && status.alerted && status.engaged(1) &&
                status.enemies[1].health==1 && status.enemies[1].untilShot==67);
-        playFor(Aim|Push,17);
+        playFor(Aim,11);
+        playFor(Aim|Right,6);
         assert(status.cover.attached==RightJamb && player().z.raw()<gate.z && status.lock==1);
         playFor(Aim|Action,1);
         assert(!status.enemies[1].health && status.health==3);
@@ -1149,6 +1189,50 @@ void equipmentTests() {
             playFor(0,12,true);
         }
         assert(status.ammo==magazine && !status.reload && !world->spritePlan.actionBeat);
+    }
+}
+
+void aimPoseTests() {
+    SpritePlan plan{};
+    plan.raise=12;
+    auto muzzle=[&](int base) {
+        uint16_t uv=0;
+        const runner64::Pose source(runner64::select(base,plan,&uv));
+        const int x=uv&255,y=uv>>8;
+        assert(x<64 && y<64);
+        uint16_t tile[16];
+        runner64::unpack(source.tile[(y/8)*8+x/8],tile);
+        assert((tile[(y%8)*2+(x%8)/4]>>((x%4)*4))&15);
+        return uv;
+    };
+    for (int kit=Pistol;kit<=Shotgun;++kit) for (int fire : {0,1}) {
+        plan.weapon=kit;
+        plan.actionBeat=fire;
+        for (int pitch : {-512,0,512}) {
+            plan.pitch=pitch;
+            int last=-1;
+            for (int yaw : {-1280,-768,-512,-256,0,512,1280}) {
+                plan.yaw=yaw;
+                plan.coverPose=Ordinary;
+                muzzle(13);
+                const int x=muzzle(14+fire)&255;
+                assert(x>last);
+                last=x;
+                auto reflected=[&](int base,int pose) {
+                    plan.yaw=yaw;
+                    plan.coverPose=pose;
+                    const auto right=muzzle(base);
+                    plan.yaw=-yaw;
+                    plan.coverPose=pose+(pose>=RailRise ? 3 : Mirrored);
+                    assert(muzzle(base)==(right^63));
+                };
+                reflected(14+fire,RailAim+fire);
+                reflected(13,RailAim+fire);
+                reflected(13,Lean+fire);
+                reflected(13,GroundAim+fire);
+                reflected(13,RailRise);
+            }
+        }
     }
 }
 
@@ -1445,7 +1529,9 @@ int main(int argc,char** argv) {
     if (argc==1) { foldedLighting(); coverTrial(); }
     hudRowBudget();
     injuryTests();
+    freeAim();
     equipmentTests();
+    aimPoseTests();
     sessionTests();
     vaultClipping();
     doorwayClipping();
@@ -1587,7 +1673,7 @@ int main(int argc,char** argv) {
     assert(!status.shots && !status.runner.travel);
     playFor(Aim|Action,1);
     assert(!status.shots);
-    playFor(Aim,1);
+    playFor(Aim,7);
     playFor(Aim|Action,1);
     assert(status.shots==1);
     playFor(0,270);

@@ -6,16 +6,16 @@ from PIL import Image
 
 if __package__:
     from .runner_poses import (layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
-                               cover_available, cover_layout)
+                               aim_layout, cover_available, cover_layout)
 else:
     from runner_poses import (layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
-                               cover_available, cover_layout)
+                               aim_layout, cover_available, cover_layout)
 
 
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
 
 
-def compile_sheet(patches, sheet_path, actors, cover=None):
+def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
@@ -145,14 +145,54 @@ def compile_sheet(patches, sheet_path, actors, cover=None):
                         cover.append(0)
                 if len(ids)//32-first > 256:
                     raise ValueError("cover part ID overflow")
+    if aimed is not None:
+        manifest = json.loads(sheet_path.with_name('aim.json').read_text())
+        expected = list(aim_layout())
+        if not isinstance(manifest, list) or len(manifest) != len(expected):
+            raise ValueError('missing directional poses')
+        with Image.open(sheet_path.with_name('aim.png')) as art:
+            if (art.size != (1024, 64*((len(expected)+15)//16)) or art.mode != 'P' or
+                    art.getextrema()[1] > 15 or art.info.get('transparency') != 0 or
+                    art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
+                raise ValueError('expected indexed aim sheet with the armory palette')
+            for i, (row, key) in enumerate(zip(manifest, expected)):
+                if (not isinstance(row, list) or len(row) != 7 or tuple(row[:5]) != key or
+                        any(type(n) is not int for n in row[:1]+row[2:])):
+                    raise ValueError(f'unexpected aim pose {key}')
+                u, v = row[5:]
+                x, y = i%16*64, i//16*64
+                cell = art.crop((x, y, x+64, y+64))
+                if not (0 <= u < 64 and 0 <= v < 64 and cell.getpixel((u, v))):
+                    raise ValueError(f'disconnected muzzle {key}')
+                l, t, r, b = cell.getbbox()
+                if l == 0 or t == 0 or r == 64 or (b == 64 and key[1] != 'shoulder'):
+                    raise ValueError(f'clipped aim pose {key}')
+                if key[2] and 6 not in cell.tobytes():
+                    raise ValueError(f'missing aim flash {key}')
+                cells[key] = cell
+                sockets.append(u | v<<8)
+        for kit in (1, 2, 3):
+            for mirror in (False, True):
+                parts.clear()
+                first = len(ids)//32
+                aimed.append(first)
+                for key in expected:
+                    if key[0] != kit:
+                        continue
+                    cell = cells[key]
+                    if mirror:
+                        cell = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                    aimed.append((half(cell)-first) | (half(cell, True)-first)<<8)
+                if len(ids)//32-first > 256:
+                    raise ValueError('aim part ID overflow')
     return list(tiles), ids, legs, actions
 
 
 def compile_art(patches, sheet_path, actors):
-    cover = []
-    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover)
+    cover, aimed, sockets = [], [], []
+    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets)
     data = pack(tiles, ids)
-    data.update(legs=legs, actions=actions, cover=cover)
+    data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets)
     return data
 
 
@@ -177,7 +217,9 @@ def pack(tiles, ids):
     if any(words[0]):
         raise ValueError('Runner tile zero must be blank')
     for tile in words:
-        offsets.append(len(stream))
+        # Word offsets retain compact 16-bit map and OBJ cache entries.
+        stream.extend([0] * (-len(stream) % 4))
+        offsets.append(len(stream)//4)
         mask = sum(1 << i for i, w in enumerate(tile) if w)
         stream.extend((mask & 255, mask >> 8))
         for w in tile:
@@ -190,7 +232,7 @@ def pack(tiles, ids):
             cells = ids[row:row+8]
             masks.append(sum(1 << i for i, k in enumerate(cells) if k))
             entries.extend(offsets[k] for k in cells if k)
-    if max(len(stream), len(entries)) > 65535:
+    if max(offsets[-1]+1, len(entries)) > 65535:
         raise ValueError('Runner dictionary exceeds 16-bit offsets')
     return dict(groups=table, prefixes=prefixes, stream=stream,
                 starts=starts, masks=masks, entries=entries)
@@ -199,14 +241,14 @@ def pack(tiles, ids):
 def sizes(data):
     return (2*len(data['groups']) + len(data['prefixes']) + len(data['stream']),
             2*(len(data['starts'])+len(data['entries'])) + len(data['masks'])
-            +len(data['legs'])+2*(len(data['actions'])+len(data['cover'])))
+            +len(data['legs'])+2*(len(data['actions'])+len(data['cover'])+len(data['aimed'])+len(data['sockets'])))
 
 
 def emit(data, out):
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
         for name, values in data.items():
-            bits = 16 if name in ('groups','entries','starts','actions','cover') else 8
+            bits = 16 if name in ('groups','entries','starts','actions','cover','aimed','sockets') else 8
             print(f'inline constexpr uint{bits}_t {name}[] = {{', file=header)
             for i in range(0, len(values), 24):
                 print('    ' + ','.join(map(str, values[i:i+24])) + ',', file=header)

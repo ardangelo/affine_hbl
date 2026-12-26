@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from runner_poses import COVER_NAMES, COVER_STILLS, WALK_ANGLES, cover_available
-from runner_poses import ANGLES, CLOSE, GUARDS, KITS, layout, source_id
+from runner_poses import ANGLES, CLOSE, GUARDS, KITS, aim_layout, layout, source_id
 
 ROOT = HERE.parents[1]
 OUT = ROOT / 'build/runner'
@@ -205,6 +205,36 @@ def bake_cover(reduce):
                 for i, angle in enumerate(WALK_ANGLES)])
 
 
+def bake_aim(reduce):
+    layout = list(aim_layout())
+    anchors = json.loads((OUT/'aim/muzzle.json').read_text())
+    if len(anchors) != len(layout):
+        raise ValueError('Incomplete directional poses')
+    atlas = Image.new('P', (1024, 64*((len(layout)+15)//16)))
+    atlas.putpalette(PALETTE)
+    manifest = []
+    for i, (key, (u, v)) in enumerate(zip(layout, anchors)):
+        cell = reduce(f'aim/{i}', 64)
+        # Quantization sometimes drops a narrow muzzle tip. Bind to the
+        # nearest surviving barrel texel within two pixels of the socket.
+        distance, x, y = min(((x-u)**2+(y-v)**2, x, y)
+                             for y in range(v-2, v+3) for x in range(u-2, u+3)
+                             if 0 <= x < 64 and 0 <= y < 64 and cell.getpixel((x, y)))
+        if distance > 4:
+            raise ValueError(f'Disconnected muzzle {key}')
+        # Small flashes can quantize to the cool white steel highlight.
+        # Give the white core its warm palette entry without adding ink.
+        if key[2] and 6 not in cell.tobytes():
+            for sy in range(max(0, y-2), min(y+3, 64)):
+                for sx in range(max(0, x-2), min(x+3, 64)):
+                    if cell.getpixel((sx, sy)) == 15:
+                        cell.putpixel((sx, sy), 6)
+        atlas.paste(cell, (i%16*64, i//16*64))
+        manifest.append((*key, x, y))
+    atlas.save(ART/'aim.png', bits=4, transparency=0)
+    (ART/'aim.json').write_text(json.dumps(manifest).replace('], [', '],\n [')+'\n')
+
+
 def bake():
     palette = PALETTE
     keys = list(layout())
@@ -250,6 +280,9 @@ def bake():
         finish(cell, name)
         return cell
 
+    if '--aim' in sys.argv:
+        bake_aim(reduce)
+        return
     if '--cover' in sys.argv:
         bake_cover(reduce)
         return
