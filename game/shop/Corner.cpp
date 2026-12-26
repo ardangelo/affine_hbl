@@ -497,6 +497,13 @@ bend::View localEye(World& w, bool turning) {
             eye.x=clamp(eye.x,feet.x<bend::wall ? -bend::half+64 : bend::wall+64,
                          feet.x<bend::wall ? bend::wall-64 : bend::east-64);
         } else eye.z=clamp(eye.z,64,bend::endWall-64);
+        // Shorten the east-facing boom over the west return. Ease in
+        // along the approach so the counter never fills the foreground.
+        if (!h.leg && !h.backward) {
+            const int approach=clamp(bend::counterZ-feet.z,0,bend::half);
+            const int stop=bend::counterX-512-approach;
+            if (eye.x<stop) eye.x=stop;
+        }
         view.x=eye.x;
         view.z=eye.z;
     }
