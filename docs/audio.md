@@ -16,6 +16,12 @@ Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press *
 
 At the title, **Left**, **Up** and **Right** audition the pistol, rifle and shotgun. For gameplay, change equipment with Left or Right in pause. The listener selects the sound of the equipped gun only on an accepted shot. Hold **L** with a selection for an echo. **A** and **R + A** audition the two guard calls. **Down** plays a stereo pass.
 
+## Footsteps and gunfire
+
+The [Foley C bank](../audio/README.md#hybrid-foley) combines recorded textures with synthesized impacts and short indoor reflections. Walking uses three soft shoe contacts. Sprinting uses two faster contacts and the firmest walking step. Each guard has an independent sequence drawn from three harder boot sounds. The listener advances these sequences on footstep cues, including ones that higher-priority sounds mask. The pistol, rifle and shotgun each have a distinct attack, mechanical action and decay.
+
+All eight steps last three refreshes. Each uses one voice, leaving the second available for overlapping guards. On footstep commands, bits 28–31 select the take and bits 18–19 identify the actor. On sustained updates the high nibble selects the actor whose stereo gains change.
+
 ## What moves with the camera
 
 The [listener](../game/audio/Listener.cpp) publishes one word between rendering and the page flip. It uses the final displayed eye, including shoulder movement, recoil and turns. The [spatial calculations](../game/audio/Spatial.hpp) pan entirely from that view. Range combines 70% of the distance from the player with 30% of the distance from the camera. The player's weapon stays in the closest band. Guard footsteps, calls and shots have nine pan positions and six attenuation bands. Outside the Stockroom the station projects through the shutter.
@@ -28,13 +34,13 @@ The [bank compiler](../tools/audio/bank.py) generates score commands, wave table
 
 | Audio cost | Budget | Measured | Remaining |
 | --- | ---: | ---: | ---: |
-| EWRAM including load images | 24,576 B | 23,000 B | 1,576 B |
+| EWRAM including load images | 24,576 B | 24,164 B | 412 B |
 | Peak IWRAM | 1,152 B | 1,148 B | 4 B |
-| Cycles per adjacent pair of refreshes | 4,000 | 3,805 | 195 |
+| Cycles per adjacent pair of refreshes | 4,000 | 3,982 | 18 |
 
 The [link audit](../tools/audio/audit.py) compares the release with a silent build from the same sources. It checks both physical limits, the [silent reserves](gba.md#audio-reserves), the added memory and player placement. Use `make AUDIO=0 main.gba` to play the control. Run the default build again before profiling.
 
-Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 26 release recordings in mGBA 0.10.5, the highest cost came from the combat route at refresh 442. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
+Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 31 release recordings in mGBA 0.10.5, the highest cost came from the crossfire route at refresh 186. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
 
 ## Earlier Pearl FM trial
 

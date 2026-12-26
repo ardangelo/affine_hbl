@@ -42,9 +42,9 @@ python3 -m tools.audio.profile
 python3 -m tools.audio.probe
 ```
 
-The [profiler](../tools/audio/profile.py) builds a local mGBA capture utility. It records 26 routes under `build/audio/release/` as stereo WAVs, frame traces and JSON summaries keyed by ROM hash. It checks loop lengths, pause, event counts, clipping, FIFO depth and every adjacent pair of refreshes against the cycle budget. Pass route names such as `duo combat` for a quick rerun.
+The [profiler](../tools/audio/profile.py) builds a local mGBA capture utility. It records 31 routes under `build/audio/release/` as stereo WAVs, frame traces and JSON summaries keyed by ROM hash. It checks loop lengths, pause, event counts, clipping, FIFO depth and every adjacent pair of refreshes against the cycle budget. The `stride` route switches from walking to sprinting. Routes `sprint0` through `sprint3` vary the timing of patrol encounters against the music. Pass route names such as `stride duo crossfire` for a quick rerun.
 
-The [probe](../tools/audio/probe.py) rebuilds the bank and compares its arrays with the linked bytes. It uses the target debug symbols to read the rendered camera, live actors and two voices. It checks panning, range, source ownership, aim and simultaneous guard steps against the actual stereo output.
+The [probe](../tools/audio/probe.py) rebuilds the bank and compares its arrays with the linked bytes. It uses the target debug symbols to read the rendered camera, live actors and two voices. It checks panning, range, source ownership, aim and simultaneous guard steps against the actual stereo output. All eight footstep variants must play. After editing the hybrid Foley sources, [check the offline render](../audio/README.md#hybrid-foley) as well.
 
 ### Last Copy on mGBA 0.10.5
 

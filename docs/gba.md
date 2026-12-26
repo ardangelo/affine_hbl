@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 254,320 bytes, including a 200,180-byte payload and 54,140 bytes of zero-fill. The file pads to 200,192 bytes. The remaining margins are 7,824 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 255,492 bytes, including a 201,348-byte payload and 54,144 bytes of zero-fill. The file pads to 201,360 bytes. The remaining margins are 6,652 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -107,7 +107,7 @@ In the silent control, resident code occupies 13,432 bytes. Data and alignment a
 
 The GBA HUD stores repeated glyph rows once and expands them on upload. Consecutive glyphs at the same Y share one scan of the available row budget. Changing Y commits the previous run before checking the next, so overlapping labels still compete for the same slots. The link audit checks that placement, publication and common labels stay in resident IWRAM. Menu, results and guard indicators execute from EWRAM.
 
-The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 26,048 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 22,048 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,805 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 26,048 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 22,048 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,982 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
 
 ### Gameplay player
 
