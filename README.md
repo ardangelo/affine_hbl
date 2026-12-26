@@ -36,7 +36,7 @@ make main.gba check-gba-link
 
 The default shop build uses a cartridge. Its expanded pose set exceeds the multiboot EWRAM budget. Open `main.gba` in mGBA. Plain `make` also builds SDL when `sdl2-config` is available. Generated content is checked in. Run `make generate` after editing art, map data or generators.
 
-Run `make panorama-test` to check the cartridge's publication cadence over ten recorded routes. See [Panorama](trials/panorama/README.md) for the rooftop and market walkthrough.
+Run `make panorama-test` to check the cartridge's publication cadence over 18 recorded routes, including both quarter-turns, the west rail and the courtyard. See [Panorama](trials/panorama/README.md) for the rooftop and market walkthrough. The [lighting guide](docs/lighting.md) describes the distance curve and the [market elevations](trials/relight/README.md).
 
 **DVD shop multiboot**. Run `make pocket` for the silent three-guard pistol slice in `build/pocket.gba`. The target exports the tested revision of the separate `codex/pocket` branch under `build/pocket-target/` and leaves the cartridge and working tree in place. The Git object for that branch must be available locally. Set `POCKET_REF` to test another commit from that branch. Run `make pocket-test` to check the asset and link budgets, combat, knockdown and recovery on the native core and in mGBA.
 

@@ -46,6 +46,14 @@ The [profiler](../tools/audio/profile.py) builds a local mGBA capture utility. I
 
 The [probe](../tools/audio/probe.py) rebuilds the bank and compares its arrays with the linked bytes. It uses the target debug symbols to read the rendered camera, live actors and two voices. It checks panning, range, source ownership, aim and simultaneous guard steps against the actual stereo output. All eight footstep variants must play. After editing the hybrid Foley sources, [check the offline render](../audio/README.md#hybrid-foley) as well.
 
+### Courtyard cartridge with manual turns and distance lighting
+
+Run `make panorama-test` to measure all 18 recorded routes. The release ROM took two refreshes per publication across 8,643 intervals in mGBA. The longest route was [Turnwalk](../trials/manual/turnwalk.json) at 2,254 intervals. It also produced the highest separate preparation estimate of 536,128 cycles out of 561,792. The [west rail](../trials/manual/west.json) reached 508,864 cycles. Inspect frames 0065–0068 for a guard above the counter at the end of the turn.
+
+`make shop-mgba` measured a peak of 508,992 cycles with Handicam and 502,144 with Steady on its own combat and movement routes. The extra 4,000-cycle delay held two refreshes across 3,466 intervals in each mode. The independent stress run covered 96 paths and 20,884 intervals. These are emulator measurements on the recorded inputs.
+
+The 670,640-byte cartridge leaves 68 bytes of IWRAM and 90,516 bytes of EWRAM. Audio consumes 1,144 bytes of the 1,152-byte IWRAM allowance. All 256 shared affine tile IDs are occupied. For additional floor art, share or replace an existing variant and regenerate all three filtered banks together.
+
 ### Last Copy on mGBA 0.10.5
 
 The integrated [Cover replay](../trials/cover/README.md) runs with a cartridge and manual vaults. Start activates combat with a one-HP floor. The figures below document the earlier build.

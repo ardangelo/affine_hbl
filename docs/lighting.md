@@ -2,17 +2,20 @@
 
 ## Last Copy
 
-The folded shop uses **Moderate**. The Arcade starts at 28, the Gallery at 24 and the Stockroom at 20. Edit the sector levels and the two reaches in [Stage Designer](stage-designer.md#room-lighting). The [compiler](../tools/shop_lighting.py) builds lookup tables and shades the indexed floor and ceiling tiles at generation time.
+The folded shop uses a shared distance curve. The Arcade starts at 28, the Gallery at 24 and the Stockroom at 20. Edit the sector levels and the two reaches in [Stage Designer](stage-designer.md#room-lighting). The [compiler](../tools/shop_lighting.py) builds the distance, wall ink and doorway tables at generation time.
 
 At the center of an opening the rooms meet halfway (26 or 22). Transfer fades to zero at the solid jambs. The footprint widens with distance while the contribution falls smoothly to zero over 7 units into the Gallery and 5 into the Stockroom. The approach side blends over 2 units. A reach of zero disables both sides. The two apertures are specific to the folded layout.
 
-| Forward depth in units | 4 | 8 | 12 | 18 | 24 | 32 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Gain before quantization | 100% | 94% | 84% | 71% | 60% | 50% |
+The [lighting compiler](../tools/shop_lighting.py) samples the following curve every half unit and rounds gain to multiples of 1/128. Gain stays at 100% through 4 units, interpolates linearly between these points and stays at 38% beyond 32. The gentle first drop keeps the runner in a stable palette during camera bob.
 
-* Wall hits and actor feet sample the same room field and half-unit distance table. Walls use ten ink ramps. Actor banks 11–15 change in coarser steps. No animation or per-frame light search is involved.
+| Forward depth in units | 4 | 5.5 | 8 | 12 | 18 | 24 | 32 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gain before quantization | 100% | 95% | 79% | 61% | 50% | 43% | 38% |
+
+* Wall hits and actor feet sample the same [local light and forward depth](../game/render/RoomLighting.hpp). Market lighting starts at 22.5, 26, 29 or 27 depending on the stretch of aisle. Overhead strips lower it by up to 3 between lamps. The glass arcade, street and courtyard start at 31, 26.5 and 29.5, with shadows of up to 12 between lights. The Stockroom shortcut precomputes the same distance response outside the shutter spill.
+* Walls use ten ink ramps. Cyan and warm highlights keep their brightest color down to the 17 stop, then drop one shade. Actor banks 11–15 use source shades 8, 9, 10, 12 and 14 to keep distant guards visible.
 * Rail faces use their own room level. Their tops sample depth by row and keep opaque ink even at minimum light.
-* Floors and ceilings quantize the field to room and midpoint grades. The shared far bank has a 16-texel margin for reverse views. Ceiling slats repeat in pairs to fit 58 common tile IDs. Hardware darkening supplies the remaining depth response by row.
+* Floor pools and ceiling lamps are painted into the [filtered plane tiles](../tools/shop_planes_art.py). Each [plane row](../game/render/ElbowRaster.hpp) takes the distance gain, rounded to a level out of 31. Hardware darkening is relative to the Gallery horizontal peak of 29. On flat ground the half-unit table visits every darkening step from 0 to 9 sixteenths. Slopes, risers and step edges have separate offsets. The skyline stays at full brightness.
 * Grounded actors receive 16×8 or 32×16 contact shadows behind the scenery when OBJ space and row cycles allow. The 10/16 floor contribution includes the current row falloff. Airborne actors skip the contact. A disabled shadow pass leaves the scenery and actor entries intact.
 * The folded view swaps OBJ banks 10–15 with the inspection palette at page publication. The ordinary inspection renderer retains its material and palette rules.
 

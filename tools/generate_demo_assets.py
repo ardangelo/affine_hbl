@@ -883,7 +883,8 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         if base != 11:
             raise ValueError("Doorway needs ten wall and five actor banks")
         play = shop_lighting.pack(shop_lighting.PALETTE)
-        for source in (6, 8, 10, 12, 14):
+        # Lift the two distant banks so guards remain visible in the dim aisles.
+        for source in (8, 9, 10, 12, 14):
             # Separate the jacket outline from midtones under the aisle lights.
             # Keep the same palette selectors, damage ramps and sprite pixels.
             bank = actors[16*source:16*(source+1)]

@@ -1,7 +1,8 @@
 """Doorway lighting compiler. Inputs are the folded map and two reaches in world units."""
 
 
-KNOTS = ((4,100),(8,94),(12,84),(18,71),(24,60),(32,50))
+# Protect the chase camera's bob through 5.5 units before the steeper aisle fade.
+KNOTS = ((4,100),(5.5,95),(8,79),(12,61),(18,50),(24,43),(32,38))
 # A denser ladder for the dark steel in the twelve backdrop objects.
 STEEL = [(1,1,2),(3,2,4),(4,4,6),(6,5,8),(8,7,10),
          (10,9,12),(13,12,15),(17,16,19),(25,24,27)]
@@ -12,17 +13,18 @@ STOPS = (8,12,15,17,20,22,24,26,28,31)
 RAMPS = (
     (1,1,1,1,1,1,1,1,1,1), (1,1,1,2,2,2,2,2,2,2),
     (2,2,2,2,3,3,3,3,3,4), (2,2,3,3,3,4,4,5,5,5),
-    (2,3,3,4,4,5,5,6,6,7), (3,3,4,4,5,6,6,7,8,8),
+    (3,3,3,4,4,5,5,6,6,7), (3,3,4,4,5,6,6,7,8,8),
     (4,5,5,6,7,7,8,8,9,9),
-    (10,)*10, (10,)*6+(11,)*4, (10,)*3+(11,)*6+(12,), (11,)*5+(12,)*5,
-    (13,)*10, (13,)*6+(14,)*4, (13,)*3+(14,)*6+(15,), (14,)*5+(15,)*5,
+    # Keep the arrow and lamp highlights bright through the 17 stop.
+    (10,)*10, (10,)*5+(11,)*5, (10,)*2+(11,)*7+(12,), (11,)*3+(12,)*7,
+    (13,)*10, (13,)*5+(14,)*5, (13,)*2+(14,)*7+(15,), (14,)*3+(15,)*7,
 )
 
 def gain(d):
     for (a,x),(b,y) in zip(KNOTS,KNOTS[1:]):
         if d <= b:
             return (x+(y-x)*max(0,d-a)/(b-a))/100
-    return .5
+    return KNOTS[-1][1]/100
 
 def smooth(d,r):
     t = min(1,max(0,d/r))

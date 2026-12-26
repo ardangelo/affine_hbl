@@ -456,19 +456,19 @@
     },
     {
       "artifact": "screenshots/shop.png",
-      "sha256": "b8a9d8f81af03ed18d4098be180d340ac86c7b093d743c36635af3299af894af"
+      "sha256": "9a1afe71cbc4d8fd719bf139e8ea50e364004fb1053bfe2c4cd8ad6479de2bca"
     },
     {
       "artifact": "screenshots/turn.png",
-      "sha256": "b789a6de01f388d9bc5c230e9400222217a97a018ba7f2001283df521ba0cf63"
+      "sha256": "8e6c0eac6e7e6f60139f130cd94b2074ca2b9ee3e4269635bd068e212710adac"
     },
     {
       "artifact": "screenshots/gate.png",
-      "sha256": "212d53848ddc10d97855cfc0065968ac9679d760023b2467070ca6cbd361fe65"
+      "sha256": "527d3fd4299fea90e6f1cb49af63763d51dbcdfbddc3cc78514d8ad3c6412707"
     },
     {
       "artifact": "screenshots/clear.png",
-      "sha256": "bbe8f84a893632ec2683af7b8ba89d94b1fe7b6122a6e96ad63eb953c0792bf5"
+      "sha256": "20f1e6b83ebeec91e18e10ff77143b75b83d816e47754d106038389a87e91b81"
     }
   ]
 }

@@ -844,6 +844,21 @@ class AssetTests(unittest.TestCase):
                     u = (x*8+half*256-32)%512
                     self.assertEqual(ink, sky.crop((u,8*y,u+8,8*y+8)).tobytes())
 
+    def test_shop_distance_shading(self):
+        from tools import shop_lighting as light
+        # The camera samples half-unit bins. Keep the near shoulder steady
+        # and the distant end bounded even beyond the final wall.
+        gain = [round(128 * light.gain(i / 2)) for i in range(65)]
+        self.assertEqual(gain[:9], [128] * 9)
+        self.assertEqual([gain[i] for i in (11, 16, 24, 36, 48, 64)],
+                         [122, 101, 78, 64, 55, 49])
+        self.assertTrue(all(a >= b for a, b in zip(gain, gain[1:])))
+        self.assertEqual(light.gain(64), light.gain(32))
+        # Bright cyan and warm inks mark signs and overhead lights.
+        for source, ink in ((11, 12), (15, 15)):
+            self.assertEqual(light.RAMPS[source - 1][light.STOPS.index(17)], ink)
+            self.assertEqual(light.RAMPS[source - 1][0], ink - 1)
+
     def test_doorway_lighting(self):
         from tools import shop_lighting
         world = compile_map(PRODUCT / "maps/doorway.json")
