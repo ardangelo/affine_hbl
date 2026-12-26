@@ -70,6 +70,10 @@ inline const auto& panels() {
     return bank==Street ? level::cameraPath::street : bank==Hall ? level::cameraPath::market : partitions;
 }
 inline constexpr int marketEntry=49*256;
+// The fish seller stands against the stall inside the half-unit strip
+// that no actor center can enter. These coordinates are in route space.
+inline constexpr Point fishSeller{level::cameraPath::market[6].x1-704,
+                                  level::cameraPath::market[6].z0-96};
 inline constexpr int doorClearance=shutter.right-play::Movement{}.body.radius;
 inline bool inLane(int leg,int x,int z,int radius) {
     if (!leg) return x<=wall-radius && z<=arcadeLimit-radius &&

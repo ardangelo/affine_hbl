@@ -91,48 +91,86 @@ inline unsigned select(unsigned base, const SpritePlan& plan,uint16_t* gripUV=nu
     return actions[18*plan.weapon+base-7];
 }
 
-// Expand two independent sparse maps once. The inactive-bank cache and
-// the screen-space repair pass both see the exact same 64 tile offsets.
+// Maps and tiles both use at most one patch over a plain base. A pose
+// can be selected in any order without reference to prior animation.
 struct Pose {
     uint16_t tile[64];
     explicit Pose(unsigned pair) {
         const unsigned bank=pair>>16;
         for (unsigned half=0;half<2;++half,pair>>=8) {
-            const unsigned part=bank+(pair&255), start=starts[part];
-            const auto* src=entries+start;
-            for (int y=0;y<4;++y) {
-                unsigned mask=masks[part*4+y];
-                for (int x=0;x<8;++x,mask>>=1)
-                    tile[half*32+8*y+x]=(mask&1) ? *src++ : 0;
+            const unsigned start=starts[bank+(pair&255)];
+            if (start&16384) {
+                const auto* dense=entries+(start&16383);
+                __builtin_memcpy(tile+32*half,dense,64);
+                continue;
+            }
+            const auto* patch=entries+(start&32767);
+            const auto* src=start&32768 ? entries+*patch++ : patch;
+            unsigned mask=src[0] | (unsigned(src[1])<<16);
+            src+=2;
+            auto* dst=tile+32*half;
+            for (unsigned i=0;i<32;++i,mask>>=1)
+                dst[i]=(mask&1) ? *src++ : 0;
+            if (start&32768) {
+                mask=patch[0] | (unsigned(patch[1])<<16);
+                patch+=2;
+                for (unsigned i=0;mask;++i,mask>>=1)
+                    if (mask&1) dst[i]=*patch++;
             }
         }
     }
 };
 
-// Decode four pixels per store, directly to the back OBJ bank when uncut.
+// Reflect in scratch memory to avoid reading the inactive OBJ bank.
+// A mirrored key can only point back to a normal, unreflected tile.
+GBA_COLD_CODE GBA_OPTIMIZE("Os") static void reflect(unsigned offset,volatile uint16_t* dest);
+
 #ifdef SYS_GBA
-TURN_CODE __attribute__((noinline))
+TURN_CODE __attribute__((noinline,target("thumb")))
 #endif
 GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
-    if (offset&32768) {
-        const auto* src=direct+16*(offset&32767);
-        for (unsigned i=0;i<16;++i) dest[i]=src[i];
+    constexpr unsigned mirror=49152;
+    if (offset>=mirror) return reflect(offset-mirror,dest);
+    if (offset>=45056) {
+        const auto* native=direct+16*(offset-45056);
+        for (unsigned i=0;i<16;++i) dest[i]=native[i];
         return;
     }
-    const auto* src=stream+4*offset;
-    unsigned mask=src[0] | (src[1]<<8);
-    src+=2;
+    const auto* src=stream+2*offset;
+    const unsigned code=*src++;
+    unsigned mask=code&127;
+    if (mask==127) {
+        mask=src[0] | (src[1]<<8);
+        src+=2;
+    } else mask=masks[mask];
+    if (code&128) {
+        unpack(src[0] | (src[1]<<8),dest);
+        src+=2;
+    }
     for (unsigned i=0;i<16;++i,mask>>=1) {
         unsigned word=0;
         if (mask&1) {
-            const unsigned code=*src++;
-            if (code<192) word=groups[code];
+            const unsigned group=*src++;
+            if (group<224) word=groups[group];
             else {
-                const unsigned hi=code==255 ? *src++ : prefixes[code-192];
+                const unsigned hi=group==255 ? *src++ : prefixes[group-224];
                 word=(hi<<8)|*src++;
             }
-        }
+        } else if (code&128) continue;
         dest[i]=word;
+    }
+}
+
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+static void reflect(unsigned offset,volatile uint16_t* dest) {
+    uint16_t tile[16];
+    unpack(offset,tile);
+    for (unsigned i=0;i<16;++i) {
+        unsigned word=tile[i^1];
+        word=((word&0x0f0f)<<4)|((word&0xf0f0)>>4);
+        dest[i]=(word>>8)|(word<<8);
     }
 }
 }

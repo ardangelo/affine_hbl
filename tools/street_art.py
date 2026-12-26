@@ -1,12 +1,20 @@
 """Market End glasshouse, tram street and tenement court, in Doorway inks."""
-from PIL import Image
 
 if __package__:
-    from .market_art import blinds, light, EXIT
-    from .shopfront import Panel, brick, fan, sign
+    from . import street_props
 else:
+    import street_props
+
+if __package__:
+    from .stonework import conduit, notice, weather, wires
+    from .side_art import panels as side_panels
+    from .market_art import blinds, light, EXIT
+    from .shopfront import Panel, plaster, fan, sign
+else:
+    from stonework import conduit, notice, weather, wires
+    from side_art import panels as side_panels
     from market_art import blinds, light, EXIT
-    from shopfront import Panel, brick, fan, sign
+    from shopfront import Panel, plaster, fan, sign
 
 TRAM = '###.##...#..#...#/.#..#.#.#.#.##.##/.#..##..###.#.#.#/.#..#.#.#.#.#...#/.#..#.#.#.#.#...#'
 HOTEL = ['#.#/#.#/###/#.#/#.#','###/#.#/#.#/#.#/###','###/.#./.#./.#./.#.','###/#../##./#../###','#../#../#../#../###']
@@ -19,16 +27,18 @@ def glazing(p,x,w):
         r(i+1,0,14,108,1)
         for y in (1,31,61):
             r(i+2,y,12,28,8)
-            r(i+2,y,12,10,10)
+            r(i+2,y,12,10,5 if (i//16+y)%4 else 9)
             r(i+5,y,2,28,9)
-            p.line([(i+2,y+23),(i+12,y+8)],11,2)
-            p.line([(i+2,y+27),(i+12,y+12)],11)
+            p.line([(i+2,y+23),(i+12,y+8)],5,2)
+            p.line([(i+2,y+27),(i+12,y+12)],7)
         r(i+1,91,14,15,6)
         r(i+2,93,12,11,3)
     for y in (28,58,105):
         r(x,y,w,5,2)
         r(x,y,w,1,7)
     r(x,120,w,8,2)
+    notice(p,x+7,86,18,29)
+    weather(p.image,x,w,36)
     light(p,x,54,w)
 
 
@@ -54,12 +64,12 @@ def tickets(p,x,w):
 
 def flats(p,x,w):
     r=p.rect
-    brick(p,x,0,w,128,4,5)
+    plaster(p,x,0,w,128)
     for y in (1,42,83):
         for k,i in enumerate(range(x+2,x+w-18,20)):
             r(i,y,17,31,1)
             for j in (i+1,i+9):
-                c=(9,14,8,5,6)[(k*2+y+j)%5]
+                c=(9,14,4,5,4,3,3)[(k*2+y+j)%7]
                 r(j,y+2,7,25,c-1)
                 r(j,y+2,7,8,c)
                 r(j+1,y+2,1,24,c)
@@ -71,6 +81,9 @@ def flats(p,x,w):
         r(x,y+32,w,7,2)
         r(x,y+32,w,1,6)
     r(x,122,w,6,1)
+    conduit(p,x+w-7,0,128)
+    wires(p,x,2,w,19)
+    weather(p.image,x,w,11)
 
 
 def hotel(p,x,w):
@@ -95,7 +108,7 @@ def tram(p,x,w):
     p.line([(x,14),(x+w-1,14)],6,2)
     p.line([(x+10,42),(x+w-8,27),(x+12,14)],7,2)
     r(x+5,39,w-10,9,6)
-    r(x,48,w,64,13)
+    r(x,48,w,64,12)
     r(x,51,w,4,15)
     r(x+2,56,w-4,17,1)
     # High-contrast line number survives the long sight line.
@@ -114,6 +127,7 @@ def tram(p,x,w):
         r(i,117,7,9,1)
     r(x,112,w,5,6)
     r(x+w//2-4,109,8,13,1)
+    weather(p.image,x,w,18)
 
 
 def washing(p,x,w):
@@ -150,20 +164,20 @@ def facades():
             draw(p,x,w)
             if d:
                 sign(p,x+2 if d<0 else x+w-24,77,d<0,11)
+            if dest is front:
+                street_props.place(p,*street_props.FACES["street"].get(len(front),()))
             dest.append(p.columns()[::1 if dest is front else -1])
 
-    def side(draw):
-        p=Panel(64)
-        draw(p,0,64)
-        p.image=p.image.resize((64,64),Image.Resampling.NEAREST)
-        return p.columns(1)
-    g,t,h,a,f,m,w=map(side,[glazing,tickets,hotel,tram,flats,meters,washing])
-    return front,back,[(g,g),(t,g),(f,h),(a,h),(w,f),(m,w),(f,m)]
+    return front, back, side_panels([
+        ('glass','glass'), ('ticket','glass'), ('flats','hotel'), ('tram','hotel'),
+        ('drying','flats'), ('meters','drying'), ('flats','meters'),
+    ])
 
 
 def terminal():
     p=Panel()
     washing(p,0,192)
+    street_props.place(p,("boxes",26,126,24,40),("scooter",138,126,-43,50))
     p.rect(60,52,72,76,2)
     p.rect(66,56,60,72,12)
     p.rect(70,86,52,42,1)

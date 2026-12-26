@@ -6,16 +6,16 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The [sight trial](../trials/sight/README.md) uses 273 directional aim cells. The complete runner atlas uses 994 half-pose IDs, a 144,253-byte tile dictionary and 33,775 bytes of maps and selectors. The high bit of each 16-bit tile reference selects native 4bpp close-up tiles, avoiding decompression on the busiest shoulder changes. Other tiles use word offsets into the compressed dictionary. Both orientations share a single bank through the signed OBJ transform. Tile expansion runs in the turn overlay alongside clipping and repair.
+The [sight trial](../trials/sight/README.md) uses 273 directional aim cells. The complete runner atlas uses 994 half-pose IDs, a 115,685-byte tile dictionary and 30,113 bytes of maps and selectors. A tile reference below 0xb000 selects a compressed halfword offset. References from 0xb000 to 0xbfff select native 4bpp tiles, avoiding decompression during rapid aim changes. Higher references mirror compressed tiles in scratch space. A compressed tile can patch at most one plain tile. Tile expansion runs in the turn overlay alongside clipping and repair.
 
-The audio cartridge uses a 368,928-byte file, 102,296 bytes of live EWRAM and a peak of 28,468 IWRAM bytes. The original multiboot figures below are retained as a reference.
+The [Chromatic audio cartridge](../trials/chromatic/README.md) uses an 865,488-byte file, 207,060 bytes of live EWRAM and a peak of 28,636 IWRAM bytes. The original multiboot figures below are retained as a reference.
 
 The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 256,692 bytes, including a 202,548-byte payload and 54,144 bytes of zero-fill. The file pads to 202,560 bytes. The remaining margins are 5,452 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
 | `textures::storage` | 8,192 | Transposed shop elevations. |
-| `frames::storage` | 30,268 | Packed graphics during boot. The same bytes hold the live pages after upload. |
+| `frames::storage` | 37,436 | Packed graphics during boot. The same bytes hold the live pages after upload. |
 | `frames::buffers` | 13,848 | Two affine, window and visibility pages. The displayed one remains read-only. |
 | `frames::lightingBuffers` | 1,288 | Per-geometry-slot layer lighting. |
 | Shop columns | 20,608 | Packed facing panels, filtered sides and a 512-byte counter. |
@@ -28,7 +28,7 @@ The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release us
 
 [Textures.cpp](../game/assets/Textures.cpp) extracts CPU textures before video setup. Profiles with software chamber copies reserve temporary character block and tilemap storage in that region. The shop needs no copies. The video driver uploads the remaining streams before enabling interrupts. Placement construction then starts the lifetime of `frames::storage.live`. A gameplay reset must retain the decoded data. A fresh boot reloads the image.
 
-Doorway's live allocation contains two OBJ pages with reusable walls and aperture metadata (14,464 bytes), two depth pages (2,576), two palette pages (7,084) and one fragment staging area (6,144). Budget the larger of packed graphics and live storage. When the live pages are larger, the linker includes the union's zero tail in the transmitted file. Keep this cost in the multiboot audit.
+Doorway's live allocation contains two OBJ pages with reusable walls and aperture metadata (21,632 bytes), two depth pages (2,576), two palette pages (7,084) and one fragment staging area (6,144). Budget the larger of packed graphics and live storage. When the live pages are larger, the linker includes the union's zero tail in the transmitted file. Keep this cost in the multiboot audit.
 
 Extended profiles add an eye key and one 64-bit row mask per opening to each OBJ page. Each mask is two 32-bit words. Doorway uses the extended page. The current straight has at most one visible opening and needs no streamed views of distant rooms.
 
@@ -59,7 +59,7 @@ For visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminate
 
 There are 128 entries, 32 affine matrices and 1,210 OBJ cycles per row. Each affine entry costs 10 plus twice its width, and a plain entry costs its width. Matrix parameters occupy every fourth halfword of four consecutive entries.
 
-Doorway reserves 570 boot tiles (18,240 bytes) for the guards, player poses and shadow shapes. Wall and actor streams reserve 192 tiles each. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. A four-strip backdrop limits HUD use to 104 cycles per row, allowing four doubled actor boxes. The folded view can borrow up to five 8-cycle slots on rows 16–131. Before drawing the HUD, the renderer charges back only the slots actually needed on each row. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
+Doorway reserves 458 boot units (14,656 bytes) for the guards, player poses and shadow shapes. [Chromatic](../trials/chromatic/README.md) uses 304 units for 8bpp scenery and preserves the 192-unit actor stream. Each unit is 32 bytes. The [HUD](../system/Hud.cpp) uses 68 tiles, leaving two of 1,024 tiles free. It reserves 64 OAM entries and 128 cycles per row. A four-strip backdrop limits HUD use to 104 cycles per row, allowing four doubled actor boxes. The folded view can borrow up to five 8-cycle slots on rows 16–131. Before drawing the HUD, the renderer charges back only the slots actually needed on each row. The palette and HUD allocation require a profile without joined strips. The neon sign lives in the BG gate, with its lettering driven by a single palette write on publication. Compare the [renderer reservations](renderer.md#sprites) with published OAM in `make shop-mgba`.
 
 ## Link contract
 

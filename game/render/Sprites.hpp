@@ -40,6 +40,7 @@ struct SpritePlan {
     // The weapon, beam and HUD use a single projection of the traced hit.
     int16_t hitX{}, hitY{}, hitZ{};
     bool sightActive{};
+    bool vendorHiding{};
     int16_t sightX{-256}, sightY{-256};
     bool mirrorAim() const {
         if (!raise || !weapon || actionBeat>=2) return false;

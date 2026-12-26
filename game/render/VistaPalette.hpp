@@ -49,38 +49,59 @@ constexpr uint16_t backgroundColor(unsigned index) {
 }
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-// Only the scenery OBJ bank changes temperature. Keep hands and beam
-// highlights independent of the market lamps. Table rows contain one
-// complete hardware palette, so one short DMA handles a change of zone.
+// OBJ banks 2..10 belong to opaque scenery during gameplay. Apply the
+// lamp transition, side lighting and damage in that order. Restore the
+// inspection banks together when leaving the folded view.
 struct ShopLamps {
-    uint16_t ramp[14][16][16]{};
+    static constexpr unsigned first=32, count=144;
+    uint16_t ramp[14][16][count]{};
     static constexpr unsigned rgb(unsigned r,unsigned g,unsigned b) {
         return r|(g<<5)|(b<<10);
     }
     constexpr ShopLamps() {
         constexpr unsigned cafe[]={
-            0,rgb(2,2,2),rgb(4,3,3),rgb(7,5,4),rgb(9,7,5),rgb(13,10,7),
-            rgb(17,14,10),rgb(21,18,14),rgb(24,22,17),rgb(31,29,25),
-            rgb(4,12,14),rgb(7,21,20),rgb(21,31,26),
-            rgb(15,4,3),rgb(26,9,5),rgb(31,22,12)};
+            0,rgb(2,2,2),rgb(5,4,3),rgb(8,6,5),rgb(11,9,6),rgb(14,11,8),
+            rgb(18,15,10),rgb(21,17,12),rgb(25,21,16),rgb(30,27,21),
+            rgb(5,10,10),rgb(11,19,18),rgb(23,29,25),
+            rgb(12,5,2),rgb(22,11,5),rgb(31,24,12)};
         constexpr unsigned stalls[]={
-            0,rgb(1,2,2),rgb(2,4,4),rgb(4,7,7),rgb(5,9,9),rgb(6,12,12),
-            rgb(10,16,15),rgb(15,20,18),rgb(21,24,22),rgb(27,29,27),
-            rgb(2,13,16),rgb(6,22,23),rgb(23,31,29),
-            rgb(16,4,3),rgb(27,8,4),rgb(31,20,6)};
+            0,rgb(1,2,2),rgb(2,3,3),rgb(5,6,5),rgb(8,9,7),rgb(11,12,10),
+            rgb(14,15,13),rgb(17,18,16),rgb(20,21,18),rgb(25,26,22),
+            rgb(4,8,8),rgb(8,15,14),rgb(20,30,25),
+            rgb(12,5,3),rgb(21,10,5),rgb(31,22,10)};
         constexpr unsigned ice[]={
-            0,rgb(1,2,3),rgb(3,5,6),rgb(5,8,9),rgb(8,11,12),rgb(11,15,16),
-            rgb(16,20,20),rgb(22,24,23),rgb(26,28,26),rgb(31,31,28),
-            rgb(2,9,17),rgb(6,18,26),rgb(21,30,31),
-            rgb(10,6,4),rgb(23,12,6),rgb(31,24,13)};
-        for (int i=1;i<14;++i) for(int j=0;j<16;++j) {
-            const int a=i<6 ? generated::assets::roomPalette[j] : i<10 ? cafe[j] : stalls[j];
-            const int b=i<6 ? cafe[j] : i<10 ? stalls[j] : ice[j];
-            const int f=i<6 ? i-1 : i<10 ? i-5 : i-9;
-            int ink=0;
-            for(int k=0;k<15;k+=5)
-                ink|=((((a>>k&31)*(4-f)+(b>>k&31)*f)+2)>>2)<<k;
-            for (int w=0;w<16;++w) ramp[i][w][j]=washed(ink,w);
+            0,rgb(1,2,3),rgb(2,3,4),rgb(5,6,7),rgb(7,9,10),rgb(10,12,13),
+            rgb(13,16,17),rgb(16,18,19),rgb(20,22,22),rgb(27,29,27),
+            rgb(3,8,12),rgb(7,15,19),rgb(18,29,30),
+            rgb(9,5,3),rgb(19,11,7),rgb(31,24,15)};
+        for (int i=1;i<14;++i) {
+            const auto lamp=[&](int j,int k) {
+                const int a=i<6 ? generated::assets::roomPalette[j] : i<10 ? cafe[j] : stalls[j];
+                const int b=i<6 ? cafe[j] : i<10 ? stalls[j] : ice[j];
+                const int f=i<6 ? i-1 : i<10 ? i-5 : i-9;
+                return (((a>>k&31)*(4-f)+(b>>k&31)*f)+2)>>2;
+            };
+            for (int j=0;j<47;++j) {
+                // 25 steel shades, 11 cyan and 11 warm. The last slot
+                // stays spare. Side normals mix skylight and shop spill.
+                const int step=j<25 ? 3 : 5;
+                const int base=j<25 ? 1 : j<36 ? 10 : 13;
+                const int pos=j<25 ? j : j<36 ? j-25 : j-36;
+                const int start=base+pos/step;
+                const int f=pos%step;
+                for (int side=0;side<3;++side) {
+                    unsigned ink=0;
+                    for (int k=0;k<15;k+=5) {
+                        const int v=(lamp(start,k)*(step-f)+(f ? lamp(start+1,k)*f : 0)+step/2)/step;
+                        // Tint the steel while leaving emissive marks legible.
+                        const int gain=j>=25 || !side ? 16 :
+                            side==1 ? (k==0 ? 14 : k==5 ? 16 : 19) : (k==0 ? 20 : k==5 ? 16 : 14);
+                        const int value=(v*gain+8)>>4;
+                        ink|=(value<31 ? value : 31)<<k;
+                    }
+                    for (int w=0;w<16;++w) ramp[i][w][side*48+j]=washed(ink,w);
+                }
+            }
         }
     }
 };

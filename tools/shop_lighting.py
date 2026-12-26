@@ -4,21 +4,35 @@
 # Protect the chase camera's bob through 5.5 units before the steeper aisle fade.
 KNOTS = ((4,100),(5.5,95),(8,79),(12,61),(18,50),(24,43),(32,38))
 # A denser ladder for the dark steel in the twelve backdrop objects.
-STEEL = [(1,1,2),(3,2,4),(4,4,6),(6,5,8),(8,7,10),
-         (10,9,12),(13,12,15),(17,16,19),(25,24,27)]
-PALETTE = [(0,0,0), *STEEL, (2,9,12),(5,19,22),(19,30,31),
-           (12,3,8),(23,6,13),(31,18,22)]
+STEEL = [(1,1,2),(3,4,4),(5,6,6),(8,9,9),(11,12,12),
+         (14,15,14),(18,18,17),(22,22,20),(28,27,24)]
+PALETTE = [(0,0,0), *STEEL, (4,9,10),(10,18,19),(19,29,29),
+           (12,6,3),(22,12,7),(31,23,13)]
 # Output IDs per input ink, dark to light. Preserve separation at the toe.
 STOPS = (8,12,15,17,20,22,24,26,28,31)
-RAMPS = (
-    (1,1,1,1,1,1,1,1,1,1), (1,1,1,2,2,2,2,2,2,2),
-    (2,2,2,2,3,3,3,3,3,4), (2,2,3,3,3,4,4,5,5,5),
-    (3,3,3,4,4,5,5,6,6,7), (3,3,4,4,5,6,6,7,8,8),
-    (4,5,5,6,7,7,8,8,9,9),
-    # Keep the arrow and lamp highlights bright through the 17 stop.
-    (10,)*10, (10,)*5+(11,)*5, (10,)*2+(11,)*7+(12,), (11,)*3+(12,)*7,
-    (13,)*10, (13,)*5+(14,)*5, (13,)*2+(14,)*7+(15,), (14,)*3+(15,)*7,
-)
+
+# Each bank spans 25 steel shades and two 11-step neon ramps.
+# Quarter-steps across eight steel intervals would overrun the page,
+# so retain three substeps per steel tone and five per lamp interval.
+def chromatic(source, stop):
+    if source == 0:
+        return 0
+    if source <= 7:
+        # Interpolate the authored steel values through ten depth grades.
+        return 32 + round((source-1)*4*(0.20+0.80*stop/31))
+    # Preserve ink identities. Cyan is 8..11 and warm neon is 12..15.
+    first = 8 if source < 12 else 12
+    tone = source-first
+    if tone == 0:
+        value = 0
+    elif tone == 1:
+        value = round(5*max(0, min(1, (stop-12)/12)))
+    elif tone == 2:
+        value = min(10, round(2 + 8*(stop-8)/20))
+    else:
+        value = min(10, 5+round(5*(stop-8)/9))
+    return (57 if first == 8 else 68) + value
+
 
 def gain(d):
     for (a,x),(b,y) in zip(KNOTS,KNOTS[1:]):
@@ -81,7 +95,10 @@ class Field:
         table('gain',(round(128*gain(d/2)) for d in range(65)))
         table('grade',(16*nearest(STOPS,k/4) for k in range(128)))
         lines.extend(['#ifdef SYS_GBA','__attribute__((section(".iwram")))','#endif'])
-        table('ink',(v for row in zip((0,)*10,*RAMPS) for v in row))
+        inks = [chromatic(i, level) for level in STOPS for i in range(16)]
+        table('ink',inks)
+        lines.extend(['#ifdef SYS_GBA','__attribute__((section(".ewram")))','#endif'])
+        table('sideInk',(v+shift if v else 0 for shift in (48,96) for v in inks))
         for i,name in enumerate(('archLight','doorLight')):
             # One-unit longitudinal bins and mirrored half-widths. Zero is
             # sampled separately on both sides to keep the center continuous.

@@ -51,10 +51,12 @@ def reference(folder):
         label(x,335,str(d)+' u')
         g=round(128*l.gain(d))
         key=(4*field.levels[0]*g+64)>>7
-        wall=l.RAMPS[5][l.nearest(l.STOPS,key/4)]
-        top=max(1,((field.levels[0]*4+4)*g+128)>>11)
+        wall=l.chromatic(6,l.STOPS[l.nearest(l.STOPS,key/4)])
+        top=32+3*(max(1,((field.levels[0]*4+4)*g+128)>>11)-1)
         for j,id in enumerate((wall,top)):
-            draw.rectangle((x,370+26*j,x+72,388+26*j),tuple(c*255//31 for c in l.PALETTE[id]))
+            tone,frac=divmod(id-32,3)
+            rgb=[(a*(3-frac)+b*frac+1)//3 for a,b in zip(l.STEEL[tone],l.STEEL[min(8,tone+1)])]
+            draw.rectangle((x,370+26*j,x+72,388+26*j),tuple(c*255//31 for c in rgb))
             label(x+77,368+26*j,str(id),12)
         label(x,419,str(11+sum(key>k for k in (56,72,90,104))))
         loss=max(0,peak-((31*g+64)>>7))

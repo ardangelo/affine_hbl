@@ -9,7 +9,11 @@ inline constexpr uint8_t MaxObjEntries = 128;
 inline constexpr uint8_t MaxObjAffineMatrices = 32;
 inline constexpr uint16_t ObjScanlineCycles = 1210;
 // A full strip uses three abutting squares. One intersects each row.
+#ifdef SHOP_GAME
+inline constexpr unsigned WallWordCapacity = generated::assets::shopWallTiles * 8;
+#else
 inline constexpr unsigned WallWordCapacity = 4 * 3 * 128;
+#endif
 inline constexpr unsigned FragmentWords = 1536;
 inline constexpr uint16_t WallShadowColor = generated::profile::backdropRGB555;
 

@@ -85,6 +85,7 @@ struct Status {
     int8_t aimBlend{4};
     void sight(World&,unsigned keys);
     bool alerted;
+    bool vendorHiding{};
     struct Tactic {
         int16_t aimX, aimZ;
         uint8_t duck, vault, rush, bursts;

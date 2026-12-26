@@ -9,6 +9,7 @@
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "register.hpp"
 #include "RoomLighting.hpp"
+#include "game/generated/streetlife.gen.hpp"
 #include "system/RunnerTiles.hpp"
 #include "system/TurnTiles.hpp"
 namespace turns::elbow {
@@ -357,7 +358,7 @@ struct TreadShades {
         for (unsigned i=0;i<65;++i)
             for (int k=0;k<2;++k) {
                 const int ink=((light::ambient[k]+4)*light::gain[i]+128)>>11;
-                pair[i]|=(ink ? ink : 1)<<(8*k);
+                pair[i]|=(32+3*(ink ? ink-1 : 0))<<(8*k);
             }
     }
 };
@@ -380,6 +381,7 @@ struct Column {
     Ray ray{};
     uint32_t cap[2][20]{};
     bool prepared=false;
+    const uint8_t* sides=nullptr;
     uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
     // A room beyond the last shutter may never draw a rail. Prepare
     // its lighting rows only on the first exposed tread of the frame.
@@ -418,7 +420,7 @@ struct Column {
         // a second copy of the bottom of the painted panel.
         if (base<floorY && t<0) {
             while (lo<hi && t<0) {
-                data()[lo++]=bank==Street ? 0 : 2;
+                data()[lo++]=bank==Street ? 0 : 35;
                 t+=step*2;
             }
             if (lo==hi) return;
@@ -429,6 +431,10 @@ struct Column {
             lut=light::ink+stockLight.offset[limit(64,(d+64)>>7)];
         else
             lut=light::ramp(light::local(room,eye.x+ray.xAt(d),z),light::fade(d));
+        if (offset>>16) {
+            lut=sides+((offset>>16)-1)*sizeof(light::ink)+(lut-light::ink);
+            offset&=65535;
+        }
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,lut);
     }
     TURN_CODE __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
@@ -640,7 +646,7 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
     if (i<partitionCount) view.box(i,x,z);
 }
 
-GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through) {
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through,const uint8_t* sideInk) {
     const int terminal=stockEnd+eye.endInset;
     const auto& section=elevations[bank];
     const auto* fronts=section.front;
@@ -655,6 +661,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     audit::wrongPanel=false;
 #endif
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
+    col.sides=sideInk;
     auto* out=page.words;
     col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
     // Eastbound rays through the arch cannot cross the Arcade rail.
@@ -833,6 +840,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const bool distant=depth>eye.focal*32;
             const auto& shelves=room ? galleryFace.values : arcadeFace.values;
             const uint16_t* panel;
+            unsigned tint=0;
             int next=-1;
             if (alongX && xEnd==wall) {
                 const int u=panelIndex(center+half-coord,depth,eye.focal);
@@ -866,6 +874,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
                 const int u=((along*(room==1 ? 683 : 780))>>16)&63;
                 const unsigned districtId=room==2 ? district(coord) : 7+room;
+                tint=(1+side)<<16;
                 panel=&sides[districtId][distant][side][side ? 63-u : u];
             }
 #ifdef STAGE_CAMERA
@@ -896,7 +905,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             audit::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
                         surface,depth);
 #endif
-            const unsigned offset=*panel;
+            const unsigned offset=*panel|tint;
             if (next<0) {
                 if (depth<subjectDepth) col.visible=0;
                 col.hits[0]=depth|(col.count<<16)|(arches<<24);
@@ -911,21 +920,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             room=next;
         }
         runner[i]={uint8_t(above),uint8_t(col.visible)};
-        const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
-#ifdef SYS_GBA
-        packColumn(col.samples,out+offset,pair);
-#else
-        for (int j=0;j<10;++j) {
-            auto a=col.samples[j*2], b=col.samples[j*2+1];
-            a=(a|(a>>4))&0x00ff00ff;
-            b=(b|(b>>4))&0x00ff00ff;
-            const int addr=offset+(j>>2)*512+(j&3)*8;
-            const auto packed=((a|(a>>8))&65535)|((b|(b>>8))<<16);
-            out[addr]=packed;
-            // Store both columns now to avoid rereading the first from EWRAM.
-            if (pair) out[addr+1]=packed;
-        }
-#endif
+        packColumn(col.samples,out+columnOffset(i),lowerOffset(i),pair);
         if (pair) {
             runner[i+1]=runner[i];
             sight[i+1]=sight[i];
@@ -1106,8 +1101,49 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Spr
 #endif
 }
 
+// The seller is scenery, with no combat slot, collision or OAM entry.
+// Test the same half-resolution openings as an actor, then replace only
+// the covered bytes of the already packed wall layer.
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("O2") static void drawVendor(const View& eye,ObjFrame& page,bool hiding) {
+    constexpr Point stall=position(2,fishSeller.x,fishSeller.z);
+    constexpr int ground=groundAt(fishSeller.z);
+    const auto p=eye.relative(stall);
+    if (p.z<3*256 || p.z>20*256) return;
+    const int scale=(eye.focal*table.scale[(p.z+4)>>3])>>8;
+    const int width=limit(12,(scale+8)>>4); // two units wide, doubled pixels
+    const int left=60+((p.x*scale+4096)>>13)-width/2;
+    if (width<4 || left>=120 || left+width<=0) return;
+    const int height=hiding ? (width*14+5)/11 : width*2;
+    const int bottom=(eye.horizon+(((eye.y-ground)*scale+2048)>>12))>>1;
+    const int top=bottom-height;
+    if (bottom<=0 || top>=80) return;
+    const auto* art=hiding ? streetlife::hiding : streetlife::vendor;
+    const auto* lut=light::ramp(light::local(2,stall.x,stall.z),light::fade(p.z));
+    const int du=22*table.inverse(width);
+    const int dv=(hiding ? 28 : 44)*table.inverse(height);
+    for (int i=left<0 ? 0 : left;i<limit(left+width,120);++i) {
+        const auto span=opening(page,i,p.z,0);
+        const int first=top<span.top ? span.top : top;
+        const int end=limit(bottom,span.bottom);
+        if (first>=end) continue;
+        const int u=((i-left)*du+du/2)>>16;
+        int v=(first-top)*dv+dv/2;
+        auto* column=page.words+columnOffset(i);
+        const int lower=lowerOffset(i);
+        for (int y=first;y<end;++y,v+=dv) {
+            const unsigned ink=art[v>>16][u];
+            if (!ink) continue;
+            auto* row=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower));
+            row[y&7]=lut[ink];
+        }
+    }
+}
+
 GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
-                        LightingFrame& lights,MapDepthFrame& depth) {
+                        LightingFrame& lights,MapDepthFrame& depth,bool vendorHiding) {
     loadTurn();
     const int inv=fixedRatioQ16(1,eye.focal);
     planes(eye,frame,lights,depth,projectGrades(eye,depth));
@@ -1116,7 +1152,11 @@ GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFr
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
         eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
-    rasterElbow(eye,subjectDepth,page,inv,origin,through);
+    // Keep the side lookups in fast memory throughout the wall pass.
+    alignas(4) uint8_t sideInk[sizeof(light::sideInk)];
+    __builtin_memcpy(sideInk,light::sideInk,sizeof(sideInk));
+    rasterElbow(eye,subjectDepth,page,inv,origin,through,sideInk);
+    if (bank==Hall) drawVendor(eye,page,vendorHiding);
 }
 }
 #endif

@@ -507,20 +507,20 @@ class AssetTests(unittest.TestCase):
 
     def test_shop_portal_storage(self):
         plan = compile_map(PRODUCT / "maps/doorway.json")["render_plan"]
-        self.assertEqual(shop_page_layout(plan), (True, 30268))
+        self.assertEqual(shop_page_layout(plan), (True, 37436))
         streamed = dict(plan, pageTiles=1)
-        self.assertEqual(shop_page_layout(streamed), (False, 36412))
+        self.assertEqual(shop_page_layout(streamed), (False, 43580))
         # A compact page can upload a full or reduced view with no graph tiles.
-        self.assertEqual(shop_page_layout(dict(plan, compact=True)), (False, 36348))
+        self.assertEqual(shop_page_layout(dict(plan, compact=True)), (False, 43516))
         # Another opening adds a row mask and an aligned entrance on each page.
-        self.assertEqual(shop_page_layout(dict(plan, holes=[None]*3)), (True, 30292))
+        self.assertEqual(shop_page_layout(dict(plan, holes=[None]*3)), (True, 37460))
 
     def test_obj_budget_includes_shop_hud(self):
-        self.assertEqual(obj_budget(570*32, True), 2)
-        self.assertEqual(obj_budget(572*32, True), 0)
+        self.assertEqual(obj_budget(458*32, True), 2)
+        self.assertEqual(obj_budget(460*32, True), 0)
         self.assertEqual(obj_budget(572*32, False), 68)
         with self.assertRaisesRegex(ValueError, "overflow by 32 bytes"):
-            obj_budget(573*32, True)
+            obj_budget(461*32, True)
 
     def test_shop_column_id_limits(self):
         for bank in (1, 4, 8192):
@@ -652,32 +652,64 @@ class AssetTests(unittest.TestCase):
         tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets, eyes)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions)), (81, 72))
-        # Read back the encoded ROM data, including blank cells, prefix
-        # escapes and literals. No pose may lose a palette index.
+        # Read every sparse map and every tile back from the packed data.
+        # A base may never reference another base. This bounds decode cost
+        # even for an arbitrary jump between poses or equipment.
         data = pack(tiles, ids, aimed)
+
+        def read_tile(key, patch=True):
+            self.assertLess(key, 65535)  # the OBJ page cache stores key+1
+            if 45056 <= key < 49152:
+                start = 16*(key-45056)
+                return data['direct'][start:start+16]
+            mirror = key >= 49152
+            pos = 2 * (key - 49152 if mirror else key)
+            src = iter(data['stream'][pos:pos+53])
+
+            def word():
+                return next(src) + 256*next(src)
+
+            code = next(src)
+            index = code & 127
+            mask = word() if index == 127 else data['masks'][index]
+            if code & 128:
+                self.assertTrue(patch)
+                raw = read_tile(word(), False)
+            else:
+                raw = [0]*16
+            for j in range(16):
+                if mask & (1 << j):
+                    group = next(src)
+                    if group < 224:
+                        raw[j] = data['groups'][group]
+                    else:
+                        hi = next(src) if group == 255 else data['prefixes'][group-224]
+                        raw[j] = 256*hi + next(src)
+            if mirror:
+                raw = [int(f'{raw[i^1]:04x}'[::-1], 16) for i in range(16)]
+            return raw
+
+        def read_map(start, patch=True):
+            if start & 16384:
+                pos = start & 16383
+                return data['entries'][pos:pos+32]
+            pos = start & 32767
+            src = iter(data['entries'][pos:pos+35])
+            if start & 32768:
+                self.assertTrue(patch)
+                result = read_map(next(src), False)
+            else:
+                result = [0]*32
+            mask = next(src) + 65536*next(src)
+            for j in range(32):
+                if mask & (1 << j):
+                    result[j] = next(src)
+            return result
+
+        self.assertEqual(32*len(data['starts']), len(ids))
         for pose, start in enumerate(data['starts']):
-            entries = iter(data['entries'][start:])
-            for i in range(32):
-                mask = data['masks'][pose*4+i//8]
-                offset = next(entries) if mask & (1 << (i%8)) else 0
-                if offset & 32768:
-                    first = (offset & 32767)*16
-                    raw = data['direct'][first:first+16]
-                    self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*32+i]])
-                    continue
-                src = iter(data['stream'][4*offset:4*offset+50])
-                bits = next(src) + 256*next(src)
-                raw = []
-                for j in range(16):
-                    v = 0
-                    if bits & (1 << j):
-                        code = next(src)
-                        if code < 192:
-                            v = data['groups'][code]
-                        else:
-                            hi = next(src) if code == 255 else data['prefixes'][code-192]
-                            v = 256*hi + next(src)
-                    raw.append(v)
+            for i, key in enumerate(read_map(start)):
+                raw = read_tile(key)
                 self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*32+i]])
         self.assertEqual(set(ids), set(range(len(tiles))))
         layout = json.loads(sheet.with_suffix('.json').read_text())
@@ -797,6 +829,23 @@ class AssetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'patches'):
             compile_sheet(patches[:-1], sheet, art/'actors.png')
 
+    def test_street_elevations(self):
+        from tools import street_props as props
+        from tools.shopfront import Panel
+        sprites = props.load()
+        self.assertEqual(sprites["vendor"].size, (22,44))
+        self.assertEqual(sprites["hiding"].size, (22,28))
+        self.assertEqual(set(props.FACES), {"shop", "street", "market"})
+        for room in props.FACES.values():
+            for index,items in room.items():
+                self.assertIn(index, range(7))
+                panel=Panel()
+                props.place(panel, *items)
+                self.assertGreaterEqual(panel.image.getextrema()[0], 1)
+                self.assertGreater(panel.image.getextrema()[1], 2)
+        with self.assertRaisesRegex(ValueError, "outside elevation"):
+            props.place(Panel(), ("boxes",180,120,32,36))
+
     def test_shop_planes(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
         faces, specs, palette = read_artwork()
@@ -855,9 +904,9 @@ class AssetTests(unittest.TestCase):
         self.assertTrue(all(a >= b for a, b in zip(gain, gain[1:])))
         self.assertEqual(light.gain(64), light.gain(32))
         # Bright cyan and warm inks mark signs and overhead lights.
-        for source, ink in ((11, 12), (15, 15)):
-            self.assertEqual(light.RAMPS[source - 1][light.STOPS.index(17)], ink)
-            self.assertEqual(light.RAMPS[source - 1][0], ink - 1)
+        for source, ink in ((11, 67), (15, 78)):
+            self.assertEqual(light.chromatic(source, 17), ink)
+            self.assertEqual(light.chromatic(source, 8), ink - 5)
 
     def test_doorway_lighting(self):
         from tools import shop_lighting
@@ -869,8 +918,14 @@ class AssetTests(unittest.TestCase):
             if field.reach[i]:
                 a,b=field.levels[i:i+2]
                 self.assertEqual(a-field.transfer(i,0,0),b+field.transfer(i,0,0))
-        self.assertTrue(all(min(r)>0 and max(r)<16 and sorted(r)==list(r)
-                            for r in shop_lighting.RAMPS))
+        for source in range(16):
+            ramp = [shop_lighting.chromatic(source, s) for s in shop_lighting.STOPS]
+            self.assertEqual(ramp, sorted(ramp))
+            if not source:
+                self.assertFalse(any(ramp))
+            else:
+                lo, hi = (32,56) if source < 8 else (57,67) if source < 12 else (68,78)
+                self.assertTrue(lo <= min(ramp) <= max(ramp) <= hi)
 
         world["render_plan"]["lighting"]["doorwayReach"] = [0, 0]
         disabled = shop_lighting.Field(world)

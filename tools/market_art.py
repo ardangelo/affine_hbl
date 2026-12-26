@@ -4,8 +4,17 @@ from pathlib import Path
 from PIL import Image
 
 if __package__:
+    from . import street_props
+else:
+    import street_props
+
+if __package__:
+    from .stonework import conduit, notice, weather, wires
+    from .side_art import panels as side_panels
     from .shopfront import Panel, cases, sign
 else:
+    from stonework import conduit, notice, weather, wires
+    from side_art import panels as side_panels
     from shopfront import Panel, cases, sign
 
 FISH = "####.....##/..##########/....###########/..#########.####/....############/..###########/####.....##"
@@ -23,6 +32,10 @@ def blinds(p,x,w):
     r(x+2,118,w-4,3,6)
     r(x+w//2-4,106,8,4,2)
     r(x+w//2-3,106,6,1,7)
+    conduit(p,x+1,0,128)
+    wires(p,x,4,w,21)
+    notice(p,x+w-21,56,14,23)
+    weather(p.image,x,w,62)
 
 
 def light(p,x,y,w,ink=11):
@@ -38,17 +51,18 @@ def screens(p,x,w):
         for j,y in enumerate((25,50,75)):
             r(a,y-1,21,24,4)
             r(a+1,y,19,19,1)
-            c=(9,13,5)[(a//22+j)%3]
+            c=(8,3,4,12,5,3,3)[(a//22+2*j)%7]
             r(a+2,y+2,17,15,c)
             r(a+2,y+3,17,7,c+1)
             r(a+5,y+5,5,2,c+2)
-            r(a+13,y+19,4,2,11)
+            r(a+13,y+19,2,2,10)
     r(x,97,w,31,3)
     light(p,x,95,w)
     for a in range(x+2,x+w-9,10):
         r(a,102,8,15,1)
         r(a+1,104,6,12,6)
         r(a+1,107,6,3,12 if a%4 else 8)
+    weather(p.image,x,w,27)
     light(p,x,20,w,15)
 
 
@@ -69,12 +83,13 @@ def bill(p,x,w,ink):
 def canopy(p,x,w,ink):
     r=p.rect
     for j in range(0,w,6):
-        c=ink if j%12 else ink-2
+        c=(12 if ink==13 else 8) if j%12 else 5
         r(x+j,9,min(6,w-j),51,c)
         r(x+j,15,min(6,w-j),5,c-1)
         r(x+j,50,min(6,w-j),6,c-1)
         r(x+j,60,min(6,w-j),5,1)
         r(x+j,60,min(5,w-j),3,c)
+    weather(p.image,x,w,49)
     r(x,64,2,62,6)
     r(x+w-2,64,2,62,6)
 
@@ -111,6 +126,7 @@ def tubs(p,x,w):
             if (a+j)%2:
                 r(a+2,y+17,6,7,9)
     r(x,123,w,5,1)
+    weather(p.image,x,w,23)
     for a in range(x+2,x+w-20,21):
         paste(p,4,a,122)
 
@@ -196,26 +212,17 @@ def facades():
             fish_sign(p,141)
         if arrow:
             sign(p,x+w-25 if arrow>0 else x+3,77,arrow<0,11 if len(front)%2==0 else 15)
+        street_props.place(p,*street_props.FACES["market"].get(len(front),()))
         front.append(p.columns())
         q=Panel()
         reverse(q,x,w)
         if arrow:
             sign(q,x+w-25 if arrow>0 else x+3,77,arrow<0,11)
         back.append(q.columns()[::-1])
-    def side(f):
-        p=Panel(64,128)
-        f(p,0,64)
-        p.image=p.image.resize((64,64),Image.Resampling.NEAREST)
-        return p.columns(1)
-    display=side(shelves)
-    storage=side(blinds)
-    fish=side(catch)
-    night=side(lanterns)
-    crates=side(tubs)
-    entrance=side(lambda p,x,w:bill(p,x,w,11))
-    sides=[(display,storage),(entrance,display),(night,storage),(storage,night),
-           (storage,fish),(crates,fish),(fish,crates)]
-    return front,back,sides
+    return front, back, side_panels([
+        ('screen','shutter'), ('lockup','produce'), ('lanterns','shutter'),
+        ('lockup','lanterns'), ('shutter','ice'), ('crate','ice'), ('ice','cold'),
+    ])
 
 
 def terminal():

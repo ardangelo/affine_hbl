@@ -4,6 +4,7 @@
 #include "system/Hud.hpp"
 #endif
 #include "VistaPalette.hpp"
+#include "game/render/ReflectedLight.hpp"
 #include "game/level/Level.hpp"
 
 #include "Sprites.hpp"
@@ -62,7 +63,7 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         const OamEntry& entry = frame.oam[entryIndex];
         const bool affine = entry.attr0 & 0x100;
         if (!affine && (entry.attr0 & 0x200)) continue;
-        if (entry.attr0 & 0x2000u) continue;
+
         int32_t sourceWidth = 0, sourceHeight = 0;
         if (!dimensions(uint8_t(entry.attr0 >> 14),
                         uint8_t(entry.attr1 >> 14),
@@ -99,6 +100,19 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
             continue;
         if (!affine && (entry.attr1 & 0x1000)) sourceX = sourceWidth - 1 - sourceX;
         if (!affine && (entry.attr1 & 0x2000)) sourceY = sourceHeight - 1 - sourceY;
+        if (entry.attr0 & 0x2000u) {
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+            const unsigned tile=(entry.attr2&1022u)+2*((sourceY>>3)*(sourceWidth>>3)+(sourceX>>3));
+            const unsigned offset=(tile-FirstStreamTile)*32+(sourceY&7)*8+(sourceX&7);
+            if (offset>=4u*frame.wallWordCount) continue;
+            const auto index=reinterpret_cast<const uint8_t*>(frame.words)[offset];
+            if (index-ShopLamps::first>=ShopLamps::count) continue;
+            return {shopLamps.ramp[frame.roomLighting][frame.wash][index-ShopLamps::first],
+                    uint8_t((entry.attr2>>10)&3u),true,false};
+#else
+            continue;
+#endif
+        }
         const uint32_t tile = (entry.attr2 & 0x03ffu) +
             uint32_t(sourceY >> 3) * uint32_t(sourceWidth >> 3) +
             uint32_t(sourceX >> 3);
@@ -130,10 +144,9 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         // HUD bank zero retains full saturation during damage recovery.
         if (!bank && index==hud::beamInk && (entry.attr0&0xc00)==0x400)
             return {hud::beamRed,0,true,true};
-        if (frame.roomLighting>1 && bank==10)
-            return {shopLamps.ramp[frame.roomLighting][frame.wash][index],
-                    uint8_t((entry.attr2 >> 10) & 3u),true,(entry.attr0 & 0xc00)==0x400};
-        if (frame.roomLighting && bank >= 10)
+        if (frame.roomLighting>1 && bank>=11)
+            color=reflected::actor(frame.roomLighting,bank,index);
+        else if (frame.roomLighting && bank >= 10)
             color = generated::assets::roomPalette[(bank - 10) * 16u + index];
 #endif
 #ifdef SHOP_GAME

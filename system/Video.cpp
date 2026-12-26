@@ -5,6 +5,7 @@
 #include "System.hpp"
 #include "game/assets/TileStream.hpp"
 #include "game/render/VistaPalette.hpp"
+#include "game/render/ReflectedLight.hpp"
 #include "game/World.hpp"
 
 #ifdef SYS_GBA
@@ -113,7 +114,15 @@ void video::publishColors(const ObjFrame& o) {
         const auto& ramp=colors(o.wash);
         upload(ramp.bg,GBA::palette()+32,160);
         upload(o.roomLighting ? ramp.obj : generated::assets::objPalette+160,GBA::objPalette()+160,96);
-        if (o.roomLighting>1) upload(shopLamps.ramp[o.roomLighting][o.wash],GBA::objPalette()+160,16);
+        upload(o.roomLighting ? shopLamps.ramp[o.roomLighting][o.wash] :
+               generated::assets::objPalette+ShopLamps::first,
+               GBA::objPalette()+ShopLamps::first,ShopLamps::count);
+        if (o.roomLighting>1) {
+            for (int b=0;b<5;++b) for (int k=0;k<4;++k) {
+                const auto color=reflected::accents.colors[o.roomLighting][b][k];
+                GBA::objPalette()[(b+11)*16+reflected::inks[k]]=washed(color,o.wash);
+            }
+        }
         published=key;
     }
     const auto& shades=frames::storage.live.palettes[frames::paletteDisplayIndex];

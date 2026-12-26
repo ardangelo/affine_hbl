@@ -198,74 +198,173 @@ def compile_art(patches, sheet_path, actors):
 
 
 def pack(tiles, ids, aimed):
-    # A whole shoulder change can coincide with a close guard crossing a
-    # rail. Keep only the unique tiles for those close-ups in native 4bpp
-    # format, in place of their compressed equivalents. Both shoulders
-    # share the same tile IDs. The high bit tags a directly readable tile.
+    # Intern reflected tiles before comparing across equipment and poses.
+    # The high bit records a reflection until the final key is assigned.
+    # The cache needs a distinct key for each facing on either OBJ page.
+    if any(tiles[0]):
+        raise ValueError('Runner tile zero must be blank')
+    words, indices, refs = [], {}, []
+    for tile in tiles:
+        if tile not in indices:
+            key = len(words)
+            if key >= 32768:
+                raise ValueError('Runner tile ID exceeds 15 bits')
+            words.append(unpack('<16H', tile))
+            mirror = bytes((v >> 4) | (v & 15) << 4 for y in range(0,32,4)
+                           for v in tile[y:y+4][::-1])
+            indices[mirror] = key | 32768
+            indices[tile] = key
+        refs.append(indices[tile])
+    counts = Counter(refs[i] & 32767 for i in ids)
+
+    # The first standing sight can coincide with several guards entering
+    # view after a turn. Keep the nine steady standing elevations available
+    # as native tiles. A close shoulder change can also replace the entire
+    # sprite. Keep all unreflected shoulder tiles native for the quick aim transition.
     fast = set()
+    close = set()
+    for first in range(0, len(aimed), 92):
+        for j, pair in enumerate(aimed[first+1:first+28]):
+            target = close if j < 18 else fast
+            for part in (pair & 255, pair >> 8):
+                start = 32*(aimed[first]+part)
+                target.update(refs[i] & 32767 for i in ids[start:start+32])
+    fast.update(close)
+    fast.discard(0)
+
+    # Choose bases by frequency. Only a plain tile may become a base, so
+    # decoding a changed sleeve or glove never walks a chain of poses.
+    # Index candidates by the four-texel groups they have in common.
+    # Require three saved groups to cover a two-byte base reference.
+    matches = {}
+    records = {}
+    flipped = {x & 32767 for x in refs if x & 32768}
+    # Cache keys 0..0xafff address compressed halfwords, 0xb000..0xbfff
+    # select native tiles, 0xc000..0xfffe reflect the first 16K halfwords.
+    # Reserve 0xffff because the OBJ cache holds key + 1. Pack the blank
+    # at offset zero, then the bases that need a reflected alias.
+    fast -= flipped
+    for index in sorted(counts, key=lambda i: (bool(i), i not in flipped, -counts[i])):
+        tile = words[index]
+        common = Counter()
+        for j, word in enumerate(tile):
+            if word:
+                common.update(matches.get((j,word), ()))
+        blank = [i for i,w in enumerate(tile) if not w]
+        base, saved = 0, 2
+        for candidate, n in common.most_common():
+            if n <= saved:
+                break
+            score = n - sum(bool(words[candidate][i]) for i in blank)
+            if score > saved:
+                base, saved = candidate, score
+        if not base or index in fast or index in close:
+            base = 0
+            for j, word in enumerate(tile):
+                if word:
+                    matches.setdefault((j,word), []).append(index)
+        diff = [(i,w) for i,w in enumerate(tile) if w != words[base][i]]
+        mask = sum(1 << i for i,w in diff)
+        records[index] = base, mask, [w for i,w in diff]
+
+    # Frequent four-texel groups get one byte. A high byte shared by
+    # several groups takes two. Other groups escape to native 4bpp.
+    frequency = Counter(w for _, _, values in records.values() for w in values)
+    table = [w for w, _ in frequency.most_common(224)]
+    codes = {w:[i] for i,w in enumerate(table)}
+    high = Counter()
+    for w,n in frequency.items():
+        if w not in codes:
+            high[w >> 8] += n
+    prefixes = [v for v,_ in high.most_common(31)]
+    for w in frequency:
+        if w not in codes:
+            hi = w >> 8
+            prefix = [224+prefixes.index(hi)] if hi in prefixes else [255, hi]
+            codes[w] = prefix + [w & 255]
+
+    # One byte selects a common row mask and signals a base reference.
+    masks = [mask for mask,_ in Counter(mask for _,mask,_ in records.values()).most_common(127)]
+    offsets, stream, direct = {}, [], []
+    for index,(base,mask,values) in records.items():
+        if index in fast:
+            offsets[index] = 0xb000 + len(direct)//16
+            direct.extend(words[index])
+            continue
+        stream.extend([0] * (-len(stream) % 2))
+        offsets[index] = len(stream)//2
+        code = masks.index(mask) if mask in masks else 127
+        stream.append(code | (128 if base else 0))
+        if code == 127:
+            stream.extend((mask & 255, mask >> 8))
+        if base:
+            offset = offsets[base]
+            stream.extend((offset & 255, offset >> 8))
+        for w in values:
+            stream.extend(codes[w])
+    maps = []
+    for i in range(0, len(ids), 32):
+        row = []
+        for k in ids[i:i+32]:
+            ref = refs[k]
+            row.append(offsets[ref&32767] + (0xc000 if ref & 32768 else 0))
+        maps.append(tuple(row))
+
+    # A close-aim pose can stay fixed under very high scene load. Copy its
+    # map as a single 64-byte block per half, even on an OBJ cache hit.
+    # For the other poses, store either the nonblank tiles of a plain map or the replacements
+    # over one plain map. Changed slots can explicitly restore tile zero.
+    near_maps = set()
     for first in range(0, len(aimed), 92):
         for pair in aimed[first+1:first+19]:
             for part in (pair & 255, pair >> 8):
-                start = 32*(aimed[first]+part)
-                fast.update(ids[start:start+32])
-    fast.discard(0)
-    direct = []
-    # A halfword is four palette indices. Give common groups one byte,
-    # common prefixes two and literal groups three. Zero groups cost one bit.
-    words = [unpack('<16H', tile) for tile in tiles]
-    counts = Counter(w for i, tile in enumerate(words) if i not in fast for w in tile if w)
-    table = [w for w, _ in counts.most_common(192)]
-    high = Counter()
-    for w, n in counts.items():
-        if w not in table:
-            high[w >> 8] += n
-    prefixes = [v for v, _ in high.most_common(63)]
-    codes = {v: [i] for i, v in enumerate(table)}
-    for v in counts:
-        if v not in codes:
-            hi = v >> 8
-            prefix = [192+prefixes.index(hi)] if hi in prefixes else [255, hi]
-            codes[v] = prefix + [v & 255]
-    offsets, stream = [], []
-    if any(words[0]):
-        raise ValueError('Runner tile zero must be blank')
-    for index, tile in enumerate(words):
-        if index in fast:
-            offsets.append(32768+len(direct)//16)
-            direct.extend(tile)
+                near_maps.add(maps[aimed[first]+part])
+    entries, bases, aliases = [], [], {}
+    blank = (0,) * 32
+    for row, _ in Counter(maps).most_common():
+        if row in near_maps:
+            aliases[row] = len(entries) | 16384
+            entries.extend(row)
             continue
-        # Word offsets retain compact 16-bit map and OBJ cache entries.
-        stream.extend([0] * (-len(stream) % 4))
-        offsets.append(len(stream)//4)
-        mask = sum(1 << i for i, w in enumerate(tile) if w)
-        stream.extend((mask & 255, mask >> 8))
-        for w in tile:
-            if w:
-                stream.extend(codes[w])
-    starts, masks, entries = [], [], []
-    for pos in range(0, len(ids), 32):
-        starts.append(len(entries))
-        for row in range(pos, pos+32, 8):
-            cells = ids[row:row+8]
-            masks.append(sum(1 << i for i, k in enumerate(cells) if k))
-            entries.extend(offsets[k] for k in cells if k)
-    if len(stream)>32768*4 or len(direct)>=32768*16 or len(entries)>65535:
+        best = 0
+        base = blank
+        cost = 32 - row.count(0)
+        for candidate in bases:
+            n = 1 + sum(a!=b for a,b in zip(row,candidate))
+            if n < cost:
+                cost, best, base = n, aliases[candidate], candidate
+        start = len(entries)
+        diff = [(j,x) for j,x in enumerate(row) if x != base[j]]
+        mask = sum(1<<j for j,x in diff)
+        if base != blank:
+            entries.append(best)
+            start |= 32768
+        else:
+            bases.append(row)
+        aliases[row] = start
+        entries.extend((mask&65535,mask>>16))
+        entries.extend(x for j,x in diff)
+    starts = [aliases[row] for row in maps]
+    if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
+            any(offsets[i] >= 0x3fff for i in flipped) or len(entries) >= 16384):
         raise ValueError('Runner dictionary exceeds 16-bit offsets')
-    return dict(groups=table, prefixes=prefixes, stream=stream, direct=direct,
-                starts=starts, masks=masks, entries=entries)
+    return dict(direct=direct, groups=table, prefixes=prefixes, stream=stream, masks=masks,
+                starts=starts, entries=entries)
 
 
 def sizes(data):
-    return (2*len(data['groups']) + len(data['prefixes']) + len(data['stream']) + 2*len(data['direct']),
-            2*(len(data['starts'])+len(data['entries'])) + len(data['masks'])
-            +len(data['legs'])+2*(len(data['actions'])+len(data['cover'])+len(data['aimed'])+len(data['sockets'])+len(data['eyes'])))
+    dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks'))
+    dictionary += len(data['prefixes']) + len(data['stream'])
+    maps = len(data['legs']) + 2*sum(len(data[k]) for k in
+        ('entries','starts','actions','cover','aimed','sockets','eyes'))
+    return dictionary, maps
 
 
 def emit(data, out):
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
         for name, values in data.items():
-            bits = 16 if name in ('groups','direct','entries','starts','actions','cover','aimed','sockets','eyes') else 8
+            bits = 16 if name in ('groups','direct','masks','entries','starts','actions','cover','aimed','sockets','eyes') else 8
             print(f'inline constexpr uint{bits}_t {name}[] = {{', file=header)
             for i in range(0, len(values), 24):
                 print('    ' + ','.join(map(str, values[i:i+24])) + ',', file=header)

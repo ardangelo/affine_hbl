@@ -78,6 +78,7 @@ __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,in
 }
 int counterEdge(const View&, int depth);
 void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
-void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
+void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&,
+          bool vendorHiding=false);
 }
 #endif

@@ -374,6 +374,15 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
 }
 #endif
 
+#ifdef SHOP_ELBOW
+// Local reactions follow the simulation, never the current camera or
+// the visible guards. A turn or a return through the door keeps the pose.
+static bool nearSeller(const Mobj& a,int units) {
+    const int dx=a.x.raw()-bend::fishSeller.x, dz=a.z.raw()-bend::fishSeller.z;
+    return dx*dx+dz*dz<=units*units*65536;
+}
+#endif
+
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase==Lost) return;
     ++ticks;
@@ -557,6 +566,9 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #ifdef SHOP_ELBOW
     if (blind) lock=-1;
     counterattack(world);
+    if (bend::bank==bend::Hall && !vendorHiding) {
+        if (recoil==4 || alerted) vendorHiding=nearSeller(p,recoil==4 ? 8 : 5);
+    }
 #else
     for (int i=0;i<3;++i) {
         if (!engaged(i)) continue;
@@ -631,6 +643,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
                 turnHint=AboutFace;
         }
         if (--g.untilShot==12) {
+            if (bend::bank==bend::Hall && nearSeller(a,8)) vendorHiding=true;
             t.aimX=p.x.raw();
             t.aimZ=p.z.raw();
         }
@@ -1073,6 +1086,7 @@ void Status::animate(World& w) {
     w.spritePlan.actionBeat=reload ? (reload>24 ? 2 : reload>12 ? 3 : 4) : int(recoil>=3);
     play::animate(w,runner,movement,art,reload,recoil);
 #ifdef SHOP_ELBOW
+    w.spritePlan.vendorHiding=vendorHiding;
     w.spritePlan.coverPose=cover.pose(*this);
     if ((fallTicks || plantTicks) && !runner.aiming && !runner.close && !reload && !w.spritePlan.coverPose)
         play::SetMobjState(level::runtime,p,fallTicks && fallTicks<8 ? art.tuck : art.plant);

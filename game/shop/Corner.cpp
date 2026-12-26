@@ -645,7 +645,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     turns::beginBackdrop(page);
     const auto& p=w.actor(playerSlot);
     const auto feet=bend::position(w.heading.leg,p.x.raw(),p.z.raw());
-    bend::draw(view,view.relative(feet).z,page,frame,lights,depth);
+    bend::draw(view,view.relative(feet).z,page,frame,lights,depth,sight.vendorHiding);
 #else
     if (!turning) return false;
 #endif

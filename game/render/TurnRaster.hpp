@@ -13,7 +13,7 @@ namespace {
 static_assert(bank < 16, "reserve one opaque OBJ palette before the actor banks");
 // Retain the wall suffix and its interleaved affine coefficients for page reuse.
 // Twelve double-size sprites cover 256 x 192, clipped to the 240 x 160 display.
-GBA_COLD_CODE bool publish(ObjFrame& page) {
+[[maybe_unused]] GBA_COLD_CODE bool publish(ObjFrame& page) {
     constexpr unsigned count = 12;
     constexpr unsigned words = 12 * 128;
     static_assert(words <= FragmentWords);

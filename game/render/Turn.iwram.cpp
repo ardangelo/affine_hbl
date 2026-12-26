@@ -396,17 +396,33 @@ GBA_COLD_CODE bool compose(Turn turn, const Camera& camera, const Camera& baseCa
 #endif
 #ifdef SHOP_GAME
 GBA_COLD_CODE void beginBackdrop(ObjFrame& page) {
-    static_assert(WallWordCapacity == 12*128);
-#ifdef SHOP_ELBOW
-    page.roomLighting = true;
-#endif
     page.wallWordCount = page.fragmentWords = page.wallCycles = 0;
     page.matrixCount = page.actorCount = page.entryCount = 0;
     page.portal.view = PortalFrame::Empty;
+#ifdef SHOP_ELBOW
+    page.roomLighting=true;
+    static_assert(WallWordCapacity==304*8 && FirstStreamTile%2==0);
+    internMatrix(page,{0,128,128,0});
+    // Transpose one sample column into each OBJ tile row. The last
+    // strip is only 24 samples across. In the bottom band just the
+    // left two tile columns are visible, so pair adjacent objects.
+    for (unsigned i=0;i<12;++i) {
+        const unsigned strip=i%4;
+        const unsigned tile=i<8 ? (i/4)*120+strip*32 :
+                                  240+(strip/2)*32+(strip%2)*4;
+        auto& o=page.oam[i];
+        o.attr0=(i/4)*64|0x2300;
+        o.attr1=strip*64|0x8000;
+        o.attr2=(FirstStreamTile+tile)|0x400;
+    }
+    page.entryCount=12;
+    page.wallWordCount=WallWordCapacity;
+#else
     publish(page);
     for (int i=0; i<page.entryCount; ++i) page.oam[i].attr2 |= 0x400;
     page.wallWordCount = page.fragmentWords;
     page.actorCount = page.fragmentWords = 0;
+#endif
     page.wallCycles = 4 * objCycles(64);
 }
 #endif

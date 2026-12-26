@@ -24,6 +24,11 @@ except ImportError:
     from diagnostics import write_diagnostics
     from portal_views import allocate_portal_tiles
 
+if __package__:
+    from . import street_props
+else:
+    import street_props
+
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
 ART = ROOT / "gfx/lava-castle"
@@ -36,7 +41,31 @@ MAX_TILES = 256
 MAX_OBJ_BYTES = 32 * 1024
 # Product counts are checked against the actual GBA layout at compile time.
 SHOP_HUD_TILES = 68
-STREAM_TILES = 2 * 192
+WALL_TILES = 304
+STREAM_TILES = WALL_TILES + 192
+
+
+def resident_actors(world, tiles):
+    """Retain both streamed runner banks, inspection art and all guard poses."""
+    # Rise through magazine supply state IDs for runner64, never OBJ pixels.
+    # Inspection still needs cover, outside the two writable pose banks.
+    patches = world["sprite_patches"]
+    if ([p['id'] for p in patches[25:]] !=
+            ['cover', 'rise', 'plant', 'tuck', 'raise', 'sight', 'recoil', 'magazine'] or
+            any(p['tile_index'] != i*16 or p['width'] != 32 or p['height'] != 32
+                for i, p in enumerate(patches)) or len(tiles) != 528*16):
+        raise ValueError("unexpected shop runner layout")
+    for thing in world["map_things"]:
+        state = world["thing_types"][thing["type"]]["spawn_state"]
+        seen = set()
+        while state not in seen:
+            seen.add(state)
+            pose = world["sprite_states"][state]
+            ids = world["sprite_frames"][pose["frame"]]["patches"]
+            if any(i >= 16 and i != 25 for i in ids):
+                raise ValueError("inspection actor would read streamed runner or wall tiles")
+            state = pose["next"]
+    return tiles[:416*16]
 
 
 def shop_page_layout(plan):
@@ -45,7 +74,7 @@ def shop_page_layout(plan):
     # Compact profiles select tile uploads by view, independently of pageTiles.
     shared = not plan["compact"] and plan["pageTiles"] == 0
     # OAM, counters, wall tiles, three bytes per entrance, sector ID, two jamb fields.
-    obj = 128*8 + 12 + 192*32 + ((3*gates + 2 + 3) & ~3) + 8
+    obj = 128*8 + 12 + WALL_TILES*32 + ((3*gates + 2 + 3) & ~3) + 8
     portal = 4 + (0 if shared else 48*64)
     if not plan["compact"]:
         portal += 8*gates + 16  # GraphPage row masks and eye key
@@ -55,10 +84,11 @@ def shop_page_layout(plan):
 
 def obj_budget(static_bytes, shop):
     hud = SHOP_HUD_TILES if shop else 0
-    remaining = MAX_OBJ_BYTES - static_bytes - (STREAM_TILES + hud) * 32
+    stream = STREAM_TILES if shop else 2*192
+    remaining = MAX_OBJ_BYTES - static_bytes - (stream + hud) * 32
     if remaining < 0:
         raise ValueError(f"OBJ overflow by {-remaining} bytes with {static_bytes} static bytes, "
-                         f"{STREAM_TILES} stream tiles and {hud} HUD tiles")
+                         f"{stream} stream tiles and {hud} HUD tiles")
     return remaining // 32
 
 
@@ -806,6 +836,9 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     lines += emit_array("tiles", "uint8_t", tile_bytes)
     lines += emit_array("tilemap", "uint8_t", tilemap)
     lines += emit_array("palette", "uint16_t", palette)
+    if shop:
+        obj_tiles[:] = resident_actors(world, obj_tiles)
+    lines.append(f"inline constexpr unsigned shopWallTiles = {WALL_TILES if shop else 192};")
     lines.append(f"inline constexpr unsigned shadowTile = {len(obj_tiles) // 16};")
     append_shadow(obj_tiles)
     free_tiles = obj_budget(len(obj_tiles) * 2, shop)
@@ -921,6 +954,7 @@ def generate(map_path, asset_map, art):
     if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
         runner = runner_art.compile_art(world["sprite_patches"], art / "armory.png", assets["obj_image_path"])
         runner_art.emit(runner, out / "runner_art.gen.hpp")
+        street_props.emit(out / "streetlife.gen.hpp")
     write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
     write_outputs(
         world,

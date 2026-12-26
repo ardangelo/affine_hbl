@@ -3,6 +3,18 @@ so two-texel sampling preserves the silhouettes at gameplay distance.
 """
 from PIL import Image, ImageDraw
 
+if __package__:
+    from . import street_props
+else:
+    import street_props
+
+if __package__:
+    from .stonework import conduit, notice, weather, wires
+    from .side_art import panels as side_panels
+else:
+    from stonework import conduit, notice, weather, wires
+    from side_art import panels as side_panels
+
 
 class Panel:
     def __init__(self, width=192, height=128, ink=2):
@@ -33,12 +45,15 @@ HEART = '.##.##./#..#..#/#.....#/.#...#./..#.#../...#...'
 ARROW = '...#.../....#../######./#######/######./....#../...#...'
 
 
-def brick(p, x, y, w, h, dark=3, light=4):
-    p.rect(x, y, w, h, dark)
-    for j in range(0, h-5, 6):
-        for i in range(-5 if j%12 else 0, w, 10):
-            left = max(i, 0)
-            p.rect(x+left, y+j, min(i+9, w)-left, 5, light)
+def plaster(p, x, y, w, h, base=4):
+    r = p.rect
+    r(x, y, w, h, base)
+    for i in range(x+7, x+w-9, 39):
+        r(i, y, 1, h, base-1)
+        r(i+1, y, 1, h, base+1)
+        for j in range(y+15, y+h-5, 33):
+            r(i+4, j, 2, 2, base-2)
+            r(i+4, j+2, 2, 1, base+1)
 
 
 def window(p, x, y):
@@ -46,7 +61,7 @@ def window(p, x, y):
     r(x, y, 20, 27, 1)
     r(x+1, y+2, 18, 23, 3)
     r(x+1, y+2, 18, 7, 8)
-    r(x+1, y+9, 18, 2, 10)
+    r(x+1, y+9, 18, 2, 5)
     r(x+1, y+12, 9, 3, 4)
     r(x+9, y, 2, 26, 2)
     r(x, y+15, 20, 2, 2)
@@ -94,12 +109,24 @@ def parapet(p):
         r(x+2, 98, 8, 1, 5)
 
 
+    # Overlapping sheet edges and rust from the copings.
+    for x in range(0, 192, 32):
+        r(x+19, 65, 10, 4, 12)
+        r(x+25, 68, 2, 6, 12)
+        r(x+20, 85, 1, 29, 5)
+        r(x+21, 85, 2, 29, 2)
+        r(x+22, 85, 1, 6, 12)
+        r(x+26, 110, 4, 4, 12)
+    weather(p.image, 0, 192, 74, 32)
+    r(0, 0, 192, 60, 2)
+
+
 def laundry(p):
     r = p.rect
-    r(0, 0, 192, 128, 6)
-    r(0, 22, 192, 100, 7)
+    r(0, 0, 192, 128, 3)
+    r(0, 22, 192, 100, 4)
     for x in (0, 48, 96, 144):
-        brick(p, x, 29, 48, 92, 3, 4)
+        plaster(p, x, 29, 48, 92)
         r(x, 24, 48, 6, 2)
         r(x, 24, 48, 2, 5)
         window(p, x+4, 37)
@@ -113,7 +140,7 @@ def laundry(p):
             r(u, 39, 2, 88, 1)
             r(u, 40, 1, 79, 5)
         r(x, 68, 51, 3, 1)
-        for u, c, h in ((x+4, 14, 39), (x+20, 7, 26), (x+33, 10, 34)):
+        for u, c, h in ((x+4, 13, 39), (x+20, 6, 26), (x+33, 5, 34)):
             r(u, 71, 12, h, 2)
             r(u, 71, 11, h-3, c)
             r(u+8, 71, 1, h-5, c-1)
@@ -125,6 +152,16 @@ def laundry(p):
         r(x+18, 72, 16, 9, 7)
         r(x+23, 71, 5, 4, 4)
         r(x+23, 75, 5, 2, 6)
+
+
+    # Two mirrored bays share the same stained render and clipped cables.
+    for x in (0, 96):
+        conduit(p, x+87, 30, 98)
+        r(x+53, 39, 8, 7, 14)
+        r(x+53, 46, 8, 2, 6)
+    for x in (0, 48, 96, 144):
+        weather(p.image, x+26, 11, 23)
+    r(0, 0, 192, 24, 3)
 
 
 def gate(p, left, right, ink):
@@ -151,7 +188,9 @@ def gate(p, left, right, ink):
     r(left, 45, w, 3, ink)
     for x in (left-4, right+1):
         r(x, 47, 3, 74, 4)
-        r(x+1, 48, 1, 72, ink)
+        r(x+1, 48, 1, 72, 5)
+        r(x+1, 48, 1, 16, ink)
+        r(x+1, 106, 1, 11, ink)
         for y in (57, 101, 119):
             r(x, y, 3, 4, 2)
 
@@ -161,10 +200,15 @@ def shelf(p, x):
     r(x, 19, 36, 102, 3)
     for y in (35, 65, 95):
         r(x+2, y-25, 32, 25, 1)
-        for i, c in enumerate((6, 8, 9, 5, 4, 12, 13, 6)):
+        for i, c in enumerate((4, 8, 5, 3, 4, 12, 5, 6)):
             u = x+2+i*4
-            r(u, y-20, 3, 20, c)
-            r(u, y-18, 3, 3, 7 if c != 9 else 11)
+            height = 13 + (i*7+y//10)%9
+            if i == 5:
+                for k in range(3):
+                    r(u-4, y-4*k-4, 7, 3, (5, 8, 12)[k])
+                continue
+            r(u, y-height, 3, height, c)
+            r(u, y-height+2, 3, 2, 6)
             r(u, y-6, 3, 2, 2)
         r(x, y, 36, 4, 4)
         r(x, y, 36, 1, 7)
@@ -230,7 +274,7 @@ def sign(p, x, y, left=False, color=11):
 
 def service(p):
     r = p.rect
-    brick(p, 0, 0, 112, 128, 3, 4)
+    plaster(p, 0, 0, 112, 128)
     for x in (6, 38, 70):
         window(p, x, 12)
     r(0, 47, 112, 10, 1)
@@ -246,6 +290,10 @@ def service(p):
     for y in range(64, 125, 8):
         r(72, y, 29, 5, 2)
         r(72, y, 29, 2, 5)
+    conduit(p, 65, 0, 128)
+    wires(p, 0, 40, 112, 25)
+    notice(p, 17, 96, 14, 19)
+    weather(p.image, 0, 112, 92)
     sign(p, 76, 77)
     r(0, 119, 112, 9, 1)
     r(0, 119, 112, 2, 6)
@@ -265,14 +313,13 @@ def awning(p, start, end, top, step, colors):
 
 def cafe(p, x, w):
     r = p.rect
-    brick(p, x, 0, w, 32)
+    plaster(p, x, 0, w, 32)
     r(x, 27, w, 5, 1)
     r(x, 27, w, 1, 7)
     r(x, 32, w, 96, 1)
     # Hang the sign from a pair of steel brackets, just above the awning.
     r(x+1, 34, w-2, 29, 8)
     r(x+2, 36, w-4, 24, 2)
-    p.stamp(x+w//2-15, 38, CAFE, 2, 4, 11)
     if w >= 64:
         for u in (x+5, x+w-16):
             r(u, 46, 9, 9, 7)
@@ -280,31 +327,34 @@ def cafe(p, x, w):
             r(u+6, 41, 2, 5, 9)
             r(u+9, 47, 2, 5, 7)
             r(u+1, 56, 9, 2, 14)
-    awning(p, x, x+w, 63, 4, (14, 7))
-    r(x, 94, w, 34, 3)
-    for i in range(x+2, x+w-10, 13):
-        r(i, 96, 11, 13, 5)
-        r(i, 96, 11, 3, 11)
-        for j in (101, 105):
-            r(i+1, j, 5, 2, 7)
-            r(i+7, j, 2, 2, 14)
-    # Bowls of noodles and bottles at the pass.
-    for i in range(x+2, x+w-12, 14):
-        r(i, 111, 9, 3, 15)
-        r(i, 114, 9, 2, 7)
-        r(i+1, 116, 7, 4, 10)
-        r(i+3, 120, 3, 2, 7)
-        r(i+10, 109, 3, 13, 13)
-        r(i+11, 103, 1, 9, 14)
-        r(i+10, 113, 3, 4, 7)
-    r(x, 122, w, 3, 7)
-    r(x, 125, w, 3, 4)
+    # Recessed timber pass with a chipped tile counter and hanging lamp.
+    r(x, 62, w, 66, 2)
+    for u in range(x+2, x+w-6, 7):
+        r(u, 69, 6, 27, 3)
+        r(u, 105, 6, 19, 12 if u%3 else 3)
+        r(u+1, 108, 1, 12, 4)
+    for u in range(x+3, x+w-23, 32):
+        r(u+9, 62, 1, 12, 1)
+        p.pen.polygon([(u+5,78), (u+9,70), (u+14,78)], 12)
+        r(u+5, 78, 10, 2, 15)
+        r(u+7, 80, 6, 2, 7)
+        r(u+3, 91, 11, 3, 6)
+        r(u+4, 94, 9, 3, 5)
+        r(u+6, 97, 5, 2, 6)
+        r(u+16, 88, 4, 11, 12)
+        r(u+17, 83, 2, 6, 13)
+        r(u+16, 91, 4, 4, 6)
+    r(x, 99, w, 2, 6)
+    r(x, 101, w, 4, 1)
+    r(x+4, 99, 12, 2, 7)
+    weather(p.image, x, w, 46, 16)
+    p.stamp(x+w//2-15, 38, CAFE, 2, 4, 7)
 
 
 def seating(p, x, w):
     # A pale slatted terrace with individual pendant lights and bistro tables.
     r = p.rect
-    brick(p, x, 0, w, 128, 4, 5)
+    plaster(p, x, 0, w, 128)
     for u in range(x+1, x+w-28, 32):
         r(u+3, 35, 24, 59, 2)
         for j in range(38, 89, 7):
@@ -331,15 +381,16 @@ def seating(p, x, w):
             r(i+1, 107, 2, 15, 3)
             r(i+6, 107, 2, 15, 3)
             r(i if i == u else i+7, 85, 2, 17, 8)
-    awning(p, x, x+w, 0, 8, (7, 9))
+    awning(p, x, x+w, 0, 8, (5, 8))
     r(x, 124, w, 4, 2)
+    weather(p.image, x, w, 83, 32)
 
 
 def market(p):
     r = p.rect
     r(0, 0, 72, 128, 1)
     for i in range(0, 72, 12):
-        for j, c in enumerate((9, 3, 14, 6, 4, 3)):
+        for j, c in enumerate((3, 3, 12, 5, 4, 3)):
             r(i+2*j, 0, 2, 128, c)
     r(0, 4, 72, 34, 1)
     r(0, 6, 72, 30, 12)
@@ -347,7 +398,7 @@ def market(p):
     for x in (3, 28, 53):
         p.stamp(x+1, 11, HEART, 2, 3, 9)
         p.stamp(x, 9, HEART, 2, 3, 15)
-    awning(p, 0, 72, 40, 6, (9, 7, 13, 7))
+    awning(p, 0, 72, 40, 6, (8, 5, 12, 5))
     r(0, 74, 72, 33, 2)
     for x in (2, 26, 50):
         r(x, 77, 20, 21, 3)
@@ -358,17 +409,18 @@ def market(p):
     r(0, 98, 72, 3, 7)
     r(0, 102, 72, 2, 13)
     r(0, 123, 72, 5, 2)
+    weather(p.image, 0, 72, 10)
     sign(p, 48, 75, False, 15)
 
 
 def stair(p):
     r = p.rect
-    brick(p, 112, 0, 80, 128)
+    plaster(p, 112, 0, 80, 128)
     for x in (116, 140, 164):
         window(p, x, 11)
     for x in range(112, 192, 8):
         r(x, 46, 5, 28, 12)
-        r(x, 46, 2, 28, 14)
+        r(x, 46, 2, 28, 5)
     r(112, 74, 80, 3, 7)
     for k in range(10):
         x, y = 112+8*k, 79+5*k
@@ -378,6 +430,8 @@ def stair(p):
         r(x, y-29, 1, 29, 1)
     p.line([(112, 48), (191, 97)], 1, 4)
     p.line([(112, 46), (191, 95)], 7, 2)
+    wires(p, 112, 2, 80, 15)
+    weather(p.image, 112, 80, 2)
     sign(p, 117, 76, True)
 
 
@@ -392,8 +446,10 @@ def cases(p, x, w):
         r(i, 86, 6, 16, c)
         r(i, 88, 6, 3, 7)
         r(i+2, 93, 2, 6, 1)
-    r(x+2, 76, w-4, 3, 11)
-    r(x+2, 104, w-4, 3, 9)
+    r(x+2, 76, w-4, 2, 6)
+    r(x+3, 76, 11, 2, 11)
+    p.line([(x+6,102), (x+15,82)], 5, 2)
+    r(x+2, 104, w-4, 2, 6)
     for i in range(x+4, x+w-6, 12):
         r(i, 112, 9, 5, 2)
 
@@ -403,88 +459,27 @@ def marquee(p, reverse=False):
     for x in (2, 38, 74):
         shelf(p, x)
         cases(p, x, 36)
-    r(0, 34, 112, 60, 1)
-    r(2, 36, 108, 56, 8)
-    r(3, 38, 106, 52, 10)
-    r(4, 40, 104, 48, 1)
-    for x in range(6, 108, 6):
-        r(x, 42, 3, 3, 15)
-        r(x, 83, 3, 3, 15)
+    # A shallow illuminated sign above the shelves. Preserve the glass below.
+    r(0, 24, 112, 51, 1)
+    r(1, 25, 110, 47, 4)
+    r(2, 27, 108, 42, 8)
+    r(3, 29, 106, 38, 2)
+    r(5, 29, 39, 2, 10)
+    r(78, 29, 19, 2, 7)
+    weather(p.image, 0, 112, 52, 36)
     x = 32 if reverse else 15
-    p.stamp(x+1, 51, DVD, 4, 5, 9)
-    p.stamp(x, 49, DVD, 4, 5, 11)
-    sign(p, 8 if reverse else 81, 52, reverse, 15)
-
-
-def lightbox(p):
-    r = p.rect
-    for x in (0, 32):
-        cases(p, x, 32)
-    r(0, 25, 64, 40, 8)
-    r(1, 27, 62, 36, 10)
-    r(2, 29, 60, 32, 2)
-    p.stamp(8, 33, DVD, 3, 4, 11)
-    for x in range(0, 64, 4):
-        r(x, 0, 2, 25, 4)
-
-
-def walkway(p):
-    r = p.rect
-    for x in range(0, 64, 4):
-        r(x, 0, 2, 128, (9, 6, 14, 4)[(x//4)%4])
-    for y in (40, 80):
-        r(0, y, 64, 39, 2)
-        r(0, y, 64, 3, 6)
-        r(0, y+34, 64, 3, 7)
-    for x in (3, 24, 45):
-        p.stamp(x+1, 48, HEART, 2, 4, 9)
-        p.stamp(x, 46, HEART, 2, 4, 15)
-        r(x, 86, 15, 24, 4)
-        r(x+1, 88, 13, 8, 6)
-        r(x+2, 99, 11, 8, 2)
-
-
-def shed(p):
-    parapet(p)
-    r = p.rect
-    for x in range(0, 64, 4):
-        r(x, 77, 4, 51, 3)
-        r(x, 77, 1, 51, 4)
-    r(0, 74, 64, 9, 1)
-    r(0, 74, 64, 2, 6)
-    r(0, 76, 64, 4, 4)
-    window(p, 7, 88)
-    fan(p, 36, 90)
-
-
-def cases_wall(p):
-    shelf(p, 0)
-    shelf(p, 34)
-    cases(p, 0, 64)
+    p.stamp(x+1, 36, DVD, 4, 5, 8)
+    p.stamp(x, 34, DVD, 4, 5, 11)
+    sign(p, 8 if reverse else 81, 35, reverse, 15)
 
 
 def sides():
-    def strip(paint, start=0):
-        p = Panel()
-        paint(p)
-        p.image = p.image.crop((start, 0, start+64, 128)).resize((64, 64), Image.Resampling.NEAREST)
-        return p.columns(1)
-
-    # The room lookup runs from the service landing to rentals, followed
-    # by Arcade and Gallery. The renderer handles the right wall winding.
-    units = strip(service)
-    kitchen = strip(lambda p: cafe(p, 0, 64))
-    tables = strip(lambda p: seating(p, 0, 64))
-    stalls = strip(walkway)
-    glazing = strip(cases_wall)
-    shop = strip(lightbox)
-    utility = strip(shed)
-    drying = strip(laundry, 15)
-    return [
-        (units, drying), (kitchen, tables), (tables, kitchen),
-        (stalls, tables), (stalls, stalls), (shop, glazing),
-        (glazing, shop), (utility, strip(parapet, 108)), (drying, utility),
-    ]
+    # Service landing to rentals, then the roof and laundry.
+    return side_panels([
+        ('vent','laundry'), ('cafe','diner'), ('diner','cafe'),
+        ('stall','diner'), ('stall','stall'), ('dvd','discs'),
+        ('discs','dvd'), ('plant','rail'), ('laundry','plant'),
+    ])
 
 
 def facades():
@@ -499,6 +494,8 @@ def facades():
     marquee(panels[5])
     shelf(panels[6], 78)
     cases(panels[6], 80, 32)
+    for i,items in street_props.FACES["shop"].items():
+        street_props.place(panels[i], *items)
     fronts = [p.columns() for p in panels]
     # Only the end caps carry directions. Mirror their openings on return,
     # keeping the DVD lettering upright and showing the back of the café.

@@ -2,8 +2,8 @@
 from PIL import Image, ImageDraw
 
 # Unused leading slot of each static BG ramp. All ten receive damage wash.
-PALETTE = [(6,8,13),(8,10,15),(10,12,17),(12,14,19),(15,16,20),
-           (18,18,21),(21,20,21),(24,22,21),(27,23,20),(8,13,16)]
+PALETTE = [(6,8,10),(8,10,12),(11,13,15),(14,16,17),(17,18,19),
+           (19,20,20),(22,22,21),(24,23,21),(27,25,22),(9,13,14)]
 
 
 def panorama():

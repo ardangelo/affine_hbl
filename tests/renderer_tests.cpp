@@ -5,7 +5,9 @@
 #include "game/play/PlayerAnimation.hpp"
 #include "game/render/RunnerArt.hpp"
 #include "game/render/VistaPalette.hpp"
+#include "game/render/ReflectedLight.hpp"
 #include "system/Hud.hpp"
+#include "system/TurnTiles.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -47,7 +49,60 @@ unsigned railAction() {
     return p.canVault && !status.cover.held &&
            (p.landing<player().z.raw())==world->heading.backward ? Action : 0;
 }
+void chromaticWalls() {
+    // Give every sample a known opaque index. Exercise both transposed
+    // tile rows and the clipped, interleaved bottom four objects.
+    ObjFrame scene{};
+    turns::beginBackdrop(scene);
+    assert(scene.entryCount==12 && scene.matrixCount==1 && scene.wallCycles==552);
+    constexpr auto swatch=[](int x,int y) { return 32+48*((x+2*y)%3)+(x+7*y)%25; };
+    for (int x=0;x<120;++x) {
+        alignas(4) uint32_t src[20];
+        for (int y=0;y<80;++y) reinterpret_cast<uint8_t*>(src)[y]=swatch(x,y);
+        const auto& upper=scene.oam[x/32];
+        const auto& lower=scene.oam[8+x/32];
+        assert((upper.attr0&0x2300)==0x2300 && (lower.attr0&0x2300)==0x2300);
+        const int base=(upper.attr2&1023)-FirstStreamTile;
+        const int delta=(lower.attr2&1023)-FirstStreamTile-base;
+        const int row=8*base+(x%32/8)*64+(x%8)*2;
+        turns::packColumn(src,scene.words+row,delta*8,false);
+    }
+    RenderFrame blank{};
+    PaletteFrame neutral{};
+    for (int lamp:{1,5,9,13}) for (int wash:{0,8,13}) {
+        scene.roomLighting=lamp;
+        scene.wash=wash;
+        renderSoftwareFrame(blank,neutral,scene,pixels);
+        for (int y=0;y<160;++y) for (int x=0;x<240;++x) {
+            const auto index=swatch(x/2,y/2)-ShopLamps::first;
+            const unsigned color=washed(shopLamps.ramp[lamp][0][index],wash);
+            const auto pixel=pixels[y*240+x];
+            for (int k=0;k<3;++k) assert(((pixel>>(8*k))&255)==((color>>(5*k))&31)*255/31);
+        }
+    }
+    for (int lamp=1;lamp<=13;++lamp) {
+        const auto* ramp=shopLamps.ramp[lamp][0];
+        assert((ramp[48+12]>>10)>(ramp[96+12]>>10));
+        assert((ramp[48+12]&31)<(ramp[96+12]&31));
+        // Lamp cores and guide signs keep their identity on all faces.
+        for (int j=25;j<47;++j) assert(ramp[j]==ramp[48+j] && ramp[j]==ramp[96+j]);
+    }
+}
 void foldedLighting() {
+    for (int b=11;b<=15;++b) {
+        const int warm=reflected::actor(5,b,13);
+        assert((warm&31)>(warm>>10));
+        for (int i=0;i<16;++i) {
+            const auto base=generated::assets::roomPalette[(b-10)*16+i];
+            assert(reflected::actor(1,b,i)==base);
+            for (int lamp=1;lamp<14;++lamp) {
+                const auto tone=reflected::actor(lamp,b,i);
+                if (i!=4 && i!=5 && i!=13 && i!=14) assert(tone==base);
+                const auto gray=washed(tone,8);
+                assert((gray&31)==(gray>>10) && (gray&31)==((gray>>5)&31));
+            }
+        }
+    }
     restart();
     // Bank 7 must follow the same desaturation path on both mirrors.
     for (int i=1;i<=14;++i) {
@@ -719,13 +774,14 @@ void sceneClipping() {
             turns::beginBackdrop(objects);
             e::draw(eye,1600,objects,frame,lights,depth);
             for (int i:{59,60}) {
-                const int tile=(i/32)*16+(i%32/8)*4+1;
-                const auto word=objects.words[(128+tile)*8+i%8];
+                const auto& o=objects.oam[8+i/32];
+                const int tile=(o.attr2&1023)-FirstStreamTile+2*((i%32/8)*4+1);
+                const auto word=objects.words[tile*8+2*(i%8)+1];
                 // At this height row 159 falls inside the full-gain plateau.
                 const unsigned room=eye.x<e::wall ? 0 : 1;
                 const unsigned ink=((level::sectors[room].lightLevel+1)*4+1)>>4;
-                const unsigned cap=ink ? ink : 1;
-                assert((word>>28)==cap && e::runner[i].bottom<80);
+                const unsigned cap=32+3*(ink ? ink-1 : 0);
+                assert((word>>24)==cap && e::runner[i].bottom<80);
             }
         }
     }
@@ -1658,7 +1714,35 @@ void marketWalk() {
         lane(slots[i]);
         if (!i) capture("hall");
         capture(views[i]);
+        if (i==5) {
+            // Compare both poses from the same eye. Only the wall layer
+            // changes. Neither seller pose consumes another actor slot.
+            assert(!status.vendorHiding && !world->spritePlan.vendorHiding);
+            const auto standing=objects;
+            world->spritePlan.vendorHiding=true;
+            world->Render(frame,lights,depth,&objects);
+            assert(standing.actorCount==objects.actorCount);
+            // Sample the visible strips only. Movement must stay within
+            // the seller's 12 x 24 footprint and use valid wall inks.
+            int l=120,t=80,r=-1,b=-1;
+            for (int x=0;x<120;++x) for (int y=0;y<80;++y) {
+                const int word=turns::columnOffset(x)+turns::bandOffset(y,turns::lowerOffset(x));
+                const auto ink=[&](const ObjFrame& page) {
+                    return reinterpret_cast<const uint8_t*>(page.words+word)[y&7];
+                };
+                if (ink(standing)==ink(objects)) continue;
+                for (auto c:{ink(standing),ink(objects)})
+                    assert(!c || c-ShopLamps::first<ShopLamps::count);
+                if (x<l) l=x;
+                if (y<t) t=y;
+                if (x>r) r=x;
+                if (y>b) b=y;
+            }
+            assert(r>=l && r-l<12 && b>=t && b-t<24);
+            world->spritePlan.vendorHiding=false;
+        }
         travel(e::panels()[i].z1+256,false);
+        if (i==5) assert(status.vendorHiding && world->spritePlan.vendorHiding);
     }
     travel(stockContact,false);
     capture("market-end");
@@ -1683,6 +1767,7 @@ void marketWalk() {
     }
     for (int i=0;i<32 && e::bank==e::Street;++i) step(Back);
     assert(e::bank==e::Hall && status.arrived && status.delivered);
+    assert(status.vendorHiding && world->spritePlan.vendorHiding);
     for (int i=6;i>=0;--i) {
         lane(slots[i]);
         travel(e::panels()[i].z0-256,true);
@@ -1693,6 +1778,7 @@ void marketWalk() {
     assert(status.reserve[0].deployed && status.reserve[1].deployed && status.delivered);
     restart();
     assert(!e::bank && !status.delivered && !status.defeated());
+    assert(!status.vendorHiding && !world->spritePlan.vendorHiding);
 }
 
 void stockroomApproach() {
@@ -1857,7 +1943,7 @@ int main(int argc,char** argv) {
         std::printf("Cover passed %d frames\n",count);
         return 0;
     }
-    if (argc==1) { foldedLighting(); coverTrial(); partitionTests(); ambushTests(); }
+    if (argc==1) { chromaticWalls(); foldedLighting(); coverTrial(); partitionTests(); ambushTests(); }
     hudRowBudget();
     injuryTests();
     freeAim();
