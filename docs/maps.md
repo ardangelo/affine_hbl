@@ -98,7 +98,7 @@ A fork must be in one of the two live affine depths for every possible eye secto
 
 The [gameplay wall art](../gfx/lava-castle/README.md#gameplay-walls) uses a 16-texel grid per world unit across the 24-unit aisle. Align both aperture edges to that grid, keep a unit free for each jamb and retain 6.25 units of headroom. The generator rejects mismatched dimensions. The Stockroom needs clear walking space to the last half-unit before the wall for the [camera stop](camera.md#stockroom-end-wall).
 
-The shop Runner uses separate [64×64 gameplay sheets](../gfx/lava-castle/README.md#gameplay-runner). Keep its 32×32 bindings and the cover spawn for inspection.
+The shop Runner uses a separate [64×64 gameplay atlas and manifest](../gfx/lava-castle/README.md#gameplay-runner). Keep its 32×32 bindings and the cover spawn for inspection.
 
 ## Place an existing actor
 

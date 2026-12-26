@@ -18,14 +18,34 @@ Run `make generate` and check `make main.gba check-gba-link` after editing. Repe
 
 ## Gameplay Runner
 
-The 17 poses in `runner64.png` follow the Runner patch order in `maps/actors.json`. They use 64×64 cells, eight across, transparent zero and the first 16 colors of `actors.png`. The 32×32 poses remain the projection and inspection bindings. Inspection must spawn in cover, outside OBJ tiles 256–383 used by the two gameplay banks.
+[armory.png](armory.png) and [armory.json](armory.json) are the gameplay inputs. The 512×1,280 indexed sheet contains 157 cells of 64×64 pixels. Index zero stays transparent. Keep the actor palette, the 17 original patch bindings and the inspection cover at tile 400. Run `make generate` after editing. Commit both inputs and regenerated assets together.
 
-The [compiler](../../tools/runner_art.py) reads three additional indexed sheets with the same palette and transparent index. Keep all cells 64×64.
+### Build and edit the rig
 
-| Sheet | Size | Cell order |
-| --- | --- | --- |
-| `turn64.png` | 256×192 | Left rear, straight back and right profile. The outer rows supply two walk and two sprint phases. Only the two sprint cells of the middle row are used. |
-| `motion64.png` | 256×320 | One row for each view 4–8 in [runnerView](../../game/shop/Corner.cpp), with two walk then two sprint phases. |
-| `idle64.png` | 64×448 | Standing views 1, 2 and 4–8. View 0 uses the original idle. View 3 is sprint only. |
+Use Blender 5.2 and Python with Pillow. From the repository root run
 
-Run `make generate` after editing any sheet. The four PNGs are the build inputs. To rebake the base sheet from the original Blender master, run `blender -b --factory-startup --python trials/sump07/player_model.py`, then `python3 gfx/lava-castle/bake_runner.py` and `make generate`. The compiler centers the raised gun and generates two additional crops for close zoom.
+```sh
+make runner-rig
+```
+
+Open `build/runner/runner.blend`, select **Runner controls** and enter Pose Mode. Timeline markers identify the poses. The four equipment blocks start at frames 1, 25, 49 and 73. The engine controls timing independently of Blender interpolation.
+
+- Move **Pelvis**, **Chest**, **Knee.L/R**, **Foot.L/R** and **Elbow.L/R**. Bone parents and stretch constraints drive the segmented meshes.
+- Move **Grip** to position the weapon and primary glove. Local +Y points downrange. Each weapon collection has stock, support, muzzle and loading port markers. The left glove follows the support socket, changes to **Plant** on vault contact and uses **Support** for unarmed and reload poses.
+- Key controls at the desired marker. Preserve the names used by [the exporter](../../tools/runner/rig.py). Flash and loading parts have visibility keys.
+- Save edits under another name. Both `make runner-rig` and a default `make runner-bake` rebuild the procedural master. To bake a saved edit instead, run
+
+```sh
+make runner-bake RUNNER_SCENE=build/runner/edit.blend
+```
+
+For a reproducible change to the procedural character, update [rig.py](../../tools/runner/rig.py) or [runner_poses.py](../../tools/runner_poses.py) and run `make runner-bake`. It renders both framings, writes the indexed PNG and JSON, and runs `make generate`. Review `build/runner/contact.png`, run `python3 tools/renderer_budget.py`, then verify with `make check play-test` and `make main.gba check-gba-link shop-mgba`. Normal game builds require no Blender installation.
+
+### Cell contract
+
+The shared [pose layout](../../tools/runner_poses.py) enumerates each manifest row as `[angle, kit, index]` in sheet order, eight cells across. Kits 0–3 are unarmed, pistol, rifle and shotgun. The camera uses nine directions including the sprint-only rear view.
+
+- Index 0 supplies each carry torso. Kit 2 supplies the legs from row 32 down. Walk uses 1–4, sprint 5–8. Secondary views reuse sprint passes 6 and 8 when walking. The straight rear view stores only four sprint cells at 0–3.
+- The main view adds actions 9–14 for every kit. Armed kits add the raise at 15, close sight, fire and reload at 16–18 and 22–23, and standing fire and reload at 32–35. [The compiler](../../tools/runner_art.py) derives the three shifted aim crops and validates the pose set, palette, shared seams, flash index and offsets.
+- [The bake](../../tools/runner/bake.py) box-filters 160-pixel renders with alpha cutoff 110. Tiles can share a previous tile at the same coordinate and framing if silhouettes and accent colors match and total squared RGB error stays within 30,000. Only indices 1–5 and 13 can change.
+- The reference bake used Blender 5.2.4 CPU Cycles, 16 samples and seed zero. The installed OpenColorIO 2.4 library used fallback color management with the 2.5 configuration. Compare indexed colors and packed size after changing color management or renderer versions.

@@ -14,6 +14,22 @@ Forward movement triggers both quarter turns automatically. Choose a lane on app
 
 On a straight, the body follows actual movement after collision. Holding Down turns the runner toward the camera without reversing the view. Sideways and diagonal movement work at either speed. Letting go freezes the current angle, even partway through a reversal. The next step turns along the shorter arc, by up to 22.5° per walk tic or 45° per sprint tic. An exact half-turn continues the last turn direction. Aim and its zoom blend, cover, vault, recoil, reload, turns and explicit about-faces take over from free facing. Lowering the weapon at rest leaves the runner facing down the aisle. As the camera settles, it can reveal a different side of the same stationary pose.
 
+## Equipment
+
+Start resets the runner to a pistol. In pause, each Left or Right press selects one of four loadouts. A change refreshes the pose without advancing the simulation. [Status](../game/shop/Encounter.hpp) keeps the equipped magazine in the existing replay field and saves its remaining rounds when switching. Each gun starts with three rounds. Unarmed suppresses aiming, lock, firing, ammunition and reload while preserving the vault and B + Down reversal.
+
+| Weapon | Tics between shots while holding Aim and Fire | GBA effect |
+| --- | ---: | --- |
+| Pistol | 10 | Shot |
+| Rifle | 6 | Rifle |
+| Shotgun | 18 | Scatter |
+
+Firing requires aim, ammunition, clearance above cover and an unobstructed shot. Reload and cooldown timers must both be clear. Only an accepted shot triggers the flash and four-tic recoil. The three guns use the same muzzle trace and damage. Release B to reload. The 36-tic action divides into reach, lift and seat, with 12 tics per pose. The magazine refills on completion. Pausing freezes the action. Equipping another weapon cancels the reload and retains the cooldown.
+
+The two high bits of the 1,024-unit stride select four leg poses per pace. Walking advances 64 units per tic and sprinting advances 112. Automatic turns advance by distance. The weapon-specific upper body stays fixed within each carry view. Aiming, firing, reload, cover and vault use dedicated poses.
+
+## Combat
+
 R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
 
 `Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#run-it).

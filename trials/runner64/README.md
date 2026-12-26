@@ -6,7 +6,7 @@ The original trial replaced all 17 player poses during shop gameplay. It preserv
 
 ## Production build
 
-The player was adopted in `764c270` after trial commit `f036766`. Run `make generate`, `make main.gba check-gba-link`, `make shop-mgba` and `make play-test` for the current build. The regular generator validates [the indexed atlas](../../gfx/lava-castle/runner64.png) and emits the shared tile dictionary. See [the art guide](../../gfx/lava-castle/README.md) to rebake the poses. The original comparison scripts and 32×32 baseline are preserved at the trial commit.
+The player was adopted in `764c270` after trial commit `f036766`. Run `make generate`, `make main.gba check-gba-link`, `make shop-mgba` and `make play-test` for the current build. The regular generator validates [the indexed atlas](../../gfx/lava-castle/armory.png) and emits the shared tile dictionary. See [the art guide](../../gfx/lava-castle/README.md) to rebake the poses. The original comparison scripts and 32×32 baseline are preserved at the trial commit.
 
 ## Memory and presentation
 

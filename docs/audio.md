@@ -14,7 +14,7 @@ Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press *
 | B + R + Start | Combat with moving patrols |
 | Select + Start | Inspection with the station centered |
 
-At the title, **Left**, **Up** and **Right** audition and select gun sounds. Hold **L** with a selection for an echo. **A** and **R + A** audition the two guard calls. **Down** plays a stereo pass.
+At the title, **Left**, **Up** and **Right** audition the pistol, rifle and shotgun. For gameplay, change equipment with Left or Right in pause. The listener selects the sound of the equipped gun only on an accepted shot. Hold **L** with a selection for an echo. **A** and **R + A** audition the two guard calls. **Down** plays a stereo pass.
 
 ## What moves with the camera
 
@@ -28,13 +28,13 @@ The [bank compiler](../tools/audio/bank.py) generates score commands, wave table
 
 | Audio cost | Budget | Measured | Remaining |
 | --- | ---: | ---: | ---: |
-| EWRAM including load images | 24,576 B | 22,792 B | 1,784 B |
+| EWRAM including load images | 24,576 B | 23,000 B | 1,576 B |
 | Peak IWRAM | 1,152 B | 1,148 B | 4 B |
-| Cycles per adjacent pair of refreshes | 4,000 | 3,798 | 202 |
+| Cycles per adjacent pair of refreshes | 4,000 | 3,805 | 195 |
 
 The [link audit](../tools/audio/audit.py) compares the release with a silent build from the same sources. It checks both physical limits, the [silent reserves](gba.md#audio-reserves), the added memory and player placement. Use `make AUDIO=0 main.gba` to play the control. Run the default build again before profiling.
 
-Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 26 release recordings in mGBA 0.10.5, the highest cost came from the two-guard route at refresh 484. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
+Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 26 release recordings in mGBA 0.10.5, the highest cost came from the combat route at refresh 442. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
 
 ## Earlier Pearl FM trial
 
@@ -59,7 +59,7 @@ The [budget constants](../tools/audio_budget.py) apply to a complete simulation 
 | Peak IWRAM | 1,152 B | 1,088 B | 64 B |
 | Audio cycles per adjacent pair | 4,000 | 3,678 | 322 |
 
-- **Engine changes.** Run `make shop-mgba` on the shared engine. The [link audit](gba.md#audio-reserves) protects free memory in the silent engine. The [timing checks](testing.md#audio-budget-checks) test the preparation ceiling and whether a separate ROM can spend the reserved cycles before a flip. The 240 bytes of IWRAM and 968 bytes of EWRAM left for engine changes are independent of the unused audio allocation.
+- **Engine changes.** Run `make shop-mgba` on the shared engine. The [link audit](gba.md#audio-reserves) protects free memory in the silent engine. The [timing checks](testing.md#audio-budget-checks) test the preparation ceiling and whether a separate ROM can spend the reserved cycles before a flip. The 228 bytes of IWRAM and 2,008 bytes of EWRAM left for engine changes are independent of the unused audio allocation.
 - **Player or content changes.** The trial Makefile links a silent control from the same sources. Its [audit](../trials/radio/audit.py) checks the control's reserves, both physical limits, code placement and the added memory. Count all load images in EWRAM, including code copied into IWRAM. Count only the largest live overlay in peak IWRAM. The radio artwork, score and diagnostics are included in the difference.
 - **Playback timing.** Run the checks below with the actual player. A fixed wait cannot model refill latency, voice preemption or an interrupt arriving mid-render.
 
@@ -72,7 +72,7 @@ MGBA_SRC=/path/to/mgba PROFILE=1 bash trials/radio/preview.sh
 
 The first command after setting `VOX` replays both camera modes, compares screenshots to the control, and runs pacing and stress paths. The second varies the song alignment on stress path 56 across 64 offsets. The [preview prerequisites](../trials/radio/README.md#reproduce-from-the-repository-root) include mGBA 0.10.5 source. The preview captures the walk, combat and title test, then runs the [report](../trials/radio/report.py). It checks the busiest adjacent pair across each recording, including pairs that straddle a simulation step. `PROFILE=0` skips cycle tracing for listening only.
 
-The report sums elapsed listener time, VBlank audio work and Timer 1 service. It can count an IRQ inside the listener twice and excludes initial IRQ entry latency. The sampled singer kept at least four samples queued across 3,412 nonterminal refills on mGBA. These measurements cover the recorded inputs. Check real hardware before relying on the margin. The [backward-vault detour](testing.md#last-copy-on-mgba-0105) still has two late updates with or without audio.
+The report sums elapsed listener time, VBlank audio work and Timer 1 service. It can count an IRQ inside the listener twice and excludes initial IRQ entry latency. The sampled singer kept at least four samples queued across 3,412 nonterminal refills on mGBA. These measurements cover the recorded inputs. Check real hardware before relying on the margin. The earlier trial had two late updates during the [backward-vault detour](testing.md#last-copy-on-mgba-0105). The current shop replay covers that route on release and holdout ROMs.
 
 ### Runtime ownership
 

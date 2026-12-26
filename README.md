@@ -10,6 +10,8 @@ Use **X** for B on desktop and in the browser. The letter at the top shows your 
 
 For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
 
+**Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
+
 ![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning into the gallery](tests/baseline/turn.png)
 
 These mGBA captures are part of the [regression baseline](docs/testing.md).
@@ -46,6 +48,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Follow a corner | Hold Up | Hold Up | Hold Up or W |
 | Reload | Release B alone | Release X alone | Release X alone |
 | Pause or resume | Select | Backspace | Enter |
+| Equip while paused | Left / Right | Left / Right | Left / Right |
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |
 
@@ -66,6 +69,10 @@ Open `main.gba` in mGBA with stereo enabled. Press **Start** and walk toward the
 Last Copy and Sump 07 share an [actor-controlled player](docs/gameplay.md#grounded-player), [terrain collision and cover](docs/collision.md), and a [third-person follow camera](docs/camera.md). Sump 07 exercises these systems with its own character and encounter.
 
 Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The [encounter guide](trials/sump07/README.md) covers controls, art sources and the timed replay. The trial links the engine with its own entry point and generated assets. The production build uses the DVD shop in `maps/doorway.json`.
+
+## Animate the runner in Blender
+
+Run `make runner-rig` to create `build/runner/runner.blend` with the segmented character, weapon collections, hand targets and keyed poses. [The art guide](gfx/lava-castle/README.md#gameplay-runner) explains how to edit and bake the atlas. Normal builds use the checked-in art. After `make shop-mgba`, open `build/shop/Armory.html` to compare the four equipment states and both cameras using captures from the release ROM.
 
 ## Edit maps in Blender
 

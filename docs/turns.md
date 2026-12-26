@@ -32,9 +32,9 @@ The two [authored intervals](maps.md#camera-path) locate the pivots. Neither int
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 504,768 | 466,048 |
-| Gallery → Stockroom | 415,104 | 395,328 |
-| Stockroom → Gallery | 434,944 | 422,208 |
-| Gallery → Arcade | 424,576 | 407,808 |
+| Arcade → Gallery | 512,704 | 475,904 |
+| Gallery → Stockroom | 418,432 | 400,960 |
+| Stockroom → Gallery | 436,032 | 425,344 |
+| Gallery → Arcade | 430,720 | 414,208 |
 
 The [Stage Designer audit](stage-designer.md#check-the-whole-approach-and-exit) completed 34 round trips covering 18,280 gameplay tics with zero flags. See the [replay results and known timing exception](testing.md#last-copy-on-mgba-0105) and [link audit](gba.md#shop-columns) for the full build.
