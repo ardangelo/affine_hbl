@@ -1,4 +1,4 @@
-"""Reduce the Blender frames to a single indexed sheet using the shop palette."""
+"""Convert the cast to two indexed sheets with a common 4bpp palette."""
 import json
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from runner_poses import ANGLES, CLOSE, KITS, layout, source_id
+from runner_poses import ANGLES, CLOSE, GUARDS, KITS, layout, source_id
 
 ROOT = HERE.parents[1]
 OUT = ROOT / 'build/runner'
@@ -17,7 +17,7 @@ OUT = ROOT / 'build/runner'
 def stabilize(frames, palette):
     """Suppress lighting noise on fixed surfaces before dictionary construction."""
     # Each camera, framing, tile coordinate and silhouette gets separate candidates.
-    # Keep the scarf, emissive details, flash, shell and stock colors exact.
+    # Keep skin, hair, weapon highlights and muzzle flash exact.
     soft = {1, 2, 3, 4, 5, 13}
     mask = bytes(1 if i in soft else i for i in range(256))
     distance = [[sum((palette[3*a+c]-palette[3*b+c])**2 for c in range(3))
@@ -64,13 +64,17 @@ def check_sheet(frames):
                 raise ValueError(f'Missing flash for kit {kit}')
 
 
-def contact_sheet(frames):
+def contact_sheet(frames, actors):
     """Review recombined poses on an opaque background, with no interpolation."""
     rows = []
     def block(title, labels, items):
         rows.append((title, labels))
         rows.extend(items)
 
+    block('Guards', ['Front', '45 deg', 'Side', '135 deg', 'Back', 'Reload', '45 deg', 'Side'],
+          [(name, [actors.crop((x, y, x+32, y+32)).resize((64, 64), Image.Resampling.NEAREST)
+                   for x in range(0, 256, 32)])
+           for (name, _, _), y in zip(GUARDS, (0, 32))])
     block('Carry', [f'{a} deg' for a in ANGLES],
           [(name, [frames[a, k, 0] for a in ANGLES]) for k, name in enumerate(KITS)])
     block('Action', ['Sight', 'Fire', 'Reach', 'Lift', 'Seat', 'Fire', 'Reach', 'Lift', 'Seat'],
@@ -97,9 +101,69 @@ def contact_sheet(frames):
     out.save(OUT/'contact.png')
 
 
+ART = ROOT / 'gfx/lava-castle'
+# Shadow, cool suit ramp, flash, hair and flesh, brass, salmon shirt, blue and cyan steel.
+PALETTE = list(bytes.fromhex(
+    '000000 100e22 272640 424967 637ea4 abc8de fff1de 4a2532 '
+    '99503d e78151 ffcea0 ffbd38 e55466 4db7cf 43f9fa e6fbff'))
+
+
+def finish(cell, name):
+    # One pixel of reflected shop light on the upper left, dark key on
+    # the opposite edge. Paint inside the approved alpha mask only.
+    px = cell.load()
+    small = cell.width == 32
+    for y in range(cell.height):
+        for x in range(cell.width):
+            c = px[x, y]
+            if not c:
+                continue
+            left = x and not px[x-1, y]
+            top = y and not px[x, y-1]
+            right = x+1 < cell.width and not px[x+1, y]
+            if c in (1, 2, 3, 4, 5):
+                if left or top:
+                    px[x, y] = 13 if c >= 3 else 4
+                elif right:
+                    px[x, y] = min(c, 2)
+                elif name.startswith('Electro') and 8 <= y < 16 and c == 4:
+                    px[x, y] = 5
+            if c in (7, 8, 9) and (left or top):
+                px[x, y] = 10 if c >= 8 else 9
+    if small and name.startswith(('Electro', 'Roof')) and name.endswith('_0'):
+        # Brow, nose and chin in the four-pixel front view.
+        bald = name.startswith('Roof')
+        rows = ((10, 10, 10, 9) if bald else (3, 1, 1, 1),
+                (9, 10, 10, 8), (7, 9, 7, 8), (8, 10, 9, 7))
+        for y, row in enumerate(rows, 2):
+            for x, c in enumerate(row, 14 if '_18_' in name else 15):
+                if px[x, y]:
+                    px[x, y] = c
+
+
+def actors_sheet(reduce):
+    actors = Image.new('P', (256, 160))
+    actors.putpalette(PALETTE)
+    for row, (model, _, _) in enumerate(GUARDS):
+        for col in range(8):
+            action, view = (16, col) if col < 5 else (18, col-5)
+            # Broaden the guards at distance. Leave room for the full
+            # weapon in profile and preserve a common vertical scale.
+            width = 34 if view in (1, 2) else 38
+            cell = reduce(f'{model}_{action}_{view}', 32, width)
+            # Align the planted sole to the y=30 pivot. Even one pixel
+            # below the floor can trigger a masked upload at the rail.
+            _, top, _, bottom = cell.getbbox()
+            if bottom-top > 30:
+                raise ValueError(f'{model} exceeds guard height')
+            actors.paste(cell.crop((0, bottom-30, 32, bottom+2)), (32*col, 32*row))
+    for i, pose in enumerate((0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)):
+        actors.paste(reduce(f'22_2_{pose}', 32), (32*(i%8), 64+32*(i//8)))
+    return actors
+
+
 def bake():
-    with Image.open(ROOT/'gfx/lava-castle/actors.png') as actors:
-        palette = actors.getpalette()[:48]
+    palette = PALETTE
     keys = list(layout())
     sheet = Image.new('P', (512, 64*((len(keys)+7)//8)))
     sheet.putpalette(palette)
@@ -111,23 +175,43 @@ def bake():
             return 0
         key = r, g, b
         if key not in lookup:
+            # Lift dark fabrics above the shop walls before palette fitting.
+            if r > g+14 and g > b and r > 66 and r < 215:
+                return 10 if r >= 149 else 9 if r >= 105 else 8
+            if g > r+30 and b > r+30:
+                return 14 if g >= 145 else 13
+            gain = 1 + max(0, 150-max(key)) / 103
+            r, g, b = r*gain, g*gain, b*gain
             lookup[key] = min(range(1, 16), key=lambda k:
                               (r-palette[3*k])**2+(g-palette[3*k+1])**2+(b-palette[3*k+2])**2)
         return lookup[key]
 
-    frames = {}
-    for angle, kit, index in keys:
-        source = source_id(angle, index)
-        with Image.open(OUT/f'{angle}_{kit}_{source}.png') as src:
+    def reduce(name, size, guard_width=None):
+        with Image.open(OUT/f'{name}.png') as src:
             if src.size != (160, 160) or src.mode != 'RGBA':
-                raise ValueError(f'Expected 160×160 RGBA render for {angle} {kit} {index}')
-            im = src.convert('RGBA').resize((64, 64), Image.Resampling.BOX)
+                raise ValueError(f'Expected 160×160 RGBA render for {name}')
+            framing = (guard_width, 34) if guard_width else (size, size)
+            im = src.resize(framing, Image.Resampling.BOX)
+            if guard_width:
+                margin = (guard_width-size)//2
+                bounds = im.getchannel('A').point(lambda a: 255 if a >= 110 else 0).getbbox()
+                if not bounds or bounds[0] < margin or bounds[2] > margin+size or bounds[1] < 2:
+                    raise ValueError(f'Guard exceeds cell {name}')
+                im = im.crop((margin, 2, margin+size, 34))
         cell = Image.new('P', im.size)
         cell.putpalette(palette)
         pixels = im.load()
-        cell.putdata([indexed(pixels[x, y]) for y in range(64) for x in range(64)])
+        cell.putdata([indexed(pixels[x, y]) for y in range(size) for x in range(size)])
         if not cell.getbbox():
-            raise ValueError(f'Empty cell {angle} {kit} {index}')
+            raise ValueError(f'Empty cell {name}')
+        finish(cell, name)
+        return cell
+
+    actors = actors_sheet(reduce)
+    frames = {}
+    for angle, kit, index in keys:
+        source = source_id(angle, index)
+        cell = reduce(f'{angle}_{kit}_{source}', 64)
         if index == 15:
             l, t, r, b = cell.getbbox()
             print(kit, 'raise', l, t, r, b)
@@ -141,11 +225,12 @@ def bake():
             cell.paste(frames[angle, 2, 0].crop((0, 0, 64, 32)))
     stabilize(frames, palette)
     check_sheet(frames)
-    contact_sheet(frames)
+    contact_sheet(frames, actors)
     for n, cell in enumerate(frames.values()):
         sheet.paste(cell, (n%8*64, n//8*64))
-    sheet.save(ROOT/'gfx/lava-castle/armory.png', bits=4, transparency=0)
-    (ROOT/'gfx/lava-castle/armory.json').write_text(json.dumps(list(frames)).replace('], [', '],\n [')+'\n')
+    actors.save(ART/'actors.png', bits=4, transparency=0)
+    sheet.save(ART/'armory.png', bits=4, transparency=0)
+    (ART/'armory.json').write_text(json.dumps(list(frames)).replace('], [', '],\n [')+'\n')
 
 
 if __name__ == '__main__':

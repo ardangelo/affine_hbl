@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 258,560 bytes, including a 204,420-byte payload and 54,140 bytes of zero-fill. The file pads to 204,432 bytes. The remaining margins are 3,584 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 255,768 bytes, including a 201,632-byte payload and 54,136 bytes of zero-fill. The remaining margins are 6,376 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -73,7 +73,7 @@ Run `python3 tools/renderer_budget.py` for a read-only report or `make generate`
 
 | Resource | Product limit after reserving audio | Current use | Remaining for other changes |
 | --- | ---: | ---: | ---: |
-| EWRAM | 237,568 B | 235,560 B | 2,008 B |
+| EWRAM | 237,568 B | 232,784 B | 4,784 B |
 | IWRAM below the 28 KiB ceiling | 27,520 B | 27,292 B | 228 B |
 
 Keep 24,576 bytes of EWRAM, 1,152 bytes of IWRAM and 4,000 cycles per two refreshes available for audio. `make shop-mgba` checks the preparation peak and replays a separate ROM that spends the cycle allowance before every flip. See [the timing checks](testing.md#audio-budget-checks). Private profiles default to zero reserved bytes. The `EWRAM_RESERVE` and `IWRAM_RESERVE` Make variables override the respective byte counts for experiments.
@@ -86,7 +86,7 @@ The generator validates every packed ID against the original offset. The sampler
 
 The low three bits of a reconstructed offset select 128 rows, the upper nibble and inspection storage respectively. In the audio release, bit 15 selects the separate radio texture. The unfiltered and distant facing addresses are consecutive in each panel table. Facing panels switch to the filtered level below four wall samples per unit, or below 3.2 at the Stockroom end. Side elevation thresholds are independent. There is no per-frame decompression.
 
-The 7,546-byte column stream brings packed boot graphics to 26,962 bytes. Another 3,306 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 58 common tile IDs, leaving 3 available.
+The 7,546-byte column stream brings packed boot graphics to 24,802 bytes. Another 5,466 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 58 common tile IDs, leaving 3 available.
 
 | Silent build | Multiboot file | Total EWRAM | Free after 24 KiB audio reserve | Peak IWRAM | IWRAM margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -100,16 +100,17 @@ The 7,546-byte column stream brings packed boot graphics to 26,962 bytes. Anothe
 | HUD batching and smaller actor overlay | 182,528 | 236,600 | 968 | 27,280 | 1,392 |
 | Compact columns and counter spans | 177,632 | 231,704 | 5,864 | 27,280 | 1,392 |
 | Four-phase runner and equipment | 181,488 | 235,560 | 2,008 | 27,292 | 1,380 |
+| Lynch and two henchmen | 178,704 | 232,784 | 4,784 | 27,292 | 1,380 |
 
 In the silent control, resident code occupies 13,432 bytes. Data and alignment add 180 bytes, including the 160-byte wall ink table. The sprite overlay sets the peak at 13,680 bytes. Geometry occupies 13,632 and the turn overlay occupies 13,172. All three load images count toward multiboot. The loader copies ten words per ARM burst and finishes with individual words up to the exact linker boundary. The rarely used repair for pitched masks extending past a doubled sprite runs from EWRAM.
 
 The GBA HUD stores repeated glyph rows once and expands them on upload. Consecutive glyphs at the same Y share one scan of the available row budget. Changing Y commits the previous run before checking the next, so overlapping labels still compete for the same slots. The link audit checks that placement, publication and common labels stay in resident IWRAM. Menu, results and guard indicators execute from EWRAM.
 
-The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 31,744 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 27,744 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,805 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 39,040 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 35,040 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,805 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
 
 ### Gameplay player
 
-The [64×64 runner](../gfx/lava-castle/README.md#gameplay-runner) uses 157 source cells and 178 half-pose IDs. The packed dictionary uses 24,766 bytes and the sparse maps and selectors use 6,769 bytes. Carry poses combine a weapon torso with the current leg phase. Baked actions select both halves together. [RunnerArt.hpp](../game/render/RunnerArt.hpp) expands one map at a time. Row masks skip blank tiles and a second mask skips transparent groups of four pixels. The dictionary encodes frequent groups in one byte. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
+The [64×64 runner](../gfx/lava-castle/README.md#gameplay-runner) uses 157 source cells and 183 half-pose IDs. The packed dictionary uses 22,634 bytes and the sparse maps and selectors use 6,011 bytes. Carry poses combine a weapon torso with the current leg phase. Baked actions select both halves together. [RunnerArt.hpp](../game/render/RunnerArt.hpp) expands one map at a time. Row masks skip blank tiles and a second mask skips transparent groups of four pixels. The dictionary encodes frequent groups in one byte. Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 
 Before actor admission, the folded renderer fills the ray array. The 120 columns use 80 rays on straights and 68 during turns. Adjacent peripheral columns share a midpoint ray for shading and clipping. The two outermost columns on each side remain independent to catch narrow jambs. Each column stores a wall stop with counts and up to five counter hits. Guards evaluate these hits and the two lintels at their own depths before the next scenery pass. On software targets the player tile stream then reuses the build page’s portal array.
 

@@ -16563,7 +16563,7 @@
       "name": "sprite-patches",
       "objects": [
         {
-          "name": "watch0",
+          "name": "roofWatch0",
           "properties": [
             {
               "name": "pivot_x",
@@ -16580,7 +16580,7 @@
           "height": 32
         },
         {
-          "name": "watch1",
+          "name": "roofWatch1",
           "properties": [
             {
               "name": "pivot_x",
@@ -16597,7 +16597,7 @@
           "height": 32
         },
         {
-          "name": "watch2",
+          "name": "roofWatch2",
           "properties": [
             {
               "name": "pivot_x",
@@ -16614,7 +16614,7 @@
           "height": 32
         },
         {
-          "name": "watch3",
+          "name": "roofWatch3",
           "properties": [
             {
               "name": "pivot_x",
@@ -16631,7 +16631,7 @@
           "height": 32
         },
         {
-          "name": "watch4",
+          "name": "roofWatch4",
           "properties": [
             {
               "name": "pivot_x",
@@ -16648,7 +16648,7 @@
           "height": 32
         },
         {
-          "name": "watch5",
+          "name": "roofReload0",
           "properties": [
             {
               "name": "pivot_x",
@@ -16665,7 +16665,7 @@
           "height": 32
         },
         {
-          "name": "watch6",
+          "name": "roofReload1",
           "properties": [
             {
               "name": "pivot_x",
@@ -16682,7 +16682,7 @@
           "height": 32
         },
         {
-          "name": "watch7",
+          "name": "roofReload2",
           "properties": [
             {
               "name": "pivot_x",
@@ -16699,7 +16699,7 @@
           "height": 32
         },
         {
-          "name": "reload0",
+          "name": "electroWatch0",
           "properties": [
             {
               "name": "pivot_x",
@@ -16716,7 +16716,7 @@
           "height": 32
         },
         {
-          "name": "reload1",
+          "name": "electroWatch1",
           "properties": [
             {
               "name": "pivot_x",
@@ -16733,7 +16733,7 @@
           "height": 32
         },
         {
-          "name": "reload2",
+          "name": "electroWatch2",
           "properties": [
             {
               "name": "pivot_x",
@@ -16750,7 +16750,7 @@
           "height": 32
         },
         {
-          "name": "reload3",
+          "name": "electroWatch3",
           "properties": [
             {
               "name": "pivot_x",
@@ -16767,7 +16767,7 @@
           "height": 32
         },
         {
-          "name": "reload4",
+          "name": "electroWatch4",
           "properties": [
             {
               "name": "pivot_x",
@@ -16784,7 +16784,7 @@
           "height": 32
         },
         {
-          "name": "reload5",
+          "name": "electroReload0",
           "properties": [
             {
               "name": "pivot_x",
@@ -16801,7 +16801,7 @@
           "height": 32
         },
         {
-          "name": "reload6",
+          "name": "electroReload1",
           "properties": [
             {
               "name": "pivot_x",
@@ -16818,7 +16818,7 @@
           "height": 32
         },
         {
-          "name": "reload7",
+          "name": "electroReload2",
           "properties": [
             {
               "name": "pivot_x",
@@ -17134,35 +17134,23 @@
           "properties": [
             {
               "name": "rotation0",
-              "value": "watch0"
+              "value": "roofWatch0"
             },
             {
               "name": "rotation1",
-              "value": "watch1"
+              "value": "roofWatch1"
             },
             {
               "name": "rotation2",
-              "value": "watch2"
+              "value": "roofWatch2"
             },
             {
               "name": "rotation3",
-              "value": "watch3"
+              "value": "roofWatch3"
             },
             {
               "name": "rotation4",
-              "value": "watch4"
-            },
-            {
-              "name": "rotation5",
-              "value": "watch5"
-            },
-            {
-              "name": "rotation6",
-              "value": "watch6"
-            },
-            {
-              "name": "rotation7",
-              "value": "watch7"
+              "value": "roofWatch4"
             }
           ]
         },
@@ -17171,35 +17159,73 @@
           "properties": [
             {
               "name": "rotation0",
-              "value": "reload0"
+              "value": "roofReload0"
             },
             {
               "name": "rotation1",
-              "value": "reload1"
+              "value": "roofReload1"
             },
             {
               "name": "rotation2",
-              "value": "reload2"
+              "value": "roofReload2"
             },
             {
               "name": "rotation3",
-              "value": "reload3"
+              "value": "roofWatch3"
             },
             {
               "name": "rotation4",
-              "value": "reload4"
+              "value": "roofWatch4"
+            }
+          ]
+        },
+        {
+          "name": "electroWatch",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "electroWatch0"
             },
             {
-              "name": "rotation5",
-              "value": "reload5"
+              "name": "rotation1",
+              "value": "electroWatch1"
             },
             {
-              "name": "rotation6",
-              "value": "reload6"
+              "name": "rotation2",
+              "value": "electroWatch2"
             },
             {
-              "name": "rotation7",
-              "value": "reload7"
+              "name": "rotation3",
+              "value": "electroWatch3"
+            },
+            {
+              "name": "rotation4",
+              "value": "electroWatch4"
+            }
+          ]
+        },
+        {
+          "name": "electroReload",
+          "properties": [
+            {
+              "name": "rotation0",
+              "value": "electroReload0"
+            },
+            {
+              "name": "rotation1",
+              "value": "electroReload1"
+            },
+            {
+              "name": "rotation2",
+              "value": "electroReload2"
+            },
+            {
+              "name": "rotation3",
+              "value": "electroWatch3"
+            },
+            {
+              "name": "rotation4",
+              "value": "electroWatch4"
             }
           ]
         },
@@ -17375,7 +17401,7 @@
             },
             {
               "name": "next_state",
-              "value": "watch"
+              "value": "reload"
             }
           ]
         },
@@ -17684,6 +17710,40 @@
               "value": "magazine"
             }
           ]
+        },
+        {
+          "name": "electroWatch",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "electroWatch"
+            },
+            {
+              "name": "tics",
+              "value": 0
+            },
+            {
+              "name": "next_state",
+              "value": "electroReload"
+            }
+          ]
+        },
+        {
+          "name": "electroReload",
+          "properties": [
+            {
+              "name": "frame",
+              "value": "electroReload"
+            },
+            {
+              "name": "tics",
+              "value": 0
+            },
+            {
+              "name": "next_state",
+              "value": "electroReload"
+            }
+          ]
         }
       ]
     },
@@ -17751,6 +17811,27 @@
             {
               "name": "spawn_state",
               "value": "sight"
+            }
+          ]
+        },
+        {
+          "name": "electro",
+          "properties": [
+            {
+              "name": "kind",
+              "value": "enemy"
+            },
+            {
+              "name": "size_x",
+              "value": 4.5
+            },
+            {
+              "name": "size_y",
+              "value": 4.5
+            },
+            {
+              "name": "spawn_state",
+              "value": "electroWatch"
             }
           ]
         }

@@ -19,6 +19,12 @@ using play::Run;
 constexpr int zoomTicks = movement.zoomTicks;
 constexpr int rise = movement.riseTicks, magazine = 3, cycle = 108, reloadTime = 36;
 constexpr int playerSlot = play::findNamed(level::runtime.mapThings,"Runner"), hudEntries = 64, hudCycles = 128;
+// The zero-tic ready state holds until a shot selects its reload frame.
+constexpr bsp::SpriteStateId guardPose(const Mobj& actor, bool reloading) {
+    const auto ready = level::runtime.thingTypes[actor.type].spawnState;
+    return reloading ? level::runtime.spriteStates[ready].next : ready;
+}
+
 struct Guard {
     int x, y, health, untilShot;
 };

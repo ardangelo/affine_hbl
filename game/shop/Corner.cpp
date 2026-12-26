@@ -35,7 +35,6 @@ EWRAM_BSS Camera* reference;
 EWRAM_BSS Mobj foreground[MaxMobjs]{};
 EWRAM_BSS bool prepared;
 #ifndef SHOP_FOLDED
-constexpr auto watch = play::stateNamed("watch"), reload = play::stateNamed("reload");
 EWRAM_BSS ProjectedPoint sights[route::imageCount][3];
 EWRAM_BSS bool visible[route::imageCount][3];
 #endif
@@ -144,7 +143,7 @@ void prepareCorner() {
             if (guard.sector != anchor.room || guard.z <= reference->z) continue;
             guard.active = true;
             for (unsigned j=0; j<2; ++j) {
-                play::SetMobjState(level::runtime,guard,j ? reload : watch);
+                play::SetMobjState(level::runtime,guard,guardPose(guard,j != 0));
                 if (!turns::capturePose(image,2*(i-1)+j,*reference,foreground)) return;
             }
             guard.active = false;
@@ -465,7 +464,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #ifndef SHOP_FOLDED
     auto pose = [&](int id) -> unsigned {
         const auto& g = w.actor(id);
-        return g.active ? 2*id-1 + (g.state == reload) : 0;
+        return g.active ? 2*id-1 + (g.state == guardPose(g,true)) : 0;
     };
     unsigned poses[2][2]{};
     for (int id : {1,2}) {

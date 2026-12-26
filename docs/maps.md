@@ -115,7 +115,7 @@ Work through these layers of `maps/actors.json` in order.
 
 1. Add indexed art to `actors.png`. A `sprite-patches` rectangle is an 8, 16 or 32 pixel square aligned to eight pixels. Keep it disjoint from other patches. Set `pivot_x` and `pivot_y` at the foot position. Transparent index zero determines the trimmed bounds and per-row opacity masks.
 2. Add a `sprite-frames` record. Use `rotation0` alone for a prop. Five rotations numbered 0–4 mirror 3, 2, 1 to fill the remaining directions. Eight rotations supply all directions explicitly.
-3. Add a `sprite-states` record with `frame`, `tics` and `next_state`. For a two-frame loop, point the two states at each other. The sentry changes frame every six tics. A static state can point to itself with zero tics.
+3. Add a `sprite-states` record with `frame`, `tics` and `next_state`. For a two-frame loop, point the two states at each other. A zero-tic state holds until explicitly changed. For a shop guard, set the ready state as `spawn_state` and its `next_state` to that guard’s reload pose. Use zero tics for both. The encounter selects reload after a shot and restores ready 40 tics later.
 4. Add a `thing-types` record with `kind` set to `enemy` or `prop`, positive `size_x` and `size_y` in world units and a valid `spawn_state`. Place an instance as above.
 
 ## Change a surface

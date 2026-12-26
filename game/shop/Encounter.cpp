@@ -20,8 +20,6 @@ static_assert(level::runtime.mapThings.count==4 && level::mapThings[0].stableId=
               level::mapThings[1].stableId==nameId("Mechanic") && level::mapThings[2].stableId==nameId("Chief") &&
               level::mapThings[playerSlot].stableId==nameId("Runner"));
 
-constexpr auto watch=play::stateNamed("watch"), swap=play::stateNamed("reload");
-static_assert(watch!=bsp::InvalidId && swap!=bsp::InvalidId);
 constexpr int muzzleOffset=56;
 
 #ifdef SHOP_ELBOW
@@ -396,8 +394,8 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
                 handicam.hitSide=actor.x<p.x ? -1 : 1;
                 if (!--health) { phase=Lost; break; }
             }
-            play::SetMobjState(level::runtime,actor,swap);
-        } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,watch);
+            play::SetMobjState(level::runtime,actor,guardPose(actor,true));
+        } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,guardPose(actor,false));
     }
     follow(world,keys,flipped);
     animate(world);

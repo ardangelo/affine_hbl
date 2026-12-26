@@ -1,6 +1,6 @@
 # Last Copy artwork
 
-The directory name is the engine’s product art path. `shop.png` and `neon.png` contain the original indexed shop and lamp poses from the KL2 study. `actors.png` supplies the Sump 07 guard and runner poses. Gameplay uses the local sheets and the indexed panels below.
+The directory name is the engine’s product art path. `shop.png` and `neon.png` contain the original indexed shop and lamp poses from the KL2 study. `actors.png` supplies the two henchmen and the small inspection poses of Lynch. Gameplay uses the local sheets and the indexed panels below.
 
 Run `python3 gfx/lava-castle/pack.py` after editing the shop or sign, then `make generate` at the repository root. The packer also cuts the two Gallery doors and the aisle gates into `branches.png` using the station palette. Check in `station.png` and `branches.png` together with the sources and generated map artifacts.
 
@@ -22,15 +22,17 @@ Run `make generate` and check `make main.gba check-gba-link` after editing. Repe
 
 ### Build and edit the rig
 
-Use Blender 5.2 and Python with Pillow. From the repository root run
+Use Blender 5.2 and Python with Pillow. Place the original packed A-poses in `build/kl2/` as `L01-Lynch.blend`, `L01-Roof-01.blend` and `L01-Electro-04.blend`. The source files and editable scene stay local. The [skin binding](../../tools/runner/skin.py) reads their mesh IDs, verifies the triangle counts and fits each character to the same joints. It weights the original textured meshes, curls the fingers around the grip and widens heads and shoulders for the final pixel sizes.
+
+From the repository root run
 
 ```sh
 make runner-rig
 ```
 
-Open `build/runner/runner.blend`, select **Runner controls** and enter Pose Mode. Timeline markers identify the poses. The four equipment blocks start at frames 1, 25, 49 and 73. The engine controls timing independently of Blender interpolation.
+Open `build/runner/runner.blend`, select **Runner controls** and enter Pose Mode. Timeline markers identify the poses. Lynch’s four equipment blocks start at frames 1, 25, 49 and 73. Roof-01 holds a rifle at 97 and reloads at 98. Electro-04 holds a pistol at 99 and reloads at 100. Visibility keys switch characters automatically. The engine controls timing independently of Blender interpolation.
 
-- Move **Pelvis**, **Chest**, **Knee.L/R**, **Foot.L/R** and **Elbow.L/R**. Bone parents and stretch constraints drive the segmented meshes.
+- Move **Pelvis**, **Chest**, **Knee.L/R**, **Foot.L/R** and **Elbow.L/R**. Stretch constraints drive the weighted limbs.
 - Move **Grip** to position the weapon and primary glove. Local +Y points downrange. Each weapon collection has stock, support, muzzle and loading port markers. The left glove follows the support socket, changes to **Plant** on vault contact and uses **Support** for unarmed and reload poses.
 - Key controls at the desired marker. Preserve the names used by [the exporter](../../tools/runner/rig.py). Flash and loading parts have visibility keys.
 - Save edits under another name. Both `make runner-rig` and a default `make runner-bake` rebuild the procedural master. To bake a saved edit instead, run
@@ -39,7 +41,13 @@ Open `build/runner/runner.blend`, select **Runner controls** and enter Pose Mode
 make runner-bake RUNNER_SCENE=build/runner/edit.blend
 ```
 
-For a reproducible change to the procedural character, update [rig.py](../../tools/runner/rig.py) or [runner_poses.py](../../tools/runner_poses.py) and run `make runner-bake`. It renders both framings, writes the indexed PNG and JSON, and runs `make generate`. Review `build/runner/contact.png`, run `python3 tools/renderer_budget.py`, then verify with `make check play-test` and `make main.gba check-gba-link shop-mgba`. Normal game builds require no Blender installation.
+For a reproducible change to the poses, update [rig.py](../../tools/runner/rig.py) or [runner_poses.py](../../tools/runner_poses.py) and run `make runner-bake`. It renders both framings, writes both indexed sheets and the pose manifest, and runs `make generate`. Review `build/runner/contact.png`, run `python3 tools/renderer_budget.py`, then verify with `make check play-test` and `make main.gba check-gba-link shop-mgba`. Compare the faces, hands, weapon tips and planted feet in `build/shop/Armory.html` and the gate, jamb and display captures in each camera directory. Run `python3 tools/regression.py --gba --stress` after changing the silhouette. A single pixel at the rail or a pitched screen edge can change the cost of clipping. Normal game builds require no Blender installation.
+
+### Guards and inspection
+
+The first two rows of [actors.png](actors.png) hold Roof-01 (Lookout and Chief) and Electro-04 (Mechanic). Each row has five watch views and three reload views. The rear angles reuse the watch art where the hands are hidden. [actors.json](../../maps/actors.json) mirrors the opposite angles. Each pose fits a 32×32 patch, with its soles ending at the shared pivot (16, 30). The bake filters the 45° and profile renders at 34×34 for weapon clearance and the other views at 38×34 for a stronger silhouette, then trims the transparent borders.
+
+The next 17 patches hold Lynch’s inspection poses. Keeping the guard rows at 16 patches leaves the player stream at tile 256 and the inspection cover pose at tile 400. Both sheets share one 16-color palette.
 
 ### Cell contract
 
@@ -48,4 +56,4 @@ The shared [pose layout](../../tools/runner_poses.py) enumerates each manifest r
 - Index 0 supplies each carry torso. Kit 2 supplies the legs from row 32 down. Walk uses 1–4, sprint 5–8. Secondary views reuse sprint passes 6 and 8 when walking. The straight rear view stores only four sprint cells at 0–3.
 - The main view adds actions 9–14 for every kit. Armed kits add the raise at 15, close sight, fire and reload at 16–18 and 22–23, and standing fire and reload at 32–35. [The compiler](../../tools/runner_art.py) derives the three shifted aim crops and validates the pose set, palette, shared seams, flash index and offsets.
 - [The bake](../../tools/runner/bake.py) box-filters 160-pixel renders with alpha cutoff 110. Tiles can share a previous tile at the same coordinate and framing if silhouettes and accent colors match and total squared RGB error stays within 30,000. Only indices 1–5 and 13 can change.
-- The reference bake used Blender 5.2.4 CPU Cycles, 16 samples and seed zero. The installed OpenColorIO 2.4 library used fallback color management with the 2.5 configuration. Compare indexed colors and packed size after changing color management or renderer versions.
+- The reference bake used Blender 5.2.4 CPU Cycles, 16 samples and seed zero. This workstation uses `OCIO="$PWD/build/kl2/L01/native.ocio" make runner-bake` to load a compatible Blender configuration with OpenColorIO 2.4. Compare indexed colors and packed size after changing color management or renderer versions.

@@ -82,14 +82,19 @@ describe("canonical BSP viewer model", () => {
     expect(map.sprite_patches[0]).toMatchObject({ x: 0, y: 0, width: 32, height: 32 });
     expect(map.sprite_patches[16]).toMatchObject({ x: 0, y: 64, width: 32, height: 32 });
     expect(map.sprite_frames.map((frame) => frame.patches.length)).toEqual([
-      8, 8, ...Array(17).fill(1),
+      8, 8, 8, 8, ...Array(17).fill(1),
     ]);
-    expect(map.sprite_frames[0]!.mirror_mask).toBe(0);
-    expect(map.sprite_states.map((state) => state.tics)).toEqual(Array(19).fill(0));
+    for (const frame of map.sprite_frames.slice(0, 4)) {
+      expect(frame.mirror_mask).toBe(0xe0);
+      expect(frame.patches.slice(5)).toEqual(frame.patches.slice(1, 4).reverse());
+    }
+    expect(resolveProvenance(map, "thing", 1).Type).toBe("electro");
+    expect(map.sprite_states.map((state) => state.tics)).toEqual(Array(21).fill(0));
     expect(map.thing_types.map((type) => type.id)).toEqual([
       "warden",
       "runner",
       "shoulder",
+      "electro",
     ]);
     expect(map.map_things).toHaveLength(4);
     const bad = structuredClone(doorway);

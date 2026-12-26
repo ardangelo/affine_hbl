@@ -72,7 +72,7 @@ Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The 
 
 ## Animate the runner in Blender
 
-Run `make runner-rig` to create `build/runner/runner.blend` with the segmented character, weapon collections, hand targets and keyed poses. [The art guide](gfx/lava-castle/README.md#gameplay-runner) explains how to edit and bake the atlas. Normal builds use the checked-in art. After `make shop-mgba`, open `build/shop/Armory.html` to compare the four equipment states and both cameras using captures from the release ROM.
+With the three packed L01 models in `build/kl2/`, run `make runner-rig` to create `build/runner/runner.blend` with Lynch, Roof-01 and Electro-04 on a shared armature with keyed weapons and hand targets. [The art guide](gfx/lava-castle/README.md#gameplay-runner) explains how to edit and bake the atlas. Normal builds use the checked-in art. After `make shop-mgba`, open `build/shop/Armory.html` to compare the four equipment states and both cameras using captures from the release ROM.
 
 ## Edit maps in Blender
 

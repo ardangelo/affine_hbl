@@ -1,6 +1,6 @@
 {
   "name": "Last Copy",
-  "romSha256": "8d28ec47f50b84fe412b45c91fe09da6c97632c486564fb5c6a218f1990eab6b",
+  "romSha256": "5f312c72ad33c582509b68a161af600a69a319a747cbd85b80804e9df355261d",
   "fps": {
     "level": 29.86,
     "pitch": 29.86,
@@ -11,6 +11,6 @@
   "stress": {
     "2": 20884
   },
-  "pixel-probe": "e1bc953335255afd766d9d8bec0f31a3a7223f6afc5f0ebcc24e9e5219333d7a",
-  "sprite-probe": "324c9298da54970060755775c16a504fc5e68ce4294587ea05bc8accd9d8fbce"
+  "pixel-probe": "c9e41be5cea75cdeca031bfc6e6622ca840245bf44856c33aec9f37cc297a8a8",
+  "sprite-probe": "63ffa3279ab8846f5eff824a23b5287c58018dd9e8d75bf6b5c590955eae326f"
 }

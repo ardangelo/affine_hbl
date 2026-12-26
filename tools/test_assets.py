@@ -516,6 +516,25 @@ class AssetTests(unittest.TestCase):
         first = next(distant(panel, rgb))
         self.assertEqual(first, bytes([3]+[1]*63))
 
+    def test_shop_guard_pivots_and_rotations(self):
+        world = compile_map(PRODUCT / 'maps/doorway.json')
+        patches = world['sprite_patches']
+        with Image.open(PRODUCT / 'gfx/lava-castle/actors.png') as sheet:
+            for patch in patches[:16]:
+                x, y = patch['x'], patch['y']
+                pose = sheet.crop((x, y, x+32, y+32))
+                self.assertEqual(pose.getbbox()[3], patch['pivot_y'], patch['id'])
+        for slot, model in enumerate(('roof', 'electro', 'roof')):
+            actor = world['map_things'][slot]
+            ready = world['thing_types'][actor['type']]['spawn_state']
+            state = world['sprite_states'][ready]
+            for action, index in [('Watch', ready), ('Reload', state['next'])]:
+                frame = world['sprite_frames'][world['sprite_states'][index]['frame']]
+                expected = [model + (action if i < 3 else 'Watch') + str(i)
+                            for i in (0, 1, 2, 3, 4, 3, 2, 1)]
+                self.assertEqual([patches[i]['id'] for i in frame['patches']], expected)
+                self.assertEqual(frame['mirror_mask'], 0xe0)
+
     def test_runner_atlas(self):
         from tools.runner_art import compile_sheet, pack
         art = PRODUCT / 'gfx/lava-castle'

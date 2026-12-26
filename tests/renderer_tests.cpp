@@ -1268,6 +1268,7 @@ int main(int argc,char** argv) {
     playFor(Left,12);
     playFor(0,44);
     assert(status.block && status.health==3);
+    assert(world->actor(0).state==play::stateNamed("reload"));
     sample("blocked");
     playFor(Aim,1);
     assert(status.obstructed && status.lock<0);
@@ -1311,6 +1312,10 @@ int main(int argc,char** argv) {
     playFor(Right,13);
     playFor(0,37);
     assert(status.phase==Gallery && status.block && status.health==3);
+    // Both guards are in the same view. A shot must keep the right
+    // costume through the reload and the return to the ready pose.
+    assert(world->actor(1).state==play::stateNamed("electroReload"));
+    assert(world->actor(2).state==play::stateNamed("watch"));
     sample("second");
     playFor(Aim,8);
     assert(status.lock==1 && visible(1)>100);
@@ -1321,6 +1326,7 @@ int main(int argc,char** argv) {
     playFor(0,45);
     assert(status.ammo==3 && status.health==3);
     playFor(Aim,8);
+    assert(world->actor(2).state==play::stateNamed("watch"));
     assert(status.lock==2 && visible(2)>100);
     playFor(Aim|Action,21);
     assert(status.phase==Won && status.health==3 && status.shots==7);
