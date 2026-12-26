@@ -191,6 +191,32 @@ endif
 generate:
 	python3 tools/generate_demo_assets.py
 
+# The DVD slice has its own asset layout, linker audit and source branch.
+# Stage a clean snapshot without switching branches or touching main.gba.
+POCKET_REF ?= ab245ce94800a195eb382cd2f47addb11f873351
+POCKET_BUILD = build/pocket-target/$(shell git rev-parse --verify "$(POCKET_REF)^{commit}")
+.PHONY: pocket pocket-test panorama-test
+pocket:
+	@git cat-file -e "$(POCKET_REF)^{commit}" 2>/dev/null || { echo "Fetch codex/pocket or set POCKET_REF to a Pocket commit."; exit 1; }
+	mkdir -p $(POCKET_BUILD)
+	git archive --output=$(POCKET_BUILD)/source.tar "$(POCKET_REF)"
+	mkdir -p $(POCKET_BUILD)/src
+	tar -xf $(POCKET_BUILD)/source.tar -C $(POCKET_BUILD)/src
+	cd $(POCKET_BUILD)/src && python3 -m tools.pocket
+	$(MAKE) -C $(POCKET_BUILD)/src POCKET=1 AUDIO=0 CART=0 main.gba check-gba-link
+	cp $(POCKET_BUILD)/src/main.gba build/pocket.gba
+
+pocket-test: pocket
+	cd $(POCKET_BUILD)/src && python3 trials/pocket/verify.py
+	$(MAKE) -C $(POCKET_BUILD)/src POCKET=1 AUDIO=0 CART=0 BENCHMARK=1 build/gba-bench-pocket/main.gba
+	cd $(POCKET_BUILD)/src && python3 "$(abspath tools/check_routes.py)" pocket/route pocket/recovery --target pocket
+
+panorama-test:
+	$(MAKE) CART=1 AUDIO=1 main.gba check-gba-link
+	$(MAKE) CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
+	python3 tools/check_routes.py skyline/roofs district/passage district/counter \
+		geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun
+
 check:
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
