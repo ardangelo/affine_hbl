@@ -59,6 +59,7 @@ constexpr Point rebase(int index,int x,int z,bool returning) {
     const int axis=returning ? -sign : sign;
     return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
 }
+using level::cameraPath::partitions;
 constexpr bool inLane(int leg,int x,int z,int radius) {
     if (!leg) return x<=wall-radius && z<=arcadeLimit-radius &&
         (z<=counterZ-radius || x>=counterX+radius);
@@ -78,8 +79,19 @@ constexpr bool inLane(int leg,int x,int z,int radius) {
         return x>=shop::secondExit+radius-approach(1) && x<=eastCounter-shutterCenter-radius &&
                z>=departure(1)+south-center+radius;
     }
+    // Successive rows have disjoint depth ranges. After the first
+    // overlap no later panel can touch the half-unit body.
+    if (leg==2 && z+radius>partitions[0].z0) {
+        for (const auto& b:partitions) {
+            if (z+radius<=b.z0) break;
+            if (z-radius<b.z1) return x+radius<=b.x0 || x-radius>=b.x1;
+        }
+    }
     return true;
 }
+// In route coordinates. Keep both the shoulder and boom clear of
+// solid partitions, including the rotating eye during an about-face.
+Point constrainBoom(Point runner,Point eye);
 constexpr Point position(int leg,int x,int z) {
     if (!leg) return {x,z};
     if (leg==1) return {z-pivot,center-x};

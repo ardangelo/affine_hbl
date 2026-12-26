@@ -379,6 +379,12 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane) {
             v.z=clamp(v.z,(v.x<bend::recess ? bend::aisle : bend::southWall)+64,bend::north-64);
         }
     }
+    if (h.leg==2) {
+        const int offset=bend::shutter.z-bend::north;
+        const auto eye=bend::constrainBoom({lane,feet.z+offset},{v.x-bend::shutterCenter,v.z+offset});
+        v.x=bend::shutterCenter+eye.x;
+        v.z=eye.z-offset;
+    }
     v.cosine=c;
     v.sine=s;
     v.y=mix(v.y,bend::floorY+1264,k.blend);
@@ -391,6 +397,26 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane) {
         v.horizon=clamp(v.horizon,-32,150-sdiv((v.y-bend::floorY)*v.focal,d>768 ? d : 768));
     }
     v.doubled=true;
+}
+
+// A runner backed up against a partition still needs three units of
+// depth for the foreground art. As at the end wall, only the drawing
+// eye extends through the obstruction. Keep the real boom and all
+// ballistic traces on the playable side of the wall.
+GBA_OPTIMIZE("Os")
+void stockCutaway(bend::View& v,bend::Point feet,int depth) {
+    const int extend=viewConfig.minimum-depth;
+    v.x-=((extend*v.sine+2048)>>12);
+    v.z-=((extend*v.cosine+2048)>>12);
+    v.x=clamp(v.x,bend::shutterCenter-bend::half+64,bend::east-64);
+    constexpr int offset=bend::north-bend::shutter.z;
+    for (const auto& b:bend::partitions) {
+        if (v.z<offset+b.z0 && feet.z<offset+b.z0) break;
+        if (v.z>offset+b.z1 && feet.z>offset+b.z1) continue;
+        const int lo=bend::shutterCenter+b.x0, hi=bend::shutterCenter+b.x1;
+        if ((v.x<lo && feet.x<lo) || (v.x>hi && feet.x>hi)) continue;
+        v.cutaway|=1u<<(&b-bend::partitions);
+    }
 }
 
 // Rotate the follow boom about the same point used for the billboard.
@@ -445,6 +471,11 @@ bend::View localEye(World& w, bool turning) {
         // eye extends past it, so the runner stays in frame at contact.
         if (h.backward && p.z.raw()>stockFocus && z<feet.z+viewConfig.minimum)
             z=feet.z+viewConfig.minimum;
+        // A diagonal sprint may leave the aperture before the shoulder
+        // catches up. Bring the drawing eye inside the Stockroom as soon
+        // as there is enough space to frame the runner beside the jamb.
+        if (!h.backward && z<=bend::north && p.z.raw()>=bend::shutter.z+viewConfig.minimum &&
+            __builtin_abs(p.x.raw())>=bend::shutter.right) z=bend::north+32;
         if ((z<bend::north) != (p.z.raw()<bend::shutter.z))
             x=clamp(x,bend::shutterCenter-bend::shutter.right+64,bend::shutterCenter+bend::shutter.right-64);
     }
@@ -464,6 +495,10 @@ bend::View localEye(World& w, bool turning) {
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
     if (h.orbit) orbitEye(view,feet,h,p.x.raw());
+    if (h.leg==2 && p.z.raw()>=bend::partitions[0].z0-6*256) {
+        const int depth=view.relative(feet).z;
+        if (depth<viewConfig.minimum) stockCutaway(view,feet,depth);
+    }
     return view;
 }
 void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uint8_t* banks) {

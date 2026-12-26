@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from tools.camera_path import compile_path, compile_route
-from tools.compile_map import compile_assets, compile_map, emit_header
+from tools.compile_map import MapError, compile_assets, compile_map, compile_partitions, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.shop_walls import column_ids, shop_columns, shopfront, distant, counter, filter_side
 from tools.generate_demo_assets import (
@@ -371,6 +371,37 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(intervals[-1][1], 64*256)
             for prev, cur in zip(intervals, intervals[1:]):
                 self.assertEqual(prev[1], cur[0])
+
+    def test_shop_partitions(self):
+        source = PRODUCT / "maps/doorway.json"
+        world = compile_map(source)
+        boxes = world["partitions"]
+        room = world["render_plan"]["rooms"][-1]
+        self.assertEqual(room["end"], 122*256)
+        # Both lateral approaches are necessary. Each free-standing
+        # kiosk also has two independent routes around it.
+        half = room["half"]
+        self.assertTrue(any(p["x0"] == -half and p["x1"] > 0 for p in boxes))
+        self.assertTrue(any(p["x1"] == half and p["x0"] < 0 for p in boxes))
+        self.assertGreaterEqual(sum(-half < p["x0"] < p["x1"] < half for p in boxes), 2)
+        self.assertEqual(compile_partitions([dict(id="Rack", x=[-2.5, 0.5], z=[55, 61])], world),
+                         [dict(id="Rack", x0=-640, x1=128, z0=14080, z1=15616)])
+
+        first, second = json.loads(source.read_text())["partitions"][:2]
+        for bad in (None, [], [None], [first]*9, [first, first], [second, first], [dict(first, y=[0, 1])],
+                    [dict(first, id="")], [dict(first, x=[1])], [dict(first, z=[False, 55])],
+                    [dict(first, x=[-13, 0])], [dict(first, x=[-12, 12])], [dict(first, x=[-11, 3])],
+                    [dict(first, z=[54, 54])], [dict(first, z=[41, 43])], [dict(first, z=[120, 123])],
+                    [first, dict(second, z=[54, 58])], [first, dict(second, z=[56.5, 59])]):
+            with self.subTest(bad=bad), self.assertRaises(MapError):
+                compile_partitions(bad, world)
+        with self.assertRaisesRegex(MapError, "folded"):
+            compile_partitions([first], dict(world, camera_paths=[]))
+        with self.assertRaisesRegex(MapError, "probe inside"):
+            compile_partitions([first], dict(world, probes=[dict(x=0, z=52*256)]))
+        with self.assertRaisesRegex(MapError, "map thing"):
+            actor = dict(id="Guard", x_q8=0, z_q8=52*256)
+            compile_partitions([first], dict(world, map_things=[actor]))
 
     def test_shop_camera_path(self):
         source = PRODUCT / "maps/doorway.json"

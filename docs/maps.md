@@ -67,6 +67,22 @@ Both curves start at `[0, -2.421875, 0]` and end at `[2.421875, 0, 90]`, matchin
 
 [render_plan.py](../tools/render_plan.py) resolves sidedefs, room bounds, light banks and apertures. [portal_views.py](../tools/portal_views.py) selects software views, layouts, shared strips and texture copies. Inspect `render_plan` in the [canonical map](../game/generated/doorway.json). The [profile header](../game/generated/profile.gen.hpp) supplies the C++ constants. There are no authored software portal flags.
 
+### Partitions beyond the shutter
+
+The folded route uses a top-level `partitions` array in [doorway.json](../maps/doorway.json). Each entry describes one solid rectangle extending from floor to ceiling. These walls and kiosks share the final BSP sector’s floor, ceiling and X bounds. Edit their footprints in route coordinates. X is measured from the shutter center and Z continues along the profile, from 42 at the shutter to 122 at the end wall.
+
+```json
+{"id": "Cafe kiosk", "x": [-3, 1], "z": [62, 67]}
+```
+
+Use a unique, nonempty `id` and two increasing numeric bounds on each axis. The compiler rounds to signed Q8 before checking clearance. The route end and all bounds must fit in signed Q8, with a maximum of 127 + 255/256 units.
+
+- List one to eight partitions (one bit per wall in the camera cutaway mask), in increasing Z order. Leave at least two units between successive rectangles and between the first and last rectangles and the room ends. The renderer visits these depth intervals in forward or reverse order.
+- Keep X within the sector width, currently −12 to +12. A partition may touch one side wall. Leave at least two units on every open side. A freestanding kiosk therefore has two walkable paths.
+- Keep spawn points, camera probes and actor origins clear of the rectangles, including their edges.
+
+Run `make generate` after editing. The renderer, movement and shot traces read the same `level::cameraPath::partitions` array. Profiles without folded turns omit the field.
+
 ### Cover and vaults
 
 Add properties to the increasing-Z **top linedef** of a raised, horizontal tread with a vertical riser down at each end. The compiler emits `level::covers` keyed by the linedef. The collision and visible geometry share the same endpoints and room width. Unmarked steps remain ordinary terrain.

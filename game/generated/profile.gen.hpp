@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 13;
 inline constexpr int horizontalBoost = 2;
 inline constexpr int fadeDistance = 32;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 2323585450u;
+inline constexpr uint32_t hash = 3435421105u;
 inline constexpr int actorBase = 11;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 1;
@@ -30,7 +30,7 @@ constexpr unsigned gateSlot(unsigned room) {
 static_assert(dynamicBanks <= 4 && rooms <= 16, "published frame fields");
 inline constexpr int packedFlats = 1;
 inline constexpr int firstZ = 0;
-inline constexpr int lastZ = 16896;
+inline constexpr int lastZ = 31232;
 inline constexpr int vistaStart = 256;
 inline constexpr uint8_t paletteLevels[] = {
     0, 0, 23, 25, 31, 20, 22, 0, 29, 16, 18, 27, 0, 0, 0, 0,
@@ -39,7 +39,7 @@ inline constexpr uint16_t endLines[] = {
     7, 14, 17,
 };
 inline constexpr int32_t ends[] = {
-    5248, 10752, 16896,
+    5248, 10752, 31232,
 };
 struct Copy { unsigned offset, u, v, width, transpose, reverse, block; };
 inline constexpr int copyCount = 0;

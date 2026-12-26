@@ -1381,7 +1381,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         if (subject && plan.counterEdges) {
             const auto& patch=*c.patch;
             const int y=c.cy+((patch.pivotY-patch.size/2)*256+c.transform.pd/2)/c.transform.pd;
-            turns::elbow::trace::subject={c.cx,y,c.transform.pb,true};
+            turns::elbow::audit::subject={c.cx,y,c.transform.pb,true};
         }
 #endif
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)

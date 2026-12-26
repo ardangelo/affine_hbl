@@ -9,7 +9,7 @@
 
 namespace traversal {
 using namespace turns::elbow;
-using namespace trace;
+using namespace audit;
 struct Hit { double depth; int surface; };
 inline Hit expected[80][120];
 inline bool errors[80][120];
@@ -58,6 +58,15 @@ inline void reference() {
                     face(true,panel.x0,panel.z0,end,id);
                 } else face(false,panel.z0,panel.x0,panel.x1,id);
             }
+        }
+        for (const auto& p:level::cameraPath::partitions) {
+            if (v.cutaway&(1u<<(&p-level::cameraPath::partitions))) continue;
+            const int x0=p.x0+shutterCenter, x1=p.x1+shutterCenter;
+            const int z0=p.z0+north-shutter.z, z1=p.z1+north-shutter.z;
+            face(true,x0,z0,z1,StockWall);
+            face(true,x1,z0,z1,StockWall);
+            face(false,z0,x0,x1,StockWall);
+            face(false,z1,x0,x1,StockWall);
         }
         auto rail=[&](int x0,int x1,int z0,int z1,int id) {
             double first=0,last=1e9;
@@ -154,8 +163,8 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
                 // The native patch can use earlier Stockroom repeats.
                 // Select the same row using the actual fixed-point depth.
                 const int z=eye.z+((eye.cosine*(depths.rows[y].frontQ16>>8))>>12);
-                const int periods=int(eye.doubled && eye.z>=stockEnd)+int(z>=38*256);
-                const int repeat=factor==2 ? 0 : periods*32*256;
+                const int periods=std::max(0,(z-(factor==2 ? 54 : 30)*256)/(8*256));
+                const int repeat=periods*32*256/factor;
                 const bool projection=!dy || badDepth ||
                     std::abs((tu-base*256-pad)*factor-16*1024-u-pa*(x-120))>160 ||
                     std::abs((tv-320*256-pad+repeat)*factor-2*1024-v-pc*(x-120))>160;
@@ -183,14 +192,14 @@ inline int run(int route,int review) {
     Status s{};
     s.reset(world);
     // Let guards move, but hold shots until the traversal audit ends.
-    for (auto& guard:s.enemies) guard.untilShot=1201;
+    for (auto& guard:s.enemies) guard.untilShot=2401;
     const int lane=route<18 ? (route/6)%3 : 0, gait=route<20 ? (route/2)%3 : 0;
     int strafe=0,lastX=0,stopped=0;
     View lastEye{};
     const unsigned camera=route%2 ? HandCam : 0;
     int peak=0,steps=0,turnsSeen=0,delay=0;
     bool reversed=false;
-    for (int tic=0;tic<1200;++tic) {
+    for (int tic=0;tic<2400;++tic) {
         auto& p=world.actor(playerSlot);
         int z=p.z.raw();
         unsigned keys=Push;
@@ -200,9 +209,18 @@ inline int run(int route,int review) {
             reversed=true;
         } else if (reversed && z<firstRail) break;
         else if (gait==1) keys|=Sprint;
-        else if (gait==2 && !s.runner.travel && !s.runner.canVault &&
+        else if (gait==2 && !(tic%4) && !s.runner.travel && !s.runner.canVault &&
                  ((z>=path.start-512 && z<=shop::gate.z+768) ||
                   (z>=left.start-768 && z<=shutter.z+1024))) keys|=Aim;
+        // Walk the two aisles past the café island, kitchen and DVD
+        // rack. Cross between lanes in the clear landings on both trips.
+        if (world.heading.leg==2 && !world.heading.orbit && z>=shutter.z+384 &&
+            keys&Push) {
+            const int lane=z<46*256 ? 0 : z<70*256 ? 5 : z<82*256 ? -5 : z<101*256 ? 0 : 5;
+            const int dx=lane*256-p.x.raw();
+            if (std::abs(dx)>80)
+                keys=(dx>0)!=world.heading.backward ? Right : Left;
+        }
         // Enter the return at either jamb. Cross to that lane under
         // player input after the vault, with no camera or body resets.
         if (route>=20 && route<24 && reversed && world.heading.leg==1 && z<shop::gate.z &&
@@ -290,8 +308,13 @@ inline int run(int route,int review) {
                 (eye.z<stockEnd || cutaway) && std::abs(eye.x-shutterCenter)<half;
             if (pt.z<viewConfig.minimum-4 || !inside) flags|=64;
             if (pt.z>0) {
-                const int sx=120+int(std::round(double(pt.x)*eye.focal/pt.z));
-                const int sy=eye.horizon+int(std::round(double(eye.y-p.y.raw()-world.spritePlan.subjectLiftQ8)*eye.focal/pt.z));
+                const auto& pose=world.spritePlan;
+                const int lift=pose.raise && pose.raise<8 ? (8-pose.raise)*12 : 0;
+                const int x=pt.x+(pose.raise ? pose.swayX+pose.yaw/16 : 0);
+                const int y=p.y.raw()+pose.subjectLiftQ8+
+                    (pose.raise ? pose.swayY+pose.pitch/12-lift : 0);
+                const int sx=120+int(std::round(double(x)*eye.focal/pt.z));
+                const int sy=eye.horizon+int(std::round(double(eye.y-y)*eye.focal/pt.z));
                 if (!subject.valid || subject.shear || std::abs(subject.x-sx)>1 ||
                     std::abs(subject.y-sy)>1 || (!s.runner.zoom && sy>155)) flags|=128;
                 if ((turning || orbiting) && lastEye.focal) {
@@ -309,7 +332,7 @@ inline int run(int route,int review) {
                 diff.count,diff.actual,diff.wanted,diff.x,diff.y,diag.peakCycles,page.entryCount,flags);
         }
     }
-    std::printf("route %d %d %d %d\n",route,steps,peak,int(reversed && turnsSeen==4 && steps<1200));
+    std::printf("route %d %d %d %d\n",route,steps,peak,int(reversed && turnsSeen==4 && steps<2400));
     return review<0 ? 0 : 1;
 }
 }

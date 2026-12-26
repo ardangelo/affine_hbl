@@ -9,6 +9,7 @@
 #include "register.hpp"
 #include "RoomLighting.hpp"
 #include "system/RunnerTiles.hpp"
+#include "system/TurnTiles.hpp"
 namespace turns::elbow {
 EWRAM_BSS Span runner[120];
 EWRAM_BSS Sight sight[120];
@@ -57,11 +58,13 @@ template<int Shift, int Nibble=-1>
 __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_t* src,
                                                      unsigned v,unsigned dv,int count,const uint8_t* lut) {
 #ifdef SYS_GBA
+    // Mipmapped walls have shorter spans and need fewer unrolled rows.
+    constexpr int group=Shift==26 && Nibble>=0 ? 4 : 8;
     // Enter the unrolled group at its remainder. All samples, even a
     // single lintel texel, use the same phase lookup as the host loop.
     asm volatile(
         "rsb ip,%[count],#0\n"
-        "and ip,ip,#7\n"
+        "and ip,ip,#%c[tail]\n"
         ".if %c[nibble] < 0\n"
         "add pc,pc,ip,lsl #4\n"
         ".else\n"
@@ -70,7 +73,7 @@ __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_
         ".endif\n"
         "nop\n"
         "1:\n"
-        ".rept 8\n"
+        ".rept %c[group]\n"
         "ldrb ip,[%[src],%[v],lsr #%c[shift]]\n"
         ".if %c[nibble] == 0\n"
         "and ip,ip,#15\n"
@@ -81,10 +84,11 @@ __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_
         "add %[v],%[v],%[dv]\n"
         "strb ip,[%[dst]],#1\n"
         ".endr\n"
-        "subs %[count],%[count],#8\n"
+        "subs %[count],%[count],#%c[group]\n"
         "bgt 1b"
         : [dst] "+&r"(dst), [v] "+&r"(v), [count] "+&r"(count)
-        : [lut] "r"(lut), [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift), [nibble] "i"(Nibble) : "ip","cc","memory");
+        : [lut] "r"(lut), [src] "r"(src), [dv] "r"(dv), [shift] "i"(Shift),
+          [group] "i"(group), [tail] "i"(group-1), [nibble] "i"(Nibble) : "ip","cc","memory");
 #else
     const auto sample=[&](unsigned phase) {
         const unsigned pair=src[phase>>Shift];
@@ -165,7 +169,7 @@ struct Column {
     uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
     // A close counter can cover most of the frame. Copy the aligned
     // interior four pixels at a time, preserving both partial words.
-    TURN_CODE __attribute__((noinline)) void copyCap(int k,int from,int end) {
+    TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void copyCap(int k,int from,int end) {
         const auto* src=tread(k);
         while ((from&3) && from<end) { data()[from]=src[from]; ++from; }
         while (from+4<=end) {
@@ -219,7 +223,7 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
             if (a>=b) return;
             const int line=col.counter(a,b,u,cut);
 #ifdef STAGE_CAMERA
-            trace::mark(i,line,limit(cut,col.projectY(floorY,col.scale(a))),trace::HighRail,a);
+            audit::mark(i,line,limit(cut,col.projectY(floorY,col.scale(a))),audit::HighRail,a);
 #endif
             gap=limit(line,gap);
             cut=line;
@@ -239,11 +243,90 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
     return gap;
 }
 
+// Project the two front-facing edges of each Stockroom box once. The
+// disjoint longitudinal intervals give a back-to-front order on both
+// sides of the eye. A signed plane stores -X, +Z, or zero for clear.
+using level::cameraPath::partitions;
+constexpr int partitionCount=sizeof(partitions)/sizeof(partitions[0]);
+static_assert(shutterCenter>half && north>0 && partitionCount<=8);
+static_assert([] {
+    for (int i=1;i<partitionCount;++i)
+        if (partitions[i-1].z1>partitions[i].z0) return false;
+    return true;
+}());
+EWRAM_BSS int16_t stops[120];
+struct Projector {
+    const View& eye;
+    int inv;
+    Ray first,last;
+    Ray ray(int i) const {
+        const int sample=paired(i,eye.doubled) ? 2*(i&~1)+1 : 2*i;
+        const int q=((sample-119)*inv)>>8;
+        return {(eye.sine*256+eye.cosine*q)>>12,(eye.cosine*256-eye.sine*q)>>12};
+    }
+    // Test the actual quantized raster rays. Each edge defines a half
+    // space with at most one transition over this field of view.
+    static int cross(Ray ray,Point p) { return ray.dx*p.z-ray.dz*p.x; }
+    GBA_COLD_CODE bool clip(Point p,int& lo,int& hi) const {
+        const bool left=cross(first,p)>=0;
+        if (left==(cross(last,p)>=0)) return left;
+        int a=0,b=119;
+        while (b-a>1) {
+            const int mid=(a+b)>>1;
+            if (left==(cross(ray(mid),p)>=0)) a=mid;
+            else b=mid;
+        }
+        if (left) hi=limit(hi,b);
+        else if (lo<b) lo=b;
+        return lo<hi;
+    }
+    GBA_COLD_CODE void span(Point left,Point right,int plane) const {
+        int lo=0,hi=120;
+        if (!clip(left,lo,hi) || !clip({-right.x,-right.z},lo,hi)) return;
+        for (int i=lo;i<hi;++i) stops[i]=plane;
+    }
+    GBA_COLD_CODE void box(int i,int x,int z) const {
+        if (eye.cutaway&(1u<<i)) return;
+        const auto& p=partitions[i];
+        const int a=p.x0-x,b=p.x1-x,c=p.z0-z,d=p.z1-z;
+        if (a>0) span({a,d},{a,c},-eye.x-a);
+        if (b<0) span({b,c},{b,d},-eye.x-b);
+        if (c>0) span({a,c},{b,c},eye.z+c);
+        if (d<0) span({b,d},{a,d},eye.z+d);
+    }
+};
+GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
+    for (auto& plane:stops) plane=0;
+    const int x=eye.x-shutterCenter, z=eye.z-north+shutter.z;
+    // From the Arcade and the west end of the Gallery, the left
+    // shutter jamb can hide every partition. Allow for reciprocal
+    // rounding as well as the quantized aperture intersection.
+    if (z<shutter.z && x<shutter.left-32) {
+        int i=0;
+        for (const auto& p:partitions) {
+            if ((shutter.left-x-32)*(p.z0-shutter.z) <=
+                (p.x1-shutter.left+32)*(shutter.z-z)) break;
+            ++i;
+        }
+        if (i==partitionCount) return;
+    }
+    Projector view{eye,inv,{},{}};
+    view.first=view.ray(0);
+    view.last=view.ray(119);
+    int i=0;
+    while (i<partitionCount && partitions[i].z1<=z) ++i;
+    if (view.first.dz<0 || view.last.dz<0)
+        for (int j=0;j<i;++j) view.box(j,x,z);
+    if (view.first.dz>0 || view.last.dz>0)
+        for (int j=partitionCount-1;j>i;--j) view.box(j,x,z);
+    if (i<partitionCount) view.box(i,x,z);
+}
+
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page) {
 #ifdef STAGE_CAMERA
-    trace::eye=eye;
-    trace::subject={};
-    trace::wrongPanel=false;
+    audit::eye=eye;
+    audit::subject={};
+    audit::wrongPanel=false;
 #endif
     const int inv=fixedRatioQ16(1,eye.focal);
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
@@ -283,7 +366,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
 #pragma GCC unroll 20
         for (int j=0;j<20;++j) col.samples[j]=0;
 #ifdef STAGE_CAMERA
-        trace::mark(i,0,80,trace::Plane,0);
+        audit::mark(i,0,80,audit::Plane,0);
 #endif
         col.hits=page.portal.words+i*stride;
         col.count=0;
@@ -301,14 +384,14 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 col.visible=gap<col.subjectEdge ? col.subjectEdge : gap;
                 col.copyCap(0,gap,80);
 #ifdef STAGE_CAMERA
-                trace::mark(i,gap,80,trace::LowRail,0);
+                audit::mark(i,gap,80,audit::LowRail,0);
 #endif
             }
             if (lintel) {
                 const int u=panelIndex(center+half-eye.z-ray.zAt(crossing),crossing,eye.focal);
                 col.face(stripeOffset(arch[u],u>=384 ? mipBase : 1),crossing,0,lintel);
 #ifdef STAGE_CAMERA
-                trace::mark(i,0,lintel,trace::Arch,crossing);
+                audit::mark(i,0,lintel,audit::Arch,crossing);
 #endif
                 if (crossing<subjectDepth) above=lintel;
                 sight[i].lintel[arches++]=crossing|(lintel<<16);
@@ -333,6 +416,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 const int cross=(eye.z-aisle)*dx-(eye.x-recess)*dz;
                 if (eye.x>=recess && dx<0 && cross>0) xEnd=recess;
                 else if (dz<0 && (dx<0 || (eye.x<recess && cross<=0))) zEnd=aisle;
+            }
+            if (room==2) {
+                const int plane=stops[i];
+                if (plane<0) xEnd=-plane;
+                if (plane>0) zEnd=plane;
             }
             const int xd=tx(xEnd), zd=tz(zEnd);
             // Behind the Stockroom shelves, outward peripheral rays
@@ -366,8 +454,8 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                         const int cut=gap;
                         gap=col.counter(d,end,room ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),cut);
 #ifdef STAGE_CAMERA
-                        trace::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),
-                                    trace::LowRail+room,d);
+                        audit::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),
+                                    audit::LowRail+room,d);
 #endif
                     }
                 }
@@ -386,7 +474,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                         const int cut=gap;
                         gap=col.counter(d,depth,u,cut);
 #ifdef STAGE_CAMERA
-                        trace::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),trace::HighRail,d);
+                        audit::mark(i,gap,limit(cut,col.projectY(floorY,col.scale(d))),audit::HighRail,d);
 #endif
                     }
                 }
@@ -412,7 +500,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     const int edge=col.counter(d,back,side>front ? eye.z+ray.zAt(d) : eye.x+ray.xAt(d),cut);
                     gap=limit(edge,gap);
 #ifdef STAGE_CAMERA
-                    trace::mark(i,edge,limit(cut,col.projectY(floorY,col.scale(d))),trace::LowRail,d);
+                    audit::mark(i,edge,limit(cut,col.projectY(floorY,col.scale(d))),audit::LowRail,d);
 #endif
                 }
             }
@@ -420,7 +508,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
 #ifdef SHOP_AUDIO
-            const auto& shelves=room==0 ? arcade : room==1 ? gallery : shelf.values;
+            const auto& shelves=room==0 ? arcade : room==1 ? gallery : zEnd==stockEnd ? shelf.values : terminal;
 #else
             const auto& shelves=room==0 ? arcade : room==1 ? gallery : terminal;
 #endif
@@ -442,7 +530,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 // a different elevation on the far side of the centre ray.
                 const int u=room ? center-coord : coord;
                 panel=&shelves[panelIndex(half+u,depth,eye.focal)];
-            } else if (!alongX && (zEnd==0 || zEnd==stockEnd)) {
+            } else if (!alongX && (zEnd==0 || room==2)) {
                 const int u=zEnd ? coord-shutterCenter : -coord;
                 const int index=panelIndex(half+u,depth,eye.focal,zEnd==stockEnd);
                 panel=&shelves[index];
@@ -458,11 +546,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // A terminal must not switch panels with the ray tangent.
             if ((!room && !alongX && dz>0) || (room==1 && alongX && dx>0)) {
                 int faceU=room ? center-coord : coord;
-                trace::wrongPanel |= panel!=&shelves[panelIndex(half+faceU,depth,eye.focal)];
+                audit::wrongPanel |= panel!=&shelves[panelIndex(half+faceU,depth,eye.focal)];
             }
-            const int surface=alongX && xEnd==wall ? int(trace::Arch) :
-                              !alongX && zEnd==north ? int(trace::Door) : trace::ArcadeWall+room;
-            trace::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
+            const int surface=alongX && xEnd==wall ? int(audit::Arch) :
+                              !alongX && zEnd==north ? int(audit::Door) : audit::ArcadeWall+room;
+            audit::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
                         surface,depth);
 #endif
             const unsigned offset=stripeOffset(*panel,bank);
@@ -481,7 +569,9 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         }
         runner[i]={uint8_t(above),uint8_t(col.visible)};
         const int offset=(i>>5)*128+((i>>3)&3)*32+(i&7);
-#pragma GCC unroll 10
+#ifdef SYS_GBA
+        packColumn(col.samples,out+offset,pair);
+#else
         for (int j=0;j<10;++j) {
             auto a=col.samples[j*2], b=col.samples[j*2+1];
             a=(a|(a>>4))&0x00ff00ff;
@@ -491,20 +581,16 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             out[addr]=packed;
             // Store both columns now to avoid rereading the first from EWRAM.
             if (pair) out[addr+1]=packed;
-#ifdef SYS_GBA
-            // Keep the compiler from scheduling all twenty loads ahead
-            // of the stores and spilling half the column to the stack.
-            asm volatile("" ::: "memory");
-#endif
         }
+#endif
         if (pair) {
             runner[i+1]=runner[i];
             sight[i+1]=sight[i];
             for (int k=0;k<=col.count;++k) col.hits[stride+k]=col.hits[k];
 #ifdef STAGE_CAMERA
             for (int y=0;y<80;++y) {
-                trace::owner[y][i+1]=trace::owner[y][i];
-                trace::distance[y][i+1]=trace::distance[y][i];
+                audit::owner[y][i+1]=audit::owner[y][i];
+                audit::distance[y][i+1]=audit::distance[y][i];
             }
 #endif
             ++i;
@@ -523,11 +609,8 @@ TURN_CODE int counterEdge(const View& v,int depth) {
 // pass. Address the two baked regions in folded world coordinates.
 TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
                                               LightingFrame& lights,MapDepthFrame& depth) {
-    // A doubled wall edge can expose texels just beyond the Stockroom
-    // shelves at Z=46. Shift the last native repeat back one period,
-    // with a second period for sideways rays during the cutaway.
-    // Both repeats sit in the Stockroom. The far bank has overscan.
-    const int nearBias=v.doubled && v.z>=stockEnd ? 32*256 : 0;
+    // Outside the shutter light pool reuse the last fully Stockroom-lit
+    // eight-unit repeat. Both plane banks retain overscan on either side.
     for(int y=0;y<160;++y) {
         const int dy=y-v.horizon;
         const bool roof=dy<0;
@@ -535,7 +618,7 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         const int r=__builtin_abs(dy);
         // Q16 units per pixel. Bound only the singularity inside
         // the wall silhouettes, well beyond the longest sight line.
-        constexpr int maxStride=192*256;
+        constexpr int maxStride=512*256;
         const int stride=r ? limit(maxStride,(height*table.inverse(r)+128)>>8) : maxStride;
         const int d=(stride*v.focal)>>8;
         const int u=4*(v.x+((v.sine*d)>>12));
@@ -552,8 +635,9 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         // A doubled wall edge can expose the floor just beyond a jamb.
         const int pad=far ? 16*256 : 0;
         const int x=pad+((16*1024+u)>>far);
-        const int repeat=far ? 0 : nearBias+(w>=38*1024)*32*256;
-        const int z=320*256+pad+((2*1024+w)>>far)-repeat;
+        const int start=(far ? 54 : 30)*1024;
+        const int repeat=w<start ? 0 : (w-start)&~8191;
+        const int z=320*256+pad+((2*1024+w-repeat)>>far);
         a.bg2X=roof*65536+x-120*pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;
@@ -629,6 +713,7 @@ GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFr
                         LightingFrame& lights,MapDepthFrame& depth) {
     loadTurn();
     planes(eye,frame,lights,depth);
+    projectPartitions(eye,fixedRatioQ16(1,eye.focal));
     rasterElbow(eye,subjectDepth,page);
 }
 }

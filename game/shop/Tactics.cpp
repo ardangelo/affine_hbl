@@ -51,8 +51,38 @@ void vault(Mobj& a,Status::Tactic& t) {
     t.vault=k==20 ? 0 : t.vault+1;
 }
 
+// Cross one row at a time. Align with a free aisle before entering
+// the row, then keep that side until the trailing edge clears. The
+// two-unit gaps between rows leave a turning strip in both directions.
+GBA_OPTIMIZE("Os") Goal aisle(int x,int z,Goal g) {
+    const bool forward=g.z>=z;
+    const auto& panels=room::partitions;
+    constexpr int count=sizeof(panels)/sizeof(*panels);
+    for (int n=0;n<count;++n) {
+        const auto& b=panels[forward ? n : count-1-n];
+        const int near=b.z0-radius, far=b.z1+radius;
+        if (forward ? g.z<=near : g.z>=far) break;
+        if (forward ? z>=far : z<=near) continue;
+        const int left=b.x0-radius, right=b.x1+radius;
+        // Pick the nearer edge of a freestanding kiosk. If the target
+        // is already alongside it, approach along the target's side.
+        const bool inside=z>near && z<far;
+        const bool beside=g.z>near && g.z<far;
+        const bool goLeft=right>room::half-radius ||
+            (left>=radius-room::half && 2*(beside ? g.x : x)<left+right);
+        if (inside && beside && goLeft!=(x<=left))
+            return {x,z-near<far-z ? near : far};
+        const int lane=goLeft ? clamp(g.x,radius-room::half,left) : clamp(g.x,right,room::half-radius);
+        const bool clear=goLeft ? x<=left : x>=right;
+        return {lane,clear ? g.z : forward ? near : far};
+    }
+    return g;
+}
+
 GBA_OPTIMIZE("Os") void step(Mobj& a,Status::Tactic& t,Goal g) {
     const int x=a.x.raw(), z=a.z.raw();
+    if (a.sector==2 && (z>room::partitions[0].z0-radius || g.z>room::partitions[0].z0-radius))
+        g=aisle(x,z,g);
     const int dx=g.x-x, dz=g.z-z;
     const int speed=!a.sector || (dx && dz) ? 40 : pace;
     int nx=x+clamp(dx,-speed,speed), nz=z+clamp(dz,-speed,speed);
@@ -82,7 +112,26 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
         if (!i) return {0,room::shutter.z+2*256};
         const int depth=(i==1 ? 6 : 8)*256;
         const int outer=clamp(px/2,-448,448)+(i==1 ? 6*256 : -6*256);
-        return {outer,clamp(pz+front*depth,room::shutter.z+2*256,stockContact)};
+        int stop=clamp(pz+front*depth,room::shutter.z+2*256,stockContact);
+        if (pz>=room::partitions[0].z0-radius) {
+            // Keep distinct firing positions on the runner's side of
+            // each island, even when both pursuers stop at the same row.
+            int lo=radius-room::half, hi=room::half-radius;
+            for (const auto& b:room::partitions) {
+                const int near=b.z0-radius, far=b.z1+radius;
+                if (near>=pz && near>=stop) break;
+                if (far<=pz && far<=stop) continue;
+                if (near<pz && pz<far) {
+                    if (px<b.x0) hi=b.x0-radius;
+                    else lo=b.x1+radius;
+                    stop=clamp(stop,near+1,far-1);
+                    break;
+                }
+                stop=front<0 ? far : near;
+            }
+            return {clamp(px+(i==1 ? 4*256 : -4*256),lo,hi),stop};
+        }
+        return {outer,stop};
     }
     int rear=leg ? gate.z+radius : 2*256;
     int far=leg ? room::shutterCenter+room::pivot+3*256 : room::arcadeLimit-radius;

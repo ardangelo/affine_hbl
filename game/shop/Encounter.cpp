@@ -584,7 +584,8 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         if (t.rush) --t.rush;
         if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
         if (g.untilShot<=27) {
-            const bool deploying=(h.leg==2 && i && __builtin_abs(a.x.raw())<4*256) ||
+            const bool deploying=(h.leg==2 && i && a.z.raw()<bend::partitions[0].z0-movement.body.radius &&
+                                  __builtin_abs(a.x.raw())<4*256) ||
                 (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
             if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
                 deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256) {
@@ -654,7 +655,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
             view.aim.distance-=near/7;
         }
     }
-    if (cover.inward()) view.normal.shoulder=cover.inward()*576;
+    if (cover.inward()) view.normal.shoulder=cover.inward()*(world.heading.backward ? -576 : 576);
     if (cover.down || cover.rising) {
         view.normal.eye=768;
         view.normal.pitch=-1520;
@@ -754,6 +755,13 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #endif
     if (!snap) x=x<previous-limit ? previous-limit : x>previous+limit ? previous+limit : x;
     eye.x=WorldX::fromRaw(x<low ? low : x>high ? high : x);
+#ifdef SHOP_ELBOW
+    if (world.heading.leg==2) {
+        const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},{eye.x.raw(),eye.z.raw()});
+        eye.x=WorldX::fromRaw(clipped.x);
+        eye.z=MapCoord::fromRaw(clipped.z);
+    }
+#endif
 #else
     unsigned next = world.diagnostics.currentSector;
     if constexpr (profile::forks) {

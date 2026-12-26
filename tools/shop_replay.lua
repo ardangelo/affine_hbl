@@ -10,6 +10,7 @@ end
 -- even at a clipped edge, using the same conservative costs as the renderer.
 local widths = {8,16,32,64, 16,32,32,64, 8,8,16,32}
 local heights = {8,16,32,64, 8,8,16,32, 16,32,32,64}
+local frame, last, route, sequence = 0, nil, nil, 0
 local function objects()
     local rows, entries, peak = {}, 0, 0
     for i=0,127 do
@@ -30,10 +31,9 @@ local function objects()
             end
         end
     end
-    assert(peak<=1210, "published OBJ row over budget")
+    assert(peak<=1210, "published OBJ row over budget at "..tostring(route).." tic "..ticks().." ("..peak.." cycles)")
     return peak, entries
 end
-local frame, last, route, sequence = 0, nil, nil, 0
 local colors = {}
 local function step(keys)
     emu:setKeys(keys)

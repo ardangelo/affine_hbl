@@ -91,7 +91,7 @@ function draw(){
   const [mode,hp,ammo,blocked,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
   const [aim,motion,,,cover,vault,duck]=s.slice(29);
   const state=api.readCover(),shelter=state&3,near=(state>>2)&3;
-  const crossing=state&16,down=state&32,rising=state&64;
+  const crossing=state&16,down=state&32,rising=state&64,panel=state&128;
   const turn=api.readTurn(),bearing='NESW'[api.readBearing()];
   const weapon=api.readWeapon(),kit=['Unarmed','Pistol','Rifle','Shotgun'][weapon];
   phase=mode;
@@ -140,6 +140,7 @@ function draw(){
       else if(block)tag('BLOCKED',140);
       else if(blocked)tag('SHOT BLOCKED',140,red);
       else if(!aim&&weapon&&!ammo)tag('X RELOAD',140,gold);
+      else if(!aim&&panel)tag('Z BLIND',140);
       else if(!aim&&shelter>1)tag(shelter===2?'RIGHT + Z':'LEFT + Z',140);
       else if(!aim&&shelter)tag(vault?'UP Z VAULT':'Z BLIND',140);
       else if(!aim&&near)tag('Z COVER',140);
@@ -163,7 +164,7 @@ function draw(){
     mode===5?'Press Enter or tap the screen to retry.':
     down?'Crawl with the arrows. C + Z fires from the floor. Release C and tap Z to get up.':
     rising?'Getting up. Remain in cover to recover health.':
-    crossing?'Crossing the doorway. You can still take damage here.':
+    crossing?'Moving into cover. You can still take damage here.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
     aim?'Steer the laser with the arrows. Hold Z to fire. Release C to move.':
     hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
@@ -172,6 +173,7 @@ function draw(){
     loading?'Changing magazines. Keep moving or stay low at the rail.':
     !ammo?'Empty magazine. Press X to reload.':
     motion===1?'Vaulting. Hold ↑ and Shift to sprint after landing.':
+    panel?'Slide along the wall with ← or →. Hold C to lean out, tap Z to blind fire or press ↓ to leave.':
     shelter>1?'Press ← or → with Z to cross. Z blind fires. C + Z aims and fires. Down leaves cover.':
     shelter?'Z blind fires. C + Z aims and fires. Up + Z vaults a clear rail. Down leaves cover.':
     near?'Tap Z to enter cover. Once attached, ↑ + Z vaults a rail.':

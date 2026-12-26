@@ -280,7 +280,7 @@ void facingSweep() {
             }
         }
     }
-    assert(views==11070);
+    assert(views==19590);
     std::printf("%u two-way follow views\n",views);
 }
 void operatorMotion() {
@@ -557,7 +557,9 @@ void directionalGait() {
         restart();
         for (auto& guard:status.enemies) guard.untilShot=4096; // Isolate the gait from knockdowns.
         crossRails(Push|Sprint,156);
-        playFor(Back,22);
+        // Use the clear floor behind the final rack for the full eight-way gait.
+        player().z=MapCoord::fromRaw(stockContact-4*256);
+        assert(status.follow(*world,0,true));
         if (reverse) {
             playFor(Reload|Back,1);
             playFor(0,2*orbitHalf-1);
@@ -677,7 +679,7 @@ void sceneClipping() {
     assert(v>=320 && v<512);
     // The eye starts east of the Gallery display but enters through
     // the shutter to its west. The display cannot mask the runner.
-    const e::View shutter{e::shutterCenter+1429,e::stockEnd+624,-4086,286,480,83,15,true};
+    const e::View shutter{e::shutterCenter+1429,e::north+2048,-3741,-1665,480,83,15,true};
     turns::beginBackdrop(objects);
     e::draw(shutter,768,objects,frame,lights,depth);
     assert((objects.portal.words[70*e::stride]>>24)==1);
@@ -1406,7 +1408,27 @@ void stockroomApproach() {
     constexpr int parked=stockFocus-5*256;
     for (unsigned pace : {0u,unsigned(Sprint)}) {
         restart();
-        crossRails(Push|Sprint,141);
+        // Reach the back aisles under real controls. Thread the right side
+        // of the landing and the café, then cut inside the market stalls.
+        auto vault=[] {
+            playFor(Action,1);
+            playFor(0,1);
+            playFor(Push|Action,1);
+            playFor(0,19);
+        };
+        vault();
+        playFor(Push|Sprint,38);
+        vault();
+        playFor(Push|Sprint,40);
+        playFor(Push|Right|Sprint,15);
+        playFor(Push|Sprint,49);
+        playFor(Left|Sprint,21);
+        playFor(Push|Sprint,31);
+        playFor(Right|Sprint,10);
+        playFor(Push|Sprint,42);
+        playFor(Right|Sprint,10);
+        playFor(Push|Sprint,30);
+        assert(player().z.raw()>113*256);
         assert(world->heading.leg==2 && player().z.raw()<easeStart);
         const int speed=pace ? movement.sprint : movement.walk;
         // The runner keeps full stride. The steady eye slows independently
@@ -1490,7 +1512,9 @@ void traversalTests() {
             }
             assert(turns==2);
             if (!back) {
-                assert(player().sector==2 && player().z.raw()>60*256);
+                // Going straight reaches the solid service block at the landing.
+                const int stop=level::cameraPath::partitions[0].z0-movement.body.radius;
+                assert(player().sector==2 && player().z.raw()<=stop && player().z.raw()>stop-32);
                 if (pace) capture("stockroom");
                 const auto z=player().z;
                 playFor(Reload|Back,1);
@@ -1528,6 +1552,8 @@ void wallHistory() {
     check(-447,-705,1228,195,angle60);
     check(1504,-768,211,620,angle90);
 }
+#include "tests/stockroom_geometry.inc"
+
 void designerFrames() {
     World editor;
     auto view=[&](int x,int z,const char* name) {
@@ -1550,7 +1576,7 @@ int main(int argc,char** argv) {
         std::printf("Cover passed %d frames\n",count);
         return 0;
     }
-    if (argc==1) { foldedLighting(); coverTrial(); }
+    if (argc==1) { foldedLighting(); coverTrial(); partitionTests(); }
     hudRowBudget();
     injuryTests();
     freeAim();

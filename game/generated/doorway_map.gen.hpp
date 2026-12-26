@@ -23,8 +23,8 @@ inline constexpr bsp::Vertex vertices[] = {
     {-256, 6400},
     {-256, 6208},
     {-768, 6208},
-    {1792, 16896},
-    {-768, 16896},
+    {1792, 31232},
+    {-768, 31232},
 };
 inline constexpr bsp::Material materials[] = {
     {1853973027u, 0, 0, 96, 64},
@@ -163,9 +163,9 @@ inline constexpr bsp::BspNode nodes[] = {
     {-768, 6400, 0, 4352, 12, 1, 0, 65535, 65535},
     {-768, 5248, 0, 960, 13, 1, 0, 13, 65535},
     {-768, 6208, 512, 0, 14, 1, 0, 65535, 65535},
-    {-768, 10752, 0, 6144, 15, 1, 0, 15, 65535},
-    {1792, 16896, 0, -6144, 16, 1, 0, 16, 65535},
-    {-768, 16896, 2560, 0, 17, 1, 0, 65535, 65535},
+    {-768, 10752, 0, 20480, 15, 1, 0, 15, 65535},
+    {1792, 31232, 0, -20480, 16, 1, 0, 16, 65535},
+    {-768, 31232, 2560, 0, 17, 1, 0, 65535, 65535},
 };
 inline constexpr bsp::Sector sectors[] = {
     {3213326657u, 0, 8, 0, 2, 28, 0},
@@ -233,9 +233,9 @@ inline constexpr bsp::ChainEdge visibilityChains[] = {
     {6208, 512, 0, 11, 12, 65535},
     {6208, 0, 960, 8, 9, 65535},
     {5248, 2560, 0, 7, 8, 0},
-    {16896, 0, -6144, 16, 18, 65535},
-    {16896, 2560, 0, 17, 19, 65535},
-    {16896, 0, 6144, 15, 17, 65535},
+    {31232, 0, -20480, 16, 18, 65535},
+    {31232, 2560, 0, 17, 19, 65535},
+    {31232, 0, 20480, 15, 17, 65535},
     {10752, 2560, 0, 14, 16, 1},
 };
 inline constexpr bsp::Opening openings[] = {
@@ -550,7 +550,19 @@ inline constexpr Route routes[] = {
     {7, 2, {0, 1}},
 };
 }
-inline constexpr uint32_t profileHash = 2323585450u;
+namespace cameraPath {
+struct Partition { int16_t x0, x1, z0, z1; };
+inline constexpr Partition partitions[] = {
+    {-3072, 512, 13056, 14080},
+    {-768, 256, 15872, 17152},
+    {-256, 3072, 18944, 20480},
+    {-3072, -768, 21760, 22784},
+    {512, 3072, 23552, 25088},
+    {-3072, 512, 26624, 27136},
+    {-512, 512, 27904, 28672},
+};
+}
+inline constexpr uint32_t profileHash = 3435421105u;
 inline constexpr bsp::MapData map = {{vertices, 16}, {materials, 11}, {layers, 3}, {authored, 18}, {linedefs, 18}, {sidedefs, 20}, {renderSurfaces, 20}, {segs, 18}, {nodes, 17}, {sectors, 3}, {polygonVertices, 20}, {boundaryLinedefs, 20}, {visibilityChains, 20}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 21}, {spriteStates, 21}, {thingTypes, 4}, {mapThings, 4}, {probes, 7}, 0, 0x16939f5du};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

@@ -39,12 +39,46 @@ struct Segment {
 };
 }
 
+GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye) {
+    constexpr int margin=48;
+    for (const auto& b:partitions) {
+        const int near=b.z0-margin, far=b.z1+margin;
+        if (p.z<=near && eye.z<=near) break;
+        if (p.z>=far && eye.z>=far) continue;
+        const int left=b.x0-margin, right=b.x1+margin;
+        const int spare=p.x<=left ? left-p.x : p.x>=right ? p.x-right : 0;
+        if (p.z<=near || p.z>=far) {
+            // Ease the depth out around each corner as the shoulder
+            // slides clear, instead of jumping from contact to full boom.
+            if (p.z<=near && eye.z>near+2*spare) eye.z=near+2*spare;
+            if (p.z>=far && eye.z<far-2*spare) eye.z=far-2*spare;
+            const int side=__builtin_abs(eye.z-p.z)/2;
+            if (eye.x>p.x+side) eye.x=p.x+side;
+            if (eye.x<p.x-side) eye.x=p.x-side;
+        }
+        if (p.x<=left && eye.x>left) eye.x=left;
+        if (p.x>=right && eye.x<right) eye.x=right;
+    }
+    return eye;
+}
+
 GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets) {
     Segment ray{from,to};
     if (from.y<=floorY || from.y>=ceilingY) { impact=from; return -1; }
     if (to.y<=floorY) ray.first={from.y-floorY,from.y-to.y};
     if (to.y>=ceilingY) ray.first={ceilingY-from.y,to.y-from.y};
     for (const auto& box:walls) ray.test(box);
+    constexpr int first=north-shutter.z+partitions[0].z0;
+    if (from.z>=first || to.z>=first) {
+        for (const auto& b:partitions) {
+            const int z0=north-shutter.z+b.z0;
+            if (from.z<z0 && to.z<z0) break;
+            const int z1=north-shutter.z+b.z1;
+            if (from.z>z1 && to.z>z1) continue;
+            ray.test({int16_t(shutterCenter+b.x0),int16_t(shutterCenter+b.x1),
+                      int16_t(z0),int16_t(z1),floorY,ceilingY});
+        }
+    }
     if (from.y<=railY || to.y<=railY)
         for (const auto& box:counters) ray.test(box);
     int hit=-1;

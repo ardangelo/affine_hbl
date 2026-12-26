@@ -18,6 +18,8 @@ struct Cover {
     Shelter near{}, attached{};
     bool crossing{}, held{}, blind{}, vault{}, down{}, blindRecoil{}, left{}, consumed{};
     uint8_t crawlView{};
+    // One-based panel indices. Zero retains the room's own doorway.
+    uint8_t nearbyPanel{}, panel{};
     uint8_t falling{}, rising{}, blindShots{};
     int inward() const { return attached==LeftJamb ? 1 : attached==RightJamb ? -1 : 0; }
     int lean() const { return inward()*320; }

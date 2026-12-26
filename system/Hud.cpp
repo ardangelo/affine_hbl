@@ -278,7 +278,8 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
     else if (s.cover.crossing) h.tag(140,"MOVING");
     else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"B RELOAD",true);
-    else if (s.cover.attached>=LeftJamb && !s.runner.aiming) h.tag(140,s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
+    else if (s.cover.attached>=LeftJamb && !s.runner.aiming)
+        h.tag(140,s.cover.panel ? "A BLIND" : s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
     else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
     else if (s.cover.near && !s.runner.aiming) h.tag(140,"A COVER");
     else if (danger) h.tag(140,"INCOMING",true);

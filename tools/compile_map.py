@@ -425,6 +425,51 @@ def build_segment_bsp(vertices: list[dict[str, int]], linedefs: list[dict[str, A
     return nodes, segs, root, max_depth
 
 
+def compile_partitions(source: Any, world: dict) -> list[dict]:
+    """Full-height XZ solids in the final leg of a folded route."""
+    route = world.get("camera_paths", [])
+    if len(route) != 2 or "side_opening" not in route[1]:
+        raise MapError("partitions require a folded route")
+    if not isinstance(source, list) or not 1 <= len(source) <= 8:
+        raise MapError("expected one to eight partitions for the visibility mask")
+    room = world["render_plan"]["rooms"][route[1]["rooms"][1]]
+    half = room["half"]
+    if room["end"] > 32767:
+        raise MapError("folded route exceeds signed Q8")
+    result = []
+    previous = room["start"]
+    for box in source:
+        if not isinstance(box, dict) or set(box) != {"id", "x", "z"}:
+            raise MapError("invalid partition fields")
+        name = require_string(box, "id")
+        if any(p["id"] == name for p in result):
+            raise MapError(f"duplicate partition {name}")
+        for axis in ("x", "z"):
+            pair = box[axis]
+            if (not isinstance(pair, list) or len(pair) != 2 or
+                    any(type(v) not in (float, int) for v in pair)):
+                raise MapError(f"expected two numeric {axis} bounds for partition {name}")
+        x0, x1 = map(signed_q8, box["x"])
+        z0, z1 = map(signed_q8, box["z"])
+        if not -half <= x0 < x1 <= half or not previous < z0 < z1 < room["end"]:
+            raise MapError(f"partition {name} outside room or out of order")
+        # Leave enough room to change sides at every landing, and make
+        # both paths around a free-standing display usable in either direction.
+        gaps = (x0 + half, half - x1)
+        if (not any(gaps) or any(0 < g < 2*Q for g in gaps) or
+                z0 - previous < 2*Q or room["end"] - z1 < 2*Q):
+            raise MapError(f"insufficient passage around partition {name}")
+        for point in world["spawns"] + world["probes"]:
+            if x0 <= point["x"] <= x1 and z0 <= point["z"] <= z1:
+                raise MapError(f"spawn or probe inside partition {name}")
+        for actor in world["map_things"]:
+            if x0 <= actor["x_q8"] <= x1 and z0 <= actor["z_q8"] <= z1:
+                raise MapError(f"map thing {actor['id']} inside partition {name}")
+        result.append(dict(id=name, x0=x0, x1=x1, z0=z0, z1=z1))
+        previous = z1
+    return result
+
+
 def compile_map(map_path: Path, assets_path: Path | None = None, strict: bool = True) -> dict[str, Any]:
     world, _ = compile_level(map_path, assets_path, strict)
     return world
@@ -473,6 +518,8 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
     stacks: list[int] = []; polygon_vertices: list[int] = []
     objects = layer_by_name(doc, "sectors").get("objects", [])
     profile = asset_data["profile"]
+    if profile is None and "partitions" in doc:
+        raise MapError("partitions require a folded route")
     if profile is not None:
         # Use a topological order. Siblings can start at the same depth.
         objects = sorted(objects, key=lambda obj: min(
@@ -846,6 +893,8 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             if "camera_paths" in doc or "camera_path" in doc:
                 world["camera_paths"] = compile_route(doc, world)
                 world["camera_routes"] = camera_routes(world["camera_paths"], world)
+            if "partitions" in doc or visibility_plan.get("folded"):
+                world["partitions"] = compile_partitions(doc.get("partitions"), world)
             balance_flats(world, asset_data["tilemap"])
             if not world["render_plan"]["compact"]:
                 specialize_graph(world)
@@ -926,6 +975,11 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
     if "camera_paths" in data:
         p.append(emit_route(data["camera_paths"], data["camera_routes"]))
+    if "partitions" in data:
+        p.append("namespace cameraPath {\nstruct Partition { int16_t x0, x1, z0, z1; };\n")
+        p.append(cpp_array("partitions", "Partition", [
+            f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data["partitions"]]))
+        p.append("}\n")
     if "profile_hash" in data:
         p.append(f'inline constexpr uint32_t profileHash = {data["profile_hash"]}u;\n')
     h = int(data["asset_hash"][:8], 16)

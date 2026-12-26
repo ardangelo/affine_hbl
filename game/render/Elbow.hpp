@@ -15,6 +15,7 @@ struct View {
     int x,z,cosine,sine;
     int y,focal,horizon;
     bool doubled=false;
+    uint8_t cutaway=0;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
         return {(cosine*dx-sine*dz+2048)>>12,(sine*dx+cosine*dz+2048)>>12};
@@ -24,7 +25,7 @@ struct View {
 #ifdef STAGE_CAMERA
 // Editor-only ownership buffer, before actor composition. Zero means
 // that the transparent wall layer exposes the affine plane.
-namespace trace {
+namespace audit {
 enum Surface { Plane, ArcadeWall, GalleryWall, StockWall, Arch, Door, LowRail, HighRail };
 inline View eye{};
 struct Contact { int x,y,shear; bool valid; };
