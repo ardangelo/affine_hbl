@@ -2,6 +2,7 @@
 from base64 import b64encode
 from collections import Counter, defaultdict
 import json
+import os
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -12,6 +13,9 @@ from tools import audio_budget
 from tools.profile_renderer import run, symbols
 
 OUTPUT = Path("build/shop/armory")
+
+
+suffix = "-cart" if os.environ.get("CART") == "1" else ""
 
 
 def replay(rom, out, handheld, extra=None):
@@ -91,8 +95,7 @@ def check_captures(out, poses):
 
 
 def transitions(rom):
-    # Check inspection handoff independently of the known backward vault
-    # overrun. Keep measuring the latter even when it misses a deadline.
+    # Check inspection handoff and the backward vault along the Gallery counter.
     inspect, _ = replay(rom, Path.cwd(), True, """
 hold(0,80)
 route="armory"
@@ -109,10 +112,15 @@ print("PROFILE|END")
 hold(0,80)
 hold(8,4)
 route="armory"
-untilTick(576,58)
+untilTick(1,21)
+untilTick(576,55)
+untilTick(577,58)
 untilTick(16,108)
-untilTick(128,122)
+untilTick(129,122)
+assert(word(30)==1, "missing backward vault")
 untilTick(32,168)
+untilTick(577,169)
+assert(word(30)==1, "missing return vault")
 untilTick(576,205)
 untilTick(16,245)
 untilTick(0,253)
@@ -126,14 +134,14 @@ print("PROFILE|END")
     return dict(inspectionFlips=len(frames),detourIntervals=len(flips)-1,late=late)
 
 
-holdout = Path(f"build/gba-holdout-{audio_budget.CYCLES}/main.gba")
+holdout = Path(f"build/gba-holdout-{audio_budget.CYCLES}{suffix}/main.gba")
 
 
 def measure(camera):
     out = (OUTPUT / camera).resolve()
     out.mkdir(parents=True, exist_ok=True)
     release, captures = replay(Path("main.gba"), out, camera == "handicam")
-    bench, poses = replay(Path("build/gba-bench/main.gba"), out, camera == "handicam")
+    bench, poses = replay(Path(f"build/gba-bench{suffix}/main.gba"), out, camera == "handicam")
     assert captures.keys() == poses.keys()
     check_captures(out, poses)
     delayed = out / "holdout"

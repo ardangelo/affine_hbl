@@ -21,7 +21,7 @@ bool fits(Point feet, Body body);
 bool step(Point& feet, Body body, int dx, int dz);
 bool clearSegment(Point a, Point b);
 #ifdef SHOP_GAME
-// In Free Run, rise to a selected stacked opening before the body reaches it.
+// On a fork, rise to a selected stacked opening before the body reaches it.
 constexpr int approach = 6*256;
 bool previewStep(Point&, Body, int dx, int dz, uint16_t rooms);
 #endif

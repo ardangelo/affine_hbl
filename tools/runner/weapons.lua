@@ -38,8 +38,8 @@ local function cycle(key,id,rounds)
     assert(ticks()==frozen and kit()==id and ammo()==rounds and reload()==0,
            "failed paused selection "..names[id])
 end
-local function start(id,fight)
-    tic(Start+(fight and R or 0))
+local function start(id,showPause)
+    tic(Start)
     assert(ticks()==0 and kit()==1 and ammo()==3 and shots()==0 and recoil()==0 and reload()==0,
            "default pistol on reset")
     tic(0)
@@ -47,7 +47,7 @@ local function start(id,fight)
     tic(0)
     if id==0 then cycle(Left,0,0) end
     for i=2,id do cycle(Right,i,3) end
-    if fight then capture(names[id].."-pause") end
+    if showPause then capture(names[id].."-pause") end
     tic(Select)
     assert(ticks()==1 and kit()==id, "pause advanced simulation")
     tic(0)
@@ -123,9 +123,13 @@ local function gait(id,sprint)
     start(id,false)
     local label=names[id]..(sprint and "-sprint-" or "-walk-")
     local key=Up+(sprint and L or 0)
-    for i=1,20 do
+    for i=1,4 do
         tic(key)
-        assert(word(30)==1, "automatic vault "..label)
+        assert(word(30)~=1 and word(34)==1, "uncommanded vault "..label)
+    end
+    for i=1,20 do
+        tic(i==1 and key+A or key)
+        assert(word(30)==1, "manual vault "..label)
     end
     -- Follow the automatic bend. The counter hides the feet before it.
     repeat tic(key) until travel()>0

@@ -11,7 +11,7 @@ The Arcade turns right into the Gallery and the Gallery turns left into the Stoc
 
 ## What to try
 
-Start Free Run and sprint over the first two rails. As soon as you land in the Gallery, move left for ten walking tics, about a third of a second. Continue straight. This puts you 2.5 units left of center on the approach that used to bog down. The shutter should be visible on the left, then straight ahead. Repeat from the other side and release Up during the pan. Walk into the Stockroom, turn around and hold Up to retrace the route.
+Start the encounter and sprint between the two vaults. As soon as you land in the Gallery, move left for ten walking tics, about a third of a second. Continue straight. This puts you 2.5 units left of center on the approach that used to bog down. The shutter should be visible on the left, then straight ahead. Repeat from the other side and release Up during the pan. Walk into the Stockroom, turn around and hold Up to retrace the route.
 
 To check cover, stop just beyond the first doorway with the camera still in the Arcade. Walk right. The jamb should hide the player progressively, then completely. Walking backward should stop at the wall. Return to the opening, vault the next rail and walk beside the long display. Its near edge should hide just the part of the player behind it.
 

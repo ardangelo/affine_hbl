@@ -160,7 +160,7 @@ IWRAM_CODE void play(unsigned id, unsigned priority, unsigned owner=4, unsigned 
 struct Transport {
     const uint16_t* next;
     unsigned wait, frame, last, mode, mix, length;
-    unsigned pass, delay;
+    uint8_t pass, delay; // Effect countdowns, at most 4 and 19 frames.
 };
 Transport t;
 

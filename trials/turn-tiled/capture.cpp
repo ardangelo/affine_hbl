@@ -43,13 +43,13 @@ static void screenshot() {
 }
 #endif
 
-int main(int argc, char**) {
+int main() {
     unsigned handheld, keys, previous=0;
     if (std::scanf("%u",&handheld)!=1) return 1;
-    restart(1);
+    restart();
     shop::Session session{};
     session.handheld=handheld;
-    const unsigned start=argc>1 ? 264 : 8;
+    const unsigned start=event::mask(event::Key::Start);
     session.input(*world,start,start);
     while (std::scanf("%u",&keys)==1) {
         session.input(*world,keys,keys&~previous);

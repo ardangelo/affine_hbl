@@ -1,6 +1,6 @@
 # Affine HBlank · Last Copy
 
-Press **Start** for Free Run. Hold **Up** to move and vault counters automatically. Release Aim at counters. Hold **L** to sprint on GBA. Handicam starts on and guards cannot hurt you or block you.
+Press **Start** to play or reset the encounter. Guards can pursue, flank and shoot you. Damage stops at one health point during testing. Clear the patrol or run past them and turn around in the Stockroom. You can keep exploring after the last guard falls.
 
 1. Vault the Arcade counter and look for the opening on the right. Keep holding **Up** as the camera turns toward the Gallery.
 2. Keep moving through the archway. Vault the Gallery counter and follow the automatic left turn. Walk through the shutter into the Stockroom.
@@ -8,7 +8,7 @@ Press **Start** for Free Run. Hold **Up** to move and vault counters automatical
 
 Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. Steer around the low counter on the left. Holding forward keeps your lane until the archway turn.
 
-For combat, hold **R** and press **Start**. Start behind the counter, strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
+You start behind the counter. Strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
 
 **Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
 
@@ -37,8 +37,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 
 | Action | GBA | SDL | Browser |
 | --- | --- | --- | --- |
-| Start Free Run | Start | Enter | Combat off (default), then Start |
-| Start combat | R + Start | S + Enter | Combat on, then Start |
+| Start or reset | Start | Enter | Start or Restart |
 | Move | D-pad | Arrows | Arrows or WASD |
 | Sprint | L | A | Shift |
 | Aim | R | S | C |

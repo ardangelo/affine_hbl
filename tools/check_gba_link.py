@@ -74,6 +74,9 @@ def audit(args: argparse.Namespace) -> list[str]:
     sections = section_sizes(args.objdump, elf)
     # GNU ld overlays occupy the same VMA. Verify the shared address
     # and all load images before charging the largest resident extent.
+    sym = symbols(args.objdump, elf)
+    cartridge = any(name == "_start" and addr == 0x08000000 for addr, _, name in sym)
+    load_base, load_limit = (0x08000000, 0x0a000000) if cartridge else (0x02000000, 0x02040000)
     overlays = [name for name in sections if sections[name] and re.fullmatch(r"\.iwram[0-9]", name)]
     iwram = sum(size for name, size in sections.items()
                 if "iwram" in name.lower() and name not in overlays)
@@ -88,7 +91,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                 addresses[fields[1]] = int(fields[3], 16)
                 load = int(fields[4], 16)
                 size = sections[fields[1]]
-                if load < 0x02000000 or load + size > 0x02040000 or (load | size) & 3:
+                if load < load_base or load + size > load_limit or (load | size) & 3:
                     errors.append(f"invalid overlay load image: {fields[1]}")
                 start = addresses[fields[1]]
                 if start & 3 or start < 0x03000000 or start + size > 0x03000000 + IWRAM_LIMIT:
@@ -108,12 +111,13 @@ def audit(args: argparse.Namespace) -> list[str]:
     check_reserve(errors, "IWRAM", free, reserve)
     map_text = map_path.read_text(errors="replace")
     for line in map_text.splitlines():
+        if re.search(r" load address 0x[0-9a-fA-F]+$", line):
+            continue  # Output section summary, not an object file.
         if re.search(r"\.(?:preinit|init|fini)_array\s+0x[0-9a-fA-F]+\s+0x[0-9a-fA-F]+\s+\S+", line) \
                 and not re.search(r"crt(?:begin|end).*\.o", line):
             errors.append(f"project dynamic initializer: {line.strip()}")
 
     # CRT-owned empty/init sentinels are permitted; project constructors are not.
-    sym = symbols(args.objdump, elf)
     for function, target in (("rasterizeView", ".iwram0"), ("emitActors", ".iwram1")):
         if not any(section == target and name.startswith(function + "(")
                    for _, section, name in sym):
@@ -181,7 +185,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             if not any(section == target and name.startswith(prefix) for _, section, name in sym):
                 errors.append(f"crowd renderer {fn} missing from {target}")
     if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
-        errors.append("trig table missing from EWRAM read-only data")
+        errors.append("trig table missing from read-only data")
     shop = any(name.startswith("shop::prepareCorner(") for _, _, name in sym)
     if shop and not any(section == ".iwram" and name.startswith("appendWalls(")
                         for _, section, name in sym):
@@ -192,7 +196,7 @@ def audit(args: argparse.Namespace) -> list[str]:
         if name == "PortalFrame::words" and section != ".sbss":
             errors.append("shared ray storage must be in zero-filled EWRAM")
         if name == "frames::storage" and section != ".ewram":
-            errors.append("startup art must be in initialized multiboot storage")
+            errors.append("startup art must be in initialized external RAM")
         if name.startswith(("generated::assets::packed", "generated::assets::boot")):
             errors.append(f"duplicated startup stream: {name}")
         if name in ("generated::doorway::" + field for field in
@@ -228,19 +232,25 @@ def audit(args: argparse.Namespace) -> list[str]:
     base = 0x02000000
     end = next((addr for addr, _, name in sym if name == "__end__"), None)
     if start is None or start < base or start + sections.get(".sbss", -1) != end:
-        errors.append("multiboot payload and zero-fill ranges disagree")
+        errors.append("initialized and zero-fill ranges disagree")
     else:
-        image = start - base
+        if cartridge:
+            limit = next((addr for addr, _, name in sym if name == "__rom_end__"), 0)
+            if not load_base < limit <= load_limit:
+                errors.append("invalid cartridge ROM end")
+            image = limit - load_base
+        else:
+            image = start - base
         print(f"payloadBytes={image} paddedBytes={(image + 15) & ~15} "
               f"zeroFillBytes={sections['.sbss']}")
         print(f"residentCode={sections['.iwram']} geometryCode={sections['.iwram0']} "
               f"spriteCode={sections['.iwram1']}")
         if args.rom and Path(args.rom).stat().st_size != ((image + 15) & ~15):
-            errors.append("multiboot file size differs from aligned payload")
+            errors.append("ROM file size differs from aligned payload")
 
     # Multiboot shares external RAM between the image and zero-fill storage.
     if end is None or not 0x02000000 <= end <= 0x02040000:
-        errors.append("missing or out-of-range multiboot EWRAM end")
+        errors.append("missing or out-of-range EWRAM end")
     else:
         free = 0x02040000 - end
         print(f"ewramBytes={end - 0x02000000} ewramFree={free}")
@@ -259,7 +269,7 @@ def main() -> int:
     parser.add_argument("--audio", action="store_true", help="reserve the product audio budgets")
     parser.add_argument("--iwram-reserve", type=int, help="require this many free peak IWRAM bytes")
     parser.add_argument("--reserve", type=int, help="require this many free EWRAM bytes")
-    parser.add_argument("--rom", help="also verify the padded multiboot file")
+    parser.add_argument("--rom", help="also verify the padded ROM file")
     parser.add_argument("--elf", required=True)
     parser.add_argument("--map", required=True)
     parser.add_argument("--objdump", default="arm-none-eabi-objdump")

@@ -6,7 +6,7 @@ This records the first-corner trial. See [Moving turns](turns.md) for the curren
 
 ## What to try
 
-Start Free Run, using Up to vault. Shift in the browser or L on GBA sprints. X + Down in the browser is B + Down on GBA.
+Start the encounter, using A to vault. Shift in the browser or L on GBA sprints. X + Down in the browser is B + Down on GBA.
 
 | Test | What to watch |
 | --- | --- |

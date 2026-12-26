@@ -30,7 +30,7 @@ Game::Game() {
 #ifdef SHOP_GAME
     hud::load();
     shop::prepareCorner();
-    session.status.reset(world,true);
+    session.status.reset(world);
 #endif
 }
 

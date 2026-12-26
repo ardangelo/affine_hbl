@@ -80,6 +80,7 @@ int main() {
     third.x=WorldX::fromRaw(-704);
     third.z=MapCoord::fromRaw(8704);
     second.active=third.active=1;
+    second.sector=third.sector=1;
     second.velocityX=third.velocityX=WorldX::fromRaw(32);
     shop::displayed={5600-room::pivot,room::center,0,4096,384,128,80};
     activeOwner=0;

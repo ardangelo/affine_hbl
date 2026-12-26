@@ -258,7 +258,11 @@ bool curveView(World& w, turns::CurveView& out) {
 
 bool targetVisible(World& w, int slot) {
 #ifdef SHOP_FOLDED
+#ifdef SHOP_ELBOW
+    return !w.heading.elapsed && !w.heading.orbit && w.heading.leg==w.actor(slot).sector;
+#else
     return !w.heading.elapsed && w.heading.leg==(slot ? 1 : 0);
+#endif
 #else
     turns::CurveView view;
     if (!prepared || !curveView(w,view)) return true;
@@ -285,8 +289,9 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 #ifdef SHOP_FOLDED
     if (w.heading.elapsed) return false;
 #ifdef SHOP_ELBOW
-    return projectContact(turns::elbow::contact(slot!=0,actor.x.raw(),
-                          actor.y.raw()+targetHeight,actor.z.raw()),x,y);
+    const auto pt=turns::elbow::contact(actor.sector,actor.x.raw(),
+                       actor.y.raw()+targetHeight-w.spritePlan.guardDrop[slot],actor.z.raw());
+    return projectContact(pt,x,y);
 #else
     const auto eye = w.heading.backward ? reversed(w.camera) : w.camera;
     const auto target = w.heading.backward ? reversed(actor) : actor;
@@ -461,8 +466,14 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         auto& m=foreground[i];
         m=w.actor(i);
         if (!m.active) continue;
-        const auto pt=bend::position(i==playerSlot ? w.heading.leg : int(i!=0),m.x.raw(),m.z.raw());
+        const auto pt=bend::position(i==playerSlot ? w.heading.leg : m.sector,m.x.raw(),m.z.raw());
         const auto a=v.relative(pt);
+        if (i!=playerSlot) {
+            // Only clip the camera copy. Leave the live body in the simulation.
+            if (a.z<2*256) { m.active=false; continue; }
+            m.y-=MapCoord::fromRaw(w.spritePlan.guardDrop[i]);
+            if (w.heading.backward) m.facing=Angle{uint16_t(m.facing.raw()+32768)};
+        }
         banks[i]=bend::light::actor(pt.x,pt.z,a.z);
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);

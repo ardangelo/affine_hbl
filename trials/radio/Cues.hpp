@@ -51,7 +51,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") __attribute__((noipa)) void listen(Game& game) {
     }
 #ifdef PEARL_VOX
     if (event==3 && weapon) event=weapon;
-    if (!s.freeRun && s.ticks>last.tick && !event) {
+    if (s.ticks>last.tick && !event) {
         if (s.ticks==9) event=7;
         if (s.enemies[1].untilShot==62) event=8;
     }

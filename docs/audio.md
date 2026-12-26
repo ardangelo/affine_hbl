@@ -4,14 +4,12 @@ The default Last Copy multiboot ROM plays **Menu** at the title and **Radio** fr
 
 ## Hear it
 
-Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press **Start** and hold **Up** through both turns. Listen as you pass the shutter, then press **B + Down** to turn away from the shelf. The music keeps its place as you move out of range. Pause mutes playback and resume restarts the station.
+Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press **Start** and vault the rails and hold **Up** through both turns. Listen as you pass the shutter, then press **B + Down** to turn away from the shelf. The music keeps its place as you move out of range. Pause mutes playback and resume restarts the station.
 
 | Start combination | Encounter |
 | --- | --- |
-| Start | Free Run |
-| R + Start | Combat |
-| B + Start | Free Run with moving patrols |
-| B + R + Start | Combat with moving patrols |
+| Start | Play or reset |
+| B + Start | Start with patrolling guards |
 | Select + Start | Inspection with the station centered |
 
 At the title, **Left**, **Up** and **Right** audition the pistol, rifle and shotgun. For gameplay, change equipment with Left or Right in pause. The listener selects the sound of the equipped gun only on an accepted shot. Hold **L** with a selection for an echo. **A** and **R + A** audition the two guard calls. **Down** plays a stereo pass.

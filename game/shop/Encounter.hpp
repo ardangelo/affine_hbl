@@ -12,6 +12,8 @@ inline constexpr WeaponSpec weapons[WeaponCount]={{0},{10},{6},{18}};
 enum TurnHint { AboutFace=2 };
 // Reserve four doubled backdrop strips and up to four simultaneous actor boxes.
 constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
+// Set to zero for lethal damage in development builds.
+inline constexpr int healthFloor = 1;
 enum Phase { Arcade, Clear, Crossing, Gallery, Won, Lost };
 inline constexpr play::Movement movement{};
 using play::Vault;
@@ -57,7 +59,6 @@ struct Status {
     play::Player runner;
     play::Follow camera;
     Handheld handicam;
-    bool freeRun;
     Weapon weapon = Pistol;
     uint8_t rounds[WeaponCount] = {0,magazine,magazine,magazine};
     void equip(World&, int direction);
@@ -74,6 +75,14 @@ struct Status {
     turns::elbow::Contact aim;
     int aimX,aimY;
     bool alerted;
+    struct Tactic {
+        int16_t aimX, aimZ;
+        uint8_t duck, vault, rush, bursts;
+        bool moving, underCover;
+    } tactics[3];
+    uint8_t ceaseFire;
+    void maneuver(World&);
+    void counterattack(World&);
     int turnGap{}, turnSpeed{}, turnX{};
     int roundCorner(World&, unsigned keys);
 #endif
@@ -81,7 +90,7 @@ struct Status {
 
     bool engaged(int i) const;
     void project(World& world);
-    void reset(World& world, bool freeRun = false);
+    void reset(World& world);
     void advance(World& world, unsigned keys);
     bool follow(World&,unsigned keys,bool snap=false);
     void move(World&, unsigned keys);

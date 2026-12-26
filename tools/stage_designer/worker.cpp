@@ -89,14 +89,12 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     while (hi+1 < walk.size && curve(hi).end == curve(hi+1).start) ++hi;
     const auto& first = curve(lo);
     const auto& last = curve(hi);
+    s.reset(world);
 #ifdef SHOP_FOLDED
-    s.reset(world,true);
     world.heading.leg = int(selected)+reverse;
     world.heading.backward = reverse;
     world.camera.reverse = reverse;
     world.camera.passage = world.heading.leg ? world.heading.leg-1 : profile::gates;
-#else
-    s.reset(world,profile::forks);
 #endif
     world.cameraRoute = branch;
     auto& p = world.actor(playerSlot);
@@ -121,7 +119,7 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
     if (!s.runner.bind(world,playerSlot,movement)) return nullptr;
     if constexpr (profile::forks) {
         // A clip can start halfway up a lift. Seed the follow spring on
-        // the same support the Free Run controller will use at this Z.
+        // the same support the player will use at this Z.
         spatial::Point feet{x,p.y.raw(),start,p.sector};
         if (!spatial::previewStep(feet,movement.body,0,0,walk.rooms)) return nullptr;
         p.y = MapCoord::fromRaw(feet.y);

@@ -215,8 +215,8 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void banners(Overlay& h, const Session& session) {
     const auto& s = session.status;
     const auto mode = session.mode;
-    if (s.phase>=Won) {
-        h.tag(65,s.phase==Won ? "SHIFT CLEAR" : "DOWN",s.phase==Lost);
+    if (s.phase==Lost) {
+        h.tag(65,"DOWN",true);
         const int shots = s.shots % 100, secs = s.ticks/30 % 1000;
         const char score[] = {char('0'+shots/10),char('0'+shots%10),' ','S','H','O','T','S',' ',
                               char('0'+secs/100),char('0'+secs/10%10),char('0'+secs%10),'S',0};
@@ -229,8 +229,8 @@ static void banners(Overlay& h, const Session& session) {
             h.tag(76,"LEFT RIGHT");
         } else h.tag(89,"LAST COPY");
         h.tag(102,session.handheld ? "B HANDICAM ON" : "B HANDICAM OFF");
-        h.tag(115,mode==Ready ? "R START FIGHT" : session.hideHud ? "A HUD OFF" : "A HUD ON");
-        h.tag(128,mode==Ready ? "START FREE RUN" : "SELECT GO");
+        if (mode==Paused) h.tag(115,session.hideHud ? "A HUD OFF" : "A HUD ON");
+        h.tag(128,mode==Ready ? "PRESS START" : "SELECT GO");
     }
 }
 
@@ -240,18 +240,18 @@ IWRAM_CODE __attribute__((noipa))
 GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     const auto& s = session.status;
     const auto mode = session.mode;
-    if (mode!=Ready) h.text(6,5,s.freeRun ? "FREE" : "HP");
+    if (mode!=Ready) h.text(6,5,"HP");
     if (s.weapon) h.text(189,5,"MAG");
     for (int i=0; i<3; ++i) {
-        if (!s.freeRun) h.put(20+8*i,5,i<s.health ? Health : Empty);
+        if (mode!=Ready) h.put(20+8*i,5,i<s.health ? Health : Empty);
         if (s.weapon) h.put(210+8*i,5,i<s.ammo ? Round : Empty);
     }
-    if (s.phase>=Won || mode!=Running) {
+    if (s.phase==Lost || mode!=Running) {
         banners(h, session);
     } else {
         bool danger=false;
         unsigned engaged=0;
-        for (int i=0; !s.freeRun && i<3; ++i) {
+        for (int i=0; i<3; ++i) {
             if (!s.engaged(i)) continue;
             engaged |= 1u<<i;
             if (s.enemies[i].untilShot<=26) danger=true;
@@ -269,6 +269,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
                       s.hit ? Hit : s.lock>=0 ? Lock : Aim, i<<12);
         }
         if (s.hurt) h.tag(19,"HIT",true);
+        else if (s.phase==Won && s.hit) h.tag(19,"SHIFT CLEAR");
 #ifdef SHOP_FOLDED
         h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");
 #endif
@@ -279,7 +280,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
         } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
         else if (s.block) h.tag(140,"BLOCKED");
         else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
-        else if (!s.freeRun && s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
+        else if (s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
         else if (danger) h.tag(140,"INCOMING",true);
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
         else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);
@@ -289,7 +290,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 }
 
 GBA_OPTIMIZE("Os") void draw(ObjFrame& page, const Session& session) {
-    if (session.hideHud && session.mode == Running && session.status.phase < Won) return;
+    if (session.hideHud && session.mode == Running && session.status.phase != Lost) return;
     // Transient scratch only. Publishing copies attributes into the build
     // page before this call returns, including on a paused frame.
     Overlay h;

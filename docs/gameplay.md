@@ -8,7 +8,7 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 ## Last Copy
 
-`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start enters Free Run, which suspends enemy fire and allows automatic vaults in either direction. Nearby guards leave the view before they can obscure the runner. The full route continues through the [two corners](camera.md#turning-into-the-gallery) into the Stockroom.
+`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start resets the encounter. All three guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. The full route continues through the [two corners](camera.md#turning-into-the-gallery) into the Stockroom.
 
 Forward movement triggers both quarter turns automatically. Choose a lane on approach. There is no automatic sidestep. The [ten-tic bend](turns.md) carries a held walk or sprint into the next aisle. Release Up or press Down to brake through the transition. B alone reloads on release. B + Down requests a [12-tic about-face](camera.md#about-face). A bend, vault, reload or recoil finishes first. Release B and repeat the chord to cancel a queued request. During the orbit the same chord queues a return.
 
@@ -32,7 +32,7 @@ The two high bits of the 1,024-unit stride select four leg poses per pace. Walki
 
 ## Combat
 
-R + Start enters combat. Start with three rounds in cover. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Combat ends when the last guard falls in the Gallery.
+Start with three rounds behind the rail. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Defeating all guards leaves the shop open for exploration.
 
 `Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#run-it).
 
@@ -71,7 +71,7 @@ MapThing → ThingType → spawn state → SpriteState → SpriteFrame → Sprit
 
 [SpawnMapThings](../game/play/Mobj.cpp) creates objects in map order in a 32-slot array. `SpawnMobj` validates the requested slot's placement and type. `SetMobjState` assigns a frame timer. An invalid state or frame deactivates the slot. `RemoveMobj` clears its active flag.
 
-Each tic visits active slots in order. Enemies reflect lateral velocity and facing at the current sector's X limits. An optional `patrol_half_width` narrows the lane around X zero. The shop guards hold their authored positions. Props skip patrol.
+Each tic visits active slots in order. Enemies reflect lateral velocity and facing at the current sector's X limits. An optional `patrol_half_width` narrows the lane around X zero. Alerted guards pursue the runner, cover different lanes, and reserve separate firing windows. Props skip patrol.
 
 Both kinds apply velocity, update sector membership and count down the current state. A YZ step outside all sectors or a crossing beyond the destination lane cancels lateral and vertical motion, reverses Z and turns the object around. A zero timer holds indefinitely. A positive timer enters `next_state` when it expires.
 

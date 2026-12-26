@@ -1,6 +1,7 @@
 """Verify the production ROM and measure preparation in a separate timer build."""
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,9 @@ if __package__:
 else:
     import audio_budget
     from profile_renderer import run, symbols, percentile
+
+
+suffix = "-cart" if os.environ.get("CART") == "1" else ""
 
 
 def replay(rom, out, handheld, chain=None, *, fork=False, direct=False):
@@ -65,7 +69,7 @@ local out = {json.dumps(str(out))}
         if not direct and "frameCost" in table:
             paths = world["camera_paths"]
             expected = [i for p in paths + paths[::-1] for i in range(1, p["duration"])]
-            assert [r[-1] for r in groups["free"] if r[-1]] == expected, "incomplete committed turn"
+            assert [r[-1] for r in groups["pursuit"] if r[-1]] == expected, "incomplete committed turn"
     for name,paths in walks:
         rows = groups[name]
         pairs = [(a[-1],b[-1]) for a,b in zip(rows,rows[1:]) if a[-1] and b[-1]]
@@ -86,7 +90,7 @@ def check_holdout():
     # Replay a separate release configuration. A preparation timer on its
     # own cannot tell us whether video publication still makes VBlank.
     cycles = audio_budget.CYCLES
-    rom = Path(f"build/gba-holdout-{cycles}/main.gba")
+    rom = Path(f"build/gba-holdout-{cycles}{suffix}/main.gba")
     subprocess.run(["make", "-s", "-j4", f"AUDIO_HOLDOUT={cycles}", str(rom)], check=True)
     for handheld in (True, False):
         camera = "handicam" if handheld else "steady"
@@ -112,12 +116,12 @@ def check_holdout():
 
 
 def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
-            timer=Path("build/gba-bench/main.gba")):
+            timer=Path(f"build/gba-bench{suffix}/main.gba")):
     mode = "handicam" if handheld else "steady"
     out = (root/mode).resolve()
     out.mkdir(parents=True, exist_ok=True)
     frames = replay(release, out, handheld)
-    for name, hp, ammo in [("ready",0,3), ("free-run",0,3), ("hit",2,3), ("down",0,3), ("block",3,3),
+    for name, hp, ammo in [("ready",0,3), ("stockroom",1,3), ("hit",2,3), ("survive",1,3), ("block",3,3),
                            ("fire",3,2), ("gate",3,3), ("clear",3,0), ("clean",0,0)]:
         with Image.open(out / (name+".png")) as capture:
             assert capture.size == (240,160)
@@ -142,7 +146,7 @@ def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
     costs = [r[1] for r in arch]
     print(mode, "archway", len(costs), "tics, median", percentile(costs,1,2),
           "p95", percentile(costs,95,100), "peak", max(costs))
-    for route, order in (("free",paths+paths[::-1]), ("west",paths), ("east",paths), ("offset",paths)):
+    for route, order in (("pursuit",paths+paths[::-1]), ("west",paths), ("east",paths), ("offset",paths)):
         samples = timing[route]
         starts = [i for i,r in enumerate(samples) if r[-1]==1]
         assert len(starts)==len(order)

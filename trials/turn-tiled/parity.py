@@ -10,12 +10,14 @@ from PIL import Image
 sys.path.insert(0, str(Path.cwd()))
 from tools.profile_renderer import run
 
-# Free Run. Sprint until planted, exit, turn about, then retrace.
+# Vault and sprint through both bends, turn about, then retrace.
 SPRINT = 64 + 512
 # Match the production cover replay before continuing the round trip.
-KEYS = ([SPRINT]*58 + [16]*50 + [128]*14 + [32]*46 +
-        [SPRINT]*37 + [16]*40 + [0]*8 + [32]*36 +
-        [SPRINT]*90 + [128+2] + [0]*13 + [SPRINT]*160)
+VAULT = [1] + [0]*19
+KEYS = (VAULT + [SPRINT]*26 + [0]*12 + [16]*50 + [128]*14 + [32]*46 +
+        [SPRINT]*9 + VAULT + [SPRINT]*8 + [16]*40 + [0]*8 + [32]*36 +
+        [SPRINT]*90 + [128+2] + [0]*13 + [SPRINT]*91 + VAULT +
+        [SPRINT]*34 + VAULT + [SPRINT]*18)
 ROM = Path('main.gba')
 if sys.argv[1:]:
     raise SystemExit('usage: parity.py')
@@ -55,10 +57,10 @@ print("PROFILE|done")
         assert gba.point(rgb555).tobytes() == native.point(rgb555).tobytes(), (handheld, tic, elapsed)
         if elapsed:
             turns.append(elapsed)
-            # HUD labels occupy the top strip. All other pixels must pair
-            # vertically and horizontally on even screen coordinates.
+            # HP, hit and action labels use native resolution. The world
+            # between those strips must pair in both axes through the turn.
             p = gba.load()
-            for y in range(16,160,2):
+            for y in range(28,136,2):
                 for x in range(0,240,2):
                     assert p[x,y] == p[x+1,y] == p[x,y+1] == p[x+1,y+1], (handheld,tic,x,y)
     assert turns == list(range(1,10)) * 4, turns

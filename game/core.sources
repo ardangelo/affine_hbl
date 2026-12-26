@@ -1,6 +1,7 @@
 game/World.cpp
 game/audio/Listener.cpp
 game/shop/Encounter.cpp
+game/shop/Tactics.cpp
 game/shop/Folded.cpp
 game/play/Player.cpp
 game/play/Movement.cpp

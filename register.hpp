@@ -149,6 +149,7 @@ using Dma3Destination = RegisterSpec<0x040000d8, reg::write_only, uint32_t>;
 using Dma3Control = RegisterSpec<0x040000dc, reg::read_write, uint32_t>;
 using IrqEnable = RegisterSpec<0x04000200>;
 using IrqFlags = RegisterSpec<0x04000202, reg::write_one_to_clear>;
+using WaitControl = RegisterSpec<0x04000204>;
 using IrqMaster = RegisterSpec<0x04000208>;
 using VCount = RegisterSpec<0x04000006, reg::read_only>;
 

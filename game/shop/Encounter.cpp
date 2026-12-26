@@ -51,7 +51,11 @@ bool clearPath(const Mobj& p,int dx,int height,const Mobj& guard) {
 }
 
 bool Status::engaged(int i) const {
+#ifdef SHOP_ELBOW
+    return enemies[i].health && (!i || alerted);
+#else
     return enemies[i].health>0 && (i ? phase==Gallery || phase==Crossing : phase==Arcade);
+#endif
 }
 
 GBA_OPTIMIZE("Os") void Status::project(World& world) {
@@ -65,6 +69,9 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
         auto& g=enemies[i];
         g.x=g.y=-256;
         if (!engaged(i) && lock!=i) continue;
+#ifdef SHOP_ELBOW
+        if (tactics[i].duck==rise || world.actor(i).sector!=world.heading.leg) continue;
+#endif
 #ifdef SHOP_ELBOW
         if (g.untilShot>cycle-6) {
             auto& end=incoming[i];
@@ -91,12 +98,11 @@ void Status::equip(World& w,int direction) {
     animate(w);
 }
 
-void Status::reset(World& world, bool explore) {
+void Status::reset(World& world) {
     TicCommand command{};
     command.reset=true;
     world.Tick(command);
     *this={};
-    freeRun=explore;
     health=3;
     ammo=magazine;
     for (int i=0;i<3;++i) {
@@ -242,7 +248,7 @@ int Status::roundCorner(World& w,unsigned keys) {
 #endif
 
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
-    if (phase>=Won) return;
+    if (phase==Lost) return;
     ++ticks;
 #ifdef SHOP_FOLDED
     auto& h = world.heading;
@@ -296,12 +302,10 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     }
 #endif
     const auto& p=world.actor(playerSlot);
-    if (freeRun) {
-        phase=p.z.raw()>=gate.z ? Gallery : p.z.raw()>firstRail ? Crossing : Arcade;
-    } else if (!enemies[0].health) {
+    if (phase!=Won)
         phase=p.z.raw()>=gate.z ? Gallery :
-              runner.travel || p.z.raw()>firstRail ? Crossing : Clear;
-    }
+              runner.travel || p.z.raw()>firstRail ? Crossing :
+              enemies[0].health ? Arcade : Clear;
 #ifdef SHOP_FOLDED
     turnHint = 0;
     if (!h.elapsed && !h.orbit) {
@@ -322,22 +326,25 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     // A completed pan unlocks aiming immediately. Only enemy reaction
     // waits for exposure or a shot. The moving turn suspends both.
 #ifdef SHOP_ELBOW
-    if (!freeRun && h.leg==1 && !h.elapsed && p.z.raw()>=level::cameraPath::pads[0].exposure)
+    if (h.leg==1 && !h.elapsed && p.z.raw()>=level::cameraPath::pads[0].exposure)
         alerted=true;
-    if (!freeRun && !enemies[0].health && (h.leg!=1 || h.elapsed || !alerted)) phase=Clear;
+    if (phase!=Won && !enemies[0].health && (!h.leg || h.elapsed || !alerted)) phase=Clear;
 #else
-    if (!freeRun && !enemies[0].health && (!h.leg || h.elapsed ||
+    if (phase!=Won && !enemies[0].health && (!h.leg || h.elapsed ||
         p.z.raw()<level::cameraPath::pads[0].exposure)) phase=Clear;
 #endif
     const int sign = h.backward ? -1 : 1;
 #else
     constexpr int sign = 1;
 #endif
+#ifdef SHOP_ELBOW
+    maneuver(world);
+#endif
     const int last=lock;
     lock=-1;
     obstructed=0;
     int score=32767;
-    const int muzzle=800-runner.crouch*84;
+    const int muzzle=800-runner.crouch*110;
     for (int i=0;runner.aiming && i<3;++i) {
 #ifdef SHOP_ELBOW
         if (!enemies[i].health || !targetVisible(world,i)) continue;
@@ -352,7 +359,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #ifdef SHOP_ELBOW
         const auto from=bend::contact(h.leg,p.x.raw()+sign*muzzleOffset,p.y.raw()+muzzle,p.z.raw());
         bend::Contact point;
-        if (!exposed(from,a,i!=0,targetHeight,160,point)) {
+        if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,point)) {
             if (lock<0) { obstructed=1; aim=point; }
             continue;
         }
@@ -368,7 +375,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     // Holding R+A on entry waits for the muzzle to rise above the rail.
     if (runner.aiming && (keys&Action) && !obstructed && runner.crouch<4 && !reload && !cooldown && ammo) {
 #ifdef SHOP_ELBOW
-        if (!freeRun && h.leg==1 && !alerted) {
+        if (h.leg==1 && !alerted) {
             alerted=true;
             phase=Crossing;
         }
@@ -381,39 +388,93 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
             hit=6;
             if (!--enemies[lock].health) {
                 play::RemoveMobj(world.actor(lock));
-                if (!freeRun) {
-                    if (!lock) phase=p.z.raw()>firstRail ? Crossing : Clear;
-                    else if (!enemies[1].health && !enemies[2].health) phase=Won;
-                }
+                if (!(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
+                else if (!lock) phase=p.z.raw()>firstRail ? Crossing : Clear;
                 lock=-1;
             }
         }
     }
-    for (int i=0;!freeRun && i<3;++i) {
+#ifdef SHOP_ELBOW
+    counterattack(world);
+#else
+    for (int i=0;i<3;++i) {
         if (!engaged(i)) continue;
         auto& g=enemies[i];
         auto& actor=world.actor(i);
         if (!--g.untilShot) {
             g.untilShot=cycle;
-#ifdef SHOP_ELBOW
-            const auto from=bend::contact(i!=0,actor.x.raw(),actor.y.raw()+targetHeight,actor.z.raw());
-            auto& end=incoming[i];
-            end.blocked=!exposed(from,p,h.leg,832-runner.crouch*92,128-runner.crouch*12,end.point);
-            if (end.blocked) block=9;
-#else
             if (!clearPath(p,0,832-runner.crouch*92,actor)) block=9;
-#endif
             else {
                 hurt=10;
                 handicam.hitSide=actor.x<p.x ? -1 : 1;
-                if (!--health) { phase=Lost; break; }
+                if (health>healthFloor && !--health) { phase=Lost; break; }
             }
             play::SetMobjState(level::runtime,actor,guardPose(actor,true));
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,guardPose(actor,false));
     }
+#endif
     follow(world,keys,flipped);
     animate(world);
 }
+
+#ifdef SHOP_ELBOW
+GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
+    const auto& h=w.heading;
+    const auto& p=w.actor(playerSlot);
+    if (ceaseFire) --ceaseFire;
+    for (int i=0;i<3;++i) {
+        if (!engaged(i)) continue;
+        auto& g=enemies[i];
+        auto& a=w.actor(i);
+        auto& t=tactics[i];
+        if (t.rush) --t.rush;
+        if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
+        if (g.untilShot<=27) {
+            const bool deploying=(h.leg==2 && i && __builtin_abs(a.x.raw())<4*256) ||
+                (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
+            if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
+                deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256) {
+                g.untilShot=27;
+                continue;
+            }
+            if ((a.z.raw()-p.z.raw())*(h.backward ? -1 : 1)<0)
+                turnHint=AboutFace;
+        }
+        if (--g.untilShot==12) {
+            t.aimX=p.x.raw();
+            t.aimZ=p.z.raw();
+        }
+        if (g.untilShot) continue;
+
+        // The last twelve tics commit the shooter to a point. A sidestep
+        // can beat the shot, ducking can catch it on the actual counter.
+        const auto from=bend::contact(a.sector,a.x.raw(),a.y.raw()+targetHeight,a.z.raw());
+        auto& end=incoming[i];
+        const bool evaded=__builtin_abs(t.aimX-p.x.raw())>320 || __builtin_abs(t.aimZ-p.z.raw())>512;
+        if (evaded) {
+            end.point=bend::contact(h.leg,t.aimX,bend::floorY+832,t.aimZ);
+            bend::Contact impact;
+            if (bend::blocked(from,end.point,impact)) end.point=impact;
+            end.blocked=true;
+        } else {
+            end.blocked=!exposed(from,p,h.leg,832-runner.crouch*92,128-runner.crouch*12,end.point);
+        }
+        g.untilShot=cycle;
+        ++t.bursts;
+        ceaseFire=42;
+        play::SetMobjState(level::runtime,a,guardPose(a,true));
+        if (end.blocked) {
+            block=9;
+            if ((i==2 && enemies[1].health) || (t.bursts>=2 && (!i || !enemies[2].health)))
+                t.rush=104;
+        } else {
+            hurt=10;
+            handicam.hitSide=a.x<p.x ? -1 : 1;
+            if (health>healthFloor && !--health) { phase=Lost; break; }
+        }
+    }
+}
+#endif
 
 bool Status::follow(World& world,unsigned keys,bool snap) {
     const auto& p=world.actor(playerSlot);
@@ -631,37 +692,23 @@ void Status::move(World& w,unsigned keys) {
 #endif
 #endif
     if constexpr (profile::forks) {
-        if (freeRun) {
 #ifndef STAGE_CAMERA
-            const auto& player = w.actor(playerSlot);
-            if (profile::exitCounts[player.sector]==2) {
-                const auto* pair = level::openings+level::sectors[player.sector].opening;
-                // Choose before the first fork curve or the start of the lift.
-                int start = pair[0].z-spatial::approach-radius;
-                for (const auto& segment : level::cameraPath::paths)
-                    if (level::cameraPath::images[segment.image].room==player.sector &&
-                        level::cameraPath::images[segment.exitImage].room!=player.sector &&
-                        segment.start<start) start=segment.start;
-                if (player.z.raw()<=start) {
-                    const bool upper = player.x.raw()>0;
-                    selectBranch(w,pair[upper==(pair[1].bottom>pair[0].bottom)].next);
-                }
+        const auto& player = w.actor(playerSlot);
+        if (profile::exitCounts[player.sector]==2) {
+            const auto* pair = level::openings+level::sectors[player.sector].opening;
+            // Choose before the first fork curve or the start of the lift.
+            int start = pair[0].z-spatial::approach-radius;
+            for (const auto& segment : level::cameraPath::paths)
+                if (level::cameraPath::images[segment.image].room==player.sector &&
+                    level::cameraPath::images[segment.exitImage].room!=player.sector &&
+                    segment.start<start) start=segment.start;
+            if (player.z.raw()<=start) {
+                const bool upper = player.x.raw()>0;
+                selectBranch(w,pair[upper==(pair[1].bottom>pair[0].bottom)].next);
             }
+        }
 #endif
-            cmd.previewRooms = level::cameraPath::routes[w.cameraRoute].rooms;
-        }
-    }
-    // Let a held direction traverse both counters. The normal movement
-    // sweep still validates the landing and decides whether a vault is legal.
-    if (freeRun && runner.canVault && !cmd.aim &&
-        cmd.forward*(runner.landing-w.actor(playerSlot).z.raw())>0)
-        cmd.action=true;
-    for (int i=0;!freeRun && i<3;++i) {
-        if (enemies[i].health) {
-            const int limit=w.actor(i).z.raw()-832;
-            if (limit<cmd.forwardLimit) cmd.forwardLimit=limit;
-            break;
-        }
+        cmd.previewRooms = level::cameraPath::routes[w.cameraRoute].rooms;
     }
     const auto& feet=w.actor(playerSlot);
     const int startX=feet.x.raw(), startZ=feet.z.raw();
@@ -733,6 +780,7 @@ void Status::move(World& w,unsigned keys) {
 
 void Status::animate(World& w) {
     auto& p=w.actor(playerSlot);
+#ifndef SHOP_ELBOW
     // Sleeping guards are only previewed from inside the approach to
     // the opening. Reserve the outer lanes for the active encounter.
     const bool preview=p.x.raw()>=gate.left+radius && p.x.raw()<=gate.right-radius;
@@ -740,25 +788,17 @@ void Status::animate(World& w) {
     // Restore it on the return trip without changing its combat state.
     for (int i=0;i<3;++i) {
         auto& guard=w.actor(i);
-        // In Free Run, retire a passed guard before the close-up
-        // obscures the runner. Combat keeps a larger stand-off.
         const int clearance = i==0 ? 2*256 : 0;
 #ifdef SHOP_FOLDED
         const int distance = (guard.z.raw()-p.z.raw())*(w.heading.backward ? -1 : 1);
         const bool ahead = !w.heading.elapsed && w.heading.leg==(i ? 1 : 0) &&
-                           distance>(freeRun && i ? (w.heading.backward ? 5 : 3)*256 : clearance);
+                           distance>(i ? (w.heading.backward ? 5 : 3)*256 : clearance);
 #else
-        if (!i && !freeRun) continue;
-        const bool ahead = !freeRun || guard.z.raw()-p.z.raw()>clearance;
+        const bool ahead = guard.z.raw()-p.z.raw()>clearance;
 #endif
         guard.active=enemies[i].health && ahead && (!i || phase!=Arcade || preview);
-#ifdef SHOP_ELBOW
-        // The arch is visible before the heading changes. A live guard
-        // stays in its own room and the aperture decides visibility.
-        if (i && !w.heading.backward && w.heading.leg==0)
-            guard.active=enemies[i].health!=0;
-#endif
     }
+#endif
     w.spritePlan.zoom=runner.zoom;
     w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
     w.spritePlan.overlayEntries=hudEntries;
@@ -785,7 +825,7 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
             reset.reset = true;
             world.Tick(reset);
         } else {
-            status.reset(world, !(held & mask(Key::R)));
+            status.reset(world);
 #ifdef SHOP_AUDIO
             if (held & mask(Key::B)) startPatrol(world);
 #endif
@@ -793,7 +833,7 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
         }
         return;
     }
-    if (mode == Inspect || status.phase >= Won) return;
+    if (mode == Inspect || status.phase == Lost) return;
     if (pressed & mask(Key::Select) && mode != Ready) {
         mode = mode == Running ? Paused : Running;
         return;

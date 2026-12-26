@@ -188,7 +188,7 @@ bool step(Point& p, Body body, int dx, int dz) {
 bool previewStep(Point& p, Body body, int dx, int dz, uint16_t rooms) {
     if constexpr (!profile::forks) return step(p,body,dx,dz);
     // Stacked passages share X, but a grounded runner cannot climb to
-    // the upper doorway. Give Free Run a short ramp in the common room.
+    // the upper doorway. Use a short ramp in the common room.
     // Use the same clearance checks on the way up and on the return.
     const auto& r = bounds(p.sector);
     const int z = p.z+dz;

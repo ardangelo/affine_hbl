@@ -66,6 +66,7 @@ struct GBA {
     static inline reg::Register<tonc::KeyInput> keyInput;
     static inline reg::Register<tonc::IrqEnable> irqEnable;
     static inline reg::Register<tonc::IrqFlags> irqFlags;
+    static inline reg::Register<tonc::WaitControl> waitControl;
     static inline reg::Register<tonc::IrqMaster> irqMaster;
     static inline reg::Register<tonc::VCount> vcount;
     uint16_t previousKeys{};

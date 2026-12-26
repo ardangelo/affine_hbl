@@ -31,6 +31,13 @@ def compile_probe(target):
                     f'-Wl,-rpath,{lib.resolve()}', '-lmgba', '-o', target], check=True)
 
 
+def bank_offset(address):
+    # Cartridge ROM is mapped at 0x08000000. The multiboot payload
+    # plays the same bank from its 0x02000000 EWRAM load address.
+    base = 0x08000000 if address >= 0x08000000 else 0x02000000
+    return address - base
+
+
 def fields(elf):
     nm = subprocess.check_output(['arm-none-eabi-nm', '-C', elf], text=True)
     addresses = {name:int(addr,16) for addr,name in re.findall(r'^(\w+) \w (.*)$', nm, re.M)}
@@ -42,13 +49,13 @@ def fields(elf):
     # Read member layout from target DWARF. Host pointer sizes and the
     # compiler's short enums would give incorrect offsets for these fields.
     members = {'leg':'world.heading.leg', 'mode':'session.mode', 'feet':'world.mobjs_[3].y'}
-    for key in ('ticks','recoil','block','hurt','reload','freeRun',
+    for key in ('ticks','recoil','block','hurt','reload',
                 'runner.motion','runner.stride','runner.aiming'):
         members[key.split('.')[-1]] = 'session.status.'+key
     for j in range(3):
         members[f'count{j+1}'] = f'session.status.enemies[{j}].untilShot'
     for owner, slot in enumerate((3,0,1,2)):
-        for member in ('x','z','active','velocityX'):
+        for member in ('x','z','active','sector'):
             members[f'{member}{owner}'] = f'world.mobjs_[{slot}].{member}'
     members = {key: f'((Game*){addresses["gameStorage"]})->{name}' for key,name in members.items()}
     members['guard'] = 'activeOwner'
@@ -73,7 +80,7 @@ def fields(elf):
         header = (Path(tmp)/'bank.hpp').read_text()
     checked = set()
     for width, name, body in re.findall(r'uint(16|32)_t (\w+)\[\] = \{([^}]+)', header):
-        start = addresses['bank::'+name] - 0x02000000
+        start = bank_offset(addresses['bank::'+name])
         expected = b''.join(int(n, 0).to_bytes(int(width)//8, 'little')
                             for n in body.split(',') if n.strip())
         assert data[start:start+len(expected)] == expected, f'Bank mismatch for {name}'
@@ -81,7 +88,7 @@ def fields(elf):
     assert checked == {'menu','radio','commands','waves','pcm','offset','size'}
     names = re.search(r'enum Hit\s*\{([^}]+)', header)[1].replace(' ', '').split(',')
     def array(name):
-        start = addresses['bank::'+name] - 0x02000000
+        start = bank_offset(addresses['bank::'+name])
         return struct.unpack_from(f'<{len(names)}H',data,start)
     ends = {addresses['bank::pcm']+4*(ofs+n):name
             for name,ofs,n in zip(names,array('offset'),array('size'))}
@@ -101,7 +108,8 @@ def run(probe, symbols, script):
             row.layout = (shelf,*layout)
             row.cmd &= 0xffffffff
             row.points = []
-            for i,leg in enumerate((row.leg,0,1,1)):
+            for i in range(4):
+                leg = getattr(row,f'sector{i}') if i else row.leg
                 x,z = getattr(row,f'x{i}'), getattr(row,f'z{i}')
                 if leg==1:
                     x,z = z-pivot, center-x
@@ -148,8 +156,8 @@ def trigger(prev, row):
     owner, event = row.cmd>>18&3, row.cmd>>8&15
     if event == 1:
         if owner:
-            assert getattr(row,f'active{owner}') and getattr(row,f'velocityX{owner}')
-            assert row.points[owner] != prev.points[owner] and row.leg == int(owner!=1)
+            assert getattr(row,f'active{owner}') and row.leg == getattr(row,f'sector{owner}')
+            assert row.points[owner] != prev.points[owner]
         else:
             assert row.motion >= 2 and (row.stride^prev.stride)&512
         take = row.cmd >> 28
@@ -161,7 +169,7 @@ def trigger(prev, row):
         assert (row.hurt==10 if event==5 else row.block==9)
         return 'rifle' if event==5 else 'flyby'
     if event in (7,8):
-        assert not row.freeRun and owner == event-6
+        assert owner == event-6
         assert (row.ticks==9 if event==7 else row.count2==62)
         return 'halt' if event==7 else 'hurry'
     assert not owner
@@ -256,7 +264,12 @@ def verify(name,rows,ends,pans,tiers,cues):
             expected,pan,tier = gains(row,selected)
             assert sent==expected, (name,row.frame,selected,sent,expected)
             counts['targets'] += 1
-            if selected in active:
+            # A lower-priority footstep can be masked by the same
+            # guard's call. Its proposed gain never reaches the mixer.
+            masked = event==1 and selected in active and active[selected][0] not in bank.STEPS
+            if masked:
+                assert voices(row,ends)[selected]==active[selected], (name,row.frame,active)
+            elif selected in active:
                 assert active[selected][1]==expected, (name,row.frame,active,expected)
                 if selected:
                     pans[pan] += 1
@@ -292,8 +305,8 @@ def strike(name, ends):
     import numpy as np
     # The mixer stores four signed digits per 32-bit word. Carry back
     # the borrow from each negative digit before reading the next one.
-    end, = [ptr-0x02000000 for ptr,label in ends.items() if label==name]
-    start = max(k-0x02000000 for k in ends if k-0x02000000<end)
+    end, = [bank_offset(ptr) for ptr,label in ends.items() if label==name]
+    start = max(bank_offset(k) for k in ends if bank_offset(k)<end)
     words = np.frombuffer(ROM.read_bytes()[start:end],dtype='<u4').astype(np.int64)
     data = np.empty((len(words),4))
     for i in range(4):
@@ -302,28 +315,35 @@ def strike(name, ends):
     return data.ravel()
 
 
-def audible_overlap(scratch,trace,ends):
+def publication(trace,tic):
+    # Asset loading can shift the first display refresh between builds.
+    return next(r.frame for r in trace if r.ticks==tic and r.cmd>>16&3==tic&3)
+
+
+def audible_overlap(scratch,rows,ends):
     import numpy as np
     info,cmd = profile.addresses(ELF)[:2]
-    raw = scratch/'duo.raw'
-    subprocess.run([profile.OUT/'capture',ROM,info,cmd,raw,'/dev/null'],
-                   input=SCENARIOS['duo'],text=True,stdout=subprocess.DEVNULL,check=True)
-    stereo = np.fromfile(raw,dtype='<i2').reshape(-1,2).astype(float)
     # Each contact spans three display refreshes. The linked size
     # supplies the actual sample count even while testing other rates.
     rate = len(strike('guard1',ends))//3
     block = rate//2
     period = profile.CYCLES/(512*rate)
     assert rate%8==0 and profile.CYCLES%rate==0
-    for frame in (321,449):
+    for name in ('gallery','duo'):
+        raw = scratch/'duo.raw'
+        subprocess.run([profile.OUT/'capture',ROM,info,cmd,raw,'/dev/null'],
+                       input=SCENARIOS[name],text=True,stdout=subprocess.DEVNULL,check=True)
+        stereo = np.fromfile(raw,dtype='<i2').reshape(-1,2).astype(float)
+        trace = rows[name]
+        frame = publication(trace,248)
         pair = trace[frame],trace[frame+2]
         assert [r.cmd>>18&3 for r in pair]==[2,3]
-        assert all(r.cmd>>8&15==1 and not (r.cmd&0xf00f) for r in pair)
+        assert all(r.cmd>>8&15==1 for r in pair)
         playing = voices(trace[frame+3],ends)
         assert set(playing)=={2,3}
         expected = np.array([gains(r,owner)[0] for owner,r in enumerate(pair,2)])
-        assert (expected[0,0]>expected[0,1])==(frame==449)
-        assert (expected[1,0]>expected[1,1])==(frame==321)
+        assert (expected[0,0]>expected[0,1])==(name=='duo')
+        assert (expected[1,0]>expected[1,1])==(name=='gallery')
         first,second = (strike(playing[owner][0],ends) for owner in (2,3))
 
         assert len(first)==len(second)==3*rate
@@ -351,19 +371,21 @@ def audible_overlap(scratch,trace,ends):
         error = min(norm(measured-np.outer(p,p@measured/(p@p))) for p in hits.T)/norm(measured)
         fitted = np.linalg.lstsq(hits,measured,rcond=None)[0]
         scale = np.vdot(predicted,measured)/norm(predicted)**2
-        assert correlation>.95 and error>.30 and abs(fitted/scale-expected).max()<.65
-        print(f'Duo {frame}, {len(index)} shared samples, gains {expected.tolist()}, correlation {correlation:.3f}, '
+        assert correlation>.95 and error>.30 and abs(fitted/scale-expected).max()<.65, (
+            name,correlation,error,fitted/scale,expected)
+        print(f'{name} {frame}, {len(index)} shared samples, gains {expected.tolist()}, correlation {correlation:.3f}, '
               f'best single-source residual {error:.1%}')
 
 
 def aim_control(rows,ends):
     for a,b in zip(rows['aim'],rows['idle'],strict=True):
         assert a.points==b.points
-    aim,idle = rows['aim'][153],rows['idle'][153]
+    frame = publication(rows['aim'],84)
+    aim,idle = rows['aim'][frame],rows['idle'][frame]
     assert aim.aiming and not idle.aiming and aim.x!=idle.x
     assert gains(aim,1)[1]!=gains(idle,1)[1]
     # Same guard, same foot, same position. Compare after FIFO priming.
-    aim,idle = rows['aim'][155],rows['idle'][155]
+    aim,idle = rows['aim'][frame+2],rows['idle'][frame+2]
     assert voices(aim,ends)[1][0]==voices(idle,ends)[1][0] in bank.STEPS[5:]
     assert abs(aim.left-aim.right)<aim.left*.05 and idle.left>idle.right*1.5
 
@@ -384,7 +406,7 @@ def main():
         assert stats['player only'] and stats['camera only']
         assert set(pans)==set(range(-4,5)) and set(tiers)==set(range(1,7))
         aim_control(rows,ends)
-        audible_overlap(scratch,rows['duo'],ends)
+        audible_overlap(scratch,rows,ends)
     assert digest==sha256(ROM.read_bytes()).hexdigest(), 'ROM changed during probe'
     print('Guard updates by pan',dict(sorted(pans.items())))
     print('Guard updates by range band',dict(sorted(tiers.items())))

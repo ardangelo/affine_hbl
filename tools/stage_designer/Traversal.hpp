@@ -177,7 +177,7 @@ inline int run(int route,int review) {
     static uint32_t pixels[240*160];
     prepareCorner();
     Status s{};
-    s.reset(world,true);
+    s.reset(world);
     const int lane=route<18 ? (route/6)%3 : 0, gait=route<20 ? (route/2)%3 : 0;
     int strafe=0,lastX=0,stopped=0;
     View lastEye{};
@@ -225,6 +225,8 @@ inline int run(int route,int review) {
         const int leg=h.leg;
         const auto before=position(leg,p.x.raw(),z);
         const bool wasTurning=h.elapsed, wasOrbiting=h.orbit;
+        if ((keys&Push) && s.runner.canVault && (s.runner.landing<z)==h.backward)
+            keys|=Action;
         s.advance(world,keys|camera);
         const auto feet=position(h.leg,p.x.raw(),p.z.raw());
         const bool turning=wasTurning || h.elapsed;

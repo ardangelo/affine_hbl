@@ -58,6 +58,11 @@ endif
 endif
 endif
 endif
+ifeq ($(CART),1)
+CONFIG := $(CONFIG)-cart
+GBA_CXXFLAGS += -DSHOP_CARTRIDGE
+GBA_SPECS = -specs=$(GB)/shop.specs
+endif
 GB := build/$(CONFIG)
 GBA_OBJS := $(COMMON_SOURCES:%.cpp=$(GB)/%.gba.o) $(GB)/math/trig.asm.gba.o $(GB)/math/division.asm.gba.o
 ifneq ($(SHOP_AUDIO),)
@@ -140,8 +145,13 @@ $(GB)/%.asm.gba.o: %.gba.s Makefile
 	@mkdir -p $(@D)
 	arm-none-eabi-g++ $(GBA_CXXFLAGS) $(GBA_IARCH) -x assembler-with-cpp -MMD -MP -c $< -o $@
 
+ifeq ($(CART),1)
+$(GB)/shop.specs $(GB)/shop.ld &: tools/cartridge.py
+	python3 $< $(DEVKITARM)/arm-none-eabi/lib $(GB)
+$(GB)/main.elf: $(GB)/shop.specs $(GB)/shop.ld
+endif
 $(GB)/main.elf: $(GBA_OBJS)
-	arm-none-eabi-g++ $^ $(GBA_RARCH) $(GBA_LDFLAGS) -o $@
+	arm-none-eabi-g++ $(GBA_OBJS) $(GBA_RARCH) $(GBA_LDFLAGS) -o $@
 $(GB)/main.gba: $(GB)/main.elf
 	arm-none-eabi-objcopy -O binary $< $@
 	gbafix $@ -t$(ROMNAME)
@@ -161,10 +171,11 @@ main.gba: main.elf $(GB)/main.gba
 AUDIO_RESERVES = $(if $(or $(PROFILE_DIR),$(SHOP_AUDIO)),,$(if $(SHOP_GAME),--audio)) \
                  $(if $(EWRAM_RESERVE),--reserve $(EWRAM_RESERVE)) \
                  $(if $(IWRAM_RESERVE),--iwram-reserve $(IWRAM_RESERVE))
+SILENT_DIR = build/gba-silent$(if $(filter 1,$(CART)),-cart)
 check-gba-link: $(ROMNAME).gba
 ifneq ($(SHOP_AUDIO),)
-	$(MAKE) AUDIO=0 build/gba-silent/main.gba
-	python3 -m tools.audio.audit $(GB) build/gba-silent
+	$(MAKE) AUDIO=0 $(SILENT_DIR)/main.gba
+	python3 -m tools.audio.audit $(GB) $(SILENT_DIR)
 endif
 	python3 tools/check_gba_link.py $(AUDIO_RESERVES) $(if $(TURN_PROFILE),--turn-overlay) --rom $(ROMNAME).gba --elf $(ROMNAME).elf --map $(ROMNAME).map --objdump arm-none-eabi-objdump
 
@@ -221,7 +232,7 @@ stage-test:
 
 .PHONY: shop-mgba
 shop-mgba: main.gba check-gba-link
-	$(MAKE) BENCHMARK=1 build/gba-bench/main.gba
+	$(MAKE) BENCHMARK=1 build/gba-bench$(if $(filter 1,$(CART)),-cart)/main.gba
 	python3 -m tools.shop_replay
 	python3 -m tools.runner.verify
 

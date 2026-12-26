@@ -19,6 +19,10 @@ EWRAM_BSS volatile uint16_t frameCost[2];
 #endif
 
 int main() {
+#ifdef SHOP_CARTRIDGE
+    // Enable Game Pak prefetch with WS0 at 3/1 wait cycles.
+    sys.waitControl.writeRaw(0x4014);
+#endif
     Game& game = *new (gameStorage) Game;
 #ifdef SELF_TEST
     runTrigSelfTest();

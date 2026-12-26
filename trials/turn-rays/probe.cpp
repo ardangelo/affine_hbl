@@ -5,14 +5,15 @@
 #include <cassert>
 int main(int argc,char**) {
     using namespace shop;
-    restart(1);
+    restart();
     bool reverse=false;
     int low=0,hit=0;
     for (int i=0;i<360;++i) {
         auto& p=world->actor(playerSlot);
         bool flip=!reverse && p.z.raw()>60*256;
         if (flip) reverse=true;
-        ::advance((flip ? Reload|Back : Push|Sprint) | (argc>1 ? HandCam : 0));
+        const bool vault=status.runner.canVault && (status.runner.landing<p.z.raw())==reverse;
+        ::advance((flip ? Reload|Back : Push|Sprint) | (argc>1 ? HandCam : 0) | (vault ? Action : 0));
         paint();
         auto& v=displayed;
         if(v.phase) {

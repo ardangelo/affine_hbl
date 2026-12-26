@@ -63,7 +63,7 @@ __attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned 
         unsigned pair;
         if (owner) {
             const auto& g=world.actor(owner-1);
-            const auto source=room::position(owner!=1,g.x.raw(),g.z.raw());
+            const auto source=room::position(g.sector,g.x.raw(),g.z.raw());
             pair=effect(eye,ears,source);
         } else {
             // Even at maximum extension 30% of the boom is in the
@@ -117,26 +117,27 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
     if (s.reload==shop::reloadTime || s.reload==12) return 4<<8;
     if ((last.gait&3)==play::Vault && s.runner.motion!=play::Vault) return 2<<8;
     if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|(s.runner.motion==play::Run ? 16 : 0);
-    if (!s.freeRun) {
-        if (s.ticks==9) return (1<<18)|(7<<8);
-        if (g[1].untilShot==62 && g[1].health && (s.phase==shop::Gallery || s.phase==shop::Crossing)) return (2<<18)|(8<<8);
-    }
-    // All three guards are in the first two rooms. Avoid looking up
-    // their footstep and velocity while the Stockroom radio is active.
-    if (world.heading.leg==2) return 0;
+    if (s.ticks==9) return (1<<18)|(7<<8);
+    if (g[1].untilShot==62 && g[1].health && (s.phase==shop::Gallery || s.phase==shop::Crossing)) return (2<<18)|(8<<8);
     // Patrols advance 32 Q8 per tic. Offset the Gallery guards by
     // one tic so their two-unit steps can overlap.
     static constexpr uint8_t steps[]={0,0,0,0,1,0,0,0,2,3,0,0,0,0,0,0};
     if (const unsigned owner=steps[s.ticks&15]) {
         const auto& actor=world.actor(owner-1);
-        if (world.heading.leg==int(owner!=1) && actor.active && actor.velocityX.raw())
+        if (world.heading.leg==actor.sector && actor.active &&
+            (actor.velocityX.raw() || s.tactics[owner-1].moving))
             return (owner<<18)|(1<<8);
     }
     return 0;
 }
 } // namespace
 
-GBA_COLD_CODE GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigned keys) {
+// Cartridge prefetch is faster for this Thumb loop than EWRAM fetches.
+// Keep the multiboot copy in the audited cold section.
+#ifndef SHOP_CARTRIDGE
+GBA_COLD_CODE
+#endif
+GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigned keys) {
     if (session.mode==shop::Ready) {
         audition(keys);
         return;
@@ -148,8 +149,7 @@ GBA_COLD_CODE GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& s
     }
     const auto& s=session.status;
     const int gait=(s.runner.stride&512)|s.runner.motion;
-    // One event fits the word. Preserve the other shooter on a tie,
-    // even if the encounter just ended and its tick counter stopped.
+    // One event fits the word. Preserve the other shooter on a tie.
     unsigned cue;
     if (last.pending) {
         cue=s.ticks>=last.tick ? last.pending : 0;

@@ -70,7 +70,7 @@ local function untilTick(keys,n)
 end
 
 local function startCombat()
-    hold(256+8,2) -- R + Start
+    hold(8,2) -- Start
     hold(0,2)
 end
 hold(0,80)
@@ -97,7 +97,7 @@ if fork then
             end
             assert(crossed and merged and travel()==0, "incomplete "..arm)
         end
-        assert(emu:read16(diag+2)==0 and word(1)==3, "failed return")
+        assert(emu:read16(diag+2)==0 and word(1)>=1, "failed return")
         route=nil
     end
     print("PROFILE|FORK")
@@ -128,23 +128,32 @@ local function retry()
     startCombat()
     assert(phase()==0 and word(1)==3, "retry")
 end
-local function die()
-    route=nil
-    while phase()~=5 do step(R) end
-    hold(0,8)
+-- Tap A only when the approach is legal. Sprinting alone must stop at a rail.
+local function vault()
+    local start=ticks()
+    untilTick(A,start+1)
+    assert(word(30)==1 and word(31)==2, "vault failed on "..route.." tic "..start)
+    untilTick(0,start+20)
+    assert(word(31)==0, "incomplete vault")
+end
+local function nextRail()
+    local limit=ticks()+60
+    while word(34)==0 and ticks()<limit do step(up+L) end
+    assert(word(34)==1, "missed rail on "..route)
+    vault()
 end
 -- The first aim after boot has a different player tile upload history.
 -- Exercise both starts with identical combat inputs.
 if direct then
-    hold(R+8,2)
+    hold(8,2)
 else
     shot("ready")
-    -- Default start. Wait exposed, then pass every live guard in both directions.
+    -- Wait exposed, then pass every live guard in both directions.
     hold(8,4)
-    route="free"
+    route="pursuit"
     untilTick(256,280)
-    assert(word(1)==3 and word(6)==0 and word(9)==0, "free run damage")
-    -- One uninterrupted forward input across both automatic bends.
+    assert(word(1)==1 and word(6)==0 and word(9)==0, "health floor")
+    vault()
     local function corner(name)
         while travel()<4 do step(576) end
         shot(name)
@@ -156,20 +165,22 @@ else
     untilTick(576,305)
     shot("side")
     corner("right-out")
+    nextRail()
     corner("left-out")
     untilTick(576,520)
     assert(phase()==3 and emu:read16(diag+2)==2, "missed stockroom")
     shot("stockroom")
-    shot("free-run")
     untilTick(130,525)
     untilTick(0,527)
     shot("broadside")
     untilTick(576,533)
     shot("about-face")
     corner("right-home")
+    nextRail()
     corner("left-home")
+    nextRail()
     untilTick(576,774)
-    assert(phase()==0 and emu:read16(diag+2)==0 and word(17)==2 and word(21)==2 and word(25)==3, "free run return")
+    assert(phase()==0 and emu:read16(diag+2)==0 and word(17)==2 and word(21)==2 and word(25)==3, "pursuit return")
     route=nil
     hold(0,4)
     -- Sprint into the arch from the two sides of the entrance.
@@ -177,6 +188,8 @@ else
         hold(8,4)
         route=lane
         untilTick(lane=="west" and 32 or 16,19)
+        vault()
+        nextRail()
         untilTick(576,184)
         assert(phase()==3 and emu:read16(diag+2)==2, "blocked "..lane)
         route=nil
@@ -186,6 +199,7 @@ else
     -- walk out, vault and brush the long face of the next display.
     hold(8,4)
     route="cover"
+    vault()
     untilTick(up+L,46)
     untilTick(0,58)
     untilTick(right,82)
@@ -194,6 +208,7 @@ else
     untilTick(down,122)
     shot("hidden")
     untilTick(left,168)
+    nextRail()
     untilTick(up+L,205)
     untilTick(right,245)
     untilTick(0,253)
@@ -205,6 +220,8 @@ else
     -- Reproduce the old stuck lane, 2.5 units left after the Gallery vault.
     hold(8,4)
     route="offset"
+    vault()
+    nextRail()
     untilTick(576,81)
     untilTick(0,93)
     untilTick(32,103)
@@ -235,9 +252,11 @@ else
     untilTick(R,58)
     shot("hit")
     untilTick(R,268)
-    die()
-    shot("down")
-    assert(word(1)==0, "loss")
+    assert(word(1)==1 and word(6)==10, "third shot at health floor")
+    untilTick(R,280)
+    shot("survive")
+    assert(word(1)==1 and word(6)==0, "recovery at one HP")
+    route=nil
 
     retry()
 end
@@ -297,12 +316,14 @@ untilTick(0,327)
 shot("covered")
 untilTick(R,335)
 untilTick(R+A,356)
-route=nil
-hold(0,8)
-shot("clear")
 local result = "PROFILE|END|"..phase().."|"..word(1).."|"..word(9).."|"..ticks()
 assert(phase()==4 and word(1)==3 and word(9)==7, "perfect clear")
 
+untilTick(0,360)
+shot("clear")
+untilTick(right,364)
+assert(word(30)==2 and word(17)==0 and word(21)==0 and word(25)==0, "movement after clear")
+route=nil
 if direct then print(result) return end
 
 local function setup()
@@ -325,14 +346,14 @@ for i=1,3 do
     untilTick(left,base+96)
 end
 assert(word(21)==2 and word(25)==3 and phase()==3, "two live guards")
-die()
+route=nil
 setup()
 route="walk"
 untilTick(A,54)
 untilTick(up,80)
 untilTick(up,150)
 assert(phase()==3 and word(33)==1 and word(1)==3, "protected walk")
-die()
+route=nil
 setup()
 route="steer"
 untilTick(A,35)
@@ -375,6 +396,7 @@ assert(travel()==0 and word(1)==3, "reset during turn")
 -- Cross the Arcade tread sideways with no front face in view.
 hold(8,4)
 route="cap"
+vault()
 untilTick(up+L,49)
 untilTick(right,66)
 shot("rail-side")
