@@ -311,6 +311,70 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 #ifdef SHOP_ELBOW
 namespace {
 namespace bend = turns::elbow;
+// Start from the constrained follow view on the nearer end of the arc.
+// At broadside both constructions reduce to the same shoulder and boom.
+GBA_OPTIMIZE("Os") __attribute__((noinline))
+void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane) {
+    struct Key { int16_t c,s,blend; };
+    // 0, 4, 14, 29, 48, 69, 90 degrees, reflected after the midpoint.
+    static constexpr Key keys[]={
+        {4096,0,0},{4086,286,18},{3974,991,66},{3582,1986,128},
+        {2741,3044,190},{1468,3824,238},{0,4096,256}
+    };
+    static_assert(sizeof(keys)/sizeof(*keys)==orbitHalf+1);
+    const bool exit=h.orbit>=orbitHalf;
+    const auto k=keys[exit ? 2*orbitHalf-h.orbit : h.orbit];
+    // Swing into the wider lane. Reversing the local axes at the
+    // midpoint must leave the transverse component unchanged.
+    const int sign=lane>0 ? 1 : -1;
+    const int c=h.leg==1 ? -sign*k.s : (h.backward ? -k.c : k.c);
+    const int s=h.leg==1 ? (h.backward ? -k.c : k.c) : sign*k.s;
+    const auto old=v.relative(feet);
+    // Keep the subject left of centre. Centre the pivot at the shelves
+    // so the cutaway is only visible on the reverse side of the pan.
+    const int shoulder=clamp(bend::stockEnd-feet.z-128,0,336);
+    const int side=mix(-old.x,shoulder,k.blend);
+    const int boom=mix(old.z,1120,k.blend);
+    v.x=feet.x+((side*c-boom*s+2048)>>12);
+    v.z=feet.z-((side*s+boom*c+2048)>>12);
+    // Stop at the jamb if the eye crosses a closed part of a partition.
+    // Only the Stockroom cutaway may extend beyond the outer walls.
+    // Only the four samples nearest either straight can trail through
+    // its entrance. At broadside keep the eye on the runner's side.
+    const bool through=k.c>=2400;
+    if ((feet.x<bend::wall)!=(v.x<bend::wall)) {
+        if (h.leg!=1 || !through) v.x=bend::wall+(feet.x<bend::wall ? -64 : 64);
+        else v.z=clamp(v.z,bend::nearJamb+64,bend::farJamb-64);
+    }
+    if (v.x<bend::wall) {
+        v.x=clamp(v.x,64-bend::half,bend::wall-64);
+        v.z=clamp(v.z,64,bend::endWall-64);
+    } else {
+        if ((feet.z<bend::north)!=(v.z<bend::north)) {
+            if (h.leg==2 && through) v.x=clamp(v.x,bend::doorL+64,bend::doorR-64);
+            else v.z=bend::north+(feet.z<bend::north ? -64 : 64);
+        }
+        if (v.z>=bend::north)
+            v.x=clamp(v.x,bend::shutterCenter-bend::half+64,bend::east-64);
+        else {
+            v.x=clamp(v.x,bend::wall+64,bend::east-64);
+            v.z=clamp(v.z,(v.x<bend::recess ? bend::aisle : bend::southWall)+64,bend::north-64);
+        }
+    }
+    v.cosine=c;
+    v.sine=s;
+    v.y=mix(v.y,bend::floorY+1264,k.blend);
+    v.focal=mix(v.focal,111,k.blend);
+    v.horizon=mix(v.horizon,22,k.blend);
+    const int d=v.relative(feet).z;
+    if (d+2<boom) {
+        const int limit=(d*27+128)>>8;
+        v.focal=clamp(v.focal,80,limit<80 ? 80 : limit);
+        v.horizon=clamp(v.horizon,-32,150-sdiv((v.y-bend::floorY)*v.focal,d>768 ? d : 768));
+    }
+    v.doubled=true;
+}
+
 // Rotate the follow boom about the same point used for the billboard.
 // At the arch, release the constrained shoulder over the authored yaw.
 bend::View localEye(World& w, bool turning) {
@@ -381,6 +445,7 @@ bend::View localEye(World& w, bool turning) {
     const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-gate.bottom)*view.focal,distance);
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
+    if (h.orbit) orbitEye(view,feet,h,p.x.raw());
     return view;
 }
 void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uint8_t* banks) {
@@ -414,7 +479,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
 // against the runner's right and rear axes in the folded room.
 unsigned runnerView(World& w) {
     const auto& h=w.heading;
-    if (h.elapsed ? h.duration!=10 : !h.body) return 0;
+    if (h.elapsed ? h.duration!=10 : !h.body && !h.orbit) return 0;
     // Sine and cosine of body yaw in Q8, including the early shoulder lead.
     constexpr int16_t side[]={0,83,168,228,250,255,256,256,256,256};
     constexpr int16_t ahead[]={256,242,193,116,53,18,0,0,0,0};

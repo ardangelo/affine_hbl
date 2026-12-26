@@ -90,6 +90,9 @@ for (const back of [false,true]) {
     assert.equal(game.readRoom(),2);
     compare('stockroom');
     step(20,1);
+    step(0,5);
+    compare('broadside');
+    step(0,6);
     assert.equal(game.readBearing(),2);
     compare('reverse');
     step(0,1);

@@ -224,7 +224,9 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
             gap=limit(line,gap);
             cut=line;
         };
-        if (eye.z<south || eye.x>eastCounter) {
+        // An eye east of the display in the Stockroom enters the
+        // Gallery through the shutter, already west of this counter.
+        if (eye.z<south || (eye.x>eastCounter && eye.z<north)) {
             const int leaveSouth=eye.z<south ? (dz>0 ? tz(south) : end) : 0;
             const int leaveEast=eye.x>eastCounter ? (dx<0 ? tx(eastCounter) : end) : 0;
             display(begin,limit(end,leaveSouth>leaveEast ? leaveSouth : leaveEast),eye.z);
@@ -333,7 +335,10 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 else if (dz<0 && (dx<0 || (eye.x<recess && cross<=0))) zEnd=aisle;
             }
             const int xd=tx(xEnd), zd=tz(zEnd);
-            const bool alongX=xd<zd;
+            // Behind the Stockroom shelves, outward peripheral rays
+            // continue to the side panels. Never reflect a negative hit
+            // off the back of the shelves into the visible half-space.
+            const bool alongX=xd<zd || (zEnd==stockEnd && eye.z>=stockEnd);
             const int depth=alongX ? xd : zd;
             const int coord=alongX ? eye.z+ray.zAt(depth) : eye.x+ray.xAt(depth);
             const int scale=col.scale(depth);
@@ -518,6 +523,10 @@ TURN_CODE int counterEdge(const View& v,int depth) {
 // pass. Address the two baked regions in folded world coordinates.
 TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
                                               LightingFrame& lights,MapDepthFrame& depth) {
+    // The native patch ends at Z=46. During the cutaway use the previous
+    // repeat of the Stockroom texture to keep sideways rays inside it.
+    // The half-scale bank has its own overscan and lighting throughout.
+    const int nearBias=v.doubled && v.z>=stockEnd ? 32*256 : 0;
     for(int y=0;y<160;++y) {
         const int dy=y-v.horizon;
         const bool roof=dy<0;
@@ -542,7 +551,7 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         // A doubled wall edge can expose the floor just beyond a jamb.
         const int pad=far ? 16*256 : 0;
         const int x=pad+((16*1024+u)>>far);
-        const int z=320*256+pad+((2*1024+w)>>far);
+        const int z=320*256+pad+((2*1024+w)>>far)-(far ? 0 : nearBias);
         a.bg2X=roof*65536+x-120*pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;

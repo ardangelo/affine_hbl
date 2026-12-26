@@ -51,10 +51,12 @@ inline void reference() {
             } else if (panel.z0==north && panel.z1==north) {
                 if (panel.y0==shutter.top) face(false,north,wall,east,Door);
             } else {
-                if (panel.z0==stockEnd && v.cosine<=0) continue;
+                if (panel.z0==stockEnd && v.z>=stockEnd) continue;
                 const int id=panel.x1<=wall ? ArcadeWall : panel.z0>=north ? StockWall : GalleryWall;
-                if (panel.x0==panel.x1) face(true,panel.x0,panel.z0,panel.z1,id);
-                else face(false,panel.z0,panel.x0,panel.x1,id);
+                if (panel.x0==panel.x1) {
+                    const int end=panel.z1==stockEnd && v.z>=stockEnd ? stockEnd+2*half : panel.z1;
+                    face(true,panel.x0,panel.z0,end,id);
+                } else face(false,panel.z0,panel.x0,panel.x1,id);
             }
         }
         auto rail=[&](int x0,int x1,int z0,int z1,int id) {
@@ -149,9 +151,10 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
                 const int tu=a.bg2X+a.bg2Pa*x,tv=a.bg2Y+a.bg2Pc*x;
                 const bool sample=wrongBank || (tu>>8)<base || (tu>>8)>=base+256 ||
                                   (tv>>8)<320 || (tv>>8)>=512;
+                const int repeat=eye.doubled && eye.z>=stockEnd && factor==1 ? 32*256 : 0;
                 const bool projection=!dy || badDepth ||
                     std::abs((tu-base*256-pad)*factor-16*1024-u-pa*(x-120))>160 ||
-                    std::abs((tv-320*256-pad)*factor-2*1024-v-pc*(x-120))>160;
+                    std::abs((tv-320*256-pad+repeat)*factor-2*1024-v-pc*(x-120))>160;
                 if(projection || sample) {
                     flags|=(projection ? 512 : 0)|(sample ? 1024 : 0);
                     errors[y/2][i]=true;
@@ -221,10 +224,11 @@ inline int run(int route,int review) {
         const auto& h=world.heading;
         const int leg=h.leg;
         const auto before=position(leg,p.x.raw(),z);
-        const bool wasTurning=h.elapsed;
+        const bool wasTurning=h.elapsed, wasOrbiting=h.orbit;
         s.advance(world,keys|camera);
         const auto feet=position(h.leg,p.x.raw(),p.z.raw());
         const bool turning=wasTurning || h.elapsed;
+        const bool orbiting=wasOrbiting || h.orbit;
         if (world.heading.elapsed==1) ++turnsSeen;
         if (!world.heading.elapsed) delay=0;
         if (review>=0 && review!=tic) continue;
@@ -251,7 +255,7 @@ inline int run(int route,int review) {
             std::fwrite(pixels,sizeof pixels,1,stdout);
             return 0;
         }
-        if (!turning && keys&Push && !s.runner.travel && !s.runner.canVault &&
+        if (!turning && !orbiting && keys&Push && !s.runner.travel && !s.runner.canVault &&
             before.x==feet.x && before.z==feet.z) ++stopped;
         else stopped=0;
         int flags=(stopped>=3 ? 2048 : 0) | sampling | (diag.droppedObjects ? 1 : 0) | (!diag.admittedObjects ? 2 : 0) |
@@ -267,11 +271,12 @@ inline int run(int route,int review) {
                 const int outgoing=(leg==1 ? -dz : dx)*(leg==int(h.backward) ? 1 : -1);
                 if (incoming<0 || outgoing<0 || dx*dx+dz*dz>128*128 ||
                     ((dx || dz) && s.runner.motion==play::Stand)) flags|=32;
-            } else if (turning ? dx || dz || s.runner.motion!=play::Stand :
+            } else if ((turning || orbiting) ? dx || dz || s.runner.motion!=play::Stand :
                        !(keys&(Left|Right)) && (leg==1 ? dz : dx)) flags|=32;
             const auto pt=eye.relative(feet);
-            const bool cutaway=h.leg==2 && h.backward && eye.cosine==-4096 &&
-                eye.z==feet.z+viewConfig.minimum && world.camera.z.raw()<profile::lastZ;
+            const bool cutaway=h.leg==2 && h.backward && world.camera.z.raw()<profile::lastZ &&
+                (h.orbit ? eye.cosine<0 && eye.z<=feet.z+5*256 :
+                 eye.cosine==-4096 && eye.z==feet.z+viewConfig.minimum);
             const bool inside=eye.x<wall ? eye.x>-half && eye.z>0 && eye.z<endWall :
                 eye.z<north ? eye.x<east && eye.z>(eye.x<recess ? aisle : southWall) :
                 (eye.z<stockEnd || cutaway) && std::abs(eye.x-shutterCenter)<half;
@@ -281,10 +286,10 @@ inline int run(int route,int review) {
                 const int sy=eye.horizon+int(std::round(double(eye.y-p.y.raw()-world.spritePlan.subjectLiftQ8)*eye.focal/pt.z));
                 if (!subject.valid || subject.shear || std::abs(subject.x-sx)>1 ||
                     std::abs(subject.y-sy)>1 || (!s.runner.zoom && sy>155)) flags|=128;
-                if (turning && lastEye.focal) {
+                if ((turning || orbiting) && lastEye.focal) {
                     const int cross=lastEye.cosine*eye.sine-lastEye.sine*eye.cosine;
                     const int dot=lastEye.cosine*eye.cosine+lastEye.sine*eye.sine;
-                    if ((leg==1 ? -cross : cross)<0 || dot<15500000 ||
+                    if ((turning && (leg==1 ? -cross : cross)<0) || dot<15500000 ||
                         std::abs(sx-lastX)>20) flags|=256;
                 }
                 lastX=sx;

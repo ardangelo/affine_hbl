@@ -54,7 +54,7 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 
 The same live view covers both directions through all three rooms. Walls and counters use 120 × 80 samples. On straights, floors, ceilings and actors use the full 240 × 160 display. The HUD stays at this resolution throughout.
 
-Both [corners](docs/turns.md) take ten tics, about a third of a second. Hold Up to keep moving through the bend. Release it to brake while the camera finishes turning. B + Down reverses the view immediately on a straight or queues the reversal during a turn. Release B between commands.
+Both [corners](docs/turns.md) take ten tics, about a third of a second. Hold Up to keep moving through the bend. Release it to brake while the camera finishes turning. B + Down swings the [camera around the runner](docs/camera.md#about-face) in 12 tics, about 0.4 seconds. He plants his feet and finishes facing the camera. Hold Up to head back down the aisle. Release B between commands.
 
 Try sprinting sideways, stopping, then moving diagonally toward the camera. The runner holds his facing at rest and turns from there on restart. Aim keeps the weapon aligned with the view. Switch to Steady to compare the same movement without [Handicam’s lag, sway and recoil](docs/camera.md#handicam).
 

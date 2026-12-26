@@ -31,6 +31,8 @@ public:
         uint8_t body{};
         int8_t spin{};
         uint16_t gait{};
+        // The half-turn is independent of the room-changing bend.
+        uint8_t orbit{};
     } heading;
 #endif
     Camera camera;

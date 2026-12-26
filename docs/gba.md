@@ -6,7 +6,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
-The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 255,492 bytes, including a 201,348-byte payload and 54,144 bytes of zero-fill. The file pads to 201,360 bytes. The remaining margins are 6,652 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
+The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 256,692 bytes, including a 202,548-byte payload and 54,144 bytes of zero-fill. The file pads to 202,560 bytes. The remaining margins are 5,452 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |
 | --- | ---: | --- |
@@ -73,7 +73,7 @@ Run `python3 tools/renderer_budget.py` for a read-only report or `make generate`
 
 | Resource | Product limit after reserving audio | Current use | Remaining for other changes |
 | --- | ---: | ---: | ---: |
-| EWRAM | 237,568 B | 231,328 B | 6,240 B |
+| EWRAM | 237,568 B | 232,552 B | 5,016 B |
 | IWRAM below the 28 KiB ceiling | 27,520 B | 27,292 B | 228 B |
 
 Keep 24,576 bytes of EWRAM, 1,152 bytes of IWRAM and 4,000 cycles per two refreshes available for audio. `make shop-mgba` checks the preparation peak and replays a separate ROM that spends the cycle allowance before every flip. See [the timing checks](testing.md#audio-budget-checks). Private profiles default to zero reserved bytes. The `EWRAM_RESERVE` and `IWRAM_RESERVE` Make variables override the respective byte counts for experiments.
@@ -102,12 +102,13 @@ The 7,546-byte column stream brings packed boot graphics to 24,354 bytes. Anothe
 | Four-phase runner and equipment | 181,488 | 235,560 | 2,008 | 27,292 | 1,380 |
 | Lynch and two henchmen | 178,704 | 232,784 | 4,784 | 27,292 | 1,380 |
 | Modeled weapon props | 177,248 | 231,328 | 6,240 | 27,292 | 1,380 |
+| About-face orbit | 178,464 | 232,552 | 5,016 | 27,292 | 1,380 |
 
-In the silent control, resident code occupies 13,432 bytes. Data and alignment add 180 bytes, including the 160-byte wall ink table. The sprite overlay sets the peak at 13,680 bytes. Geometry occupies 13,632 and the turn overlay occupies 13,172. All three load images count toward multiboot. The loader copies ten words per ARM burst and finishes with individual words up to the exact linker boundary. The rarely used repair for pitched masks extending past a doubled sprite runs from EWRAM.
+In the silent control, resident code occupies 13,432 bytes. Data and alignment add 180 bytes, including the 160-byte wall ink table. The sprite overlay sets the peak at 13,680 bytes. Geometry occupies 13,632 and the turn overlay occupies 13,124. All three load images count toward multiboot. The loader copies ten words per ARM burst and finishes with individual words up to the exact linker boundary. The rarely used repair for pitched masks extending past a doubled sprite runs from EWRAM.
 
 The GBA HUD stores repeated glyph rows once and expands them on upload. Consecutive glyphs at the same Y share one scan of the available row budget. Changing Y commits the previous run before checking the next, so overlapping labels still compete for the same slots. The link audit checks that placement, publication and common labels stay in resident IWRAM. Menu, results and guard indicators execute from EWRAM.
 
-The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 26,048 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 22,048 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,982 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 28,416 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 24,416 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,883 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
 
 ### Gameplay player
 

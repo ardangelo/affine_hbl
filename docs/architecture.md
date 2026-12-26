@@ -40,7 +40,7 @@ The foreground renderer uses one shared workspace and one projected-sector cache
 
 ## Shop turn
 
-The shop compiles a single linear BSP. The [heading](../game/World.hpp) stores the active straight, travel direction, turn clock, pending about-face, body angle, last rotation direction and gait phase. Collision, cover and persistent actors use local coordinates on the active straight. [Reverse.hpp](../game/level/Reverse.hpp) derives reversed BSP geometry for inspection and private profiles.
+The shop compiles a single linear BSP. The [heading](../game/World.hpp) stores the active straight, travel direction, separate bend and orbit clocks, pending about-face, body angle, last rotation direction and gait phase. Collision, cover and persistent actors use local coordinates on the active straight. [Reverse.hpp](../game/level/Reverse.hpp) derives reversed BSP geometry for inspection and private profiles.
 
 [Folded.hpp](../game/shop/Folded.hpp) maps the Arcade and Stockroom north and the Gallery east. At each corner two local charts describe the same floor. [Encounter.cpp](../game/shop/Encounter.cpp) integrates the moving bend in the incoming coordinates. On the last tic it takes the final step, exchanges forward and lateral coordinates with a signed quarter turn and reseeds the follow spring. The [change of coordinates](turns.md) preserves the physical position reached by that step.
 

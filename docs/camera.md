@@ -35,11 +35,17 @@ The shop follows a north, east, north route. The route is drawn folded in Stage 
 
 Forward input within four strides of a pivot commits a [ten-tic bend](turns.md). The runner turns ahead of the eye. Release Up to brake while the pan finishes. Normal steering resumes on the following tic. A lateral offset becomes distance along the next aisle. Once facing the Gallery, you can [fire through the archway](collision.md#guard-visibility-and-combat). The guards start their countdown when you cross the exposure line or fire, whichever comes first.
 
-B + Down reverses the local axes and snaps the trailing camera to the opposite side of the runner. The player stays at the same coordinates. A press during a quarter turn queues the reversal for the end. A second press cancels it.
-
 [Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw](maps.md#camera-path) by elapsed tics. A constrained shoulder rotates about the actual runner. Both openings, the low displays and the guards have fixed positions in the folded level. The camera can swing above a low display. The body stops at its visible edge.
 
 The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling normally rotate at 240 × 160. During the nine intermediate frames of either turn, the plane samples cover 4 × 2 pixels, and the runner, guards and walls share a 2 × 2 grid. The HUD stays native. Upright billboards, aiming markers and the walls use the same focal length and horizon. The camera widens at short boom distances to keep the standing feet in frame. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
+
+## About-face
+
+B + Down swings the camera through 180° in 12 tics. The runner stays in place. The eye swings into the wider lane and rises slightly, bringing the runner closer to the center of the picture at broadside. He finishes in a front three-quarter pose and holds it until his next step or action. Cover keeps its crouching pose. A nearby rail or jamb can still hide the runner.
+
+[The orbit](../game/shop/Corner.cpp) reflects seven fixed-point keys around tic 6. At that midpoint [the encounter](../game/shop/Encounter.cpp) reverses the local axes and resets the follow camera. Both halves meet at a boom of 4.375 units and a focal length of 111 pixels in open space. The eye clears each partition through its opening or stays on the runner’s side. At the Stockroom shelves the shoulder shrinks to zero. Once the eye passes behind the shelves, outward rays continue to the side panels and the native floor and ceiling use the previous texture repeat.
+
+The 11 intermediate frames use the same reduced sampling as a bend. Tic 12 restores the normal follow view. The room index stays fixed throughout. See [gameplay](gameplay.md#last-copy) for input and queue behavior.
 
 ## Handicam
 

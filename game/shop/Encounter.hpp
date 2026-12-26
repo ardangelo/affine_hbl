@@ -30,6 +30,7 @@ struct Guard {
 };
 inline constexpr play::FollowConfig viewConfig{};
 #ifdef SHOP_ELBOW
+inline constexpr int orbitHalf=6;
 inline constexpr int stockContact=profile::lastZ-movement.body.radius;
 // Keep the old framing at rest. Over four units the tracking rate falls
 // linearly from full speed to zero. Integrate it for a reversible position

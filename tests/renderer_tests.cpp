@@ -88,7 +88,7 @@ void checkFrame() {
         if (culled || (o.attr2&1023)!=objects.portal.firstTile) continue;
         ++runnerEntries;
         assert((o.attr0&0xc300)==0x300 && o.attr1>>14==3);
-        assert(bool(o.attr0&0x1000)==bool(world->heading.elapsed));
+        assert(bool(o.attr0&0x1000)==bool(world->heading.elapsed || world->heading.orbit));
     }
     assert(runnerEntries==!culled);
     // Both straights and bends must keep the same doubled wall grid
@@ -383,6 +383,7 @@ void operatorMotion() {
            !status.handicam.effort.offset);
     restart(1);
     advance(Reload|Back|HandCam);
+    for (int t=1;t<2*orbitHalf;++t) advance(HandCam);
     assert(world->heading.backward && !status.handicam.forward.offset);
     advance(HandCam);
     for (int t=0;t<4;++t) advance(Right|HandCam);
@@ -423,6 +424,7 @@ void operatorMotion() {
     for (int i=0;i<9;++i) advance(HandCam);
     assert(!world->heading.elapsed && status.handicam.carry);
     advance(Back|Reload|HandCam);
+    for (int t=1;t<2*orbitHalf;++t) advance(HandCam);
     assert(world->heading.backward && !status.handicam.carry);
 
     // A sprint into the rear stop must leave the clearance lens alone.
@@ -496,7 +498,7 @@ void directionalGait() {
         playFor(Back,22);
         if (reverse) {
             playFor(Reload|Back,1);
-            playFor(0,1);
+            playFor(0,2*orbitHalf-1);
         }
         auto& h=world->heading;
         assert(h.backward==reverse);
@@ -601,6 +603,22 @@ void movingLanes() {
 void sceneClipping() {
     namespace e=turns::elbow;
     restart(1);
+    // During a reversal behind the shelves an outward ray must reach
+    // the side wall and still sample the Stockroom floor.
+    const e::View cutaway{e::shutterCenter+1007,e::stockEnd+305,-1468,-3824,488,109,22,true};
+    turns::beginBackdrop(objects);
+    e::draw(cutaway,1095,objects,frame,lights,depth);
+    assert((objects.portal.words[118*e::stride]&65535)>3000);
+    const auto& row=frame.affine[158];
+    const int v=(row.bg2Y+236*row.bg2Pc)>>8;
+    assert(v>=320 && v<512);
+    // The eye starts east of the Gallery display but enters through
+    // the shutter to its west. The display cannot mask the runner.
+    const e::View shutter{e::shutterCenter+1429,e::stockEnd+624,-4086,286,480,83,15,true};
+    turns::beginBackdrop(objects);
+    e::draw(shutter,768,objects,frame,lights,depth);
+    assert((objects.portal.words[70*e::stride]>>24)==1);
+    assert(e::opening(objects,70,4*256,0).bottom==80);
     // Look down the long axis of each rail from above its footprint.
     // The last screen row is on the cap even when neither face is visible.
     for (int offset:{-64,0,64}) {
@@ -815,16 +833,24 @@ void cameraCurve() {
     restart(1);
     playFor(0,3);
     assert(!world->heading.elapsed && !status.reload && player().x.raw()==0);
-    playFor(Reload|Back,1);
+    const auto planted=player().z;
+    for (int t=1;t<=2*orbitHalf;++t) {
+        playFor(t==1 ? Reload|Back : Right|Push|Aim|Action,1);
+        assert(!player().x.raw() && player().z==planted && !status.shots && !status.runner.aiming);
+        assert(world->heading.backward==(t>=orbitHalf));
+        assert(world->heading.orbit==t%(2*orbitHalf));
+    }
     playFor(Right,1);
     assert(player().x.raw()==-movement.walk && world->camera.z>player().z);
     playFor(Reload|Back,1);
+    playFor(0,2*orbitHalf-1);
     assert(!world->heading.backward && player().x.raw()==-movement.walk);
     playFor(Push,5);
     assert(status.runner.travel);
     playFor(Reload|Back,1);
-    assert(world->heading.backward && status.runner.travel);
-    playFor(0,20);
+    assert(!world->heading.backward && world->heading.pendingFlip && status.runner.travel);
+    playFor(0,20+2*orbitHalf);
+    assert(world->heading.backward && !world->heading.pendingFlip);
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
     restart(1);
     // The same side opening is visible before yaw, not on the terminal wall.
@@ -864,17 +890,20 @@ void cameraCurve() {
     playFor(Back,1);
     assert(status.bearing==1 && !world->heading.elapsed);
     playFor(Reload|Back,1);
+    playFor(0,2*orbitHalf-1);
     assert(status.bearing==3 && !world->heading.elapsed);
     for (int i=0;i<15 && !world->heading.elapsed;++i) playFor(Push,1);
     assert(world->heading.elapsed==1);
     playFor(Reload|Back,1);
     playFor(0,duration-2);
+    assert(world->heading.orbit==1 && !world->heading.elapsed);
+    playFor(0,2*orbitHalf-1);
     assert(!world->heading.elapsed && !world->heading.backward && status.bearing==0);
     assert(!feet().x && feet().z<prev.z);
     restart();
     status.ammo=1;
     playFor(Reload,2);
-    playFor(Reload|Back,3);
+    playFor(Reload|Back,2*orbitHalf);
     assert(!status.reload && world->heading.backward);
     playFor(0,1);
     playFor(Reload,1);
@@ -1006,7 +1035,18 @@ void sessionTests() {
     assert(session.mode == Inspect && world->camera.z.raw() == 3*256);
     press(Key::Start);
     assert(session.mode == Running && !session.status.ticks && !session.hideHud && session.status.freeRun);
+    const auto chord=event::mask(Key::B)|event::mask(Key::Down);
+    session.input(*world,chord,chord);
+    assert(world->heading.orbit==1);
+    press(Key::Select);
+    session.input(*world,0,0);
+    assert(render()==1 && world->heading.orbit==1);
+    press(Key::Select);
+    session.input(*world,0,0);
+    session.input(*world,chord,chord);
+    assert(world->heading.pendingFlip);
     session.input(*world,event::mask(Key::R) | event::mask(Key::Start),event::mask(Key::Start));
+    assert(!world->heading.orbit && !world->heading.pendingFlip && !world->heading.backward);
     assert(!session.status.freeRun);
     render();
     assert(pixels[8*240 + 23] == 0xff624affu);
@@ -1122,10 +1162,11 @@ void stockroomApproach() {
         assert(world->camera.z.raw()==stockFocus-viewConfig.aim.distance);
         playFor(0,zoomTicks);
         playFor(Reload|Back,1);
-        playFor(Back,4);
+        playFor(Back,2*orbitHalf-1);
         assert(world->heading.backward && player().z.raw()==stockContact);
         assert(world->camera.z.raw()<profile::lastZ);
         playFor(Reload|Back,1);
+        playFor(0,2*orbitHalf-1);
         assert(!world->heading.backward && world->camera.z.raw()==parked);
     }
 }
@@ -1167,7 +1208,12 @@ void freeRunTests() {
                 if (pace) capture("stockroom");
                 const auto z=player().z;
                 playFor(Reload|Back,1);
-                assert(world->heading.backward && player().z==z);
+                playFor(0,orbitHalf-1);
+                assert(world->heading.backward && player().z==z && world->heading.orbit==orbitHalf);
+                if (pace) capture("broadside");
+                playFor(0,orbitHalf);
+                assert(!world->heading.orbit && world->heading.body==8 && player().z==z);
+                assert(runnerView(*world)==5 || runnerView(*world)==6);
                 if (pace) capture("reverse");
                 playFor(0,1);
             }

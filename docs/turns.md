@@ -1,6 +1,6 @@
 # Moving turns in Last Copy
 
-The Arcade turns right into the Gallery and the Gallery turns left into the Stockroom. Both turns take ten simulation tics, about 335 ms. Hold Up to keep walking or sprinting through the bend. Release Up or press Down to brake. The camera completes the turn either way. B + Down queues a reversal for the endpoint. A second press cancels it.
+The Arcade turns right into the Gallery and the Gallery turns left into the Stockroom. Both turns take ten simulation tics, about 335 ms. Hold Up to keep walking or sprinting through the bend. Release Up or press Down to brake. The camera completes the turn either way. B + Down queues a [12-tic about-face](camera.md#about-face) for the endpoint. A second press cancels it.
 
 ## From approach to exit
 
@@ -32,9 +32,9 @@ The two [authored intervals](maps.md#camera-path) locate the pivots. Neither int
 
 | Crossing | Handicam | Steady |
 | --- | ---: | ---: |
-| Arcade → Gallery | 512,704 | 475,904 |
-| Gallery → Stockroom | 418,432 | 400,960 |
-| Stockroom → Gallery | 436,032 | 425,344 |
-| Gallery → Arcade | 430,720 | 414,208 |
+| Arcade → Gallery | 512,320 | 494,592 |
+| Gallery → Stockroom | 414,848 | 397,120 |
+| Stockroom → Gallery | 434,304 | 424,640 |
+| Gallery → Arcade | 424,704 | 408,256 |
 
-The [Stage Designer audit](stage-designer.md#check-the-whole-approach-and-exit) completed 34 round trips covering 18,280 gameplay tics with zero flags. See the [replay results and known timing exception](testing.md#last-copy-on-mgba-0105) and [link audit](gba.md#shop-columns) for the full build.
+The [Stage Designer audit](stage-designer.md#check-the-whole-approach-and-exit) completed 34 round trips covering 18,654 gameplay tics with zero flags. See the [replay results](testing.md#last-copy-on-mgba-0105) and [link audit](gba.md#shop-columns) for the full build.

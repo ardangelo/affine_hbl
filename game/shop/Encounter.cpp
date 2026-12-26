@@ -142,10 +142,24 @@ unsigned Status::controls(World& w,unsigned keys) {
         bHeld = chord = false;
     }
     if (flip) h.pendingFlip = !h.pendingFlip;
+#ifdef SHOP_ELBOW
+    // Consume the landing tic as well. A second chord can queue a
+    // return without changing the sense of the current orbit.
+    if (h.orbit) {
+        keys &= HandCam;
+        if (++h.orbit==2*orbitHalf) h.orbit=0;
+    } else if (!h.elapsed && h.pendingFlip && !runner.travel && !reload && !recoil) {
+        h.pendingFlip=false;
+        h.orbit=1;
+        keys &= HandCam;
+    }
+    if (h.orbit==orbitHalf) {
+#else
     if (!h.elapsed && h.pendingFlip) {
+        h.pendingFlip = false;
+#endif
         h.backward = !h.backward;
         handicam.approach=handicam.carry=handicam.coast=0;
-        h.pendingFlip = false;
         flipped = true;
     }
     // Forward intent commits the crossing. The timer can finish at rest,
@@ -290,7 +304,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     }
 #ifdef SHOP_FOLDED
     turnHint = 0;
-    if (!h.elapsed) {
+    if (!h.elapsed && !h.orbit) {
         const int behind = h.leg-int(!h.backward);
         if ((keys&Back) && unsigned(behind)<level::cameraPath::count) {
             const auto& pad = track::paths[behind];
@@ -659,7 +673,14 @@ void Status::move(World& w,unsigned keys) {
     // Use the swept displacement. Sliding along a wall can turn a diagonal
     // into an axial step. Corners and the full weapon blend own their poses.
     auto& facing=w.heading;
-    if (flipped || h.elapsed || runner.zoom || runner.aiming || reload || recoil ||
+    if (h.orbit) {
+        // The local forward axis changes sign under the planted feet.
+        // Ease any previous strafe or backstep into the outgoing stance.
+        int delta=facing.body;
+        if (delta>8 || (delta==8 && (feet.x.raw()>0)!=h.backward)) delta-=16;
+        facing.body=h.orbit>=orbitHalf ? 8 : delta>2 ? delta-2 : delta<-2 ? 18+delta : 0;
+        facing.spin=0;
+    } else if (flipped || h.elapsed || runner.zoom || runner.aiming || reload || recoil ||
         runner.crouch || runner.motion==Vault) {
         facing.body=0;
         facing.spin=0;

@@ -34,13 +34,13 @@ The [bank compiler](../tools/audio/bank.py) generates score commands, wave table
 
 | Audio cost | Budget | Measured | Remaining |
 | --- | ---: | ---: | ---: |
-| EWRAM including load images | 24,576 B | 24,164 B | 412 B |
+| EWRAM including load images | 24,576 B | 24,140 B | 436 B |
 | Peak IWRAM | 1,152 B | 1,148 B | 4 B |
-| Cycles per adjacent pair of refreshes | 4,000 | 3,982 | 18 |
+| Cycles per adjacent pair of refreshes | 4,000 | 3,883 | 117 |
 
 The [link audit](../tools/audio/audit.py) compares the release with a silent build from the same sources. It checks both physical limits, the [silent reserves](gba.md#audio-reserves), the added memory and player placement. Use `make AUDIO=0 main.gba` to play the control. Run the default build again before profiling.
 
-Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 31 release recordings in mGBA 0.10.5, the highest cost came from the crossfire route at refresh 186. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
+Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 31 release recordings in mGBA 0.10.5, the combat and Gallery routes tied for the highest cost at refreshes 442 and 549 respectively. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
 
 ## Earlier Pearl FM trial
 
@@ -65,7 +65,7 @@ The [budget constants](../tools/audio_budget.py) apply to a complete simulation 
 | Peak IWRAM | 1,152 B | 1,088 B | 64 B |
 | Audio cycles per adjacent pair | 4,000 | 3,678 | 322 |
 
-- **Engine changes.** Run `make shop-mgba` on the shared engine. The [link audit](gba.md#audio-reserves) protects free memory in the silent engine. The [timing checks](testing.md#audio-budget-checks) test the preparation ceiling and whether a separate ROM can spend the reserved cycles before a flip. The 228 bytes of IWRAM and 2,008 bytes of EWRAM left for engine changes are independent of the unused audio allocation.
+- **Engine changes.** Run `make shop-mgba` on the shared engine. The [link audit](gba.md#audio-reserves) protects free memory in the silent engine. The [timing checks](testing.md#audio-budget-checks) test the preparation ceiling and whether a separate ROM can spend the reserved cycles before a flip. The 228 bytes of IWRAM and 5,016 bytes of EWRAM left for engine changes are independent of the unused audio allocation.
 - **Player or content changes.** The trial Makefile links a silent control from the same sources. Its [audit](../trials/radio/audit.py) checks the control's reserves, both physical limits, code placement and the added memory. Count all load images in EWRAM, including code copied into IWRAM. Count only the largest live overlay in peak IWRAM. The radio artwork, score and diagnostics are included in the difference.
 - **Playback timing.** Run the checks below with the actual player. A fixed wait cannot model refill latency, voice preemption or an interrupt arriving mid-render.
 
