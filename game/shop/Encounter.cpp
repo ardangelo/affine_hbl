@@ -68,13 +68,16 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
         threatDirection(world,source,lateral,forward);
     aimX=world.spritePlan.sightX;
     aimY=world.spritePlan.sightY;
+    // A solid kiosk can hide the whole guard even when the projected
+    // chest is on screen. Suppress markers during the doorway fade too.
+    const auto shown=shade ? 0u : admittedActors(world.spriteDiagnostics);
 #endif
     for (int i=0;i<3;++i) {
         auto& g=enemies[i];
         g.x=g.y=-256;
         if (!engaged(i) && lock!=i) continue;
 #ifdef SHOP_ELBOW
-        if (tactics[i].duck==rise || world.actor(i).sector!=world.heading.leg) continue;
+        if (!(shown&(1u<<i)) || tactics[i].duck==rise || world.actor(i).sector!=world.heading.leg) continue;
 #endif
 #ifdef SHOP_ELBOW
         if (g.untilShot>cycle-6) {
@@ -119,11 +122,13 @@ void Status::reset(World& world) {
         enemies[i].untilShot=i==2 ? 100 : i==1 ? 68 : 52;
     }
 #ifdef SHOP_ELBOW
-    bend::inMarket=false;
-    for (int i=0;i<5;++i) {
-        auto& post=i<2 ? reserve[i] : relief[i-2];
-        post.actor=world.actor(i<2 ? i : i-2);
-        const auto& b=i<2 ? bend::partitions[i ? 6 : 1] : level::cameraPath::market[1+(i-2)*2];
+    bend::bank=bend::Stock;
+    for (int i=0;i<8;++i) {
+        const int slot=i<2 ? i : (i-2)%3;
+        auto& post=i<2 ? reserve[i] : relief[i>=5][slot];
+        post.actor=world.actor(slot);
+        const auto& row=i>=5 ? level::cameraPath::street : level::cameraPath::market;
+        const auto& b=i<2 ? bend::partitions[i ? 6 : 1] : row[1+slot*2];
         const int z=b.z1+movement.body.radius;
         post.actor.sector=2;
         post.actor.x=WorldX::fromRaw((b.x0+b.x1)/2);
@@ -256,7 +261,7 @@ static bool changeChart(World& w) {
     const int x=p.x.raw(), z=p.z.raw();
     const int index=h.leg==2 || (h.leg==1 && z>=gate.z);
     const bool returning=h.leg>index;
-    if (returning && (z>=level::openings[index].z || bend::inMarket)) return false;
+    if (returning && (z>=level::openings[index].z || bend::bank)) return false;
     const auto local=bend::rebase(index,x,z,returning);
     const int gap=level::openings[index].z-(returning ? z : local.z);
     const int lane=__builtin_abs(returning ? x : local.x);
@@ -420,15 +425,16 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (shade) --shade;
     if (h.leg==2 && !h.orbit) {
         const auto& p=world.actor(playerSlot);
-        const bool entering=!bend::inMarket && p.z.raw()>=stockContact;
-        const bool leaving=bend::inMarket && p.z.raw()<=bend::marketEntry;
+        const bool entering=bend::bank!=bend::Street && p.z.raw()>=stockContact;
+        const bool leaving=bend::bank && p.z.raw()<=bend::marketEntry;
         const int dz=h.right(bool(keys&Push)-bool(keys&Back),bool(keys&Right)-bool(keys&Left));
         if (((entering && dz>0) || (leaving && dz<0)) &&
-            __builtin_abs(p.x.raw())<=bend::doorClearance) changeBank(world);
+            __builtin_abs(p.x.raw())<=bend::doorClearance) changeBank(world,entering);
         // The trailing eye passes beneath the lintel. Never leave the
         // player dark if they stop on the threshold or turn around.
-        const int gap=bend::inMarket ? p.z.raw()-bend::marketEntry : stockContact-p.z.raw();
-        const bool approaching=bend::inMarket ? p.z.raw()<oldZ : p.z.raw()>oldZ;
+        const bool forward=p.z.raw()>=oldZ;
+        const int gap=forward ? stockContact-p.z.raw() : p.z.raw()-bend::marketEntry;
+        const bool approaching=forward ? bend::bank!=bend::Street && p.z.raw()>oldZ : bend::bank!=bend::Stock;
         if (approaching && gap<672 && __builtin_abs(p.x.raw())<=bend::doorClearance)
             shade=6-(gap*6)/672;
     }
@@ -468,7 +474,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #endif
 #ifdef SHOP_ELBOW
-    if (h.leg==2 && !bend::inMarket) deploy(world);
+    if (h.leg==2 && !bend::bank) deploy(world);
     maneuver(world);
     sight(world,stick);
     const bool blind=cover.blind && !cover.crossing;
@@ -602,7 +608,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto& g=enemies[i];
         auto& a=w.actor(i);
         auto& t=tactics[i];
-        if (h.leg==2 && (bend::inMarket || (i<2 && reserve[i].deployed))) {
+        if (h.leg==2 && (bend::bank || (i<2 && reserve[i].deployed))) {
             const int dz=a.z.raw()-p.z.raw();
             if (dz>13*256 || dz< -10*256) {
                 if (g.untilShot<=26) g.untilShot=27;
@@ -897,7 +903,7 @@ void Status::move(World& w,unsigned keys) {
     if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
     if (h.leg==2) {
         cmd.forwardLimit=stockContact;
-        if (bend::inMarket) cmd.rearLimit=bend::marketEntry;
+        if (bend::bank) cmd.rearLimit=bend::marketEntry;
     }
 #else
     const int z = w.actor(playerSlot).z.raw();

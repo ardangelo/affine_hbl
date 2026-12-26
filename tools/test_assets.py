@@ -581,11 +581,16 @@ class AssetTests(unittest.TestCase):
                 shop_columns(palette, world)
 
     def test_market_column_pool(self):
-        from tools import market_art
+        from tools import market_art, street_art
+        for section, art in (("market", market_art), ("street", street_art)):
+            with self.subTest(section=section):
+                self.check_column_pool(section, art)
+
+    def check_column_pool(self, section, art):
         world = compile_map(PRODUCT / "maps/doorway.json")
         palette = list(map(gba_color, read_artwork()[2]))
         rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
-        tables, _, _, panels, ink = shop_columns(palette, world, market_art)
+        tables, _, _, panels, ink = shop_columns(palette, world, art, section)
 
         def unpack(code):
             self.assertLess(code, 65536)
@@ -594,10 +599,10 @@ class AssetTests(unittest.TestCase):
             self.assertLessEqual(start+height, len(ink))
             return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[start:start+height])
 
-        fronts, backs, sides = market_art.facades()
-        self.assertEqual(len(world["market"]), 7)
-        self.assertNotEqual(world["market"], world["partitions"])
-        for i, box in enumerate(world["market"]):
+        fronts, backs, sides = art.facades()
+        self.assertEqual(len(world[section]), 7)
+        self.assertNotEqual(world[section], world["partitions"])
+        for i, box in enumerate(world[section]):
             for z in range(box["z0"] >> 8, (box["z1"] >> 8)+1):
                 self.assertEqual(tables["zone"][z], i)
             for name, source in (("fronts", fronts[i]), ("returns", backs[i])):
@@ -606,7 +611,7 @@ class AssetTests(unittest.TestCase):
                 self.assertEqual(list(map(unpack, panels["sides"][i][0][j])), source)
                 self.assertEqual(list(map(unpack, panels["sides"][i][1][j])),
                                  [filter_side(c, rgb) for c in source])
-        exit_wall = market_art.terminal()
+        exit_wall = art.terminal()
         self.assertEqual(list(map(unpack, panels["terminal"])), exit_wall + list(distant(exit_wall, rgb)))
 
     def test_shop_filters(self):

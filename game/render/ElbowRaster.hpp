@@ -21,6 +21,18 @@ static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
 // Compare logical column addresses in the editor even when two panels
 // share their texels. Only resolve a byte offset when drawing a stripe.
 using namespace generated::assets::walls;
+// All addresses in a stripe must come from the same section as the
+// collision row. Only the three doorway views use the resident wall pool.
+struct Elevation {
+    const uint8_t *ink, *zones;
+    const uint16_t (*front)[480], (*back)[480], (*side)[2][2][64];
+    const uint16_t* end;
+};
+constexpr Elevation elevations[]={
+    {facadeInk,zone,fronts,returns,sides,nullptr},
+    {market::facadeInk,market::zone,market::fronts,market::returns,market::sides,market::terminal},
+    {street::facadeInk,street::zone,street::fronts,street::returns,street::sides,street::terminal}
+};
 static_assert(sizeof(fronts)==7*480*sizeof(uint16_t) && sizeof(returns)==sizeof(fronts));
 static_assert(sizeof(sides)==9*2*2*64*sizeof(uint16_t) && sizeof(zone)==128);
 constexpr bool validFacade(unsigned offset,bool tall) {
@@ -272,7 +284,7 @@ TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offse
     // A facade address counts 64-byte column pairs. The low nibble
     // carries the width, nibble selection and storage tag. Test this
     // tag before the radio bit as a large facade may also set bit 15.
-    const auto* src=offset&8 ? (inMarket ? market::facadeInk : facadeInk)+((offset&0xfff0u)<<2) :
+    const auto* src=offset&8 ? elevations[bank].ink+((offset&0xfff0u)<<2) :
 #ifdef SHOP_AUDIO
         offset&32768 ? shelfInk+(offset&32760u) :
 #endif
@@ -325,7 +337,7 @@ constexpr Facing endFace{terminal};
 #endif
 inline unsigned district(int z) {
     // The drawing eye can extend past the last wall during a reversal.
-    return (inMarket ? market::zone : zone)[clamp((z+shutter.z-north)>>8,128)];
+    return elevations[bank].zones[clamp((z+shutter.z-north)>>8,128)];
 }
 // Beyond the shutter light's last half-cell the Stockroom level is
 // constant. Fold the existing gain and grade lookups together there.
@@ -337,6 +349,19 @@ struct StockLight {
     }
 };
 constexpr StockLight stockLight{};
+// Both tread colors depend on the same distance sample. Store them
+// together so the hot preparation loop only needs one ROM read.
+struct TreadShades {
+    uint16_t pair[65]{};
+    constexpr TreadShades() {
+        for (unsigned i=0;i<65;++i)
+            for (int k=0;k<2;++k) {
+                const int ink=((light::ambient[k]+4)*light::gain[i]+128)>>11;
+                pair[i]|=(ink ? ink : 1)<<(8*k);
+            }
+    }
+};
+constexpr TreadShades shades{};
 struct Column {
     const View& eye;
     int recip;
@@ -358,16 +383,18 @@ struct Column {
     uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
     // A room beyond the last shutter may never draw a rail. Prepare
     // its lighting rows only on the first exposed tread of the frame.
-    TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void prepare() {
+#ifdef SYS_GBA
+    __attribute__((target("thumb")))
+#endif
+    GBA_OPTIMIZE("Os") __attribute__((noinline)) void prepare() {
         prepared=true;
+        const int h=(eye.y-railY)*eye.focal>>8;
         for (int i=0;i<80;++i) {
             const int dy=2*i+1-eye.horizon;
-            const int depth=dy>0 ? (((eye.y-railY)*eye.focal>>8)*table.inverse(dy))>>8 : 8192;
-            const auto gain=light::fade(depth);
-            for (int k=0;k<2;++k) {
-                const int ink=((light::ambient[k]+4)*gain+128)>>11;
-                tread(k)[i]=ink ? ink : 1; // Ink zero punches through to the floor.
-            }
+            const unsigned depth=dy>0 ? ((h*table.inverse(dy)>>8)+64)>>7 : 64;
+            const auto ink=shades.pair[depth<64 ? depth : 64];
+            tread(0)[i]=ink;
+            tread(1)[i]=ink>>8;
         }
     }
     // A close counter can cover most of the frame. Copy the aligned
@@ -391,14 +418,14 @@ struct Column {
         // a second copy of the bottom of the painted panel.
         if (base<floorY && t<0) {
             while (lo<hi && t<0) {
-                data()[lo++]=2;
+                data()[lo++]=bank==Street ? 0 : 2;
                 t+=step*2;
             }
             if (lo==hi) return;
         }
         const int z=eye.z+ray.zAt(d);
         const uint8_t* lut;
-        if (!inMarket && room==2 && z>=north+8*256-128)
+        if (!bank && room==2 && z>=north+8*256-128)
             lut=light::ink+stockLight.offset[limit(64,(d+64)>>7)];
         else
             lut=light::ramp(light::local(room,eye.x+ray.xAt(d),z),light::fade(d));
@@ -546,7 +573,7 @@ struct Straight {
 #ifdef SYS_GBA
     __attribute__((target("thumb")))
 #endif
-    GBA_COLD_CODE GBA_OPTIMIZE("Os") void span(int a,int b,int plane) {
+    TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") void span(int a,int b,int plane) {
         if (a<lo) a=lo;
         if (b>hi) b=hi;
         if (a>=b) return;
@@ -615,12 +642,14 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
 
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through) {
     const int terminal=stockEnd+eye.endInset;
-    const auto& fronts=inMarket ? market::fronts : generated::assets::walls::fronts;
-    const auto& returns=inMarket ? market::returns : generated::assets::walls::returns;
-    const auto& sides=inMarket ? market::sides : generated::assets::walls::sides;
-    const auto& endPanel=inMarket ? market::terminal : endFace.values;
+    const auto& section=elevations[bank];
+    const auto* fronts=section.front;
+    const auto* returns=section.back;
+    const auto* sides=section.side;
+    const auto* endPanel=bank ? section.end : endFace.values;
+    const auto* rearPanel=bank ? endFace.values : doorFace.values;
 #ifdef STAGE_CAMERA
-    const auto& zone=inMarket ? market::zone : generated::assets::walls::zone;
+    const auto* zone=section.zones;
     audit::eye=eye;
     audit::subject={};
     audit::wrongPanel=false;
@@ -811,8 +840,8 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 if (coord>=nearJamb && coord<farJamb) next=1-room;
             } else if (!alongX && zEnd==north && coord>=shutterCenter-half) {
                 const int u=panelIndex(coord-shutterCenter+half,depth,eye.focal);
-                panel=inMarket ? &endFace.values[u] : &doorFace.values[u];
-                if (!inMarket && coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
+                panel=&rearPanel[u];
+                if (!bank && coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
                     next=3-room;
             } else if ((!room && !alongX && zEnd==endWall) ||
                        (room==1 && alongX && xEnd==east)) {
@@ -946,7 +975,7 @@ int skyline(const View& v,RenderFrame& frame,LightingFrame& lights,MapDepthFrame
             frame.flags[y]=1;
         }
     }
-    if (v.x>=wall && v.z>=north) return 0;
+    if (v.x>=wall && v.z>=north && !(bank==Street && v.z>=north+27*256)) return 0;
     // The sky and floor share the existing mosaic grid during turns.
     const int mask=~int(v.doubled);
     const int end=limit(gradeStart,v.horizon+4)&mask;
@@ -975,13 +1004,17 @@ int skyline(const View& v,RenderFrame& frame,LightingFrame& lights,MapDepthFrame
 TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
                                               LightingFrame& lights,MapDepthFrame& depth,int gradeStart) {
     const unsigned mosaic=v.doubled ? FrontMosaic : 0;
+    const bool streetView=bank==Street;
+    const int planeTop=streetView ? 512 : ceilingY;
+    const int left=streetView ? 232*512-4*shutterCenter : bank ? -38*256 : 16*1024;
+    const int margin=streetView ? 0 : 16*256;
     // The two regions each span 256 by 192 texels. A fixed 3/2
     // texels per unit in Z fits the entire folded route in both mips.
     for(int y=skyline(v,frame,lights,depth,gradeStart);y<160;++y) {
         const int dy=y-v.horizon;
         const bool ground=y>=gradeStart;
         const bool roof=dy<0 && !ground;
-        const int height=roof ? ceilingY-v.y : v.y-floorY;
+        const int height=roof ? planeTop-v.y : v.y-floorY;
         const int r=__builtin_abs(dy);
         // Q16 units per pixel. Bound only the singularity inside
         // the wall silhouettes, well beyond the longest sight line.
@@ -993,7 +1026,8 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
         const int w=4*(v.z+((v.cosine*d)>>12));
         // Keep true depth when switching to the half-resolution plane.
         const bool far=stride>=32*256;
-        const int pitch=far ? stride>>1 : stride;
+        const int shift=far|streetView;
+        const int pitch=stride>>shift;
         const int pa=(pitch*v.cosine+131072)>>18;
         const int pc=(((-stride*v.sine)>>3)*3+131072)>>18;
         auto& a=frame.affine[y];
@@ -1001,12 +1035,14 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
         a.bg2Pc=pc;
         // Leave an extra texture period of overscan in the distant bank.
         // A doubled wall edge can expose the floor just beyond a jamb.
-        const int pad=far ? 16*256 : 0;
-        const int x=pad+(((inMarket ? -38*256 : 16*1024)+u)>>far);
+        const int pad=far ? margin : 0;
+        // Six columns of the atlas at the far east edge hold the
+        // glass roof and road. Use half width at all distances.
+        const int x=pad+((left+u)>>shift);
         // Looking back up the long descents can expose a horizon
         // sample behind the first atlas row. Extend its edge texel.
         const int z=w < -2*1024 ? 320*256 : 320*256+(((2*1024+w)*3)>>3);
-        a.bg2X=roof*65536+x-120*pa;
+        a.bg2X=roof*65536+x-120*a.bg2Pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;
         int shade=(31*light::fade(d)+64)>>7;

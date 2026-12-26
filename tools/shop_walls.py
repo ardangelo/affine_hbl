@@ -77,7 +77,7 @@ def column_ids(offsets, bank):
     return ids
 
 
-def shop_columns(palette, world, market=None):
+def shop_columns(palette, world, market=None, section="market"):
     # The short, frequently used doorway tables stay in work RAM.
     # Distinct per-zone panels use a separate pool of initialized data.
     tables = {}
@@ -176,7 +176,7 @@ def shop_columns(palette, world, market=None):
     tables["zone"] = zones
     baked = dict(fronts=faces[:7], returns=faces[7:14], sides=side_ids)
     if market:
-        boxes = world["market"]
+        boxes = world[section]
         cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes,boxes[1:])]
         tables["zone"] = [sum(z*256 >= cut for cut in cuts) for z in range(128)]
         baked["terminal"] = faces[14]

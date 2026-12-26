@@ -10,7 +10,7 @@ enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Ai
 enum Weapon : uint8_t { Unarmed, Pistol, Rifle, Shotgun, WeaponCount };
 struct WeaponSpec { uint8_t interval; };
 inline constexpr WeaponSpec weapons[WeaponCount]={{0},{10},{6},{18}};
-enum TurnHint { AboutFace=2 };
+enum TurnHint { TurnRight=1, AboutFace=2, TurnLeft=3 };
 // Reserve four doubled backdrop strips and up to four simultaneous actor boxes.
 constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
 // A hit at the floor causes knockdown and leaves the encounter live.
@@ -63,7 +63,7 @@ struct Status {
     Weapon weapon = Pistol;
     uint8_t rounds[WeaponCount] = {0,magazine,magazine,magazine};
     void equip(World&, int direction);
-    // About-face prompt, heading in quarter turns, and input edge latches.
+    // Turn prompt, heading in quarter turns, and input edge latches.
     int turnHint{}, bearing{};
     bool bHeld{}, chord{}, flipped{};
     Cover cover{};
@@ -117,13 +117,13 @@ struct Status {
         Impact impact;
         bool deployed;
     } reserve[2]{};
-    Reserve relief[3]{};
-    static constexpr int rosterSize=8;
-    void changeBank(World&);
+    Reserve relief[2][3]{};
+    static constexpr int rosterSize=11;
+    void changeBank(World&,bool forward);
     int defeated() const;
     void deploy(World&);
     uint8_t district{}, locationTicks{}, routeHint{}, lamps{1};
-    bool delivered{};
+    bool delivered{}, arrived{};
     uint8_t shade{}, emerge{};
 #endif
     unsigned controls(World&,unsigned keys);

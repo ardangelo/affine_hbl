@@ -14,6 +14,16 @@ def pattern(tx, ty, roof):
     """The last aisle's center falls at tile X 18.9 in the near bank."""
     # The second hall samples the unused west edge of the same map,
     # with the same three filtered footprints and longitudinal scale.
+    if tx>=26 and ty>=5:
+        if roof:
+            return "skylight", int(tx in (28,29))
+        if ty < 9:
+            return "gallery", int(tx in (28,29))
+        if ty < 15:
+            return "street", int(tx in (27,30))
+        if tx in (26,31):
+            return "wet", (tx+ty)%2
+        return ("slate", (tx+ty)%3) if tx in (28,29) else ("pool", 0)
     if ty >= 6 and tx < 12:
         if roof:
             if ty<10:
@@ -65,6 +75,21 @@ def pattern(tx, ty, roof):
 
 def pixel(kind, k, x, y):
     grain = (13*x+23*y+11*x*y+7*k)%31
+    if kind=="skylight":
+        if y in (0,1) or x in (0,7): return 113
+        if y==2: return 118
+        if x==y or x==7-y: return 115
+        return 75 if k else 126
+    if kind=="street":
+        if x==4 and k: return 119 if 1<y<7 else 117
+        if x<2 and k: return 114
+        if x==6 and y<5 and k: return 117
+        return 117 if grain<3 else 115 if grain<12 else 114
+    if kind=="pool":
+        if not y or not x: return 113
+        if y in (1,5): return 119 if x in (3,4) else 117
+        if y==4 and grain<15: return 126
+        return 115 if x in (2,3,4,5) else 114
     if kind=="market_truss":
         if y in (0,1,7) or not x: return 113
         if x==y or x==7-y: return 118 if k else 116

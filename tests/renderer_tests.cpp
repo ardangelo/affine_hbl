@@ -1,4 +1,5 @@
 #include "tools/play/host.cpp"
+#include "game/shop/Itinerary.hpp"
 #include "game/shop/Layout.hpp"
 #include "game/render/Elbow.hpp"
 #include "game/play/PlayerAnimation.hpp"
@@ -1487,7 +1488,7 @@ void marketCombat() {
     runToDVD();
     playFor(Left|Sprint,10);
     playFor(Push|Sprint,18);
-    assert(e::inMarket && objects.wash==15);
+    assert(e::bank && objects.wash==15);
     playFor(Right|Sprint,9);
     assert(!status.shade);
     playFor(Push|Sprint,26);
@@ -1514,16 +1515,56 @@ void marketCombat() {
     playFor(Right|Sprint,9);
     playFor(Push|Sprint,12);
     playFor(0,10);
-    assert(!e::inMarket && status.defeated()==1 && world->actor(0).active);
+    assert(!e::bank && status.defeated()==1 && world->actor(0).active);
     playFor(Reload|Back,1);
     playFor(0,11);
     playFor(Push|Sprint,5);
     playFor(0,10);
-    assert(e::inMarket && !status.shade && status.ammo==1 && !status.delivered);
+    assert(e::bank && !status.shade && status.ammo==1 && !status.delivered);
     assert(status.defeated()==1 && !world->actor(0).active && !status.enemies[0].health);
     assert(world->actor(1).active && world->actor(2).active);
     restart();
-    assert(!e::inMarket && !status.defeated() && status.ammo==magazine);
+    assert(!e::bank && !status.defeated() && status.ammo==magazine);
+}
+
+void streetCombat() {
+    namespace e=turns::elbow;
+    runToDVD();
+    // trials/wayfinding/lean.json, counting Start as tic zero.
+    const int moves[][2]={
+        {Left,10},{Push,18},{Right,9},{Push,46},{Left,13},{Push,21},
+        {Right,4},{Push,20},{Left,11},{Push,41},{Right,16},{Push,26},
+        {Left,5},{Push,36},{Left,2}
+    };
+    for (const auto& m:moves) playFor(m[0]|Sprint,m[1]);
+    assert(e::bank==e::Street && status.delivered && !status.arrived);
+    // The ticket guard is visible. The other two guards are behind
+    // solid partitions and must have no floating HUD markers.
+    assert(status.enemies[0].x!=-256);
+    assert(status.enemies[1].x==-256 && status.enemies[2].x==-256);
+    playFor(0,3);
+    playFor(Aim|Action,16);
+    assert(status.ammo==1 && status.defeated()==1 && !world->actor(0).active);
+    playFor(0,10);
+    playFor(Left|Sprint,6);
+    playFor(Push|Sprint,10);
+    playFor(Action,1);
+    playFor(0,14);
+    assert(status.cover.inward() && status.cover.panel==2);
+    playFor(Aim,8);
+    assert(status.laser);
+    playFor(0,10);
+    playFor(Back,4);
+    playFor(Right|Sprint,8);
+    playFor(Back|Sprint,34);
+    playFor(0,12);
+    assert(e::bank==e::Hall && world->actor(0).active && status.defeated()==1);
+    playFor(Push|Sprint,6);
+    playFor(0,12);
+    assert(e::bank==e::Street && !world->actor(0).active && status.defeated()==1);
+    assert(status.ammo==1 && !status.shade);
+    restart();
+    assert(e::bank==e::Stock && !status.arrived && !status.defeated());
 }
 
 void marketWalk() {
@@ -1549,8 +1590,8 @@ void marketWalk() {
     lane(0);
     capture("door");
     const int ammo=status.ammo, hp=status.health;
-    for (int i=0;i<24 && !e::inMarket;++i) step(Push);
-    assert(e::inMarket && !status.delivered && !status.defeated());
+    for (int i=0;i<24 && !e::bank;++i) step(Push);
+    assert(e::bank && !status.delivered && !status.defeated());
     assert(status.ammo==ammo && status.health==hp);
     assert(objects.wash==15);
     const int slots[]={4,4,-2,0,-5,-5,2};
@@ -1570,17 +1611,37 @@ void marketWalk() {
     }
     travel(stockContact,false);
     capture("market-end");
-    assert(e::inMarket && status.delivered && !status.defeated());
+    assert(e::bank==e::Hall && status.delivered && !status.defeated());
+    // The old passage route ends off center. The new door starts only
+    // after returning to the aperture and pushing through it.
+    assert(!status.arrived && status.routeHint==GoLeft);
+    lane(0);
+    step(Push);
+    assert(e::bank==e::Street && player().z.raw()==e::marketEntry+256);
+    for (const auto& g:status.enemies) assert(g.x==-256);
+    const int streetLanes[]={0,0,-4,5,5,-4,0};
+    for (int i=0;i<7;++i) {
+        lane(streetLanes[i]);
+        travel(e::panels()[i].z1+256,false);
+    }
+    travel(stockContact,false);
+    assert(status.arrived && status.district==Court);
+    for (int i=6;i>=0;--i) {
+        lane(streetLanes[i]);
+        travel(e::panels()[i].z0-256,true);
+    }
+    for (int i=0;i<32 && e::bank==e::Street;++i) step(Back);
+    assert(e::bank==e::Hall && status.arrived && status.delivered);
     for (int i=6;i>=0;--i) {
         lane(slots[i]);
         travel(e::panels()[i].z0-256,true);
     }
     lane(0);
-    for (int i=0;i<32 && e::inMarket;++i) step(Back);
-    assert(!e::inMarket && player().z.raw()>118*256);
+    for (int i=0;i<32 && e::bank;++i) step(Back);
+    assert(!e::bank && player().z.raw()>118*256);
     assert(status.reserve[0].deployed && status.reserve[1].deployed && status.delivered);
     restart();
-    assert(!e::inMarket && !status.delivered && !status.defeated());
+    assert(!e::bank && !status.delivered && !status.defeated());
 }
 
 void stockroomApproach() {
@@ -1739,6 +1800,7 @@ int main(int argc,char** argv) {
     if (argc==1 || !std::strcmp(argv[1],"market")) {
         marketWalk();
         marketCombat();
+        streetCombat();
         if (argc==2) return 0;
     }
     if (argc==2 && !std::strcmp(argv[1],"cover")) {

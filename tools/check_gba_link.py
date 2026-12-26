@@ -151,6 +151,8 @@ def audit(args: argparse.Namespace) -> list[str]:
                                    ("::floorContacts(", ".ewram.slow"),
                                    ("::repairOverhang(", ".ewram.slow"),
                                    ("::classify(", ".iwram"),
+                                   ("elbow::(anonymous namespace)::Column::prepare(", ".iwram"),
+                                   ("elbow::(anonymous namespace)::Straight::span(", ".iwram2"),
                                    ("generated::assets::rooms::ink", ".iwram")):
                     if not any(section == target and fn in name for _, section, name in sym):
                         errors.append(f"expected {fn} in {target}")

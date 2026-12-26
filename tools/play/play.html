@@ -29,7 +29,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <main>
 <header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
 <div class="row"><button id="pause">Start</button><button id="reset">Restart</button></div></header>
-<section><canvas width="240" height="160" aria-label="Last Copy. Cross the roofs and reach the exit beyond the fish market."></canvas></section>
+<section><canvas width="240" height="160" aria-label="Last Copy. Pass the fish market and glass hall to reach the courtyard exit."></canvas></section>
 <div class="status"><span id="signal">Roofline</span><span id="count"></span></div>
 <p id="hint">Loading the DVD shop…</p>
 <nav aria-label="Hold controls">
@@ -40,7 +40,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Cover</button><button data-bit="16"><kbd>X</kbd>Turn / Reload</button>
 </nav>
 <div class="status" style="flex-wrap:wrap"><span>Hold X + ← or → to turn 90°</span><span>X + ↓ to turn back</span><span>Tap X to reload</span></div>
-<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 13 LANDMARKS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
+<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 16 LANDMARKS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
 </main>
 <script>
 'use strict';
@@ -86,7 +86,7 @@ function press(key,bit){
 }
 function release(key){held.delete(key);highlight()}
 function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
-const districts=['Roofline','Laundry','Landing','Café','Market','Stairs','DVD shop','Middle hall','Produce','Butchers','Market center','Fish market','Exit hall'];
+const districts=['Roofline','Laundry','Landing','Café','Market','Stairs','DVD shop','Middle hall','Produce','Butchers','Market center','Fish market','Exit hall','Glass hall','Big street','Courtyard'];
 function draw(){
   if(!api)return;
   const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
@@ -100,7 +100,7 @@ function draw(){
   const contacts=new Int32Array(api.memory.buffer,api.readContacts(),11);
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
   const route=api.readRoute(), district=route&15, direction=(route>>4)&3;
-  const delivered=!!(route&64), caption=route>>8;
+  const delivered=!!(route&64), arrived=!!(route&128), caption=route>>8;
   const roster=api.readRoster(), cleared=roster&255, total=roster>>8;
   const lane=direction===1?'LEFT':'RIGHT';
   const engaged=guards.filter(g=>g[2]&&g[0]!==-256);
@@ -139,8 +139,8 @@ function draw(){
       if(down)tag('Z GET UP',140,red);
       else if(rising)tag('RECOVER',140);
       else if(crossing)tag('MOVING',140);
-      else if(delivered&&caption>24&&!aim)tag('MARKET END',140);
-      else if(turn)tag('X DOWN',140,gold);
+      else if(delivered&&caption>24&&!aim)tag(arrived?'COURT END':'MARKET END',140);
+      else if(turn)tag(turn===1?'X RIGHT':turn===3?'X LEFT':'X DOWN',140,gold);
       else if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
       else if(motion===1)tag('VAULT',140);
       else if(block)tag('BLOCKED',140);
@@ -163,16 +163,19 @@ function draw(){
     tag(shots+' SHOTS / '+Math.floor(ticks/30)+' SEC',87,cream);
   }else if(!running && overlay)tag(started?'PAUSED / '+kit.toUpperCase():'READY',140,cream);
   set('pause',mode===5?'Retry':running?'Pause':started?'Resume':'Start');
-  const location=String(district+1).padStart(2,'0')+' / '+districts[district]+(delivered?' ✓':'');
+  const location=String(district+1).padStart(2,'0')+' / '+districts[district]+(arrived?' ✓':'');
   set('signal',mode===5?'Down':location);
   set('count',kit+' • '+cleared+' / '+total+' cleared'+(drops+rejects+conflicts?' • render warning':''));
   set('hint',started&&!running&&mode!==5?'Use ← or → to change weapons. Press Enter or tap Resume.':
-    !started?'Find the exit beyond the fish market. Press Start, then tap Z at the vent for cover.':
+    !started?'Find the courtyard exit beyond Big Street. Press Start, then tap Z at the vent for cover.':
     mode===5?'Press Enter or tap the screen to retry.':
     down?'Crawl with the arrows. C + Z fires from the floor. Release C and tap Z to get up.':
     rising?'Getting up. Remain in cover to recover health.':
     crossing?'Moving into cover. You can still take damage here.':
-    delivered&&district===12&&(turn===2||caption>24)?'Market end reached. Use X + ↓ to turn back or restart for another run.':
+    arrived&&district===15?'Courtyard reached. Press X + ↓ to face back or restart for another run.':
+    district===12?'Walk through the center of the lit shutter to reach Glass Hall.':
+    turn===1?'Press X + → here. Release X, then press ↑ to pass through the arch.':
+    turn===3?'Press X + ← here. Release X, then press ↑ to reach the landing.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
     aim?'Steer the laser with the arrows. Hold Z to fire. Release C to move.':
     hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
@@ -189,7 +192,9 @@ function draw(){
     district===1&&bearing==='E'?'Pass the second vent. At the opening on your left, use X + ← to face north.':
     direction?'Move '+lane.toLowerCase()+' to pass the corner, then continue forward.':
     district===6?'Walk through the blue doorway behind the DVD rack.':
-    !delivered&&district===12?'Approach the middle of the illuminated EXIT shutter.':
+    district===13?'Pass between the blue panes and ticket booth. Go left at the hotel.':
+    district===14?'Pass the tram on the right, then go left behind the laundry.':
+    district===15?'Circle the balconies and head for the red courtyard exit.':
     district>=2?'Follow the signs. Tap Z at a corner for cover, then hold C to lean out.':
     cleared===total&&!vault?'Patrol cleared. Explore or press Restart. X + ↓ turns you around.':
     district<2?'Use ↑ to move forward. Release X between turns.':

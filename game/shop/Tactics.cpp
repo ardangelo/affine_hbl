@@ -167,17 +167,19 @@ int Status::defeated() const {
     int count=0;
     for (const auto& g:enemies) count+=!g.health;
     for (const auto& r:reserve) count+=!r.guard.health;
-    for (const auto& r:relief) count+=!r.guard.health;
+    for (const auto& row:relief) for (const auto& r:row) count+=!r.guard.health;
     return count;
 }
 
 // The door hides the local-origin change. Keep both sets of guard
 // states intact, including casualties, between any number of crossings.
-GBA_OPTIMIZE("Os") void Status::changeBank(World& w) {
-    room::inMarket=!room::inMarket;
+GBA_OPTIMIZE("Os") void Status::changeBank(World& w,bool forward) {
+    // Each doorway stores the actors on its inactive side.
+    const int edge=int(room::bank)-!forward;
+    room::bank=room::Bank(edge+forward);
     emerge=7;
     auto& p=w.actor(playerSlot);
-    const int z=room::inMarket ? room::marketEntry+256 : stockContact-256;
+    const int z=forward ? room::marketEntry+256 : stockContact-256;
     p.z=MapCoord::fromRaw(z);
     runner.ground=room::groundAt(z);
     p.y=MapCoord::fromRaw(runner.ground);
@@ -186,7 +188,7 @@ GBA_OPTIMIZE("Os") void Status::changeBank(World& w) {
     ceaseFire=42;
     phase=Gallery;
     for (int i=0;i<3;++i) {
-        auto& r=relief[i];
+        auto& r=relief[edge][i];
         const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],false};
         w.actor(i)=r.actor;
         enemies[i]=r.guard;
@@ -226,11 +228,11 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
         auto& g=enemies[i];
         t.moving=t.underCover=false;
         a.velocityX=WorldX{};
-        if (leg==2 && (room::inMarket || (i<2 && reserve[i].deployed))) {
+        if (leg==2 && (room::bank || (i<2 && reserve[i].deployed))) {
             // The defender slides along the rear face of the kiosk or
             // rack. Reload in cover, step out on the exposed side, then
             // yield the aisle laterally if the runner closes the gap.
-            const auto& b=room::panels()[room::inMarket ? 1+i*2 : i ? 6 : 1];
+            const auto& b=room::panels()[room::bank ? 1+i*2 : i ? 6 : 1];
             const int dz=a.z.raw()-p.z.raw(), x=a.x.raw(), px=p.x.raw();
             int goal=(b.x0+b.x1)/2;
             if (__builtin_abs(dz)<6*256) {

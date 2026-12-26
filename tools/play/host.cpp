@@ -46,7 +46,7 @@ extern "C" int readBearing() { return status.bearing; }
 #ifdef __wasm__
 #ifdef SHOP_ELBOW
 extern "C" __attribute__((export_name("readRoute"))) unsigned readRoute() {
-    return status.district | (status.routeHint<<4) | (status.delivered<<6) | (status.locationTicks<<8);
+    return status.district | (status.routeHint<<4) | (status.delivered<<6) | (status.arrived<<7) | (status.locationTicks<<8);
 }
 extern "C" __attribute__((export_name("readRoster"))) unsigned readRoster() {
     return status.defeated() | (shop::Status::rosterSize<<8);

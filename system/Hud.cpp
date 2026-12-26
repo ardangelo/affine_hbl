@@ -271,8 +271,10 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     if (s.cover.down) h.tag(135,"A GET UP",true);
     else if (s.cover.rising) h.tag(135,"RECOVER");
 #ifdef SHOP_ELBOW
-    else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,"MARKET END");
+    else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,s.arrived ? "COURT END" : "MARKET END");
 #endif
+    else if (s.turnHint==TurnRight) h.tag(140,"B RIGHT");
+    else if (s.turnHint==TurnLeft) h.tag(140,"B LEFT");
     else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
     else if (s.reload) {
         h.tag(137,"RELOADING");
@@ -292,7 +294,7 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
         h.tag(140,s.routeHint==GoLeft ? "GO LEFT" : "GO RIGHT");
     else if (!s.runner.aiming && s.locationTicks && s.district>=Landing) {
         constexpr const char* names[]={"LANDING","CAFE","MARKET","STAIRS","DVD SHOP",
-            "MIDDLE HALL","PRODUCE","BUTCHERS","MARKET CENTER","FISH MARKET","EXIT HALL"};
+            "MIDDLE HALL","PRODUCE","BUTCHERS","MARKET CENTER","FISH MARKET","EXIT HALL","GLASS HALL","BIG STREET","COURTYARD"};
         h.tag(140,names[s.district-Landing]);
     }
 #endif

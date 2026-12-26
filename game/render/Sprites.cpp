@@ -1569,6 +1569,13 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 }
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+GBA_COLD_CODE uint32_t admittedActors(const SpriteDiagnostics& diag) {
+    static_assert(MaxMobjs<=32);
+    uint32_t mask=0;
+    for (int i=0;i<diag.admittedObjects;++i) mask|=1u<<scratch.admitted[i].id;
+    return mask;
+}
+
 // The actor scratch survives until HUD draw. A long horizontal beam can
 // use spare cycles after actor admission. charge() split the runs at both
 // HUD boundaries before any runner edge fragments borrowed their budget.

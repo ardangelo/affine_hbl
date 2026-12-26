@@ -72,6 +72,8 @@ void emitActors(const bsp::MapData&, const Camera&, const Mobj (&)[MaxMobjs], co
                 bool shadows = true, SpritePlan plan = {});
 
 #ifdef SHOP_GAME
+// Before the next draw, report the actors that survived clipping and OBJ admission.
+uint32_t admittedActors(const SpriteDiagnostics&);
 // Health, ammo and full-width prompts retain their complete row
 // allowance. Up to five middle-row HUD slots may repair split texels.
 constexpr int HudStart=16, HudEnd=132, EdgeAllowance=5*8;

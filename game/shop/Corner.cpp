@@ -509,6 +509,12 @@ bend::View localEye(World& w, bool turning) {
     const int limit=(distance*(27+3*w.spritePlan.zoom)+128)>>8;
     if (view.focal>limit) view.focal=limit;
     const int ground=h.leg==2 ? p.y.raw()-w.spritePlan.airborneLiftQ8 : gate.bottom;
+    // The glass vault opens to the skyline. Widen the lens gradually
+    // at the arcade exit while keeping the runner's feet on screen.
+    if (bend::bank==bend::Street && !w.spritePlan.zoom) {
+        view.focal-=view.focal>>3;
+        view.horizon+=12;
+    }
     const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-ground)*view.focal,distance);
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;

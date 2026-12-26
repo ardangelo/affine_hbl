@@ -780,13 +780,15 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
             lines += emit_panels(name, values)
         lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
         lines += emit_array("facadeInk", "uint8_t", ink)
-        if "market" in world:
-            if __package__:
-                from . import market_art
-            else:
-                import market_art
-            extra, _, _, facades, pool = shop_columns(palette, world, market_art)
-            lines.append("namespace market {")
+        if __package__:
+            from . import market_art, street_art
+        else:
+            import market_art, street_art
+        for name, art in (("market", market_art), ("street", street_art)):
+            if name not in world:
+                continue
+            extra, _, _, facades, pool = shop_columns(palette, world, art, name)
+            lines.append(f"namespace {name} {{")
             lines += emit_array("zone", "uint8_t", extra["zone"])
             for name, values in facades.items():
                 lines += emit_panels(name, values)

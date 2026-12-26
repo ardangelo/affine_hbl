@@ -64,9 +64,10 @@ constexpr Point rebase(int index,int x,int z,bool returning) {
 using level::cameraPath::partitions;
 // The production runtime has one active scenery bank. Switch collision,
 // visibility, NPC movement and contact traces together at a closed door.
-inline bool inMarket{};
+enum Bank : uint8_t { Stock, Hall, Street };
+inline Bank bank{};
 inline const auto& panels() {
-    return inMarket ? level::cameraPath::market : partitions;
+    return bank==Street ? level::cameraPath::street : bank==Hall ? level::cameraPath::market : partitions;
 }
 inline constexpr int marketEntry=49*256;
 inline constexpr int doorClearance=shutter.right-play::Movement{}.body.radius;

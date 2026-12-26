@@ -178,6 +178,8 @@ const pad = {'-':0, Left:1, Right:2, Down:4, A:8, B:16, Up:32, L:64, R:128};
 for (const [route,zones,delivery] of [
   ['geometry/retrace',[0,1,2,3,4,5,6,5,4,3,2,1],false],
   ['district/passage',[0,1,2,3,4,5,6,7,8,9,10,11,12,11,10,9,8,7,6],true],
+  ['wayfinding/avenue',[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],true],
+  ['wayfinding/lean',[0,1,2,3,4,5,6,7,8,9,10,11,12,13,12,13],true],
   ['district/counter',[0,1,2,3,4,5,6,7,8,7,6,7],false]
 ]) {
   const trip = JSON.parse(readFileSync(new URL('../../trials/'+route+'.json',import.meta.url)));
@@ -199,7 +201,7 @@ for (const [route,zones,delivery] of [
           reached=true;
         }
         const roster=game.readRoster();
-        assert.equal(roster>>8,8);
+        assert.equal(roster>>8,11);
         assert.ok((roster&255)>=kills);
         kills=roster&255;
         assert.equal(stats[11]+stats[12]+stats[13],0);
@@ -207,10 +209,11 @@ for (const [route,zones,delivery] of [
     }
     assert.deepEqual(visited,zones);
     assert.equal(reached,delivery);
-    assert.equal(kills,route==='district/counter' ? 1 : 0);
+    assert.equal(kills,route==='district/counter'||route==='wayfinding/lean' ? 1 : 0);
+    assert.equal(!!(game.readRoute()&128),route==='wayfinding/avenue');
     assert.ok(hints.has(1) && hints.has(2));
     game.restart();
     assert.equal(game.readRoute(),0);
   }
-  console.log(route,'matched both cameras with all eight guards accounted for');
+  console.log(route,'matched both cameras with all eleven guards accounted for');
 }

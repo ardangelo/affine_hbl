@@ -943,11 +943,12 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             if "partitions" in doc or visibility_plan.get("folded"):
                 world["partitions"] = compile_partitions(doc.get("partitions"), world)
                 world["grades"] = compile_grades(world)
-                if "market" in doc:
-                    market = compile_partitions(doc["market"], world)
-                    if len(market) != 7 or market[0]["z0"] < 54*Q:
-                        raise MapError("market needs seven panels beyond the entry landing")
-                    world["market"] = market
+                for name in ("market", "street"):
+                    if name in doc:
+                        boxes = compile_partitions(doc[name], world)
+                        if len(boxes) != 7 or boxes[0]["z0"] < 54*Q:
+                            raise MapError(f"{name} needs seven panels beyond the entry landing")
+                        world[name] = boxes
             balance_flats(world, asset_data["tilemap"])
             if not world["render_plan"]["compact"]:
                 specialize_graph(world)
@@ -1032,9 +1033,10 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         p.append("namespace cameraPath {\nstruct Partition { int16_t x0, x1, z0, z1; };\n")
         p.append(cpp_array("partitions", "Partition", [
             f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data["partitions"]]))
-        if "market" in data:
-            p.append(cpp_array("market", "Partition", [
-                f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data["market"]]))
+        for name in ("market", "street"):
+            if name in data:
+                p.append(cpp_array(name, "Partition", [
+                    f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data[name]]))
         p.append("struct Grade { int16_t z0, z1, y0, y1; uint16_t dropQ16; uint8_t steps; };\n")
         p.append(cpp_array("grades", "Grade", [
             f"{{{g['z0']}, {g['z1']}, {g['y0']}, {g['y1']}, {g['drop_q16']}, {g['steps']}}}"
