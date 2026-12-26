@@ -57,9 +57,9 @@ Try sprinting sideways, stopping, then moving diagonally toward the camera. The 
 
 Handicam starts enabled. Hold Select and press Start for free inspection on GBA, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
-## Hear the separate Pearl FM trial
+## Hear the Stockroom radio
 
-Build with `make -j6 -f trials/radio/Makefile VOX=3` and open `build/audio/sunny/main.gba` in mGBA. Press Start and hold Up to hear the ambient score give way to the Stockroom radio. The [audio guide](docs/audio.md) covers the sampled singer, weapon sounds, bank tools and performance checks. The product builds remain silent.
+Open `main.gba` in mGBA with stereo enabled. Press **Start** and walk toward the Stockroom to hear the shelf radio. Use **B + Start** for moving patrols or **B + R + Start** for combat with moving guards. Their footsteps, calls and gunfire follow the view. The [audio guide](docs/audio.md) covers both songs, the controls and the memory and timing checks. The SDL and browser builds remain silent.
 
 ## Play the separate Sump 07 trial
 

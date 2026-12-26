@@ -18,7 +18,7 @@ python3 tools/regression.py --host
 python3 tools/regression.py --gba --stress --captures build/captures
 ```
 
-`make check` runs Python map and asset tests plus AddressSanitizer math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
+`make check` runs Python map and asset tests plus AddressSanitizer audio listener, math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
 
 `make play-test` checks the embedded Wasm against native snapshots of combat, the Stockroom and the return view, plus both complete 356-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
 
@@ -31,7 +31,20 @@ The two timing checks serve different purposes.
 1. The timer ROM samples simulation and rendering in 64-cycle increments. The check rejects a measured peak above 557,792 cycles on any standard gameplay route. Publication and transfers still have to fit.
 2. A separate release configuration in `build/gba-holdout-4000/` uses Timer 3 to wait at least 4,000 elapsed cycles after rendering, before each flip. Both camera replays, both direct combat starts and the 96 inspection stress paths must still publish every two refreshes. The probe passed 3,695 intervals per camera and 20,884 inspection intervals. Its captures are in `build/shop/holdout/`. The public ROM contains no delay.
 
-This checks spare time under the recorded inputs. The fixed delay cannot reproduce audio IRQ alignment or FIFO starvation. Test the real player separately. The backward-vault detour described below is outside these standard routes.
+This checks spare time under the recorded inputs. The fixed delay cannot reproduce audio IRQ alignment or FIFO starvation. Profile the real player separately. The backward-vault detour described below is outside these standard routes.
+
+For [release audio](audio.md#release-checks), use the mGBA 0.10.5 source tree, CMake, GCC, G++, Python 3.10 or newer with NumPy, ARM binutils and ARM GDB. Run from the repository root with the release ELF and ROM in place.
+
+```sh
+make main.gba check-gba-link
+export MGBA_SRC=../mgba
+python3 -m tools.audio.profile
+python3 -m tools.audio.probe
+```
+
+The [profiler](../tools/audio/profile.py) builds a local mGBA capture utility. It records 26 routes under `build/audio/release/` as stereo WAVs, frame traces and JSON summaries keyed by ROM hash. It checks loop lengths, pause, event counts, clipping, FIFO depth and every adjacent pair of refreshes against the cycle budget. Pass route names such as `duo combat` for a quick rerun.
+
+The [probe](../tools/audio/probe.py) rebuilds the bank and compares its arrays with the linked bytes. It uses the target debug symbols to read the rendered camera, live actors and two voices. It checks panning, range, source ownership, aim and simultaneous guard steps against the actual stereo output.
 
 ### Last Copy on mGBA 0.10.5
 

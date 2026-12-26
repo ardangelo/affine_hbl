@@ -69,7 +69,7 @@ Run `python3 tools/renderer_budget.py` for a read-only report or `make generate`
 
 ### Audio reserves
 
-[The audio budget](../tools/audio_budget.py) applies to the silent product. `make check-gba-link` checks both memory reserves without allocating buffers. The IWRAM check uses the highest occupied address across the overlays, including gaps and data. Using just the section sizes would overstate available space by 180 bytes on this build.
+[The audio budget](../tools/audio_budget.py) applies to the silent control. `make check-gba-link` builds it alongside the release, checks both reserves and measures the actual [audio cost](audio.md#release-checks) against them. The IWRAM check uses the highest occupied address across the overlays, including gaps and data. Using just the section sizes would overstate available space by 180 bytes on this build.
 
 | Resource | Product limit after reserving audio | Current use | Remaining for other changes |
 | --- | ---: | ---: | ---: |
@@ -86,7 +86,7 @@ Each 16-bit offset uses a 64-byte aligned address. The low three bits select 128
 
 The 7,546-byte column stream brings packed boot graphics to 26,962 bytes. Another 3,306 bytes fit before the live page union grows. That spare space expires at video initialization. The floor and ceiling use 58 common tile IDs, leaving 3 available.
 
-| Release build | Multiboot file | Total EWRAM | Free after 24 KiB audio reserve | Peak IWRAM | IWRAM margin |
+| Silent build | Multiboot file | Total EWRAM | Free after 24 KiB audio reserve | Peak IWRAM | IWRAM margin |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Before changes (`50e8ef2`) | 182,192 | 233,856 | 3,712 | 28,612 | 60 |
 | Wall specialization and overlay placement | 181,328 | 233,000 | 4,568 | 25,916 | 2,756 |
@@ -101,7 +101,7 @@ Resident code occupies 13,424 bytes. Data and alignment add 180 bytes, including
 
 The GBA HUD stores repeated glyph rows once and expands them on upload. Consecutive glyphs at the same Y share one scan of the available row budget. Changing Y commits the previous run before checking the next, so overlapping labels still compete for the same slots. The link audit checks that placement, publication and common labels stay in resident IWRAM. Menu, results and guard indicators execute from EWRAM.
 
-The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 33,088 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 29,088 cycles. The sampled vocal trial used 1,088 additional IWRAM bytes and peaked at 3,678 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
+The [worst measured preparation](testing.md#last-copy-on-mgba-0105) on the standard routes leaves 33,088 cycles for transfers, interrupts and audio. After the audio allowance, transfers and other interrupts share the remaining 29,088 cycles. The release audio uses 1,148 additional IWRAM bytes and peaked at 3,798 measured audio cycles per pair. Recheck publication timing with the player active whenever code placement or interrupt timing changes.
 
 ### Gameplay player
 

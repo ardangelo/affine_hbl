@@ -11,6 +11,10 @@
 // Count elapsed emulated cycles, including stalls. The libgba dispatcher
 // switches to SYS for the callback and back to IRQ for BIOS return.
 static unsigned refill, tick, cueBegin, cueEnd, voice;
+static unsigned secondVoice;
+static int depth(const struct GBAAudioFIFO* fifo) {
+    return ((fifo->fifoWrite-fifo->fifoRead+8)%8)*4+fifo->internalRemaining;
+}
 static unsigned irqStart, isAudio, tickStart, tickEnd, cueStart;
 static void stepFrame(struct mCore* c) {
     struct ARMCore* cpu=c->cpu;
@@ -23,9 +27,14 @@ static void stepFrame(struct mCore* c) {
         if (bios && !irqStart) irqStart=now;
         if (pc==refill) {
             isAudio=1;
-            struct GBAAudioFIFO* fifo=&((struct GBA*)c->board)->audio.chB;
-            int queued=((fifo->fifoWrite-fifo->fifoRead+8)%8)*4+fifo->internalRemaining;
-            printf("FIFO %u %d %u\n",frame,queued,!!c->busRead32(c,voice));
+            struct GBA* gba=c->board;
+            if (secondVoice) {
+                printf("FIFO %u %d %u %d %u\n",frame,
+                       depth(&gba->audio.chA),!!c->busRead32(c,voice),
+                       depth(&gba->audio.chB),!!c->busRead32(c,secondVoice));
+            } else {
+                printf("FIFO %u %d %u\n",frame,depth(&gba->audio.chB),!!c->busRead32(c,voice));
+            }
         }
         if (pc==tick) {
             tickEnd=cpu->gprs[ARM_LR]&~1u;
@@ -58,13 +67,17 @@ static color_t pixels[160*240];
 static short pcm[8192];
 
 int main(int argc, char **argv) {
-    if (argc!=6 && argc!=11) return 1;
-    if (argc==11) {
+    if (argc!=6 && argc!=11 && argc!=12) return 1;
+    if (argc>=11) {
         refill=strtoul(argv[6],0,16);
         tick=strtoul(argv[7],0,16);
         cueBegin=strtoul(argv[8],0,16);
         cueEnd=strtoul(argv[9],0,16);
         voice=strtoul(argv[10],0,16);
+        if (argc==12) {
+            secondVoice=strtoul(argv[11],0,16);
+            if (!secondVoice) return 5;
+        }
         if (!(refill && tick && cueBegin && cueEnd && voice)) return 5;
     }
     const unsigned info=strtoul(argv[2],0,16), cmd=strtoul(argv[3],0,16);
