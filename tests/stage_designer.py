@@ -221,8 +221,9 @@ def exercise_leak(root):
     raster = root / "game/render/ElbowRaster.hpp"
     source = raster.read_text().replace("if (room!=2)", "if (gap==80 && room!=2)")
     source = source.replace("panel=&shelves[panelIndex(half+u,depth,eye.focal)];",
-                            "panel=room==1 ? &elevation[128+(dz<0)*64] : &shelves[panelIndex(half+u,depth,eye.focal)];")
-    source = source.replace("maxStride=192*256", "maxStride=40*256")
+                            "panel=room==1 ? &sides[8][0][dz<0][0] : &shelves[panelIndex(half+u,depth,eye.focal)];")
+    source = source.replace("[side][side ? 63-u : u]", "[side][u]")
+    source = source.replace("maxStride=512*256", "maxStride=40*256")
     source = source.replace("bank=far ? 0 :", "bank=far ? 1 :")
     raster.write_text(source)
     encounter = root / "game/shop/Encounter.cpp"

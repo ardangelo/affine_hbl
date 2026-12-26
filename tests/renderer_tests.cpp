@@ -3,6 +3,7 @@
 #include "game/render/Elbow.hpp"
 #include "game/play/PlayerAnimation.hpp"
 #include "game/render/RunnerArt.hpp"
+#include "game/render/VistaPalette.hpp"
 #include "system/Hud.hpp"
 #include <cassert>
 #include <cstdio>
@@ -47,6 +48,13 @@ unsigned railAction() {
 }
 void foldedLighting() {
     restart();
+    // Bank 7 must follow the same desaturation path on both mirrors.
+    for (int i=1;i<=14;++i) {
+        const auto c=backgroundColor(112+i);
+        assert(c && c==generated::assets::shopPalette[i]);
+        const auto gray=washed(c,8);
+        assert((gray&31)==((gray>>5)&31) && (gray&31)==(gray>>10));
+    }
     bool shaded=false, multiple=false;
     int previous=0;
     for (int tic=0;tic<190;++tic) {
@@ -959,14 +967,16 @@ void deepPlanes() {
                 continue;
             }
             const int factor=lights.rows[row].front.bank ? 1 : 2;
-            const int u=(a.bg2X+120*a.bg2Pa)*factor, v=(a.bg2Y+120*a.bg2Pc)*factor;
+            const int u=(a.bg2X+120*a.bg2Pa)*factor, v=a.bg2Y+120*a.bg2Pc;
             const int x=eye.x+(eye.sine ? d : 0), z=eye.z+(eye.cosine ? d : 0);
             const int pad=factor==2 ? 32*256 : 0;
             assert(__builtin_abs(u-pad-(dy<0 ? 65536*factor : 0)-16*1024-x*4)<32);
-            // Both banks repeat after eight world units beyond the shutter.
-            const int error=v-pad-320*256*factor-2*1024-z*4;
-            const int delta=z<30*256 ? error : ((error+4096)&8191)-4096;
-            assert(__builtin_abs(delta)<32);
+            // All three bands address a continuous 3/2 texel per unit
+            // strip along the route. A mip switch cannot move the roof seam.
+            assert(__builtin_abs(v-320*256-((2*256+z)*3>>1))<16);
+            if (eye.sine)
+                assert(__builtin_abs(2*a.bg2Pc*eye.focal+3*d)<=eye.focal+16);
+            else assert(!a.bg2Pc);
         }
     }
 }

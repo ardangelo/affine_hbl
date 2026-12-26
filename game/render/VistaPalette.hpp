@@ -31,5 +31,11 @@ struct GateShades {
 };
 inline constexpr GateShades gateShades;
 constexpr uint16_t backgroundColor(unsigned index) {
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    // The roof and concrete share bank 7 with the animated sign at 127.
+    // Keep these shades inside the same damage ramp as the indoor tiles.
+    static_assert(profile::paletteLevels[7]==0 && generated::assets::cycleIndex==127);
+    if (index>112 && index<127) return generated::assets::shopPalette[index-112];
+#endif
     return shadeIndex(index, profile::paletteLevels[index >> 4]);
 }

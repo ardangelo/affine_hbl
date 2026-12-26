@@ -223,15 +223,9 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
                 const int tu=a.bg2X+a.bg2Pa*x,tv=a.bg2Y+a.bg2Pc*x;
                 const bool sample=wrongBank || (tu>>8)<base || (tu>>8)>=base+256 ||
                                   (tv>>8)<320 || (tv>>8)>=512;
-                // The native patch can use earlier Stockroom repeats.
-                // Select the same row using the actual fixed-point depth.
-                const int z=eye.z+((eye.cosine*(depths.rows[y].frontQ16>>8))>>12);
-                const int periods=z<0 && factor==2 ? ((z+2048)>>11) :
-                    std::max(0,(z-(factor==2 ? 54 : 30)*256)/(8*256));
-                const int repeat=periods*32*256/factor;
                 const bool projection=badDepth ||
                     std::abs((tu-base*256-pad)*factor-16*1024-u-pa*(x-120))>160 ||
-                    std::abs((tv-320*256-pad+repeat)*factor-2*1024-v-pc*(x-120))>160;
+                    std::abs(tv-320*256-(std::max(0.,2*1024+v)+pc*(x-120))*3./8)>160;
                 if(projection || sample) {
                     flags|=(projection ? 512 : 0)|(sample ? 1024 : 0);
                     errors[y/2][i]=true;

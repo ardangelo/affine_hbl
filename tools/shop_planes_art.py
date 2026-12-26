@@ -1,0 +1,152 @@
+"""Doorway plane tiles. One shared map selects three filtered character blocks."""
+
+from functools import lru_cache
+
+# Bank 7 shares its last entry with the animated sign in inspection mode.
+PALETTE = [
+    (0,0,0), (3,5,8), (4,6,9), (5,7,10), (6,8,11),
+    (8,10,13), (11,13,15), (15,16,17), (20,20,19), (25,26,23),
+    (8,8,7), (12,12,10), (17,16,14), (5,8,8), (9,12,12), (0,0,0),
+]
+
+
+def pattern(tx, ty, roof):
+    """The last aisle's center falls at tile X 18.9 in the near bank."""
+    if roof:
+        if ty < 9:
+            # The corner sample is reserved for stair nosing in the far bank.
+            if not tx and not ty:
+                return "nosing", 0
+            return "sky", (ty//3 + (tx%7 == 4 and ty > 3)) % 5
+        if ty < 12:
+            return "awning", (tx//2 + ty) % 3
+        if ty < 16:
+            return "marquee", (tx + ty) % 4
+        if ty%3 == 0:
+            return "crossbeam", 0
+        return "lightbox", (tx-16)%4
+    if ty < 4:
+        if tx in (1,4,8,10,16,22):
+            return "flashing", ty%2
+        if tx < 11:
+            return "zinc", (tx+ty*2)%4
+        return "tar", (3*tx+ty)%3
+    if ty < 7:
+        if ty == 6 and tx%4 == 1:
+            return "drain", 0
+        return "landing", (tx+ty)%3
+    if ty < 12:
+        if tx in (14,22) and ty in (8,11):
+            return "curb", tx == 22
+        return "paver", (tx + ty*3)%5
+    if ty < 16:
+        if tx in (14,23):
+            return "guide", tx == 23
+        return "market", (tx+ty)%4
+    # Two lit runs converge on the center rack, with darker service tiles.
+    if tx in (15,21):
+        return "reflection", ty%3
+    return "slate", (tx+ty*3)%6
+
+
+def pixel(kind, k, x, y):
+    grain = (13*x+23*y+11*x*y+7*k)%31
+    if kind == "sky" or kind == "nosing":
+        return 114 + min(2, k//2)
+    if kind == "zinc":
+        if y == 0: return 113
+        if y == 1: return 118 if k!=3 else 117
+        if y == 2 and x in (1,6): return 114
+        c = (117,116,114,115)[x%4]
+        return c - (grain < 3 or k==1 and y>5)
+    if kind == "flashing":
+        if y in (0,7): return 113
+        if x in (1,6): return 118
+        if x in (0,7): return 114
+        if y==3 and x in (2,5): return 121
+        return 122 if k else 117
+    if kind == "tar":
+        if x%4==0 or y==0: return 113
+        if y==1: return 117
+        return 114+(grain<8 or x%4==1)
+    if kind == "landing":
+        if y==0 or x==0: return 114
+        if y==1: return 119
+        return 117+(grain>18)-(k==2)
+    if kind == "drain":
+        return 118 if x in (0,7) else (114 if y%2 else 116)
+    if kind == "curb":
+        if k: x=7-x
+        return (114,118,119,123,124,123,122,117)[x]
+    if kind == "paver":
+        # Long edge across the path, with half-bonded courses. A ground
+        # texel spans 2.67 times as much depth as it does width.
+        if y in (0,3,6) or x==(4 if 3<y<6 else 0):
+            return 116 if grain>7 else 117
+        if x==1 and y==1 and k==4: return 118
+        if x==5 and y==4 and k==2: return 117
+        return (123,124,119,119,123)[(k + (y>>1))%5]
+    if kind == "guide":
+        if k: x=7-x
+        if y in (0,7): return 114
+        if 1<=x<=2 and 2<=y<6: return 78 if k else 74
+        return 117 if 0<x<4 else 115
+    if kind == "market":
+        if x==0 and y in (1,4): return 114
+        if x==7 and y in (2,5): return 116
+        return (117,118,117,116)[k]
+    if kind in ("slate","reflection"):
+        if y%4==0 or x==0: return 113
+        if kind=="reflection":
+            if x in (3,4,5) and y%4==1: return (57,58,126)[k]
+            if x in (2,3,4,5,6) and grain>5: return 126
+            return 125
+        if y%4==1 and grain>2: return 117 if k<3 else 126
+        return (114,115,125,115,116,125)[k]+(grain==2)
+    if kind=="awning":
+        if not y or x==0: return 115
+        if y==1: return 120
+        return (118,119,123)[k]
+    if kind=="marquee":
+        if y in (0,1) or x==0: return 115
+        if y==2: return 119
+        if k==1 or k==3: return 114 if x%2 else 117
+        return (78 if k else 74) if y<5 else 121
+    if kind=="crossbeam":
+        return (113,116,114,113,114,115,117,113)[y]
+    if kind=="lightbox":
+        if x==0 or y==0: return 113
+        if k!=1: return 114 if x%2 else 115
+        if y==7 or x in (1,7): return 125
+        return 74 if x in (2,6) else 75
+    raise ValueError(kind)
+
+
+@lru_cache(None)
+def raw(kind, variant):
+    return bytes(pixel(kind,variant,x,y) for y in range(8) for x in range(8))
+
+
+def tiles(ramp):
+    @lru_cache(None)
+    def blend(a,b,c):
+        if a==b==c: return b
+        target = tuple(l+2*m+r for l,m,r in zip(ramp[a],ramp[b],ramp[c]))
+        return min(ramp,key=lambda i:sum((4*v-s)**2 for v,s in zip(ramp[i],target)))
+
+    @lru_cache(None)
+    def filtered(texels):
+        return bytes(blend(texels[i-1 if x else i], texels[i], texels[i+1 if x<7 else i])
+                     for i in range(64) for x in (i%8,))
+
+    for roof in (0,1):
+        for y in range(24):
+            for x in range(32):
+                key = pattern(x,y,roof)
+                native = raw(*key)
+                middle = filtered(native)
+                far = filtered(middle)
+                if key[0]=="nosing":
+                    far = bytes([74]) + far[1:]
+                group = (far, middle, native) if roof else (far, native, middle)
+                yield x,y,roof,group

@@ -10,15 +10,15 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
-    from . import shop_lighting
-    from .shop_walls import shop_columns
+    from . import shop_lighting, shop_planes_art
+    from .shop_walls import shop_columns, emit_panels
     from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
-    import shop_lighting
-    from shop_walls import shop_columns
+    import shop_lighting, shop_planes_art
+    from shop_walls import shop_columns, emit_panels
     import runner_art
     from compile_map import compile_level, write_outputs
     from diagnostics import write_diagnostics
@@ -725,50 +725,16 @@ def shop_planes(banks, tilemap, colors, world):
             for i in range(1,16)}
     if not ramp:
         raise ValueError("no static palette for shop planes")
-    cache = {}
-    def quantize(values):
-        sums = tuple(map(sum,zip(*values)))
-        key = (len(values),sums)
-        if key not in cache:
-            cache[key] = min(ramp,key=lambda i:sum((v*len(values)-s)**2 for v,s in zip(ramp[i],sums)))
-        return cache[key]
-    field = shop_lighting.Field(world)
+    if plan["palette"][7] or plan["lighting"]["cycle"]["index"] != 127:
+        raise ValueError("plane ink ramp overlaps a material or animation")
+    ramp.update({112+i: rgb for i,rgb in enumerate(shop_planes_art.PALETTE) if 0 < i < 15})
     slots = {}
-    for col,name in enumerate(("Gallery-bed0", "Gallery-lid")):
-        line = next(line for line in world["linedefs"] if line["id"] == name)
-        material = world["render_surfaces"][line["sidedef_offset"]]
-        u = material["material_u0"]//8 + (0 if col else 4)
-        v = material["material_v0"]//8
-        def sample(x,y):
-            tile = tilemap[(v+y//8%4)*64+u+x//8%4]
-            return banks[1+col][tile][(y&7)*8+(x&7)]
-        patch = [[sample(x,y) for x in range(32)] for y in range(32)]
-        if col:
-            # Keep one lit and one unlit ceiling slat per repeat. Both mips
-            # then fit with the five ambient grades in the shared tile IDs.
-            patch = [(row[:8]+row[16:24])*2 for row in patch]
-        if any(i not in ramp for row in patch for i in row):
-            raise ValueError("shop plane needs opaque static tiles")
-        def filtered(x,y,offsets):
-            return quantize([ramp[patch[(y+j)%32][(x+i)%32]] for j in offsets for i in offsets])
-        # Keep the native footprint for the middle band. The half-size
-        # distant patch has the same world period and a wider filter.
-        for ty in range(4):
-            for tx in range(4):
-                points = [(tx*8+x,ty*8+y) for y in range(8) for x in range(8)]
-                group = [None]*3
-                group[1+col] = bytes(patch[y][x] for x,y in points)
-                group[2-col] = bytes(filtered(x,y,(-1,0,0,1)) for x,y in points)
-                group[0] = bytes(filtered(2*x,2*y,range(-1,3)) for x,y in points)
-
-                for y in range(ty,24,4):
-                    for x in range(tx,32,4):
-                        key = shop_lighting.tint(group,x,y,field,ramp,col)
-                        index = slots.setdefault(key,first+len(slots))
-                        dest = (40+y)*64+col*32+x
-                        if tilemap[dest]:
-                            raise ValueError("shop affine floor overlaps the atlas")
-                        tilemap[dest] = index
+    for x, y, col, group in shop_planes_art.tiles(ramp):
+        index = slots.setdefault(group, first + len(slots))
+        dest = (40+y)*64+col*32+x
+        if tilemap[dest]:
+            raise ValueError("shop affine floor overlaps the atlas")
+        tilemap[dest] = index
     if first+len(slots)>MAX_TILES:
         raise ValueError("filtered shop planes exceed common tile slots")
     for b in range(3):
@@ -800,17 +766,22 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
     if shop:
-        ids, columns, bases = shop_columns(palette, software, world)
+        ids, columns, bases, panels, ink = shop_columns(palette, world)
+        lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
         lines.append("namespace walls {")
         lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
         for name, base in bases.items():
             lines.append(f"inline constexpr unsigned {name} = {base};")
         for name, values in ids.items():
             lines += emit_array(name, "uint8_t", values)
+        for name, values in panels.items():
+            lines += emit_panels(name, values)
+        lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
+        lines += emit_array("facadeInk", "uint8_t", ink)
         lines.append("}")
         count = sum(map(len, ids.values()))
         print(f"Wall columns logical={count} bytes={len(columns)} "
-              f"ids={count} resident={len(columns)+count}")
+              f"ids={count} facadeInk={len(ink)} EWRAM={len(columns)+len(ink)}")
     cycle = cfg.get("cycle")
     colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
     lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")

@@ -2,73 +2,33 @@
 from functools import lru_cache
 
 if __package__:
-    from .shopfront import shopfront
+    from .shopfront import shopfront, facades
 else:
-    from shopfront import shopfront
-
-
-def portal(x, left, right, tint, front):
-    # Preserve the clear span and 6.25-unit headroom of the actual opening.
-    edge = max(left-1-x, x-right)
-    dark, mid, bright = tint
-    # Recess the shutter in a dark steel housing. Shelves right up to
-    # both jambs camouflage the route when seen across the counter.
-    if 16 <= edge < 64 and bright == 14:
-        c = bytearray([1]*128)
-        for y in range(4, 96, 8):
-            c[y:y+4] = bytes((2, 4, 3, 2))
-        c[96:122] = bytes([3]*26)
-        c[98:100] = bytes([5]*2)
-        c[101:119] = bytes([8]*18)
-        c[103:106] = bytes([10, 10, 9])
-        c[107:117] = bytes([2]*10)
-        return bytes(c)
-    if edge >= 16:
-        return front[x]
-    c = bytearray([1]*128)
-    if edge >= 0:
-        ink = (1, 5, dark, mid, bright, bright, bright, bright, mid, dark, 3, 4, 4, 3, 2, 1)
-        c[:] = bytes([ink[edge]])*128
-        for y in (14, 44, 100, 121):
-            c[y:y+3] = bytes((2, 5, 3))
-    if edge < 10:
-        c[:48] = bytes([2]*48)
-        for y in (3, 7, 11, 15):
-            c[y:y+2] = bytes([4, 3])
-        c[18:24] = bytes((1, 5, 6, 4, 3, 1))
-        c[24:40] = bytes([dark]*16)
-        if edge < -3:
-            c[25:39] = bytes([mid]*14)
-            if 4 <= x%16 < 12:
-                c[28:36] = bytes([bright]*8)
-                c[28:30] = bytes([15 if bright==14 else 11]*2)
-        c[40:48] = bytes((1, 4, 5, dark, mid, bright, bright, 1))
-    return bytes(c)
+    from shopfront import shopfront, facades
 
 
 def counter(x):
-    k = x%64
+    """Two sections of rooftop duct, with a rolled rim and inset louvers."""
+    k = x % 64
     c = bytearray([1]*64)
-    c[:8] = bytes((11, 10, 10, 9, 8, 2, 5, 4))
-    c[8:26] = bytes([3]*18)
-    c[26:30] = bytes((2, 5, 4, 3))
-    if 4 <= k < 60:
-        c[9:25] = bytes([2]*16)
-        c[24:26] = bytes([6, 5])
-        if 6 <= k < 58:
-            c[10:24] = bytes([8]*14)
-            c[10:12] = bytes([9, 9])
-            c[14:24] = bytes([2]*10)
-            if x < 64:
-                if 8 <= k < 34:
-                    c[16:23] = bytes((5, 4, 4, 2, 8, 8, 8))
-                if 38 <= k < 52:
-                    c[14:23] = bytes([12, 13]+[12]*7)
-            elif 10 <= k < 52 and k%10 < 8:
-                c[15:23] = bytes([4 if k<32 else 3]*8)
-                c[15:18] = bytes([5 if k<32 else 8]*3)
+    c[:8] = bytes((11, 11, 10, 8, 2, 6, 5, 4))
+    c[8:26] = bytes([4]*18)
+    c[26:30] = bytes((2, 6, 4, 3))
+    if 6 <= k < 58:
+        c[8:26] = bytes([1]*18)
+        if 9 <= k < 55 and not 30 <= k < 34:
+            for y in (10, 15, 20):
+                c[y:y+4] = bytes((6, 5, 3, 2))
+    elif k in (3, 4, 59, 60):
+        c[10:12] = c[22:24] = bytes((7, 2))
     if k < 2:
         c[:30] = bytes([2]*30)
+    if x >= 64 and 40 <= k < 55:
+        c[9:25] = bytes([4]*16)
+        c[11:22] = bytes([2]*11)
+        if 43 <= k < 52:
+            c[13:17] = bytes([15, 14, 13, 13])
+            c[18:20] = bytes([6, 6])
     return bytes(c)
 
 
@@ -117,9 +77,9 @@ def column_ids(offsets, bank):
     return ids
 
 
-def shop_columns(palette, software, world):
-    # Offsets are 64-byte aligned. Bits 0, 1 and 2 choose 128 rows,
-    # the upper nibble, and original inspection storage respectively.
+def shop_columns(palette, world):
+    # The short, frequently used doorway tables stay in work RAM.
+    # Distinct per-zone panels use a separate pool of initialized data.
     tables = {}
     pool = bytearray()
 
@@ -148,46 +108,24 @@ def shop_columns(palette, software, world):
 
     rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
 
-    panels = shopfront()
-    front = panels['terminal']
-    for name, opening, tint in zip(('arch','door'), world['openings'], ((8,9,10),(12,13,14)), strict=True):
-        l, r = (192 + opening[k]//16 for k in ('left','right'))
-        if not (16 <= l < r <= 368) or any(opening[k]%16 for k in ('left','right')):
-            raise ValueError('opening does not fit the panel grid')
-        if opening['top']-opening['bottom'] != 1600:
-            raise ValueError('door height changed')
-        panels[name] = [portal(x,l,r,tint,front) for x in range(384)]
-    mips = {name: list(distant(cols, rgb)) for name, cols in panels.items()}
+    for opening in world["openings"]:
+        left, right = (opening[k] for k in ("left", "right"))
+        if left % 32 or right % 32 or not -2816 <= left < right <= 2816:
+            raise ValueError("opening does not fit the panel grid")
+        if opening["top"] - opening["bottom"] != 1600:
+            raise ValueError("door height changed")
+    panels = shopfront(world["openings"])
+    if set(panels) != {"arcade", "gallery", "terminal", "arch", "door"}:
+        raise ValueError("missing shop facade")
+    if any(len(p) != 384 for p in panels.values()):
+        raise ValueError("unexpected facing panel width")
     near = bank('nearBase', (c for panel in panels.values() for c in panel), 128)
+    mips = {name: list(distant(cols, rgb)) for name, cols in panels.items()}
     mip_base = len(pool)
     far = bank('mipBase', (c for panel in mips.values() for c in panel), 64)
     for name, cols in panels.items():
-        if len(cols) != 384 or len(mips[name]) != 96:
-            raise ValueError('unexpected facing panel width')
         tables[name] = (column_ids((near[c] for c in cols), 1) +
                         column_ids((far[c] for c in mips[name]), mip_base))
-
-    # The inspection renderer already owns the four unfiltered sides.
-    plan = world['render_plan']
-    if plan['textureBytes'] != 8192 or len(software) != 8192:
-        raise ValueError('incompatible inspection storage')
-    slots = [slot for pair in plan['elevations'][:2] for slot in pair]
-    if len(slots) != 4 or any(slot not in range(4) for slot in slots):
-        raise ValueError('invalid inspection slots')
-    tables['elevation'] = []
-    sides = []
-    for slot in slots:
-        for x in range(64):
-            base = slot//2*4096+x*64
-            tables['elevation'].append(base | ((slot&1)<<1) | 4)
-            col = bytes((i >> (4*(slot&1))) & 15 for i in software[base:base+64])
-            if not all(col):
-                raise ValueError('shop side elevations must be opaque')
-            sides.append(filter_side(col, rgb))
-    tables['elevation'] = column_ids(tables['elevation'], 4)
-    side_mip_base = len(pool)
-    side_ids = bank('sideMipBase', sides, 64)
-    tables['farElevation'] = column_ids((side_ids[c] for c in sides), side_mip_base)
 
     # The short rail uses a single byte per sample in the hot counter loop.
     rail_base = len(pool)
@@ -196,6 +134,59 @@ def shop_columns(palette, software, world):
     if any(len(c) != 64 or min(c) < 1 or max(c) > 15 for c in rails):
         raise ValueError('invalid counter column')
     pool.extend(b''.join(rails))
-    if len(pool)>65536:
-        raise ValueError('wall column offset overflow')
-    return tables, pool, dict(mipBase=mip_base, sideMipBase=side_mip_base, railBase=rail_base)
+    if len(pool) >= 32768 or max(max(tables[name]) for name in panels) >= 192:
+        raise ValueError("doorway IDs overlap the radio shelf")
+    resident = pool
+    pool = bytearray()
+    fronts, returns, sides = facades()
+    if len(fronts) != 7 or len(returns) != 7 or len(sides) != 9:
+        raise ValueError("expected seven partitions and nine pairs of sides")
+    facing = fronts + returns
+    if any(len(p) != 384 for p in facing) or any(
+            len(pair) != 2 or any(len(p) != 64 for p in pair) for pair in sides):
+        raise ValueError("unexpected facade width")
+    for height, row in ((128, facing), (64, [p for pair in sides for p in pair])):
+        if any(len(c) != height or not 1 <= min(c) <= max(c) <= 15 for p in row for c in p):
+            raise ValueError("facades require opaque columns of the declared height")
+    mip = [list(distant(p, rgb)) for p in facing]
+    filtered = [[[filter_side(c, rgb) for c in panel] for panel in pair] for pair in sides]
+    small_panels = [p for pair in sides + filtered for p in pair] + mip
+    small = bank("facadeSmall", (c for p in small_panels for c in p), 64)
+    small_bytes = len(pool)
+    near = bank("facadeNear", (c for p in facing for c in p), 128)
+    if len(pool) > 110*1024:
+        raise ValueError("facade columns exceed 110 KiB EWRAM allocation")
+
+    def encode(addr):
+        # Bits 4..15 index a 64-byte block. Bit 3 selects the facade pool.
+        # The two low bits have the same meaning as in the doorway banks.
+        return ((addr >> 6) << 4) | 8 | (addr & 3)
+
+    faces = [[encode(near[c]) for c in panel] + [encode(small[c]) for c in low]
+             for panel, low in zip(facing, mip)]
+    side_ids = [[[[encode(small[c]) for c in panel] for panel in level]
+                 for level in pair] for pair in zip(sides, filtered)]
+    zones = [sum(z >= boundary for boundary in (58, 71, 83, 91, 102, 108)) for z in range(128)]
+    tables["zone"] = zones
+    baked = dict(fronts=faces[:7], returns=faces[7:], sides=side_ids)
+    return tables, resident, dict(mipBase=mip_base, railBase=rail_base, smallInkBytes=small_bytes), baked, pool
+
+
+def emit_panels(name, values):
+    shape = ""
+    row = values
+    while isinstance(row, (list, tuple)):
+        shape += f"[{len(row)}]"
+        row = row[0]
+
+    def emit(group, indent):
+        if isinstance(group[0], int):
+            for i in range(0, len(group), 24):
+                yield indent + ", ".join(map(str, group[i:i+24])) + ","
+        else:
+            for g in group:
+                yield indent + "{"
+                yield from emit(g, indent + "    ")
+                yield indent + "},"
+
+    return [f"inline constexpr uint16_t {name}{shape} = {{", *emit(values, "    "), "};"]

@@ -3,6 +3,7 @@ import json
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 from pathlib import Path
 from PIL import Image
@@ -10,7 +11,7 @@ from PIL import Image
 from tools.camera_path import compile_path, compile_route
 from tools.compile_map import MapError, compile_assets, compile_grades, compile_map, compile_partitions, emit_header
 from tools.portal_views import allocate_portal_tiles
-from tools.shop_walls import column_ids, shop_columns, shopfront, distant, counter, filter_side
+from tools.shop_walls import column_ids, shop_columns, shopfront, facades, distant, counter, filter_side
 from tools.generate_demo_assets import (
     profile_data, allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
@@ -531,15 +532,13 @@ class AssetTests(unittest.TestCase):
 
     def test_shop_column_pool(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
-        faces, _, colors = read_artwork()
-        palette = list(map(gba_color, colors))
-        pixels, _ = software_textures(faces, world, joined_palette(palette, faces, world)[1])
-        ids, data, bases = shop_columns(palette, pixels, world)
+        palette = list(map(gba_color, read_artwork()[2]))
+        ids, data, bases, panels, ink = shop_columns(palette, world)
 
         def decode(index, bank):
             self.assertIn(index, range(256))
             i = bank + index//2*(64 << (bank & 1)) + 2*(index & 1)
-            source = pixels if i & 4 else data
+            source = data
             base, height = i & ~7, 64 << (i & 1)
             self.assertEqual(base % 64, 0)
             self.assertLessEqual(base + height, len(source))
@@ -547,7 +546,7 @@ class AssetTests(unittest.TestCase):
 
         # Check every address in the order consumed by the two stripe loops.
         rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
-        for name, near in shopfront().items():
+        for name, near in shopfront(world["openings"]).items():
             self.assertEqual([decode(i, 1) for i in ids[name][:384]], near)
             self.assertEqual([decode(i, bases["mipBase"]) for i in ids[name][384:]], list(distant(near, rgb)))
         for name in ("arch", "door"):
@@ -558,17 +557,28 @@ class AssetTests(unittest.TestCase):
         for x, index in enumerate(ids["railDetail"]):
             i = bases["railBase"] + index*64
             self.assertEqual(data[i:i+64], counter(x))
-        for room, spec in enumerate(world["render_plan"]["rooms"][:2]):
-            for side, name in enumerate(spec["walls"]):
-                for x in range(64):
-                    index = 128*room + 64*side + x
-                    source = bytes(faces[name].getpixel((63-x if side else x, y)) for y in range(64))
-                    self.assertEqual(decode(ids["elevation"][index], 4), source)
-                    self.assertEqual(decode(ids["farElevation"][index], bases["sideMipBase"]), filter_side(source, rgb))
-        # No transparent holes are allowed in the backdrop.
-        pixels[0] = 0
-        with self.assertRaisesRegex(ValueError, "opaque"):
-            shop_columns(palette, pixels, world)
+
+        def facade(code):
+            self.assertEqual(code & 12, 8)
+            base, height = (code >> 4) * 64, 64 << (code & 1)
+            self.assertLessEqual(base + height, len(ink))
+            return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[base:base+height])
+
+        fronts, returns, sides = facades()
+        for i, p in enumerate(world["partitions"]):
+            self.assertEqual(ids["zone"][p["z0"]>>8], i)
+            self.assertEqual(ids["zone"][p["z1"]>>8], i)
+            for group, source in (("fronts", fronts[i]), ("returns", returns[i])):
+                self.assertEqual([facade(c) for c in panels[group][i]], source + list(distant(source, rgb)))
+        for i, pair in enumerate(sides):
+            for j, source in enumerate(pair):
+                self.assertEqual([facade(c) for c in panels["sides"][i][0][j]], source)
+                self.assertEqual([facade(c) for c in panels["sides"][i][1][j]],
+                                 [filter_side(c, rgb) for c in source])
+        fronts[0][0] = bytes(128)
+        with patch("tools.shop_walls.facades", return_value=(fronts, returns, sides)):
+            with self.assertRaisesRegex(ValueError, "opaque"):
+                shop_columns(palette, world)
 
     def test_shop_filters(self):
         rgb = [(r, 0, 0) for r in range(16)]

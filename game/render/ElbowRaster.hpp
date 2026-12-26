@@ -20,8 +20,27 @@ static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
 // Compare logical column addresses in the editor even when two panels
 // share their texels. Only resolve a byte offset when drawing a stripe.
 using namespace generated::assets::walls;
-static_assert(sizeof(elevation) == 4*64);
-static_assert(sizeof(farElevation) == sizeof(elevation));
+static_assert(sizeof(fronts)==7*480*sizeof(uint16_t) && sizeof(returns)==sizeof(fronts));
+static_assert(sizeof(sides)==9*2*2*64*sizeof(uint16_t) && sizeof(zone)==128);
+constexpr bool validFacade(unsigned offset,bool tall) {
+    const unsigned first=(offset&0xfff0u)<<2;
+    const unsigned end=first+(tall ? 128 : 64);
+    return (offset&13u)==(8u|unsigned(tall)) &&
+           (tall ? first>=smallInkBytes && end<=sizeof(facadeInk) : end<=smallInkBytes);
+}
+static_assert([] {
+    if (smallInkBytes>sizeof(facadeInk)) return false;
+    for (auto district:zone) if (district>=7) return false;
+    for (unsigned i=0;i<7;++i)
+        for (unsigned u=0;u<480;++u)
+            if (!validFacade(fronts[i][u],u<384) ||
+                !validFacade(returns[i][u],u<384)) return false;
+    for (const auto& district:sides)
+        for (const auto& mip:district)
+            for (const auto& wall:mip)
+                for (auto offset:wall) if (!validFacade(offset,false)) return false;
+    return true;
+}(), "invalid facade tag, mip or column address");
 
 #ifdef SHOP_AUDIO
 #include "RadioShelf.hpp"
@@ -87,7 +106,7 @@ struct FloorProfile {
 };
 constexpr FloorProfile terrain{};
 
-// The floor and ceiling atlas already carries the shutter's cyan tube.
+// The far ceiling map reserves a corner sample for stair nosing.
 // Sample one texel at constant UV on the projected row of a tread lip.
 // This preserves the normal depth and the foreground's shadow blending.
 struct Trim {
@@ -99,7 +118,7 @@ constexpr int nosing=[] {
     using namespace generated::assets;
     for (int u=256;u<512;++u) {
         const unsigned tile=tilemap[40*64+(u>>3)];
-        if ((tiles[tile*64+(u&7)]&15)==9) return u;
+        if (tiles[tile*64+(u&7)]==74) return u;
     }
     return -1;
 }();
@@ -249,12 +268,14 @@ TURN_CODE __attribute__((noinline)) void stripe(uint8_t* dst, const uint8_t* src
 // sample needs one extra ARM instruction, so its unrolled stride is 20 bytes.
 TURN_CODE __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offset,
                                                    unsigned v,unsigned dv,int count,const uint8_t* lut) {
+    // A facade address counts 64-byte column pairs. The low nibble
+    // carries the width, nibble selection and storage tag. Test this
+    // tag before the radio bit as a large facade may also set bit 15.
+    const auto* src=offset&8 ? facadeInk+((offset&0xfff0u)<<2) :
 #ifdef SHOP_AUDIO
-    const auto* src=offset&32768 ? shelfInk+(offset&32760u) :
-        (offset&4 ? textures::pixels() : textures::column(0))+(offset&~7u);
-#else
-    const auto* src=(offset&4 ? textures::pixels() : textures::column(0))+(offset&~7u);
+        offset&32768 ? shelfInk+(offset&32760u) :
 #endif
+        textures::column(offset&~7u);
     if (offset&1) {
         if (offset&2) sampleRows<25,1>(dst,src,v,dv,count,lut);
         else sampleRows<25,0>(dst,src,v,dv,count,lut);
@@ -275,7 +296,7 @@ inline int panelIndex(int u,int d,int focal,bool stock=false) {
 }
 // The bank carries the height and inspection flags. Each byte ID
 // addresses a pair of packed stripes and selects the high or low nibble.
-inline unsigned stripeOffset(unsigned id,unsigned bank) {
+constexpr unsigned stripeOffset(unsigned id,unsigned bank) {
 #ifdef SHOP_AUDIO
     // The radio replaces only Stockroom columns. Its IDs occupy the
     // unused high end of the byte range in each height bank.
@@ -285,6 +306,25 @@ inline unsigned stripeOffset(unsigned id,unsigned bank) {
     }
 #endif
     return bank+((id>>1)<<(6+(bank&1)))+((id&1)<<1);
+}
+// Expand the compact legacy bank IDs at compile time. Every wall now
+// supplies the same packed address to the sampler, including the radio.
+struct Facing {
+    uint16_t values[480]{};
+    constexpr Facing(const uint8_t* ids) {
+        for (unsigned i=0;i<480;++i)
+            values[i]=stripeOffset(ids[i],i>=384 ? mipBase : 1);
+    }
+};
+constexpr Facing archFace{arch},doorFace{door},arcadeFace{arcade},galleryFace{gallery};
+#ifdef SHOP_AUDIO
+constexpr Facing endFace{shelf.values};
+#else
+constexpr Facing endFace{terminal};
+#endif
+inline unsigned district(int z) {
+    // The drawing eye can extend past the last wall during a reversal.
+    return zone[clamp((z+shutter.z-north)>>8,128)];
 }
 struct Column {
     const View& eye;
@@ -604,7 +644,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             }
             if (lintel) {
                 const int u=panelIndex(center+half-eye.z-ray.zAt(crossing),crossing,eye.focal);
-                col.face(stripeOffset(arch[u],u>=384 ? mipBase : 1),crossing,0,lintel);
+                col.face(archFace.values[u],crossing,0,lintel);
 #ifdef STAGE_CAMERA
                 audit::mark(i,0,lintel,audit::Arch,crossing);
 #endif
@@ -646,7 +686,9 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const int coord=alongX ? eye.z+ray.zAt(depth) : eye.x+ray.xAt(depth);
             const int scale=col.scale(depth);
             const int top=col.projectY(ceilingY,scale);
-            col.base=room==2 ? terrain.base[(unsigned(alongX ? coord : zEnd)&32767)>>4] : floorY;
+            // A terminal cutaway can see a side wall beyond the authored
+            // end. Continue the last flat instead of wrapping its height.
+            col.base=room==2 ? terrain.base[clamp((alongX ? coord : zEnd)>>4,2048)] : floorY;
             const int bottom=col.projectY(col.base,scale);
             const int first=top>start ? top : start;
             // Only the part above the previous counter remains visible.
@@ -723,21 +765,16 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // 6.4 source texels per world unit, sampled every two
             // screen rows. Filter when the footprint exceeds 1.6.
             const bool distant=depth>eye.focal*32;
-#ifdef SHOP_AUDIO
-            const auto& shelves=room==0 ? arcade : room==1 ? gallery : zEnd==stockEnd ? shelf.values : terminal;
-#else
-            const auto& shelves=room==0 ? arcade : room==1 ? gallery : terminal;
-#endif
-            const uint8_t* panel;
-            unsigned bank=distant ? mipBase : 1;
+            const auto& shelves=room ? galleryFace.values : arcadeFace.values;
+            const uint16_t* panel;
             int next=-1;
             if (alongX && xEnd==wall) {
                 const int u=panelIndex(center+half-coord,depth,eye.focal);
-                panel=&arch[u];
+                panel=&archFace.values[u];
                 if (coord>=nearJamb && coord<farJamb) next=1-room;
             } else if (!alongX && zEnd==north && coord>=shutterCenter-half) {
                 const int u=panelIndex(coord-shutterCenter+half,depth,eye.focal);
-                panel=&door[u];
+                panel=&doorFace.values[u];
                 if (coord>=shutterCenter+shutter.left && coord<shutterCenter+shutter.right)
                     next=3-room;
             } else if ((!room && !alongX && zEnd==endWall) ||
@@ -746,17 +783,24 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 // a different elevation on the far side of the centre ray.
                 const int u=room ? center-coord : coord;
                 panel=&shelves[panelIndex(half+u,depth,eye.focal)];
-            } else if (!alongX && (zEnd==0 || room==2)) {
-                const int u=zEnd ? coord-shutterCenter : -coord;
-                const int index=panelIndex(half+u,depth,eye.focal,zEnd==stockEnd);
-                panel=&shelves[index];
-                bank=index>=384 ? mipBase : 1;
+            } else if (!alongX && room==2) {
+                const int u=coord-shutterCenter;
+                if (zEnd==stockEnd) {
+                    panel=&endFace.values[panelIndex(half+u,depth,eye.focal,true)];
+                } else {
+                    // The back of a partition is a separate, readable
+                    // elevation when facing back towards the shutter.
+                    const int index=panelIndex(half+(dz<0 ? -u : u),depth,eye.focal);
+                    panel=&(dz<0 ? returns : fronts)[district(zEnd)][index];
+                }
+            } else if (!alongX && zEnd==0) {
+                panel=&arcadeFace.values[panelIndex(half-coord,depth,eye.focal)];
             } else {
                 const int side=room==1 ? dz<0 : dx>0;
                 const int along=room==1 ? coord-wall : room==2 ? coord-north : coord;
                 const int u=((along*(room==1 ? 683 : 780))>>16)&63;
-                bank=distant ? sideMipBase : 4;
-                panel=&(distant ? farElevation : elevation)[(room==1)*128+side*64+u];
+                const unsigned districtId=room==2 ? district(coord) : 7+room;
+                panel=&sides[districtId][distant][side][side ? 63-u : u];
             }
 #ifdef STAGE_CAMERA
             // A terminal must not switch panels with the ray tangent.
@@ -764,12 +808,29 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 int faceU=room ? center-coord : coord;
                 audit::wrongPanel |= panel!=&shelves[panelIndex(half+faceU,depth,eye.focal)];
             }
+            // Compare the selected column address, not just its pixels.
+            // Derive the visible normal from the eye and hit positions,
+            // independently of the ray direction used by the renderer.
+            if (room==2 && !alongX && zEnd!=north && zEnd!=stockEnd) {
+                const bool reverse=eye.z>zEnd;
+                const int column=panelIndex(half+(reverse ? shutterCenter-coord : coord-shutterCenter),
+                                            depth,eye.focal);
+                const int id=zone[clamp((zEnd-north+shutter.z)>>8,128)];
+                audit::wrongPanel |= panel!=&(reverse ? returns : fronts)[id][column];
+            } else if ((room!=1 && alongX && xEnd!=wall) ||
+                       (room==1 && !alongX && (zEnd!=north || coord<shutterCenter-half))) {
+                const int id=room==2 ? zone[clamp((coord-north+shutter.z)>>8,128)] : 7+room;
+                const bool right=alongX ? eye.x<xEnd : eye.z>zEnd;
+                const int origin=room==2 ? north : room ? wall : 0;
+                const int column=(((coord-origin)*(room==1 ? 683 : 780))>>16)&63;
+                audit::wrongPanel |= panel!=&sides[id][distant][right][right ? 63-column : column];
+            }
             const int surface=alongX && xEnd==wall ? int(audit::Arch) :
                               !alongX && zEnd==north ? int(audit::Door) : audit::ArcadeWall+room;
             audit::mark(i,first,limit(next<0 ? bottom : col.projectY(gate.top,scale),gap),
                         surface,depth);
 #endif
-            const unsigned offset=stripeOffset(*panel,bank);
+            const unsigned offset=*panel;
             if (next<0) {
                 if (depth<subjectDepth) col.visible=0;
                 col.hits[0]=depth|(col.count<<16)|(arches<<24);
@@ -825,8 +886,23 @@ TURN_CODE int counterEdge(const View& v,int depth) {
 // pass. Address the two baked regions in folded world coordinates.
 TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
                                               LightingFrame& lights,MapDepthFrame& depth,int gradeStart) {
-    // Outside the shutter light pool reuse the last fully Stockroom-lit
-    // eight-unit repeat. Both plane banks retain overscan on either side.
+    // These full-width windows and flags are constant within a folded
+    // view. A fresh page has winIn=0. The inspector and clearBackdrop
+    // both enable WIN0 vertically, so either transition invalidates this
+    // page's marker. Every other row field is recomputed below.
+    if (frame.window[0].win0V || frame.window[0].winIn!=0x3400) {
+        for (int y=0;y<160;++y) {
+            auto& window=frame.window[y];
+            window.win0H=window.win0V=0;
+            window.win1H=240;
+            window.win1V=160;
+            window.winIn=0x3400;
+            frame.flags[y]=1;
+        }
+    }
+    const unsigned mosaic=v.doubled ? FrontMosaic : 0;
+    // The two regions each span 256 by 192 texels. A fixed 3/2
+    // texels per unit in Z fits the entire folded route in both mips.
     for(int y=0;y<160;++y) {
         const int dy=y-v.horizon;
         const bool ground=y>=gradeStart;
@@ -845,7 +921,7 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
         const bool far=stride>=32*256;
         const int pitch=far ? stride>>1 : stride;
         const int pa=(pitch*v.cosine+131072)>>18;
-        const int pc=(-pitch*v.sine+131072)>>18;
+        const int pc=(((-stride*v.sine)>>3)*3+131072)>>18;
         auto& a=frame.affine[y];
         a.bg2Pa=pa;
         a.bg2Pc=pc;
@@ -853,31 +929,22 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
         // A doubled wall edge can expose the floor just beyond a jamb.
         const int pad=far ? 16*256 : 0;
         const int x=pad+((16*1024+u)>>far);
-        const int start=(far ? 54 : 30)*1024;
-        const int repeat=w<0 && far ? (w+8192)&~8191 : w<start ? 0 : (w-start)&~8191;
-        const int z=320*256+pad+((2*1024+w-repeat)>>far);
+        // Looking back up the long descents can expose a horizon
+        // sample behind the first atlas row. Extend its edge texel.
+        const int z=w < -2*1024 ? 320*256 : 320*256+(((2*1024+w)*3)>>3);
         a.bg2X=roof*65536+x-120*pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;
-        // WIN0 is unused. Its disabled vertical range also makes the
-        // inspector restore the page's unrotated BG2 constants on entry.
-        // Assign halfwords directly. A ten-byte aggregate copy would
-        // call the external memcpy routine on every scanline.
-        auto& window=frame.window[y];
-        window.win0H=window.win0V=0;
-        window.win1H=240;
-        window.win1V=160;
-        window.winIn=0x3400;
-        frame.flags[y]=1;
         int shade=(31*light::fade(d)+64)>>7;
         if (ground) shade=clamp(shade+depth.rows[y].backQ16,32);
-        lights.rows[y]={{0,uint8_t(bank),1,uint8_t(shade)},{InvalidLightingGroup,0,0,
-                      uint8_t(v.doubled ? FrontMosaic : 0)}};
+        // Store both lighting layers in one word. The only changing fields
+        // are BG2's bank and its distance attenuation.
+        const uint32_t key=16u|(unsigned(bank)<<2)|(unsigned(shade)<<8)|
+                           (InvalidLightingGroup<<16)|(mosaic<<24);
+        lights.rows[y]=__builtin_bit_cast(LightingLine,key);
         depth.rows[y]={d*256,0};
         if (v.doubled) {
             frame.affine[y+1]=a;
-            frame.window[y+1]=frame.window[y];
-            frame.flags[y+1]=1;
             lights.rows[y+1]=lights.rows[y];
             depth.rows[y+1]=depth.rows[y];
             ++y;

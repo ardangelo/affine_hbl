@@ -36,7 +36,6 @@ class Field:
         self.reach = world['render_plan']['lighting'].get('doorwayReach')
         if self.reach is None:
             raise ValueError("Doorway requires doorwayReach in the lighting settings")
-        self.cache = {}
         self.levels = tuple(s['light_level'] for s in world['sectors'])
         a,b = world['camera_paths']
         g,h = world['openings']
@@ -93,18 +92,3 @@ class Field:
 
 def pack(colors):
     return [r+32*g+1024*b for r,g,b in colors]
-
-def tint(group,x,y,field,ramp,col):
-    near,far = (field.grade(x,y,k) for k in (False,True))
-    def tile(raw,level):
-        key = raw,level,col
-        if key in field.cache:
-            return field.cache[key]
-        def convert(i):
-            # Use the unshaded, native artwork. Quantize to a static BG bank.
-            target = [c*level*(1.26 if col else 1.55)/28 for c in ramp[i]]
-            return min(ramp,key=lambda j:sum((u-v)**2 for u,v in zip(target,ramp[j])))
-        lookup = {i:convert(i) for i in set(raw)}
-        field.cache[key] = bytes(lookup[i] for i in raw)
-        return field.cache[key]
-    return tuple(tile(raw,near if b else far) for b,raw in enumerate(group))
