@@ -214,7 +214,8 @@ pocket-test: pocket
 panorama-test:
 	$(MAKE) CART=1 AUDIO=1 main.gba check-gba-link
 	$(MAKE) CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
-	python3 tools/check_routes.py skyline/roofs district/passage district/counter \
+	python3 tools/check_routes.py manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
+		skyline/roofs district/passage district/counter \
 		geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun
 
 check:

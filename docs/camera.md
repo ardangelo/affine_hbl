@@ -28,16 +28,9 @@ Use the eased focus for the horizon and lens limits. Use the real feet for colli
 
 The shop follows a north, east, north route. The route is drawn folded in Stage Designer. The BSP stores the forward coordinate on the active straight as Z. X is lateral position and Y is elevation. The Arcade, Gallery and Stockroom floors are all at Y −3. The runner changes rooms by crossing a gate on foot.
 
-| Outbound turn | Pivot Z | Door Z | Return turn |
-| --- | --- | --- | --- |
-| Right toward the Gallery | 14.421875 outbound, 13.578125 returning | 19 | Left |
-| Left toward the Stockroom | 36.796875 outbound, 35.953125 returning | 42 | Right |
+[Quarter-turns](turns.md) use B + Left or Right. The view changes over eight tics. The shoulder rotates about the runner and can swing above a low display. The body stops at its visible edge. The guards start their countdown when you cross the exposure line or fire, whichever comes first.
 
-Forward input within four strides of a pivot commits a [ten-tic bend](turns.md). The runner turns ahead of the eye. Release Up to brake while the pan finishes. Normal steering resumes on the following tic. A lateral offset becomes distance along the next aisle. Once facing the Gallery, you can [fire through the archway](collision.md#guard-visibility-and-combat). The guards start their countdown when you cross the exposure line or fire, whichever comes first.
-
-[Corner.cpp](../game/shop/Corner.cpp) samples the [authored yaw](maps.md#camera-path) by elapsed tics. A constrained shoulder rotates about the actual runner. Both openings, the low displays and the guards have fixed positions in the folded level. The camera can swing above a low display. The body stops at its visible edge.
-
-The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling normally rotate at 240 × 160. During the nine intermediate frames of either turn, the plane samples cover 4 × 2 pixels, and the runner, guards and walls share a 2 × 2 grid. The HUD stays native. Upright billboards, aiming markers and the walls use the same focal length and horizon. The camera widens at short boom distances to keep the standing feet in frame. [Stage → Turn](stage-designer.md#turn-preview) runs the gameplay transition. Free Eye and the BSP viewer inspect the unfolded profile.
+The same live projection continues through the arch and the shutter in either direction. Walls and counters use 120 × 80 samples. The floor and ceiling normally rotate at 240 × 160. During the seven intermediate frames of either turn, the plane samples cover 4 × 2 pixels, and the runner, guards and walls share a 2 × 2 grid. The HUD stays native. Upright billboards, aiming markers and the walls use the same focal length and horizon. The camera widens at short boom distances to keep the standing feet in frame. [Stage → Turn](stage-designer.md#turn-preview) previews the authored geometry. Free Eye and the BSP viewer inspect the unfolded profile.
 
 ## About-face
 

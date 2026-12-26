@@ -107,17 +107,17 @@ def main():
     hashes = {
         "shop": "b8a9d8f81af03ed18d4098be180d340ac86c7b093d743c36635af3299af894af",
         "aim": "af49826a062f73efd5d853c7de4db25b84090aa9d1eeb1ce4eebc6fa56de2926",
-        "turn": "73ce7c8c42d31aab758ef6170082bcc8a47c30fd72296ca5711148435fc4576f",
-        "gate": "9e0a8694bb65f08ff2f9a1ba49d50669533fe52abef772e3be413f62b798bfff",
-        "clear": "73e9c37a88f880ee291a1e614f97ac78bc9372adcfd14b2fa554d4b41ad8fcf1"
+        "turn": "b789a6de01f388d9bc5c230e9400222217a97a018ba7f2001283df521ba0cf63",
+        "gate": "212d53848ddc10d97855cfc0065968ac9679d760023b2467070ca6cbd361fe65",
+        "clear": "bbe8f84a893632ec2683af7b8ba89d94b1fe7b6122a6e96ad63eb953c0792bf5"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.
     approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), hold(1, 2), idle(86), hold(256, 16)]
     scenario("doorway", [*approach, shot("aim")], 0, 0)
     scenario("portals", [
         *approach, hold(257, 22), hold(1, 8), hold(258, 2), hold(256, 18), hold(16, 50), idle(6),
-        hold(65, 20), idle(34), hold(64, 8), hold(576, 30), shot("turn"),
-        hold(576, 14), idle(12), shot("gate"), hold(576, 24), hold(16, 26), hold(1, 2), idle(72), hold(256, 16),
+        hold(65, 20), idle(20), hold(64, 8), hold(576, 28), hold(18, 2), idle(6), shot("turn"),
+        idle(8), hold(576, 12), idle(14), shot("gate"), hold(576, 24), hold(16, 26), hold(1, 2), idle(72), hold(256, 16),
         hold(257, 22), hold(32, 48), hold(2, 2), idle(90), hold(256, 16), hold(257, 42),
         idle(8), shot("clear"),
         # Move the follow camera through the arch after clearing the guards.

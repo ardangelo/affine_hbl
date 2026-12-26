@@ -418,16 +418,17 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     int first=c.left;
     while (first<c.right) {
         auto span=turns::elbow::opening(page,first/2,c.z,edge);
+        // A sloping rail below the guard is still a single uncut span.
+        const int lo=max(c.top,2*span.top), hi=min(c.bottom,2*span.bottom);
         int end=(first|1)+1;
         while (end<c.right) {
             auto next=turns::elbow::opening(page,end/2,c.z,edge);
-            if (next.top!=span.top || next.bottom!=span.bottom) break;
+            if (max(c.top,2*next.top)!=lo || min(c.bottom,2*next.bottom)!=hi) break;
             // The outer pairs always share a scenery ray, including
             // its complete guard intersection list in either pan mode.
             end+=!(end&2) && turns::elbow::paired(end/2,false) ? 4 : 2;
         }
         end=min(end,c.right);
-        const int lo=max(c.top,2*span.top), hi=min(c.bottom,2*span.bottom);
         if (first==c.left && end==c.right) {
             if (lo>=hi) return false;
             if (lo==c.top && hi==c.bottom) return true;
