@@ -1,10 +1,12 @@
 """Market elevations in half-width ink. Sight level is around rows 76–94."""
+from functools import lru_cache
+from pathlib import Path
 from PIL import Image
 
 if __package__:
-    from .shopfront import Panel, brick, cases, sign, fan
+    from .shopfront import Panel, cases, sign
 else:
-    from shopfront import Panel, brick, cases, sign, fan
+    from shopfront import Panel, cases, sign
 
 FISH = "####.....##/..##########/....###########/..#########.####/....############/..###########/####.....##"
 TUBE = "#####/#...#/#####/..#../#####/.#.#./#...#"
@@ -109,6 +111,8 @@ def tubs(p,x,w):
             if (a+j)%2:
                 r(a+2,y+17,6,7,9)
     r(x,123,w,5,1)
+    for a in range(x+2,x+w-20,21):
+        paste(p,4,a,122)
 
 
 def catch(p,x,w):
@@ -128,28 +132,39 @@ def catch(p,x,w):
         r(a+1,111,8,4,9)
 
 
-def truck(p,x,w):
-    """Striped delivery van beneath the exposed market-center lamps."""
-    r=p.rect
+# Each cell holds a bottom-aligned, 4-bit Blender elevation.
+@lru_cache(None)
+def elevations():
+    with Image.open(Path(__file__).resolve().parents[1]/'gfx/lava-castle/market/lamps.png') as sheet:
+        if sheet.mode!='P' or sheet.size!=(320,96) or sheet.getextrema()[1]>15:
+            raise ValueError('invalid shop elevations')
+        result=Image.new('L',sheet.size)
+        result.frombytes(sheet.tobytes())
+        return result
+
+
+def paste(p,slot,x,y):
+    source=elevations().crop((64*slot,0,64*slot+64,96))
+    p.image.paste(source,(x,y-96),source.point(lambda k:255 if k else 0))
+
+
+def truck(p,x,w,view=0):
     blinds(p,x,w)
-    r(x,34,w,73,8)
-    r(x,33,w,4,10)
-    r(x,44,w,34,1)
-    for i in range(x+1,x+w-17,18):
-        r(i,46,16,26,8)
-        r(i,48,16,11,9)
-        r(i,48,3,20,10)
-        r(i+4,48,2,16,10)
-    for j in (x+4,x+w-15):
-        r(j,99,11,26,1)
-        r(j+2,105,7,13,5)
-        r(j+3,108,5,9,3)
-        r(j,85,9,9,14)
-        r(j,85,9,4,15)
-    r(x,78,w,6,13)
-    r(x,98,w,5,6)
-    r(x+w//2-7,87,14,8,7)
-    r(x+w//2-5,89,10,3,2)
+    light(p,x,14,w,12)
+    p.rect(x,92,w,36,1)
+    paste(p,view,x+(w-54)//2,125)
+    # Keep the amber lamps readable even at the distant mip.
+    for a in (x+6,x+w-13):
+        p.rect(a,96,7,5,14)
+        p.rect(a,96,6,2,15)
+    p.rect(x+w//2-5,107,10,4,9)
+
+
+def shelves(p,x,w):
+    blinds(p,x,w)
+    for i in range(x+1,x+w-29,31):
+        paste(p,2,i,121)
+    light(p,x,26,w,12)
 
 
 def fish_sign(p,x):
@@ -165,14 +180,16 @@ def facades():
     front=[]
     back=[]
     for x,w,paint,reverse,arrow in [
-        (0,112,screens,blinds,1), (48,48,screens,blinds,0),
+        (0,112,screens,blinds,1), (48,48,shelves,blinds,0),
         (104,88,blinds,screens,-1), (0,72,lanterns,blinds,1),
-        (72,56,truck,truck,0), (104,88,catch,tubs,-1), (0,80,tubs,catch,1)
+        (72,56,truck,lambda p,x,w:truck(p,x,w,1),0), (104,88,catch,tubs,-1), (0,80,tubs,catch,1)
     ]:
         p=Panel()
         paint(p,x,w)
         if len(front)==0:
             bill(p,0,42,15)
+        if len(front)==1:
+            paste(p,3,x+3,126)
         if len(front)==2:
             lanterns(p,141,51)
         if len(front)==5:
@@ -190,14 +207,14 @@ def facades():
         f(p,0,64)
         p.image=p.image.resize((64,64),Image.Resampling.NEAREST)
         return p.columns(1)
-    display=side(screens)
+    display=side(shelves)
     storage=side(blinds)
     fish=side(catch)
     night=side(lanterns)
     crates=side(tubs)
     entrance=side(lambda p,x,w:bill(p,x,w,11))
     sides=[(display,storage),(entrance,display),(night,storage),(storage,night),
-           (night,fish),(crates,fish),(fish,crates)]
+           (storage,fish),(crates,fish),(fish,crates)]
     return front,back,sides
 
 

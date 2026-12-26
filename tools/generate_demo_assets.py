@@ -884,7 +884,15 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
             raise ValueError("Doorway needs ten wall and five actor banks")
         play = shop_lighting.pack(shop_lighting.PALETTE)
         for source in (6, 8, 10, 12, 14):
-            play += actors[16*source:16*(source+1)]
+            # Separate the jacket outline from midtones under the aisle lights.
+            # Keep the same palette selectors, damage ramps and sprite pixels.
+            bank = actors[16*source:16*(source+1)]
+            bank[1] = (1 | 2 << 10)
+            for i in (4, 5, 6, 10):
+                color = bank[i]
+                bank[i] = sum(min(31, ((color >> shift) & 31) + gain) << shift
+                              for shift, gain in ((0, 1), (5, 2), (10, 2)))
+            play += bank
         lines += emit_array("roomPalette", "uint16_t", play)
     lines += emit_array("objPalette", "uint16_t", obj_palette)
     lines.append("static_assert(sizeof(objTiles) <= 32 * 1024);")

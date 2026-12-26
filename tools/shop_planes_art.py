@@ -4,9 +4,9 @@ from functools import lru_cache
 
 # Bank 7 shares its last entry with the animated sign in inspection mode.
 PALETTE = [
-    (0,0,0), (3,5,8), (4,6,9), (5,7,10), (6,8,11),
-    (8,10,13), (11,13,15), (15,16,17), (20,20,19), (25,26,23),
-    (8,8,7), (12,12,10), (17,16,14), (5,8,8), (9,12,12), (0,0,0),
+    (0,0,0), (3,5,8), (5,8,11), (7,10,13), (8,12,15),
+    (11,15,18), (14,18,20), (17,21,22), (22,23,21), (25,26,23),
+    (8,8,7), (12,12,10), (17,16,14), (9,14,14), (15,19,18), (0,0,0),
 ]
 
 
@@ -14,6 +14,12 @@ def pattern(tx, ty, roof):
     """The last aisle's center falls at tile X 18.9 in the near bank."""
     # The second hall samples the unused west edge of the same map,
     # with the same three filtered footprints and longitudinal scale.
+    if not roof and ((ty>=6 and 3<=tx<9) or (ty>=12 and 16<=tx<=20)):
+        # Three tile variants share a pool of light. The center tile carries
+        # the broad reflection and two penumbra tiles soften its edges.
+        if ty in (8,12,16,20,22):
+            dx=tx-(5 if tx<12 else 18)
+            if abs(dx)<2: return "pool",dx+1
     if tx>=26 and ty>=5:
         if roof:
             return "skylight", int(tx in (28,29))
@@ -23,7 +29,7 @@ def pattern(tx, ty, roof):
             return "street", int(tx in (27,30))
         if tx in (26,31):
             return "wet", (tx+ty)%2
-        return ("slate", (tx+ty)%3) if tx in (28,29) else ("pool", 0)
+        return ("slate", (tx+ty)%3) if tx in (28,29) else ("sheen", 0)
     if ty >= 6 and tx < 12:
         if roof:
             if ty<10:
@@ -49,16 +55,18 @@ def pattern(tx, ty, roof):
         if ty%3 == 0:
             return "crossbeam", 0
         return "lightbox", (tx-16)%4
+    # Reserve three common IDs for reflections by sharing grain variants
+    # across the zinc, tar and landing. Keep their seams and highlights.
     if ty < 4:
         if tx in (1,4,8,10,16,22):
             return "flashing", ty%2
         if tx < 11:
-            return "zinc", (tx+ty*2)%4
-        return "tar", (3*tx+ty)%3
+            return "zinc", (0,1,0,3)[(tx+ty*2)%4]
+        return "tar", ty%2
     if ty < 7:
         if ty == 6 and tx%4 == 1:
             return "drain", 0
-        return "landing", (tx+ty)%3
+        return "landing", 2 if (tx+ty)%3==2 else 0
     if ty < 12:
         if tx in (14,22) and ty in (8,11):
             return "curb", tx == 22
@@ -75,6 +83,11 @@ def pattern(tx, ty, roof):
 
 def pixel(kind, k, x, y):
     grain = (13*x+23*y+11*x*y+7*k)%31
+    if kind=="pool":
+        dist=abs(8*k+x-12)+abs(2*y-7)
+        if x==0 or y%4==0: return 116 if dist<10 else 114
+        if dist<5: return 120 if grain>7 else 119
+        return 118 if dist<10 else 117 if dist<14 else 116
     if kind=="skylight":
         if y in (0,1) or x in (0,7): return 113
         if y==2: return 118
@@ -85,7 +98,7 @@ def pixel(kind, k, x, y):
         if x<2 and k: return 114
         if x==6 and y<5 and k: return 117
         return 117 if grain<3 else 115 if grain<12 else 114
-    if kind=="pool":
+    if kind=="sheen":
         if not y or not x: return 113
         if y in (1,5): return 119 if x in (3,4) else 117
         if y==4 and grain<15: return 126
@@ -95,18 +108,18 @@ def pixel(kind, k, x, y):
         if x==y or x==7-y: return 118 if k else 116
         return 125 if k else 114
     if kind=="gallery":
-        if y%3==0 or not x: return 114
+        if y%3==0 or not x: return 116
         if y%3==1: return (121 if k and x in (2,3,4,5) else 119)
         return 118 if k else 117
     if kind=="red_tile":
-        if x%4==0 or y%4==0: return 113
-        if y%4==1: return 77 if k==1 else 118
-        return 125 if k!=1 else 76
+        if x%4==0 or y%4==0: return 115
+        if y%4==1: return 125 if k==1 and x<4 else 118
+        return 125 if k!=1 else 116
     if kind=="wet":
         if not y or not x: return 114
         if y==4: return 113
         if y in (1,5) and (x+k)%6<4:
-            return 74 if k==2 else 126
+            return 118 if k==2 else 126
         if grain<5: return 118
         return 125 if k==1 else 114
     if kind == "sky" or kind == "nosing":
@@ -154,7 +167,7 @@ def pixel(kind, k, x, y):
         if x==7 and y in (2,5): return 116
         return (117,118,117,116)[k]
     if kind in ("slate","reflection"):
-        if y%4==0 or x==0: return 113
+        if y%4==0 or x==0: return 115
         if kind=="reflection":
             if x in (3,4,5) and y%4==1: return (57,58,126)[k]
             if x in (2,3,4,5,6) and grain>5: return 126
