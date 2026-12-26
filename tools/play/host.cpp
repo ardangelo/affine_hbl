@@ -44,6 +44,14 @@ extern "C" int readBearing() { return status.bearing; }
 
 // Keep browser presentation independent of Status padding and replay offsets.
 #ifdef __wasm__
+#ifdef SHOP_ELBOW
+extern "C" __attribute__((export_name("readRoute"))) unsigned readRoute() {
+    return status.district | (status.routeHint<<4) | (status.delivered<<6) | (status.locationTicks<<8);
+}
+extern "C" __attribute__((export_name("readRoster"))) unsigned readRoster() {
+    return status.defeated() | (shop::Status::rosterSize<<8);
+}
+#endif
 extern "C" __attribute__((export_name("readCoverPose"))) unsigned readCoverPose() { return world->spritePlan.coverPose; }
 extern "C" __attribute__((export_name("readCover"))) unsigned readCover() {
     const auto& c=status.cover;

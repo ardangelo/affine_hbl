@@ -109,6 +109,20 @@ struct Status {
     uint8_t fallTicks{}, plantTicks{};
     turns::elbow::Point source{};
     int16_t lateral{}, forward{};
+    // Only three opponents can share the scanline budget. Slots 0 and
+    // 1 each have a second, persistent occupant beyond a blind corner.
+    struct Reserve {
+        Mobj actor;
+        Guard guard;
+        Tactic tactic;
+        Impact impact;
+        bool deployed;
+    } reserve[2]{};
+    static constexpr int rosterSize=5;
+    int defeated() const;
+    void deploy(World&);
+    uint8_t district{}, locationTicks{}, routeHint{};
+    bool delivered{};
 #endif
     unsigned controls(World&,unsigned keys);
 

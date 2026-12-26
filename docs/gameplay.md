@@ -8,7 +8,7 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 ## Last Copy
 
-`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start resets the encounter. All three guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. The full route continues through the [two corners](camera.md#turning-into-the-gallery) into the Stockroom.
+`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start resets the encounter. All five guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. The full route continues through the [two corners](camera.md#turning-into-the-gallery) through the lower market and into the DVD shop.
 
 Forward movement triggers both quarter turns automatically. Choose a lane on approach. There is no automatic sidestep. The [ten-tic bend](turns.md) carries a held walk or sprint into the next aisle. Release Up or press Down to brake through the transition. B alone reloads on release. B + Down requests a [12-tic about-face](camera.md#about-face). A bend, vault, reload or recoil finishes first. Release B and repeat the chord to cancel a queued request. During the orbit the same chord queues a return.
 
@@ -32,7 +32,11 @@ The two high bits of the 1,024-unit stride select four leg poses per pace. Walki
 
 ## Combat
 
-Start with three rounds behind the rail. Holding aim raises the muzzle. With aim released, the action button vaults a marked rail once the landing is clear. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Defeating all guards leaves the shop open for exploration.
+Start with three rounds behind the rail. Holding aim raises the muzzle. Tap A at the vent to enter cover. Release A and then press Up+A to vault. A alone in cover blind fires, and Left or Right with A crosses a short doorway gap. Down leaves cover. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Defeating all guards leaves the shop open for exploration.
+
+The café and shop each have a two-hit defender. Three actor slots serve the five persistent guards. Behind the service building and the kitchen partition, the upper guards hold their positions while the lower defenders enter play. The displaced guards retain their actor, health, fire timers, last impact and tactics. Different return thresholds keep a sidestep on a boundary from repeatedly exchanging states. The third slot stays with the pursuing Chief. A guard who was killed stays dead when the player returns.
+
+`Won` describes a cleared local group. `Status::defeated()` counts casualties across active and reserved slots. Reaching the rear four units of the DVD shop completes the trip independently of kills. Landmark captions and left/right hints use the physical partitions and change sides when the runner reverses. Start resets progress.
 
 `Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#run-it).
 

@@ -1,4 +1,5 @@
 #include "Hud.hpp"
+#include "game/shop/Itinerary.hpp"
 #ifdef SYS_GBA
 #include "system/GBA.hpp"
 #include "system/System.hpp"
@@ -269,6 +270,9 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void prompt(Overlay& h,const Status& s,bool danger) {
     if (s.cover.down) h.tag(135,"A GET UP",true);
     else if (s.cover.rising) h.tag(135,"RECOVER");
+#ifdef SHOP_ELBOW
+    else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,"SHOP REACHED");
+#endif
     else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
     else if (s.reload) {
         h.tag(137,"RELOADING");
@@ -283,6 +287,14 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
     else if (s.cover.near && !s.runner.aiming) h.tag(140,"A COVER");
     else if (danger) h.tag(140,"INCOMING",true);
+#ifdef SHOP_ELBOW
+    else if (!s.runner.aiming && s.routeHint)
+        h.tag(140,s.routeHint==GoLeft ? "GO LEFT" : "GO RIGHT");
+    else if (!s.runner.aiming && s.locationTicks && s.district>=Landing) {
+        constexpr const char* names[]={"LANDING","CAFE","MARKET","STAIRS","DVD SHOP"};
+        h.tag(140,names[s.district-Landing]);
+    }
+#endif
     else if (s.runner.motion==Run) h.tag(140,"SPRINT");
     else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);
     else if (s.lock>=0) h.tag(140,"ON TARGET");
@@ -313,7 +325,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 #ifndef SHOP_ELBOW
         reticle(h,s);
 #endif
-        if (s.phase==Won && s.hit) h.tag(19,"SHIFT CLEAR");
+        if (s.phase==Won && s.hit) h.tag(19,"AREA CLEAR");
         else if (s.health==1) h.tag(19,"CRITICAL",true);
 #ifdef SHOP_FOLDED
         h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");

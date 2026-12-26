@@ -9,6 +9,10 @@ void partitionTests() {
             status.enemies[i].health=0;
             world->actor(i).active=false;
         }
+        for (auto& r:status.reserve) {
+            r.actor.active=false;
+            r.guard.health=0;
+        }
         auto& p=player();
         p.sector=world->heading.leg=2;
         world->heading.backward=back;
@@ -119,8 +123,8 @@ void partitionTests() {
     restart();
     assert(!status.fallTicks && !status.plantTicks && !world->spritePlan.airborneLiftQ8);
 
-    // The pursuers must cross every row and return through the same lanes
-    // without an intermediate step inside a panel, even off camera.
+    // The Chief must cross every row and return through the same lanes.
+    // The Mechanic holds the landing. Neither may enter a panel.
     start(0,stockContact,false);
     status.alerted=true;
     for (int i:{1,2}) {
@@ -144,8 +148,114 @@ void partitionTests() {
                 assert(a.y.raw()==e::groundAt(a.z.raw()));
             }
         }
-        for (int i:{1,2})
-            assert(__builtin_abs(world->actor(i).z.raw()-z)<=8*256);
+        const int post=e::partitions[0].z0-radius;
+        assert(__builtin_abs(world->actor(2).z.raw()-z)<=8*256);
+        if (z>post) assert(world->actor(1).z.raw()==post);
+        else assert(__builtin_abs(world->actor(1).z.raw()-z)<=8*256);
         assert(__builtin_abs(world->actor(1).x.raw()-world->actor(2).x.raw())>=2*radius);
     }
+}
+
+void ambushTests() {
+    namespace e=turns::elbow;
+    constexpr int radius=movement.body.radius;
+    auto place=[](int x,int z) {
+        auto& p=player();
+        p.sector=world->heading.leg=2;
+        p.x=WorldX::fromRaw(x);
+        p.z=MapCoord::fromRaw(z);
+        status.runner.ground=e::groundAt(z);
+        p.y=MapCoord::fromRaw(status.runner.ground);
+        status.controls(*world,0);
+        assert(status.follow(*world,0,true));
+    };
+    for (int i:{0,1}) {
+        const auto& post=e::partitions[i ? 6 : 1];
+        const auto& wall=e::partitions[i ? 2 : 0];
+        const int z=post.z1+radius, lane=post.x1+2*256;
+        restart();
+        status.alerted=true;
+        auto& a=world->actor(i);
+        auto& g=status.enemies[i];
+        auto& t=status.tactics[i];
+        const auto original=a;
+        g.health=1;
+        g.untilShot=41;
+        t.bursts=3;
+        status.incoming[i].point.y=123;
+        auto cross=[&](int at) {
+            player().z=MapCoord::fromRaw(at);
+            status.deploy(*world);
+        };
+        cross(wall.z1-radius);
+        assert(a.active && a.z.raw()==z && g.health==2 && !t.bursts);
+        assert(!status.defeated());
+        cross(wall.z1-radius-1);
+        assert(status.reserve[i].deployed);
+        cross(wall.z0-6*256);
+        assert(!status.reserve[i].deployed && a.x==original.x && a.z==original.z);
+        assert(a.active && a.sector==original.sector && g.health==1 && g.untilShot==41);
+        assert(t.bursts==3 && status.incoming[i].point.y==123);
+
+        // Isolate this guard. Fire through the open aisle, then return
+        // through both thresholds to check wounds and permanent removal.
+        for (int j:{0,1,2}) {
+            play::RemoveMobj(world->actor(j));
+            status.enemies[j].health=0;
+        }
+        status.phase=Won;
+        place(lane,z-7*256);
+        playFor(0,16);
+        assert(status.phase!=Won && status.defeated()==3);
+        assert(a.x.raw()==lane && a.z.raw()==z && visible(i)>0);
+        playFor(Aim,8);
+        assert(status.lock==i);
+        playFor(Aim|Action,1);
+        assert(g.health==1);
+        const int cooldown=g.untilShot;
+        cross(wall.z0-6*256);
+        assert(!g.health && !a.active && status.defeated()==3);
+        cross(z-7*256);
+        assert(g.health==1 && a.active && g.untilShot==cooldown);
+        playFor(Aim|Action,10);
+        assert(!a.active && !g.health && status.defeated()==4);
+        cross(wall.z0-6*256);
+        cross(z-7*256);
+        assert(!a.active && !g.health && status.defeated()==4);
+    }
+
+    // A full-height wall suppresses a false threat from behind. The
+    // defender resumes the windup as soon as the aisle is open.
+    restart();
+    status.alerted=true;
+    place(0,60*256);
+    status.deploy(*world);
+    auto& a=world->actor(0);
+    world->heading.backward=true;
+    status.enemies[0].untilShot=27;
+    status.counterattack(*world);
+    assert(status.enemies[0].untilShot==27 && !status.turnHint);
+    place(3*256,60*256);
+    a.x=WorldX::fromInteger(3);
+    status.counterattack(*world);
+    assert(status.enemies[0].untilShot==26 && status.turnHint==AboutFace);
+    for (int t=0;t<26;++t) status.counterattack(*world);
+    assert(status.health==2 && status.tactics[0].bursts==1);
+    // Reload behind the kiosk, re-emerge, then clear the runner's
+    // lane laterally. Neither step can change depth or exceed the pace.
+    const int z=a.z.raw();
+    for (int t=0;t<28;++t) {
+        status.maneuver(*world);
+        status.counterattack(*world);
+    }
+    assert(a.x.raw()==-256 && a.z.raw()==z);
+    for (int t=0;t<16;++t) status.maneuver(*world);
+    assert(a.x.raw()==3*256);
+    place(3*256,z-4*256);
+    for (int t=0;t<12;++t) {
+        const int x=a.x.raw();
+        status.maneuver(*world);
+        assert(a.z.raw()==z && __builtin_abs(a.x.raw()-x)<=64);
+    }
+    assert(__builtin_abs(a.x.raw()-player().x.raw())>=3*256);
 }

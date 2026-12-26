@@ -163,6 +163,33 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
 }
 } // namespace
 
+int Status::defeated() const {
+    int count=0;
+    for (const auto& g:enemies) count+=!g.health;
+    for (const auto& r:reserve) count+=!r.guard.health;
+    return count;
+}
+
+GBA_OPTIMIZE("Os") void Status::deploy(World& w) {
+    const int z=w.actor(playerSlot).z.raw();
+    for (int i=0;i<2;++i) {
+        auto& r=reserve[i];
+        // The upper guard holds behind the shutter or the service
+        // landing. On retreat wait until the far post is hidden again.
+        const auto& wall=room::partitions[i ? 2 : 0];
+        if (r.deployed ? z>wall.z0-6*256 : z<wall.z1-radius) continue;
+        const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],!r.deployed};
+        w.actor(i)=r.actor;
+        enemies[i]=r.guard;
+        tactics[i]=r.tactic;
+        incoming[i]=r.impact;
+        r=old;
+        w.spritePlan.guardDrop[i]=tactics[i].duck*84;
+        if (lock==i) lock=-1;
+        if (enemies[i].health && phase==Won) phase=Gallery;
+    }
+}
+
 GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
     const int leg=w.heading.leg;
     const auto& p=w.actor(playerSlot);
@@ -173,7 +200,22 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
         auto& g=enemies[i];
         t.moving=t.underCover=false;
         a.velocityX=WorldX{};
-        if (t.vault) {
+        if (leg==2 && i<2 && reserve[i].deployed) {
+            // The defender slides along the rear face of the kiosk or
+            // rack. Reload in cover, step out on the exposed side, then
+            // yield the aisle laterally if the runner closes the gap.
+            const auto& b=room::partitions[i ? 6 : 1];
+            const int dz=a.z.raw()-p.z.raw(), x=a.x.raw(), px=p.x.raw();
+            int goal=(b.x0+b.x1)/2;
+            if (__builtin_abs(dz)<6*256) {
+                const int side=x<px ? -1 : 1;
+                goal=clamp(px+side*4*256,radius-room::half,room::half-radius);
+            } else if (dz<=13*256 && dz>=-10*256 && g.untilShot<=ready) {
+                goal=px<b.x0 ? b.x0-2*256 : b.x1+2*256;
+            }
+            t.moving=goal!=x;
+            a.x=WorldX::fromRaw(x+clamp(goal-x,-pace,pace));
+        } else if (t.vault) {
             vault(a,t);
         } else if (leg!=a.sector) {
             // Three independent columns fit both apertures.
@@ -183,7 +225,9 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
             // through and hold the others on opposite sides of the arch.
             // If the point man falls, the next live guard takes his place.
             const bool reserve=i && (enemies[0].health || (i==2 && enemies[1].health));
-            if (!leg && a.sector==1 && reserve) {
+            if (leg==2 && !i && a.sector==1) {
+                step(a,t,{0,farRail(1)});
+            } else if (!leg && a.sector==1 && reserve) {
                 step(a,t,{i==1 ? 4*256 : -4*256,i==1 ? nearRail(1) : farRail(1)+4*256});
             } else {
                 step(a,t,goal);
@@ -193,7 +237,9 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
                     cross(a,leg);
             }
         } else {
-            const auto goal=station(i,leg,a,p,t,alerted);
+            const bool watch=leg==2 && i==1 && p.z.raw()>=room::partitions[0].z0-radius;
+            const auto goal=watch ? Goal{-6*256,room::partitions[0].z0-radius} :
+                                    station(i,leg,a,p,t,alerted);
             const bool covering=i==2 && !t.bursts && g.untilShot>68 && leg==1 && p.z.raw()<secondExit;
             if (!covering && g.untilShot>windup && (!t.bursts || g.untilShot<=ready)) step(a,t,goal);
         }

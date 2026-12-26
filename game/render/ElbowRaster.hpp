@@ -326,6 +326,16 @@ inline unsigned district(int z) {
     // The drawing eye can extend past the last wall during a reversal.
     return zone[clamp((z+shutter.z-north)>>8,128)];
 }
+// Beyond the shutter light's last half-cell the Stockroom level is
+// constant. Fold the existing gain and grade lookups together there.
+struct StockLight {
+    uint8_t offset[65]{};
+    constexpr StockLight() {
+        for (int i=0;i<=64;++i)
+            offset[i]=light::grade[(light::ambient[2]*light::gain[i]+64)>>7];
+    }
+};
+constexpr StockLight stockLight{};
 struct Column {
     const View& eye;
     int recip;
@@ -385,9 +395,13 @@ struct Column {
             }
             if (lo==hi) return;
         }
-        const int level=light::local(room,eye.x+ray.xAt(d),eye.z+ray.zAt(d));
-        fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,
-                   light::ramp(level,light::fade(d)));
+        const int z=eye.z+ray.zAt(d);
+        const uint8_t* lut;
+        if (room==2 && z>=north+8*256-128)
+            lut=light::ink+stockLight.offset[limit(64,(d+64)>>7)];
+        else
+            lut=light::ramp(light::local(room,eye.x+ray.xAt(d),z),light::fade(d));
+        fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,lut);
     }
     TURN_CODE __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
         const int edge=projectY(railY,scale(back));
@@ -511,10 +525,7 @@ struct Projector {
 struct Straight {
     int inv,lo,hi;
     bool doubled;
-#ifdef SYS_GBA
-    __attribute__((target("thumb")))
-#endif
-    GBA_COLD_CODE GBA_OPTIMIZE("Os") int edge(int x,int z,int strict) const {
+    TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") int edge(int x,int z,int strict) const {
         if (z<=0) return x<0 ? 0 : 120;
         const int bound=x*256+strict;
         if (bound<=((-119*inv)>>8)*z) return 0;
@@ -528,10 +539,7 @@ struct Straight {
             i+=((((2*i-120)*inv)>>8)*z<bound) ? 1 : -1;
         return i;
     }
-#ifdef SYS_GBA
-    __attribute__((target("thumb")))
-#endif
-    GBA_COLD_CODE GBA_OPTIMIZE("Os") void span(int a,int b,int plane) {
+    TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") void span(int a,int b,int plane) {
         if (a<lo) a=lo;
         if (b>hi) b=hi;
         for (int j=a;j<b;++j)

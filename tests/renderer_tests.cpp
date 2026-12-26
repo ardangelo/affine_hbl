@@ -567,6 +567,7 @@ void directionalGait() {
     for (int reverse=0;reverse<=1;++reverse) {
         restart();
         for (auto& guard:status.enemies) guard.untilShot=4096; // Isolate the gait from knockdowns.
+        for (auto& r:status.reserve) r.guard.untilShot=4096;
         crossRails(Push|Sprint,156);
         // Use the clear floor behind the final rack for the full eight-way gait.
         player().z=MapCoord::fromRaw(stockContact-4*256);
@@ -628,6 +629,7 @@ void directionalGait() {
         }
         restart();
         for (auto& guard:status.enemies) guard.untilShot=4096; // Isolate the gait from knockdowns.
+        for (auto& r:status.reserve) r.guard.untilShot=4096;
         assert(!world->heading.body && !world->heading.spin);
     }
 }
@@ -1468,6 +1470,12 @@ void stockroomApproach() {
         playFor(Right|Sprint,10);
         playFor(Push|Sprint,30);
         assert(player().z.raw()>113*256);
+        // Running past the entire first group must not suppress either
+        // ambush. The original Lookout and Mechanic are still alive.
+        assert(!status.defeated() && status.reserve[0].deployed && status.reserve[1].deployed);
+        assert(status.reserve[0].actor.sector<2);
+        assert(status.reserve[1].actor.z.raw()<turns::elbow::partitions[0].z0);
+        for (int i:{0,1,2}) assert(world->actor(i).active);
         assert(world->heading.leg==2 && player().z.raw()<easeStart);
         const int speed=pace ? movement.sprint : movement.walk;
         // The runner keeps full stride. The steady eye slows independently
@@ -1615,7 +1623,7 @@ int main(int argc,char** argv) {
         std::printf("Cover passed %d frames\n",count);
         return 0;
     }
-    if (argc==1) { foldedLighting(); coverTrial(); partitionTests(); }
+    if (argc==1) { foldedLighting(); coverTrial(); partitionTests(); ambushTests(); }
     hudRowBudget();
     injuryTests();
     freeAim();

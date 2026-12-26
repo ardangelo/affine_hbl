@@ -171,3 +171,35 @@ if (process.argv.includes('--study')) {
     console.log(mode, 'matched all 356 native views');
   }
 }
+
+// Run a real controller recording across all seven landmarks. Passing a
+// guard or crossing the active-slot boundary cannot count as a kill.
+const trip = JSON.parse(readFileSync(new URL('../../trials/geometry/retrace.json',import.meta.url)));
+const pad = {'-':0, Left:1, Right:2, Down:4, A:8, B:16, Up:32, L:64, R:128};
+for (const cam of [0,256]) {
+  game.restart();
+  const visited = [0], hints = new Set();
+  let reached = false;
+  for (const [buttons,n] of trip.slice(1)) {
+    const keys = buttons.split('+').reduce((k,b)=>k|pad[b],cam);
+    for (let i=0;i<n;i++) {
+      game.advance(keys);
+      game.paint();
+      const r=game.readRoute(), zone=r&15;
+      if (visited.at(-1)!==zone) visited.push(zone);
+      hints.add((r>>4)&3);
+      if (reached) assert.ok(r&64);
+      if (!reached && (r&64)) {
+        assert.equal(zone,6);
+        reached=true;
+      }
+      assert.equal(game.readRoster(),5<<8);
+      assert.equal(stats[11]+stats[12]+stats[13],0);
+    }
+  }
+  assert.deepEqual(visited,[0,1,2,3,4,5,6,5,4,3,2,1]);
+  assert.ok(reached && hints.has(1) && hints.has(2));
+  game.restart();
+  assert.equal(game.readRoute(),0);
+}
+console.log('Reached the DVD counter and returned with all five guards accounted for');

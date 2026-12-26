@@ -1,5 +1,6 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
+#include "Itinerary.hpp"
 #ifdef SHOP_AUDIO
 #include "Patrol.hpp"
 #endif
@@ -110,13 +111,26 @@ void Status::reset(World& world) {
     TicCommand command{};
     command.reset=true;
     world.Tick(command);
-    *this={};
+    *this=Status{};
     health=3;
     ammo=magazine;
     for (int i=0;i<3;++i) {
         enemies[i].health=i==2 ? 3 : 2;
         enemies[i].untilShot=i==2 ? 100 : i==1 ? 68 : 52;
     }
+#ifdef SHOP_ELBOW
+    for (int i=0;i<2;++i) {
+        auto& post=reserve[i];
+        post.actor=world.actor(i);
+        const auto& b=bend::partitions[i ? 6 : 1];
+        const int z=b.z1+movement.body.radius;
+        post.actor.sector=2;
+        post.actor.x=WorldX::fromRaw((b.x0+b.x1)/2);
+        post.actor.z=MapCoord::fromRaw(z);
+        post.actor.y=MapCoord::fromRaw(bend::groundAt(z));
+        post.guard={-256,-256,2,52};
+    }
+#endif
     lock=-1;
     if (!runner.bind(world,playerSlot,movement)) { phase=Lost; return; }
 #ifdef SHOP_FOLDED
@@ -471,6 +485,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #endif
 #ifdef SHOP_ELBOW
+    if (h.leg==2) deploy(world);
     maneuver(world);
     sight(world,stick);
     const bool blind=cover.blind && !cover.crossing;
@@ -573,9 +588,28 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
     follow(world,keys,flipped);
     animate(world);
+#ifdef SHOP_ELBOW
+    updateRoute(*this,world);
+#endif
 }
 
 #ifdef SHOP_ELBOW
+// Reject an obscured windup before prompting an about-face. The
+// committed shot still uses the full, height-aware contact trace.
+static bool behindPanel(const Mobj& a,const Mobj& p) {
+    const int z=a.z.raw(), dz=p.z.raw()-z;
+    const int x=a.x.raw(), dx=p.x.raw()-x;
+    for (const auto& b:bend::partitions) {
+        if (z<b.z0 && p.z.raw()<b.z0) break;
+        if (z>b.z1 && p.z.raw()>b.z1) continue;
+        const int face=dz>0 ? b.z0 : b.z1;
+        if (dz>0 ? z>face : z<face) continue;
+        const int cross=x*__builtin_abs(dz)+dx*__builtin_abs(face-z);
+        if (cross>b.x0*__builtin_abs(dz) && cross<b.x1*__builtin_abs(dz)) return true;
+    }
+    return false;
+}
+
 GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
     const auto& h=w.heading;
     const auto& p=w.actor(playerSlot);
@@ -585,6 +619,13 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto& g=enemies[i];
         auto& a=w.actor(i);
         auto& t=tactics[i];
+        if (h.leg==2 && i<2 && reserve[i].deployed) {
+            const int dz=a.z.raw()-p.z.raw();
+            if (dz>13*256 || dz< -10*256) {
+                if (g.untilShot<=26) g.untilShot=27;
+                continue;
+            }
+        }
         if (t.rush) --t.rush;
         if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
         if (g.untilShot<=27) {
@@ -592,7 +633,8 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
                                   __builtin_abs(a.x.raw())<4*256) ||
                 (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
             if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
-                deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256) {
+                deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256 ||
+                (h.leg==2 && g.untilShot>12 && behindPanel(a,p))) {
                 g.untilShot=27;
                 continue;
             }

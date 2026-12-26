@@ -1,18 +1,17 @@
 # Affine HBlank · Last Copy
 
-Press **Start** to play or reset the encounter. Guards can pursue, flank and shoot you. Damage stops at one health point during testing. The red arc points toward the last attacker as you turn. Color drains with damage and returns as you recover. If you fall, crawl to safety and tap A to get up. Clear the patrol or run past them and turn around in the Stockroom. You can keep exploring after the last guard falls.
+Reach the back counter of the DVD shop. Press **Start** to play or restart. Five guards stand between the roof and the shop. Fight through them, outrun them or double back. During testing, damage stops at one HP. Color drains as you take damage, and the red arc points toward your attacker. After a knockdown use the D-pad to crawl and tap **A** to get back up.
 
-1. Vault the Arcade counter and look for the opening on the right. Keep holding **Up** as the camera turns toward the Gallery.
-2. Keep moving through the archway. Vault the Gallery counter and follow the automatic left turn. Walk through the shutter into the Stockroom.
-3. Press **B + Down** to face back. Hold **Up** to return. The return turns are right at the shutter approach and left in the Arcade.
+1. **Roofline and laundry.** At the first vent press **A** for cover. Hold **R** to lean out, steer the laser with the D-pad and fire with **A**. Release both buttons, then press **Up + A** while in cover to vault. Keep holding Up through the right turn and vault the second vent the same way.
+2. **Service landing and café.** Follow the bend left. Sprint off the lip to drop, or walk down the slope. Pass to the right of the fans. Take cover at the café island, watch the far corner and cross left in front of the striped awning.
+3. **Market and stairs.** Go right around the stall and down the center of the steps. Follow the DVD sign to the right.
+4. **DVD shop.** Pass either side of the rack and reach the back counter for **SHOP REACHED**. Exploration and combat stay active. Use **B + Down** to face back and hold Up to retrace the route.
 
-Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. Steer around the low counter on the left. Holding forward keeps your lane until the archway turn.
-
-You start within reach of the counter. Press A to take cover, move left and hold R to aim at the lookout. Use the D-pad to steer the red laser and fire when the dot touches the lookout. Lower your weapon to duck behind cover, then press Up + A to vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
+In the browser, **Z** is A, **X** is B, **C** is R and **Shift** is L. See the [controller recordings and checks](trials/world/README.md).
 
 **Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
 
-![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning into the gallery](tests/baseline/turn.png)
+![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning toward the laundry](tests/baseline/turn.png)
 
 These mGBA captures are part of the [regression baseline](docs/testing.md).
 
@@ -66,7 +65,7 @@ Handicam starts enabled. Hold Select and press Start for free inspection on GBA,
 
 ## Hear the Stockroom radio
 
-The default shop build uses a cartridge. Its expanded pose set exceeds the multiboot EWRAM budget. Open `main.gba` in mGBA with stereo enabled. Press **Start** and walk toward the Stockroom to hear the shelf radio. Use **B + Start** for moving patrols. The guards react in either case. Their footsteps, calls and gunfire follow the view. The [audio guide](docs/audio.md) covers both songs, the controls and the memory and timing checks. The SDL and browser builds remain silent.
+The default shop build uses a cartridge. Its expanded pose set exceeds the multiboot EWRAM budget. Open `main.gba` in mGBA with stereo enabled. Press **Start** and approach the back counter to hear the shelf radio. Use **B + Start** for moving patrols. The guards react in either case. Their footsteps, calls and gunfire follow the view. The [audio guide](docs/audio.md) covers both songs, the controls and the memory and timing checks. The SDL and browser builds remain silent.
 
 ## Play the separate Sump 07 trial
 

@@ -109,7 +109,7 @@ def main():
         "aim": "dba20e2ec90a9a751befd15e9546dc46bc1334cda34e310177e35b2d2a9223b8",
         "turn": "451f370a3d8c8e4b54f6bb1a55830e08d368c12c5113cfaaf1a8d3bbc393cbfd",
         "gate": "a23ee6bbdbe4ffd810b67e2b77206bb1598f25a40c14ea6ac5bc0d329256ee89",
-        "clear": "e733bd4fd3e089fc27151f35da4263f8ae45b0440cd1f4df5ba95a91445b334a"
+        "clear": "5307086bb130978fac13ea9f9832be79e2478fc42f5b2e1a353d27261e45e698"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.
     approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), hold(1, 2), idle(86), hold(256, 16)]
