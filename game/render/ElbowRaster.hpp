@@ -613,7 +613,8 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
     if (i<partitionCount) view.box(i,x,z);
 }
 
-GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv) {
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through) {
+    const int terminal=stockEnd+eye.endInset;
     const auto& fronts=inMarket ? market::fronts : generated::assets::walls::fronts;
     const auto& returns=inMarket ? market::returns : generated::assets::walls::returns;
     const auto& sides=inMarket ? market::sides : generated::assets::walls::sides;
@@ -627,13 +628,10 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
     auto* out=page.words;
     col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
-    const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     // Eastbound rays through the arch cannot cross the Arcade rail.
     // Above the west return only its cap is visible. Its far plane
     // has constant depth except where the ray exits at the short end.
     const int crossing=wall-eye.x;
-    const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
-        eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
     const int cap=through && eye.x<counterX ? col.projectY(railY,col.scale(counterX-eye.x)) : 80;
     const int lintel=through ? col.projectY(gate.top,col.scale(crossing)) : 0;
     const int head=lintel ? col.projectY(1112,col.scale(crossing)) : 0;
@@ -693,7 +691,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                            shutterCenter+(dx>0 ? half : -half);
             int zEnd=room==0 ? (dz>0 ? endWall : 0) :
                            room==1 ? (dz>0 ? north : southWall) :
-                           (dz>0 ? stockEnd : north);
+                           (dz>0 ? terminal : north);
             // The two exposed sides of the step into the display
             // recess meet at (recess,aisle). Test the ray against
             // that corner before selecting a terminal face.
@@ -711,7 +709,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // Behind the Stockroom shelves, outward peripheral rays
             // continue to the side panels. Never reflect a negative hit
             // off the back of the shelves into the visible half-space.
-            const bool alongX=xd<zd || (zEnd==stockEnd && eye.z>=stockEnd);
+            const bool alongX=xd<zd || (zEnd==terminal && eye.z>=terminal);
             const int depth=alongX ? xd : zd;
             const int coord=alongX ? eye.z+ray.zAt(depth) : eye.x+ray.xAt(depth);
             const int scale=col.scale(depth);
@@ -824,7 +822,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                 panel=&shelves[panelIndex(half+u,depth,eye.focal)];
             } else if (!alongX && room==2) {
                 const int u=coord-shutterCenter;
-                if (zEnd==stockEnd) {
+                if (zEnd==terminal) {
                     panel=&endPanel[panelIndex(half+u,depth,eye.focal,true)];
                 } else {
                     // The back of a partition is a separate, readable
@@ -850,7 +848,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             // Compare the selected column address, not just its pixels.
             // Derive the visible normal from the eye and hit positions,
             // independently of the ray direction used by the renderer.
-            if (room==2 && !alongX && zEnd!=north && zEnd!=stockEnd) {
+            if (room==2 && !alongX && zEnd!=north && zEnd!=terminal) {
                 const bool reverse=eye.z>zEnd;
                 const int column=panelIndex(half+(reverse ? shutterCenter-coord : coord-shutterCenter),
                                             depth,eye.focal);
@@ -1079,7 +1077,10 @@ GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFr
     planes(eye,frame,lights,depth,projectGrades(eye,depth));
     if (trim.count) trimFloor(frame,lights);
     projectPartitions(eye,inv);
-    rasterElbow(eye,subjectDepth,page,inv);
+    const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;
+    const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
+        eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
+    rasterElbow(eye,subjectDepth,page,inv,origin,through);
 }
 }
 #endif

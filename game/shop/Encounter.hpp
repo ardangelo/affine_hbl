@@ -93,8 +93,7 @@ struct Status {
     uint8_t ceaseFire;
     void maneuver(World&);
     void counterattack(World&);
-    int turnGap{}, turnSpeed{}, turnX{};
-    int roundCorner(World&, unsigned keys);
+
 #endif
     // A single countdown drives the hit arc, color ramp and healing.
     // Each guard can fire again before the first HP is restored.

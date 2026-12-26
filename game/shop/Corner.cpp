@@ -40,13 +40,9 @@ EWRAM_BSS bool visible[route::imageCount][3];
 #endif
 EWRAM_BSS turns::CurveView current{};
 #ifdef SHOP_ELBOW
-#ifdef SHOP_AUDIO
 } // namespace
 EWRAM_BSS turns::elbow::View displayed{};
 namespace {
-#else
-EWRAM_BSS turns::elbow::View displayed{};
-#endif
 #endif
 
 int clamp(int value, int low, int high) {
@@ -338,15 +334,18 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane,in
         {2741,3044,190},{1468,3824,238},{0,4096,256}
     };
     static_assert(sizeof(keys)/sizeof(*keys)==orbitHalf+1);
-    const bool exit=h.orbit>=orbitHalf;
-    const auto k=keys[exit ? 2*orbitHalf-h.orbit : h.orbit];
-    // Swing into the wider lane. Reversing the local axes at the
-    // midpoint must leave the transverse component unchanged.
-    // On the Gallery centreline swing toward the shutter. This keeps
-    // the nearest guard clear of the camera as it passes the counter.
-    const int sign=lane>0 || (!lane && h.leg==1) ? 1 : -1;
-    const int c=h.leg==1 ? -sign*k.s : (h.backward ? -k.c : k.c);
-    const int s=h.leg==1 ? (h.backward ? -k.c : k.c) : sign*k.s;
+    // Reflect around the midpoint. At that tic the settled basis has
+    // already changed, so the remaining offset has the opposite sign.
+    static constexpr Key quarter[]={
+        {4096,0,0},{4073,431,38},{3863,1361,128},{3435,2231,218},{2896,2896,256}
+    };
+    const int half=h.halfTime();
+    const bool exit=h.orbit>=half;
+    const int t=exit ? 2*half-h.orbit : h.orbit;
+    const auto k=half==orbitHalf ? keys[t] : quarter[t];
+    const int sign=((h.pan<0)!=exit) ? -1 : 1;
+    const int c=(v.cosine*k.c-v.sine*sign*k.s)>>12;
+    const int s=(v.sine*k.c+v.cosine*sign*k.s)>>12;
     const auto old=v.relative(feet);
     // Keep the subject left of centre. Centre the pivot at the shelves
     // so the cutaway is only visible on the reverse side of the pan.
@@ -404,11 +403,13 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane,in
 // eye extends through the obstruction. Keep the real boom and all
 // ballistic traces on the playable side of the wall.
 GBA_OPTIMIZE("Os")
-void stockCutaway(bend::View& v,bend::Point feet,int depth) {
+void cutaway(bend::View& v,bend::Point feet,int depth,bool panels) {
     const int extend=viewConfig.minimum-depth;
-    v.x-=((extend*v.sine+2048)>>12);
-    v.z-=((extend*v.cosine+2048)>>12);
-    v.x=clamp(v.x,bend::shutterCenter-bend::half+64,bend::east-64);
+    const int side=v.relative(feet).x;
+    const int adjust=side-clamp(side,-512,512);
+    v.x+=((adjust*v.cosine-extend*v.sine+2048)>>12);
+    v.z-=((adjust*v.sine+extend*v.cosine+2048)>>12);
+    if (!panels) return;
     constexpr int offset=bend::north-bend::shutter.z;
     for (const auto& b:bend::panels()) {
         if (v.z<offset+b.z0 && feet.z<offset+b.z0) break;
@@ -483,11 +484,27 @@ bend::View localEye(World& w, bool turning) {
             turning ? current.height : c.y.raw(),
             turning ? current.focal : (c.projection.focalDistance+128)>>8,
             turning ? current.horizon : c.projection.horizon};
+    if (h.sideways) {
+        // Follow::update tracks the damped focus in the route chart.
+        // The drawing boom can extend past an outer wall at a dead end.
+        view.cosine=h.leg==1 ? (h.backward ? 4096 : -4096) : 0;
+        view.sine=h.leg==1 ? 0 : (h.backward ? -4096 : 4096);
+        auto eye=bend::position(h.leg,c.x.raw(),c.z.raw());
+        if (h.leg==2)
+            eye.z=feet.z<bend::north ? clamp(eye.z,bend::south+64,bend::north-64)
+                                    : clamp(eye.z,bend::north+64,bend::stockEnd-64);
+        else if (h.leg==1) {
+            eye.x=clamp(eye.x,feet.x<bend::wall ? -bend::half+64 : bend::wall+64,
+                         feet.x<bend::wall ? bend::wall-64 : bend::east-64);
+        } else eye.z=clamp(eye.z,64,bend::endWall-64);
+        view.x=eye.x;
+        view.z=eye.z;
+    }
     // Pull back optically at the rear stop. Preserve the aim close-up,
     // but leave a strip of floor under standing feet at normal zoom.
     int framing=view.relative(feet).z;
     // Frame the eased focus, but project the runner at the actual feet.
-    if (h.leg==2 && !h.backward) framing-=stockOverrun(p.z.raw());
+    if (h.leg==2 && !h.backward && !h.sideways) framing-=stockOverrun(p.z.raw());
     const int distance=clamp(framing,768,2048);
     const int limit=(distance*(27+3*w.spritePlan.zoom)+128)>>8;
     if (view.focal>limit) view.focal=limit;
@@ -496,9 +513,23 @@ bend::View localEye(World& w, bool turning) {
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
     if (h.orbit) orbitEye(view,feet,h,p.x.raw(),ground);
-    if (h.leg==2 && p.z.raw()>=bend::panels()[0].z0-6*256) {
-        const int depth=view.relative(feet).z;
-        if (depth<viewConfig.minimum) stockCutaway(view,feet,depth);
+    // A half-unit body fits against the shutter, but the billboard
+    // spans more than one unit. Ease the terminal cutaway around the
+    // corner as the view turns parallel to the last wall.
+    if (h.leg==2 && view.sine) {
+        const int inset=clamp(feet.z+768-bend::stockEnd,0,640);
+        view.endInset=(inset*__builtin_abs(view.sine))>>12;
+    }
+    const auto offset=view.relative(feet);
+    const bool panels=h.leg==2 && p.z.raw()>=bend::panels()[0].z0-6*256;
+    const bool extend=offset.z<viewConfig.minimum;
+    if (extend) cutaway(view,feet,offset.z,panels);
+    if (extend || (h.sideways && !h.orbit)) {
+        // A cutaway eye looks back into the subject's room. Keep
+        // the raster in that room if the boom extended past a wall.
+        if ((view.x<bend::wall)!=(feet.x<bend::wall) ||
+            (feet.x>=bend::wall && (view.z<bend::north)!=(feet.z<bend::north)))
+            view.cutRoom=feet.x<bend::wall ? 1 : feet.z<bend::north ? 2 : 3;
     }
     return view;
 }
@@ -557,7 +588,8 @@ unsigned runnerView(World& w) {
     const int a=dir*(h.elapsed ? ahead[h.elapsed] : sine[(h.body+4)&15]);
     const int b=h.elapsed ? side[h.elapsed]*(path::paths[h.leg-int(h.backward)].mirror ? -1 : 1)
                           : dir*sine[h.body];
-    const int fx=h.leg==1 ? a : b, fz=h.leg==1 ? -b : a;
+    const int dx=h.sideways ? a : b, dz=h.sideways ? -b : a;
+    const int fx=h.leg==1 ? dz : dx, fz=h.leg==1 ? -dx : dz;
     const auto& p=w.actor(playerSlot);
     const auto feet=bend::position(h.leg,p.x.raw(),p.z.raw());
     const int x=displayed.x-feet.x,z=displayed.z-feet.z;

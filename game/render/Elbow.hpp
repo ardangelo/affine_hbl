@@ -16,6 +16,8 @@ struct View {
     int y,focal,horizon;
     bool doubled=false;
     uint8_t cutaway=0;
+    uint8_t cutRoom=0;
+    uint16_t endInset=0;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
         return {(cosine*dx-sine*dz+2048)>>12,(sine*dx+cosine*dz+2048)>>12};

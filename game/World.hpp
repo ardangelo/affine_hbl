@@ -31,8 +31,22 @@ public:
         uint8_t body{};
         int8_t spin{};
         uint16_t gait{};
-        // The half-turn is independent of the room-changing bend.
+        // Aisle coordinates are independent of the cardinal view.
         uint8_t orbit{};
+        bool sideways{};
+        int8_t pan{}, pending{};
+        int axis() const { return 2*backward+sideways; }
+        void rotate(int quarter) {
+            const int q=(axis()+quarter+4)&3;
+            backward=q>=2;
+            sideways=q&1;
+        }
+        int right(int x,int z) const {
+            const int t=sideways ? -z : x;
+            return backward ? -t : t;
+        }
+        int ahead(int x,int z) const { return right(z,-x); }
+        int halfTime() const { return pan==2 || pan==-2 ? 6 : 4; }
     } heading;
 #endif
     Camera camera;

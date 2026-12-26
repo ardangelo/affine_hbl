@@ -70,6 +70,7 @@ GBA_OPTIMIZE("Os") inline void updateRoute(Status& s,World& w) {
         s.delivered=true;
         s.locationTicks=60;
     }
+    if (h.sideways) return;
     s.routeHint=laneHint(p.x.raw(),z,h.backward);
     if (e::inMarket && !s.delivered && !h.backward && z>=e::panels()[6].z1+movement.body.radius && x>3*256)
         s.routeHint=p.x.raw()>0 ? GoLeft : GoRight;

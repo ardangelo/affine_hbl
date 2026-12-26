@@ -102,6 +102,15 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
     constexpr int sign = 1;
 #endif
     spatial::Point eye{x+sign*blend(a.shoulder,b.shoulder),y+blend(a.eye,b.eye),z-sign*gap,m.sector};
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    if (w.heading.sideways) {
+        eye.x=x-sign*gap;
+        eye.z=z-sign*blend(a.shoulder,b.shoulder);
+        w.FollowView(WorldX::fromRaw(eye.x),MapCoord::fromRaw(eye.y),MapCoord::fromRaw(eye.z),
+                     SignedAngle{int16_t(blend(a.pitch,b.pitch))},Angle{uint16_t(blend(a.fov,b.fov))},eye.sector);
+        return true;
+    }
+#endif
     if (sign*(target.z-eye.z) < cfg.minimum) eye.z = target.z-sign*cfg.minimum;
     unsigned rooms = 0xffff;
 #ifdef SHOP_GAME

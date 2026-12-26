@@ -27,7 +27,7 @@ void Cover::probe(World& w,const Status& s) {
     const auto& h=w.heading;
     near=Open;
     nearbyPanel=0;
-    if (h.elapsed || h.orbit || s.runner.motion==Vault) return;
+    if (h.sideways || h.elapsed || h.orbit || s.runner.motion==Vault) return;
     const auto& feet=w.actor(playerSlot);
     if (s.runner.cover) {
         near=Rail;
@@ -172,7 +172,7 @@ void Cover::settle(World& w,Status& s,int dz) {
     if (down && p.motion==play::Walk) {
         // Eight rear/side/front views in the walk sheet, excluding the
         // sprint-only view. Derive direction from the actual swept step.
-        const int forward=w.heading.backward ? -dz : dz;
+        const int forward=dz;
         crawlView=forward>0 ? (p.side<0 ? 2 : p.side>0 ? 1 : 0) :
                   forward<0 ? (p.side<0 ? 4 : p.side>0 ? 6 : 5) :
                   p.side<0 ? 3 : 7;
@@ -195,6 +195,7 @@ void Cover::knockOut(World& w,Status& s) {
     s.aimBlend=4;
     s.raise=s.yaw=s.pitch=s.swayX=s.swayY=0;
     w.heading.pendingFlip=false;
+    w.heading.pending=0;
 }
 
 uint8_t Cover::pose(const Status& s) const {

@@ -2,9 +2,7 @@
 #include "game/World.hpp"
 #include "game/render/Turn.hpp"
 #include "Folded.hpp"
-#ifdef SHOP_AUDIO
 namespace turns::elbow { struct View; }
-#endif
 
 namespace shop {
 constexpr int targetHeight = 768;
@@ -18,9 +16,7 @@ bool curveView(const Camera&, int runnerZ, turns::CurveView&, unsigned branch=0,
 bool curveView(World&, turns::CurveView&);
 bool renderCorner(World&, RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame&, bool contacts);
 #ifdef SHOP_ELBOW
-#ifdef SHOP_AUDIO
 extern turns::elbow::View displayed;
-#endif
 // Direction of the last displayed Runner relative to the drawing eye.
 unsigned runnerView(World&);
 void threatDirection(World&,turns::elbow::Point source,int16_t& lateral,int16_t& forward);
