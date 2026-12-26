@@ -29,6 +29,7 @@ struct SpritePlan {
 #ifdef SHOP_GAME
     const uint8_t* roomBanks=nullptr;
     bool contacts=false, doubleContacts=false;
+    int16_t airborneLiftQ8=0;
     const uint8_t* counterEdges = nullptr;
     uint16_t guardDrop[3]{};
     uint8_t zoom = 0, runnerView = 0;

@@ -3,6 +3,7 @@
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "game/render/TurnTrack.hpp"
 #include "Layout.hpp"
+#include "Grade.hpp"
 
 namespace turns::elbow {
 // The authored Z remains distance along the route for simulation. In the
@@ -31,6 +32,7 @@ constexpr int aisle = center-half;
 constexpr int recess = wall+shop::secondExit-gate.z;
 constexpr int southWall = south-6*256;
 constexpr int stockEnd = north + profile::lastZ - shutter.z;
+constexpr int physicalGroundAt(int z) { return groundAt(shutter.z + z - north); }
 static_assert(north >= farJamb && shutterCenter+shutter.right < east);
 // The two orthogonal coordinates describe the same floor in the
 // connector. Changing chart is a rigid quarter turn about this point.
@@ -38,7 +40,7 @@ constexpr int pivot = gate.z-wall;
 constexpr int counterX = level::cameraPath::counterX, counterZ = level::cameraPath::counterZ;
 // The two vaultable treads come from the same sector profiles as
 // movement. Side displays and the return continue to the outer walls.
-constexpr int floorY=gate.bottom;
+constexpr int floorY=gate.bottom, stockBase=groundAt(profile::lastZ);
 constexpr int northRail=shop::firstRail, northWidth=shop::tread("Arcade-bed1",true)-northRail;
 constexpr int eastWidth=shop::secondExit-shop::tread("Gallery-bed1",false), eastRail=recess-eastWidth;
 constexpr int surfaceY(const char* name) {
@@ -124,9 +126,9 @@ inline constexpr Box walls[] = {
     {wall,doorL,north,north,floorY,ceilingY},
     {doorR,east,north,north,floorY,ceilingY},
     {doorL,doorR,north,north,shutter.top,ceilingY},
-    {shutterCenter-half,shutterCenter-half,north,stockEnd,floorY,ceilingY},
-    {east,east,north,stockEnd,floorY,ceilingY},
-    {shutterCenter-half,east,stockEnd,stockEnd,floorY,ceilingY},
+    {shutterCenter-half,shutterCenter-half,north,stockEnd,stockBase,ceilingY},
+    {east,east,north,stockEnd,stockBase,ceilingY},
+    {shutterCenter-half,east,stockEnd,stockEnd,stockBase,ceilingY},
 };
 static_assert(shutter.bottom==floorY && shutter.top==gate.top);
 struct Contact { int x,y,z; };

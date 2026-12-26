@@ -100,6 +100,7 @@ GBA_OPTIMIZE("Os") void step(Mobj& a,Status::Tactic& t,Goal g) {
     t.moving=nx!=x || nz!=z;
     a.x=WorldX::fromRaw(nx);
     a.z=MapCoord::fromRaw(nz);
+    if (a.sector==2) a.y=MapCoord::fromRaw(room::groundAt(nz));
 }
 
 Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool alerted) {

@@ -319,6 +319,10 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
                 const int slope=sdiv(dx*1024,dz);
                 best=__builtin_abs(slope);
                 yaw=__builtin_abs(dx)<=64 ? 0 : slope;
+                if (h.leg==2) {
+                    const int grade=sdiv((a.y.raw()-p.y.raw())*1024,dz);
+                    pitch=grade<-160 ? -160 : grade>160 ? 160 : grade;
+                }
             }
         }
     }
@@ -607,7 +611,8 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto& end=incoming[i];
         const bool evaded=__builtin_abs(t.aimX-p.x.raw())>320 || __builtin_abs(t.aimZ-p.z.raw())>512;
         if (evaded) {
-            end.point=bend::contact(h.leg,t.aimX,bend::floorY+832,t.aimZ);
+            const int level=h.leg==2 ? bend::groundAt(t.aimZ) : bend::floorY;
+            end.point=bend::contact(h.leg,t.aimX,level+832,t.aimZ);
             bend::Contact impact;
             if (bend::blocked(from,end.point,impact)) end.point=impact;
             end.blocked=true;
@@ -760,6 +765,10 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},{eye.x.raw(),eye.z.raw()});
         eye.x=WorldX::fromRaw(clipped.x);
         eye.z=MapCoord::fromRaw(clipped.z);
+        // The eye tracks the runner, but cannot sink into the high side
+        // of a descent when the runner falls or crawls downhill.
+        const int low=bend::groundAt(clipped.z)+512;
+        if (eye.y.raw()<low) eye.y=MapCoord::fromRaw(low);
     }
 #endif
 #else
@@ -926,6 +935,26 @@ void Status::move(World& w,unsigned keys) {
     } else {
         w.Tick(runner,movement,cmd);
     }
+    if (h.leg==2) {
+        // The normal swept step keeps resolving X, Z and ground while
+        // momentum carries the body off the service ramp. Gravity adds
+        // 8 Q8 per tic. Braking or reversing meets the incline sooner.
+        constexpr auto lip=level::cameraPath::grades[0];
+        if (plantTicks) --plantTicks;
+        if (fallTicks || (runner.motion==Run && !h.backward && startZ<=lip.z0 && feet.z.raw()>lip.z0)) {
+            const int y=lip.y0-4*fallTicks*(fallTicks+1);
+            if (!fallTicks || y>runner.ground) {
+                ++fallTicks;
+                w.actor(playerSlot).y=MapCoord::fromRaw(y);
+                w.spritePlan.airborneLiftQ8=y-runner.ground;
+            } else {
+                fallTicks=0;
+                plantTicks=2;
+                w.spritePlan.airborneLiftQ8=0;
+                handicam.land();
+            }
+        }
+    }
     cover.settle(w,*this,feet.z.raw()-startZ);
 #else
     w.Tick(runner,movement,cmd);
@@ -1025,6 +1054,8 @@ void Status::animate(World& w) {
     play::animate(w,runner,movement,art,reload,recoil);
 #ifdef SHOP_ELBOW
     w.spritePlan.coverPose=cover.pose(*this);
+    if ((fallTicks || plantTicks) && !runner.aiming && !runner.close && !reload && !w.spritePlan.coverPose)
+        play::SetMobjState(level::runtime,p,fallTicks && fallTicks<8 ? art.tuck : art.plant);
     w.spritePlan.yaw=yaw;
     w.spritePlan.pitch=pitch;
     w.spritePlan.swayX=swayX;

@@ -330,7 +330,7 @@ namespace bend = turns::elbow;
 // Start from the constrained follow view on the nearer end of the arc.
 // At broadside both constructions reduce to the same shoulder and boom.
 GBA_OPTIMIZE("Os") __attribute__((noinline))
-void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane) {
+void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane,int ground) {
     struct Key { int16_t c,s,blend; };
     // 0, 4, 14, 29, 48, 69, 90 degrees, reflected after the midpoint.
     static constexpr Key keys[]={
@@ -387,14 +387,14 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane) {
     }
     v.cosine=c;
     v.sine=s;
-    v.y=mix(v.y,bend::floorY+1264,k.blend);
+    v.y=mix(v.y,ground+1264,k.blend);
     v.focal=mix(v.focal,111,k.blend);
     v.horizon=mix(v.horizon,22,k.blend);
     const int d=v.relative(feet).z;
     if (d+2<boom) {
         const int limit=(d*27+128)>>8;
         v.focal=clamp(v.focal,80,limit<80 ? 80 : limit);
-        v.horizon=clamp(v.horizon,-32,150-sdiv((v.y-bend::floorY)*v.focal,d>768 ? d : 768));
+        v.horizon=clamp(v.horizon,-32,150-sdiv((v.y-ground)*v.focal,d>768 ? d : 768));
     }
     v.doubled=true;
 }
@@ -491,10 +491,11 @@ bend::View localEye(World& w, bool turning) {
     const int distance=clamp(framing,768,2048);
     const int limit=(distance*(27+3*w.spritePlan.zoom)+128)>>8;
     if (view.focal>limit) view.focal=limit;
-    const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-gate.bottom)*view.focal,distance);
+    const int ground=h.leg==2 ? p.y.raw()-w.spritePlan.airborneLiftQ8 : gate.bottom;
+    const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-ground)*view.focal,distance);
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
-    if (h.orbit) orbitEye(view,feet,h,p.x.raw());
+    if (h.orbit) orbitEye(view,feet,h,p.x.raw(),ground);
     if (h.leg==2 && p.z.raw()>=bend::partitions[0].z0-6*256) {
         const int depth=view.relative(feet).z;
         if (depth<viewConfig.minimum) stockCutaway(view,feet,depth);

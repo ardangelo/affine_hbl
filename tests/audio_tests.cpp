@@ -20,6 +20,9 @@ int main() {
     using namespace audio;
     static_assert(blend(10,20)==130 && blend(20,10)==170);
     static_assert(shelf.x-room::shutterCenter==1408 && shelf.z==room::stockEnd);
+    static_assert(gain(87*256,100000)==gain(4*256,100000));
+    static_assert(gain(-87*256,100000)==gain(-4*256,100000));
+    static_assert(shelfY>room::groundAt(profile::lastZ) && shelfY<room::floorY);
     static Game game{};
     game.session.mode=shop::Running;
     auto& status=game.session.status;
@@ -173,7 +176,7 @@ int main() {
     game.world.heading.leg=2;
     player.x=WorldX::fromRaw(shelf.x-room::shutterCenter);
     player.z=MapCoord::fromRaw(profile::lastZ-128);
-    player.y=MapCoord::fromRaw(room::floorY);
+    player.y=MapCoord::fromRaw(room::groundAt(profile::lastZ));
     status.runner.motion=play::Stand;
     shop::displayed=near;
     for (int i=108;i<=117;++i) tick(i,0,0);
@@ -197,7 +200,9 @@ int main() {
         unsigned low=8, high=0;
         for (int z=room::shutter.z; z<shop::stockContact; z+=speed) {
             player.z=MapCoord::fromRaw(z);
-            shop::displayed={shelf.x,room::north+z-room::shutter.z-5*256,4096,0,shelfY,128,80};
+            player.y=MapCoord::fromRaw(room::groundAt(z));
+            shop::displayed={shelf.x,room::north+z-room::shutter.z-5*256,4096,0,
+                             room::groundAt(z-5*256)+shop::viewConfig.normal.eye,128,80};
             activeOwner=ringing>0;
             status.runner.stride=(status.runner.stride+speed)&1023;
             status.ticks=tic++;

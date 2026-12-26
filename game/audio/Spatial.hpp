@@ -18,25 +18,26 @@ constexpr int lateral(const room::View& eye,Point source) {
 // Each byte is 0xLR in eighths. The 13-bit shift below spans 3.2
 // world units because the weighted Q8 distance still has a factor of ten.
 struct Levels {
-    // Signed offsets wrap into this table. The playable folded level fits
-    // within 64 units of every actor along the camera's right axis.
-    uint8_t pair[7][128]{};
+    // Only the center nine bearings differ. Saturate before indexing
+    // so a distant source cannot wrap to the opposite side during a pan.
+    uint8_t pair[7][9]{};
     constexpr Levels() {
         constexpr unsigned near[]={0x81,0x83,0x84,0x75,0x66,0x57,0x48,0x38,0x18};
         for (int d=0;d<7;++d) {
             const int scale=d ? 7-d : 6;
-            for (int x=-64;x<64;++x) {
-                const int i=x<=-4 ? 0 : x>=4 ? 8 : x+4;
+            for (int x=-4;x<=4;++x) {
+                const int i=x+4;
                 const unsigned l=((near[i]>>4)*scale+3)/6;
                 const unsigned r=((near[i]&15)*scale+3)/6;
-                pair[d][x&127]=uint8_t((l<<4)|r);
+                pair[d][i]=uint8_t((l<<4)|r);
             }
         }
     }
 };
 inline constexpr Levels levels{};
 constexpr unsigned gain(int side,unsigned range) {
-    const unsigned column=((side+128)>>8)&127;
+    const int bearing=(side+128)>>8;
+    const unsigned column=bearing<-4 ? 0 : bearing>4 ? 8 : bearing+4;
     const unsigned row=range>>13;
     return levels.pair[row<6 ? row : 6][column];
 }
@@ -47,7 +48,7 @@ __attribute__((always_inline)) constexpr unsigned effect(const room::View& eye,P
 
 // Terminal column 280 and row 78 in the blue shelf panel.
 constexpr Point shelf{room::shutterCenter-room::half+280*16,room::stockEnd};
-constexpr int shelfY=room::ceilingY-(78*2048+51)/102;
+constexpr int shelfY=room::groundAt(profile::lastZ)+(room::ceilingY-room::floorY)-(78*2048+51)/102;
 constexpr Point door{room::shutterCenter,room::north};
 __attribute__((always_inline)) constexpr int path(Point p,int height) {
     return p.z<room::north ? distance(p,door)+shelf.z-door.z+2*256 :

@@ -425,6 +425,47 @@ def build_segment_bsp(vertices: list[dict[str, int]], linedefs: list[dict[str, A
     return nodes, segs, root, max_depth
 
 
+def compile_grades(world: dict) -> list[dict]:
+    """Extract the final aisle's descending floor edges in route order."""
+    room = world["render_plan"]["rooms"][-1]
+    z, y = room["start"], world["openings"][-1]["bottom"]
+    grades = []
+    edges = []
+    for line in world["linedefs"]:
+        if line["front_sector"] != len(world["sectors"]) - 1:
+            if "steps" in line:
+                raise MapError("stairs require the final aisle")
+            continue
+        a, b = (world["vertices"][line[k]] for k in ("v0", "v1"))
+        if a["z"] < b["z"]:
+            edges.append((a, b, line.get("steps", 0)))
+        elif a["z"] > b["z"] and (a["y"] != room["high"] or b["y"] != room["high"]):
+            raise MapError("folded route needs a level ceiling")
+    for a, b, steps in sorted(edges, key=lambda e: e[0]["z"]):
+        if (a["z"], a["y"]) != (z, y):
+            raise MapError("discontinuous floor after shutter")
+        length, drop = b["z"] - z, y - b["y"]
+        if drop or steps:
+            if not 0 < 2 * drop <= length or b["y"] < -32768:
+                raise MapError("expected a descent no steeper than 1 in 2")
+            if steps and (length != Q * steps or drop != 64 * steps):
+                raise MapError("stairs need one-unit treads and quarter-unit risers")
+            # A rounded-up Q16 multiplier gives exact downward distances
+            # for these spans. Reject slopes whose error can reach one Q8 tick.
+            rate = ((drop << 16) + length - 1) // length
+            if any((t * rate >> 16) != t * drop // length for t in range(length)):
+                raise MapError("descent cannot be represented exactly in Q16")
+            grades.append(dict(z0=z, z1=b["z"], y0=y, y1=b["y"], drop_q16=rate, steps=steps))
+        z, y = b["z"], b["y"]
+    if not 1 <= len(grades) <= 4 or sum(g["steps"] for g in grades) > 12:
+        raise MapError("folded floor needs one to four descents and at most twelve risers")
+    if grades[0]["y0"] - y > 6*Q:
+        raise MapError("folded floor exceeds six-unit total drop")
+    if grades[0]["z0"] < room["start"] + 2*Q or grades[-1]["z1"] > room["end"] - 2*Q:
+        raise MapError("descents need level landings at both ends of the aisle")
+    return grades
+
+
 def compile_partitions(source: Any, world: dict) -> list[dict]:
     """Full-height XZ solids in the final leg of a folded route."""
     route = world.get("camera_paths", [])
@@ -451,6 +492,8 @@ def compile_partitions(source: Any, world: dict) -> list[dict]:
                 raise MapError(f"expected two numeric {axis} bounds for partition {name}")
         x0, x1 = map(signed_q8, box["x"])
         z0, z1 = map(signed_q8, box["z"])
+        if x1 - x0 < 2*Q:
+            raise MapError(f"partition {name} needs two units of width for cover")
         if not -half <= x0 < x1 <= half or not previous < z0 < z1 < room["end"]:
             raise MapError(f"partition {name} outside room or out of order")
         # Leave enough room to change sides at every landing, and make
@@ -562,6 +605,10 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                          "back_sector": sector_ids[back_name] if back_name is not None else INVALID,
                          "sidedef_offset": 0, "sidedef_count": 0,
                          "special": props.get("special"), "tag": props.get("tag")})
+        if "steps" in props:
+            if "partitions" not in doc or back_name or p0[1] >= p1[1]:
+                raise MapError("stairs require a folded floor linedef")
+            linedefs[-1]["steps"] = require_integer(props, "steps", 1, 255)
         authored.append({"id": name, "stable_id": stable_id(name), "canonical": line_id})
         if {"cover", "vault", "approach", "landing"} & props.keys():
             sides = {"none": 0, "near": 1, "far": 2, "both": 3}
@@ -895,6 +942,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                 world["camera_routes"] = camera_routes(world["camera_paths"], world)
             if "partitions" in doc or visibility_plan.get("folded"):
                 world["partitions"] = compile_partitions(doc.get("partitions"), world)
+                world["grades"] = compile_grades(world)
             balance_flats(world, asset_data["tilemap"])
             if not world["render_plan"]["compact"]:
                 specialize_graph(world)
@@ -979,6 +1027,10 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         p.append("namespace cameraPath {\nstruct Partition { int16_t x0, x1, z0, z1; };\n")
         p.append(cpp_array("partitions", "Partition", [
             f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data["partitions"]]))
+        p.append("struct Grade { int16_t z0, z1, y0, y1; uint16_t dropQ16; uint8_t steps; };\n")
+        p.append(cpp_array("grades", "Grade", [
+            f"{{{g['z0']}, {g['z1']}, {g['y0']}, {g['y1']}, {g['drop_q16']}, {g['steps']}}}"
+            for g in data["grades"]]))
         p.append("}\n")
     if "profile_hash" in data:
         p.append(f'inline constexpr uint32_t profileHash = {data["profile_hash"]}u;\n')

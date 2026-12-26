@@ -422,7 +422,9 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
         while (end<c.right) {
             auto next=turns::elbow::opening(page,end/2,c.z,edge);
             if (next.top!=span.top || next.bottom!=span.bottom) break;
-            end+=2;
+            // The outer pairs always share a scenery ray, including
+            // its complete guard intersection list in either pan mode.
+            end+=!(end&2) && turns::elbow::paired(end/2,false) ? 4 : 2;
         }
         end=min(end,c.right);
         const int lo=max(c.top,2*span.top), hi=min(c.bottom,2*span.bottom);
@@ -432,16 +434,25 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
         }
         if (first==c.left) {
             for (int v=0;v<art.size;++v) scratch.hidden[v]=scratch.visible[v]=0;
-            for (int y=c.top;y<c.bottom;++y) scratch.rows[y]={240,0};
+            if (end!=c.right)
+                for (int y=c.top;y<c.bottom;++y) scratch.rows[y]={240,0};
         }
         const unsigned columns=range(c,0,first,end);
         if (lo<hi) {
             l=min(l,first); r=end;
             t=min(t,lo); b=max(b,hi);
-            for (int j=lo;j<hi;++j) {
-                auto& row=scratch.rows[j];
-                if (row.left==240) row.left=first;
-                row.right=end;
+            if (first==c.left && end==c.right) {
+                // A single opening overwrites the entire visible
+                // interval. The clipped rows are never sampled.
+                const workspace::Actors::Row row{uint8_t(first),uint8_t(end)};
+#pragma GCC unroll 8
+                for (int j=lo;j<hi;++j) scratch.rows[j]=row;
+            } else {
+                for (int j=lo;j<hi;++j) {
+                    auto& row=scratch.rows[j];
+                    if (row.left==240) row.left=first;
+                    row.right=end;
+                }
             }
             for (int v=c.v(lo);v<=c.v(hi-1);++v)
                 scratch.visible[v]|=columns&art.rows[v];
@@ -1093,11 +1104,14 @@ void floorContacts(ObjFrame& out, const Geometry& g, const Mobj* actors, const S
                    SpriteDiagnostics& diag, int reserved) {
     const auto& lens = g.eye.projection;
     const int focal = (lens.focalDistance+128)>>8;
-    const int floor = level::openings[0].bottom;
     for (unsigned i=0; i<diag.admittedObjects; ++i) {
         const unsigned slot = scratch.admitted[i].id;
         const auto& actor = actors[slot];
-        if (actor.y.raw()!=floor || out.entryCount>=MaxObjEntries) continue;
+        // The shadow stays on the grade as the sprint carries the body
+        // above it. A raised sight or ducked guard has a separate offset.
+        const int floor=actor.y.raw()-(slot==plan.subject ? plan.airborneLiftQ8 : 0);
+        if (floor>level::openings[0].bottom || out.entryCount>=MaxObjEntries ||
+            (slot==plan.subject ? plan.raise!=0 : plan.guardDrop[slot]!=0)) continue;
         const int depth = actor.z.raw();
         const int cy = lens.horizon+sdiv((g.eye.y.raw()-floor)*focal+depth/2,depth);
         if (unsigned(cy)>=160) continue;

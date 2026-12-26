@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 namespace generated::assets {
-inline constexpr uint32_t profileHash = 3435421105u;
+inline constexpr uint32_t profileHash = 2294845603u;
 inline constexpr unsigned affineMapSize = 64;
 inline constexpr unsigned softwareBytes = 8192;
 namespace walls {
@@ -126,7 +126,7 @@ inline constexpr uint16_t cycleColors[] = {
     6253, 6253, 6253, 6253, 6253, 12479, 12479, 12479, 12479, 12479, 12479, 12479, 28607, 28607, 28607, 28607, 28607, 28607, 28607, 28607, 28607, 28607, 28607, 28607,
 };
 inline constexpr int32_t wallBounds[] = {
-    0, 28672, 51150, 104858, 40960, 83968, 28672, 48771, 104858, 40960, 172032, 28672, 13107, 104858, 40960,
+    0, 28672, 51150, 104858, 40960, 83968, 28672, 48771, 104858, 40960, 172032, 28672, 13107, 67650, 63488,
 };
 inline constexpr uint8_t tiles[] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

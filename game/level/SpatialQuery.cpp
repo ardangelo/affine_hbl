@@ -1,5 +1,6 @@
 #include "SpatialQuery.hpp"
 #include "game/level/Level.hpp"
+#include "game/shop/Grade.hpp"
 #include <initializer_list>
 #include "math/division.hpp"
 
@@ -14,9 +15,19 @@ struct Edge {
     bsp::Vertex a, b;
     bool floor;
 };
+#ifdef SHOP_ELBOW
+constexpr auto finalAisle = level::openings[1].next;
+constexpr unsigned extraTreads = [] {
+    unsigned n = 0;
+    for (auto& g : level::cameraPath::grades) n += g.steps;
+    return n;
+}();
+#else
+constexpr unsigned extraTreads = 0;
+#endif
 struct Index {
     Bounds rooms[profile::rooms]{};
-    Edge edges[map.linedefs.count]{};
+    Edge edges[map.linedefs.count + extraTreads]{};
     unsigned offset[profile::rooms + 1]{};
     constexpr Index() {
         unsigned n = 0;
@@ -29,9 +40,23 @@ struct Index {
                 const auto& line = map.linedefs[map.sectorBoundaryLinedefs[s.polygonOffset + j]];
                 auto a = map.vertices[line.v0], b = map.vertices[line.v1];
                 if (a.z == b.z) continue;
-                edges[n++] = a.z < b.z ? Edge{a,b,true} : Edge{b,a,false};
                 r.start = min(r.start, min(a.z,b.z));
                 r.end = max(r.end, max(a.z,b.z));
+#ifdef SHOP_ELBOW
+                // Expand stair noses at compile time. Segment tests see
+                // the actual horizontal treads, including both half treads.
+                if (i == finalAisle && a.z < b.z) {
+                    for (const auto& g : level::cameraPath::grades) {
+                        if (!g.steps || g.z0 != a.z) continue;
+                        for (int z = g.z0 + 128; z < g.z1; z += 256) {
+                            edges[n++] = {a,{a.y,z},true};
+                            a = {turns::elbow::groundAt(z),z};
+                        }
+                        break;
+                    }
+                }
+#endif
+                edges[n++] = a.z < b.z ? Edge{a,b,true} : Edge{b,a,false};
             }
             offset[i+1] = n;
         }
@@ -68,7 +93,13 @@ bool resolve(Point& p, Body body, bool grounded) {
     auto visit = [&](bsp::SectorId id) {
         const auto& r = index.rooms[id];
         if (p.x - body.radius < r.left || p.x + body.radius > r.right) return false;
-        auto h = sample(id, max(first,r.start), min(last,r.end));
+        int lo = max(first,r.start), hi = min(last,r.end);
+#ifdef SHOP_ELBOW
+        // Follow the foot planted at the body center on the graded
+        // aisle. The full body still has to clear both sides of a gate.
+        if (id == finalAisle) lo = hi = max(r.start, min(r.end,p.z));
+#endif
+        auto h = sample(id, lo, hi);
         support = max(support,h.floor);
         high = min(high,h.ceiling - body.height);
         return max(low,support) <= high;
@@ -158,6 +189,10 @@ const Bounds& bounds(bsp::SectorId id) { return index.rooms[id]; }
 Clearance sample(bsp::SectorId id, int start, int end) {
     if (id >= profile::rooms || start > end || start < bounds(id).start || end > bounds(id).end)
         return {262144,-262144};
+#ifdef SHOP_ELBOW
+    // The compiled floor only descends and the ceiling stays level.
+    if (id == finalAisle) return {turns::elbow::groundAt(start), profile::lastTop};
+#endif
     Clearance h{-262144,262144};
     for (unsigned i = index.offset[id]; i < index.offset[id+1]; ++i) {
         const auto& e = index.edges[i];

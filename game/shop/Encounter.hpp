@@ -106,6 +106,7 @@ struct Status {
         return 4*(2-health)+(recovery>=recoveryStep ? 4 : (recovery+4)/5);
     }
 #ifdef SHOP_ELBOW
+    uint8_t fallTicks{}, plantTicks{};
     turns::elbow::Point source{};
     int16_t lateral{}, forward{};
 #endif

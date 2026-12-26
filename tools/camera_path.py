@@ -249,8 +249,11 @@ def compile_route(doc, world):
         if len(baked) != len(rooms)-1 or len(world["openings"]) != len(baked) or len(baked)>2 or any(
                 "duration" not in p or p["rooms"] != [i,i+1] for i,p in enumerate(baked)):
             raise ValueError("committed route needs one turn per gate in a linear shop")
-        if any((r["half"],r["low"],r["high"]) !=
-               (rooms[0]["half"], rooms[0]["low"], rooms[0]["high"]) for r in rooms):
+        # The last floor may descend beyond the shutter. Its first
+        # landing and the two turns still share one cross section.
+        if (any((r["half"], r["high"]) != (rooms[0]["half"], rooms[0]["high"]) for r in rooms)
+                or any(r["low"] != rooms[0]["low"] for r in rooms[:-1])
+                or world["openings"][-1]["bottom"] != rooms[0]["low"]):
             raise ValueError("two-way turns require matching room cross sections")
         if len(baked)!=2 or any("side_opening" not in p for p in baked):
             raise ValueError("both shop turns require side openings")

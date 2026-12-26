@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 13;
 inline constexpr int horizontalBoost = 2;
 inline constexpr int fadeDistance = 32;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 3435421105u;
+inline constexpr uint32_t hash = 2294845603u;
 inline constexpr int actorBase = 11;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 1;
@@ -36,7 +36,7 @@ inline constexpr uint8_t paletteLevels[] = {
     0, 0, 23, 25, 31, 20, 22, 0, 29, 16, 18, 27, 0, 0, 0, 0,
 };
 inline constexpr uint16_t endLines[] = {
-    7, 14, 17,
+    7, 14, 23,
 };
 inline constexpr int32_t ends[] = {
     5248, 10752, 31232,
@@ -58,12 +58,12 @@ inline constexpr Layout apertures[gates ? gates : 1] = {
 inline constexpr Layout full{0, 0, 0, 0};
 inline constexpr Layout terminal{0, 0, 0, 0};
 inline constexpr Layout reduced{0, 0, 0, 0};
-inline constexpr int surface = 19;
+inline constexpr int surface = 25;
 inline constexpr int nearTop = 14;
 inline constexpr int nearBottom = 15;
 inline constexpr int farTop = 14;
 inline constexpr int farBottom = 15;
-inline constexpr int exitSurface = 19;
+inline constexpr int exitSurface = 25;
 inline constexpr int exitOpening = 1;
 inline constexpr int terminalTop = 14;
 inline constexpr int terminalBottom = 15;
@@ -84,7 +84,7 @@ inline constexpr int lastOffset = 0;
 inline constexpr int lastWall = 144;
 inline constexpr int lastFlat = 160;
 inline constexpr int lastTop = 1792;
-inline constexpr int lastExtent = 2560;
+inline constexpr int lastExtent = 3968;
 inline constexpr int sideHeight = 1;
 inline constexpr int sideTop = 0;
 inline constexpr uint8_t elevations[][2] = {
@@ -100,7 +100,7 @@ inline constexpr FaceSource sources[rooms] = {
     {},
 };
 inline constexpr uint16_t gateByLine[] = {
-    65535, 65535, 65535, 65535, 65535, 65535, 65535, 0, 65535, 65535, 65535, 65535, 65535, 65535, 1, 65535, 65535, 65535,
+    65535, 65535, 65535, 65535, 65535, 65535, 65535, 0, 65535, 65535, 65535, 65535, 65535, 65535, 1, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
 };
 inline constexpr uint8_t exitCounts[] = {
     1, 1, 0,

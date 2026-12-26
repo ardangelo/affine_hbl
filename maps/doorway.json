@@ -47,7 +47,7 @@
       "objects": [
         {"name": "Arcade", "properties": [{"name": "light_level", "value": 28}, {"name": "layer0", "value": "lane0"}, {"name": "layer1", "value": "lane1"}, {"name": "left_wall", "value": "Arcade-left"}, {"name": "right_wall", "value": "Arcade-right"}], "x": 0, "y": 0, "polygon": [{"x": 0, "y": 3}, {"x": 0, "y": -7}, {"x": 20.5, "y": -7}, {"x": 20.5, "y": 3}, {"x": 8.0, "y": 3}, {"x": 8.0, "y": 1}, {"x": 7.25, "y": 1}, {"x": 7.25, "y": 3}]},
         {"name": "Gallery", "properties": [{"name": "light_level", "value": 24}, {"name": "layer0", "value": "lane1"}, {"name": "layer1", "value": "aisle"}, {"name": "left_wall", "value": "Gallery-left"}, {"name": "right_wall", "value": "Gallery-right"}], "x": 0, "y": 0, "polygon": [{"x": 20.5, "y": 3}, {"x": 20.5, "y": -7}, {"x": 42, "y": -7}, {"x": 42, "y": 3}, {"x": 25.0, "y": 3}, {"x": 25.0, "y": 1}, {"x": 24.25, "y": 1}, {"x": 24.25, "y": 3}]},
-        {"name": "Stockroom", "properties": [{"name": "layer0", "value": "aisle"}, {"name": "layer1", "value": "lane1"}, {"name": "light_level", "value": 20}, {"name": "left_wall", "value": "Arcade-left"}, {"name": "right_wall", "value": "Arcade-right"}], "x": 0, "y": 0, "polygon": [{"x": 42, "y": 3}, {"x": 42, "y": -7}, {"x": 122, "y": -7}, {"x": 122, "y": 3}]}
+        {"name": "Stockroom", "properties": [{"name": "layer0", "value": "aisle"}, {"name": "layer1", "value": "lane1"}, {"name": "light_level", "value": 20}, {"name": "left_wall", "value": "Arcade-left"}, {"name": "right_wall", "value": "Arcade-right"}], "x": 0, "y": 0, "polygon": [{"x": 42, "y": 3}, {"x": 42, "y": -7}, {"x": 122, "y": -7}, {"x": 122, "y": 8.5}, {"x": 100, "y": 8.5}, {"x": 90, "y": 6}, {"x": 60, "y": 6}, {"x": 55, "y": 4.5}, {"x": 50, "y": 4.5}, {"x": 46, "y": 3}]}
       ]
     },
     {
@@ -69,9 +69,15 @@
         {"name": "Gallery-back", "properties": [{"name": "front_sector", "value": "Gallery"}], "x": 0, "y": 0, "polyline": [{"x": 25.0, "y": 1}, {"x": 25.0, "y": 3}]},
         {"name": "Gallery-lid", "properties": [{"name": "front_sector", "value": "Gallery"}], "x": 0, "y": 0, "polyline": [{"x": 42, "y": -7}, {"x": 20.5, "y": -7}]},
         {"name": "shutter", "properties": [{"name": "front_sector", "value": "Gallery"}, {"name": "back_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 42, "y": 3}, {"x": 42, "y": -7}]},
-        {"name": "Stockroom-floor", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 42, "y": 3}, {"x": 122, "y": 3}]},
+        {"name": "Stockroom-floor", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 42, "y": 3}, {"x": 46, "y": 3}]},
+        {"name": "Service-ramp", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 46, "y": 3}, {"x": 50, "y": 4.5}]},
+        {"name": "Landing-floor", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 50, "y": 4.5}, {"x": 55, "y": 4.5}]},
+        {"name": "Cafe-ramp", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 55, "y": 4.5}, {"x": 60, "y": 6}]},
+        {"name": "Court-floor", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 60, "y": 6}, {"x": 90, "y": 6}]},
+        {"name": "Market-stairs", "properties": [{"name": "front_sector", "value": "Stockroom"}, {"name": "steps", "value": 10}], "x": 0, "y": 0, "polyline": [{"x": 90, "y": 6}, {"x": 100, "y": 8.5}]},
+        {"name": "DVD-floor", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 100, "y": 8.5}, {"x": 122, "y": 8.5}]},
         {"name": "Stockroom-lid", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 122, "y": -7}, {"x": 42, "y": -7}]},
-        {"name": "Stockroom-exit", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 122, "y": 3}, {"x": 122, "y": -7}]}
+        {"name": "Stockroom-exit", "properties": [{"name": "front_sector", "value": "Stockroom"}], "x": 0, "y": 0, "polyline": [{"x": 122, "y": 8.5}, {"x": 122, "y": -7}]}
       ]
     },
     {
@@ -95,7 +101,13 @@
         {"properties": [{"name": "linedef", "value": "Gallery-lid"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "lane1"}, {"name": "material", "value": "Gallery-ceiling"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "shutter"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "lane1"}, {"name": "material", "value": "Gallery-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "shutter"}, {"name": "side", "value": "back"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
-        {"properties": [{"name": "linedef", "value": "Stockroom-floor"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
+        {"properties": [{"name": "linedef", "value": "Stockroom-floor"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 3}]},
+        {"properties": [{"name": "linedef", "value": "Service-ramp"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 3}, {"name": "texture_v1", "value": 6}]},
+        {"properties": [{"name": "linedef", "value": "Landing-floor"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 6}, {"name": "texture_v1", "value": 10}]},
+        {"properties": [{"name": "linedef", "value": "Cafe-ramp"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 10}, {"name": "texture_v1", "value": 14}]},
+        {"properties": [{"name": "linedef", "value": "Court-floor"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 14}, {"name": "texture_v1", "value": 38}]},
+        {"properties": [{"name": "linedef", "value": "Market-stairs"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 38}, {"name": "texture_v1", "value": 46}]},
+        {"properties": [{"name": "linedef", "value": "DVD-floor"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-floor"}, {"name": "texture_v0", "value": 46}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "Stockroom-lid"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-ceiling"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]},
         {"properties": [{"name": "linedef", "value": "Stockroom-exit"}, {"name": "side", "value": "front"}, {"name": "layer", "value": "aisle"}, {"name": "material", "value": "Stockroom-gate"}, {"name": "texture_v0", "value": 0}, {"name": "texture_v1", "value": 64}]}
       ]

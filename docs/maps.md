@@ -34,7 +34,7 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 | `height`, `pitch`, `fov` | Minimum and maximum eye Y, pitch in degrees and vertical FOV in degrees. Doorway uses world Y from 0 to 3. Stacked fixtures use 0 to 8 units above the floor. Keep the full interval inside the opening. Pitch accepts −19 to −3 and FOV accepts 50 to 75. |
 | `left`, `right` | Two curves, each with 3 to 17 equally spaced `[right, forward, yaw]` knots. The first two coordinates are local world units in a right turn before mirroring. Yaw is in degrees. |
 
-Give each of the two shop gates a folded turn with a real side opening. Use matching room cross sections. End the forward sight line with a recognizable wall or counter and reveal the side opening before the runner turns. Keep the approach and exit level and clear of actors and vault landings. Leave at least three units from the interval end to exposure. Allow five units for the shoulder boom.
+Give each of the two shop gates a folded turn with a real side opening. Match the widths and ceiling heights throughout, and keep the floors level through both gate turns. End the forward sight line with a recognizable wall or counter and reveal the side opening before the runner turns. Keep the approach and exit level and clear of actors and vault landings. Leave at least three units from the interval end to exposure. Allow five units for the shoulder boom.
 
 For either turn, use `travel[0] + 620/256` as the outbound pivot and `travel[1] − 620/256` for the return. Allow four strides of approach and room for the moving exit. Adjust camera yaw only. Right and forward locate the handles in the diagram. The two yaw curves start at 0° and end at 90°. Keep yaw nondecreasing. Try the center, both outer lanes, and reverse playback in [Stage Designer](stage-designer.md#turn-preview).
 
@@ -67,6 +67,20 @@ Both curves start at `[0, -2.421875, 0]` and end at `[2.421875, 0, 90]`, matchin
 
 [render_plan.py](../tools/render_plan.py) resolves sidedefs, room bounds, light banks and apertures. [portal_views.py](../tools/portal_views.py) selects software views, layouts, shared strips and texture copies. Inspect `render_plan` in the [canonical map](../game/generated/doorway.json). The [profile header](../game/generated/profile.gen.hpp) supplies the C++ constants. There are no authored software portal flags.
 
+### Descents beyond the shutter
+
+Draw each descent directly in the Stockroom sector polygon and its increasing-Z floor linedefs. Give each floor segment a primary sidedef and a contiguous slice of the same floor texture. The current route uses two ramps and one stair flight.
+
+| Floor linedef | Route Z | World Y | Shape |
+| --- | --- | --- | --- |
+| `Service-ramp` | 46–50 | −3 to −4.5 | Ramp |
+| `Cafe-ramp` | 55–60 | −4.5 to −6 | Ramp |
+| `Market-stairs` | 90–100 | −6 to −8.5 | 10 steps |
+
+Keep the ceiling level. Author one to four descents with a combined drop of at most six units and up to twelve stair risers. The floor must stay level or descend, with at least two level units after the shutter and before the end wall. Use a maximum drop of one unit per two units of travel. For a staircase, add the integer `steps` property to the sloping floor linedef. Each step covers one unit of travel and drops one quarter unit. The first and last half treads put the risers at Z 90.5 through 99.5 on the current flight.
+
+The compiler derives `level::cameraPath::grades` from these floor edges. It checks that the Q16 slope multiplier gives the same Q8 support height as exact division at every sample. [Grade.hpp](../game/shop/Grade.hpp) evaluates those heights from route Z. Movement follows the center of the runner’s feet. The spatial index expands stair treads at compile time for line-of-sight tests.
+
 ### Partitions beyond the shutter
 
 The folded route uses a top-level `partitions` array in [doorway.json](../maps/doorway.json). Each entry describes one solid rectangle extending from floor to ceiling. These walls and kiosks share the final BSP sector’s floor, ceiling and X bounds. Edit their footprints in route coordinates. X is measured from the shutter center and Z continues along the profile, from 42 at the shutter to 122 at the end wall.
@@ -78,7 +92,7 @@ The folded route uses a top-level `partitions` array in [doorway.json](../maps/d
 Use a unique, nonempty `id` and two increasing numeric bounds on each axis. The compiler rounds to signed Q8 before checking clearance. The route end and all bounds must fit in signed Q8, with a maximum of 127 + 255/256 units.
 
 - List one to eight partitions (one bit per wall in the camera cutaway mask), in increasing Z order. Leave at least two units between successive rectangles and between the first and last rectangles and the room ends. The renderer visits these depth intervals in forward or reverse order.
-- Keep X within the sector width, currently −12 to +12. A partition may touch one side wall. Leave at least two units on every open side. A freestanding kiosk therefore has two walkable paths.
+- Keep X within the sector width, currently −12 to +12. Give each partition at least two units of width for the cover positions. A partition may touch one side wall. Leave at least two units on every open side. A freestanding kiosk therefore has two walkable paths.
 - Keep spawn points, camera probes and actor origins clear of the rectangles, including their edges.
 
 Run `make generate` after editing. The renderer, movement and shot traces read the same `level::cameraPath::partitions` array. Profiles without folded turns omit the field.

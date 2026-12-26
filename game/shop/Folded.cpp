@@ -5,7 +5,7 @@
 
 namespace turns::elbow {
 namespace {
-// Fractions stay exact until feedback needs a position. The compiled
+// Axial contacts stay exact until feedback needs a position. The compiled
 // shop and actor samples fit a signed halfword on each axis.
 static_assert(east+half<32768 && stockEnd-southWall<32768 && ceilingY-floorY<32768);
 struct Fraction {
@@ -36,6 +36,56 @@ struct Segment {
             clip(a.y,b.y,box.y0,box.y1,enter,leave) && enter.before(first))
             first=enter;
     }
+
+    // Intersect the finite YZ edges of the same descending profile used
+    // for foot placement. A tread's leading vertical face catches shots
+    // from the lower side, including rays parallel to the floor.
+    GBA_OPTIMIZE("Os") void floorEdge(int z0,int y0,int z1,int y1) {
+        if ((a.z<z0 && b.z<z0) || (a.z>z1 && b.z>z1) ||
+            (a.y>y0 && b.y>y0) || (a.y<y1 && b.y<y1)) return;
+        const int rz=b.z-a.z, ry=b.y-a.y;
+        const int dz=z1-z0, dy=y1-y0;
+        const int den=dy*rz-dz*ry;
+        if (den<=0) return;
+        const int edge=(a.y-y0)*rz-(a.z-z0)*ry;
+        if (edge<0 || edge>den) return;
+        const int ray=(a.y-y0)*dz-(a.z-z0)*dy;
+        if (ray<0 || ray>den) return;
+        // Remove the common edge length on axial faces. Only the two
+        // ramps need a Q16 parameter to keep later products in 32 bits.
+        const Fraction t=!dy ? Fraction{a.y-y0,-ry} :
+                         !dz ? Fraction{a.z-z0,-rz} :
+                         Fraction{fixedRatioQ16(ray,den),65536};
+        if (t.before(first)) first=t;
+    }
+
+    GBA_OPTIMIZE("Os") void terrain() {
+        int z=southWall;
+        constexpr int offset=north-shutter.z;
+        for (const auto& g:level::cameraPath::grades) {
+            if (a.y>g.y0 && b.y>g.y0) return;
+            if (a.z>offset+g.z1 && b.z>offset+g.z1) {
+                z=offset+g.z1;
+                continue;
+            }
+            const int start=offset+g.z0;
+            floorEdge(z,g.y0,start,g.y0);
+            if (a.z<start && b.z<start) return;
+            z=start;
+            if (g.steps) {
+                for (int i=0;i<g.steps;++i) {
+                    const int lip=start+i*256+128, y=g.y0-i*64;
+                    // A stationary ray at the lip belongs to the lower tread.
+                    if (a.z!=lip || b.z!=lip) floorEdge(z,y,lip,y);
+                    floorEdge(lip,y,lip,y-64);
+                    z=lip;
+                }
+                floorEdge(z,g.y1,offset+g.z1,g.y1);
+            } else floorEdge(start,g.y0,offset+g.z1,g.y1);
+            z=offset+g.z1;
+        }
+        floorEdge(z,stockBase,stockEnd,stockBase);
+    }
 };
 }
 
@@ -64,23 +114,44 @@ GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye) {
 
 GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets) {
     Segment ray{from,to};
-    if (from.y<=floorY || from.y>=ceilingY) { impact=from; return -1; }
-    if (to.y<=floorY) ray.first={from.y-floorY,from.y-to.y};
+    const bool arcade=from.x<wall;
+    if (from.y>=ceilingY || (from.y<=floorY && (arcade || from.y<=physicalGroundAt(from.z)))) {
+        impact=from;
+        return -1;
+    }
     if (to.y>=ceilingY) ray.first={ceilingY-from.y,to.y-from.y};
-    for (const auto& box:walls) ray.test(box);
+    // Resolve the Arcade enclosure first. A shot stopped before the
+    // arch cannot reach a Gallery display or a lower aisle floor.
+    constexpr int enclosure=6;
+    static_assert(walls[enclosure-1].x1==wall && walls[enclosure].z0==aisle);
+    for (int i=0;i<enclosure;++i) ray.test(walls[i]);
+    const bool local=arcade && (to.x<wall ||
+        !Fraction{wall-from.x,to.x-from.x}.before(ray.first));
+    if (!local)
+        for (unsigned i=enclosure;i<sizeof(walls)/sizeof(*walls);++i) ray.test(walls[i]);
+    constexpr int slope=north-shutter.z+level::cameraPath::grades[0].z0;
+    const bool flat=local || (from.z<=slope && (to.z<=slope ||
+        !Fraction{slope-from.z,to.z-from.z}.before(ray.first)));
+    if (from.y<=floorY || to.y<=floorY) {
+        if (!flat) ray.terrain();
+        else if (to.y<=floorY) {
+            const Fraction floorHit{from.y-floorY,from.y-to.y};
+            if (floorHit.before(ray.first)) ray.first=floorHit;
+        }
+    }
     constexpr int first=north-shutter.z+partitions[0].z0;
-    if (from.z>=first || to.z>=first) {
+    if (!local && (from.z>=first || to.z>=first)) {
         for (const auto& b:partitions) {
             const int z0=north-shutter.z+b.z0;
             if (from.z<z0 && to.z<z0) break;
             const int z1=north-shutter.z+b.z1;
             if (from.z>z1 && to.z>z1) continue;
             ray.test({int16_t(shutterCenter+b.x0),int16_t(shutterCenter+b.x1),
-                      int16_t(z0),int16_t(z1),floorY,ceilingY});
+                      int16_t(z0),int16_t(z1),stockBase,ceilingY});
         }
     }
     if (from.y<=railY || to.y<=railY)
-        for (const auto& box:counters) ray.test(box);
+        for (unsigned i=0;i<(local ? 2u : sizeof(counters)/sizeof(*counters));++i) ray.test(counters[i]);
     int hit=-1;
     if (targets) for (int i=0;i<3;++i) {
         auto target=targets[i];

@@ -52,6 +52,142 @@ struct Ray {
     int xAt(int d) const { return (dx*d)>>8; }
     int zAt(int d) const { return (dz*d)>>8; }
 };
+// Folded longitudinal coordinates, including the two corners of each
+// vertical riser. A texture row at a given depth has the same height
+// across the entire Stockroom aisle.
+using level::cameraPath::grades;
+constexpr unsigned knotCount=[] {
+    unsigned n=2;
+    for (const auto& g:grades) n+=g.steps ? 2*g.steps : 2;
+    return n;
+}();
+struct FloorKnot { int16_t z,y; };
+struct FloorProfile {
+    FloorKnot p[knotCount]{};
+    // One height sample per sixteenth of a unit. A riser is always
+    // aligned to a sample. Do not interpolate across a vertical edge.
+    int16_t base[2048]{};
+    constexpr FloorProfile() {
+        int i=0;
+        p[i++]={-16384,floorY};
+        for (const auto& g:grades) {
+            const int z=g.z0+north-shutter.z;
+            if (!g.steps) {
+                p[i++]={int16_t(z),g.y0};
+                p[i++]={int16_t(g.z1+north-shutter.z),g.y1};
+            } else for (int j=0;j<g.steps;++j) {
+                const int16_t edge=z+128+j*256;
+                p[i++]={edge,int16_t(g.y0-j*64)};
+                p[i++]={edge,int16_t(g.y0-j*64-64)};
+            }
+        }
+        p[i]={32767,p[i-1].y};
+        for (unsigned j=0;j<2048;++j) base[j]=physicalGroundAt(j*16);
+    }
+};
+constexpr FloorProfile terrain{};
+
+// The floor and ceiling atlas already carries the shutter's cyan tube.
+// Sample one texel at constant UV on the projected row of a tread lip.
+// This preserves the normal depth and the foreground's shadow blending.
+struct Trim {
+    uint8_t rows[knotCount];
+    unsigned count;
+};
+EWRAM_BSS Trim trim;
+constexpr int nosing=[] {
+    using namespace generated::assets;
+    for (int u=256;u<512;++u) {
+        const unsigned tile=tilemap[40*64+(u>>3)];
+        if ((tiles[tile*64+(u&7)]&15)==9) return u;
+    }
+    return -1;
+}();
+static_assert(nosing>=256);
+GBA_COLD_CODE void trimFloor(RenderFrame& frame,LightingFrame& lights) {
+    for (unsigned i=0;i<trim.count;++i) {
+        const int y=trim.rows[i];
+        auto& a=frame.affine[y];
+        a.bg2X=nosing*256;
+        a.bg2Y=320*256;
+        a.bg2Pa=a.bg2Pc=0;
+        lights.rows[y].front.bank=0;
+    }
+}
+
+// Visit the grade breaks in depth order, retaining only the portion of
+// each plane visible above the previous lip. Write the inverse projected
+// height and tread accent into temporary depth slots. The published
+// depth buffer will contain the actual camera-space intersection.
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("O2")
+int projectGrades(const View& eye,MapDepthFrame& depth) {
+    trim.count=0;
+    if (eye.z<north && (eye.x<wall || eye.cosine<=0)) return 160;
+    int row=159;
+    const int step=eye.cosine<0 ? -1 : 1;
+    const int focus=eye.focal*__builtin_abs(eye.cosine);
+    const int faceRate=step<0 && !eye.sine ? fixedRatioQ16(64,eye.focal) : 0;
+    const int start=step<0 ? knotCount-1 : 0;
+    for (int i=start;unsigned(i+step)<knotCount && row>=0;i+=step) {
+        const auto a=terrain.p[i],b=terrain.p[i+step];
+        const int span=(b.z-eye.z)*step;
+        if (span<=0) continue;
+        const int height=eye.y-b.y;
+        const bool last=i+step==0 || i+step==int(knotCount)-1;
+        const int projected=height>=0 ? int((unsigned(height)*focus+4095)>>12)
+                                      : -int((unsigned(-height)*focus)>>12);
+        if (!last && projected>span*(row-eye.horizon)) continue;
+        // The table gives a close quotient. Correct the last pixel
+        // against the unrounded product to keep the lip stationary.
+        int y=1;
+        if (!last && projected<=0) y=-sdiv(-projected,span);
+        if (!last && projected>0) {
+            const int shift=span<=12288 ? 3 : 5;
+            const int index=(span+(1<<(shift-1)))>>shift;
+            y=(projected*table.scale[index])>>(17+shift);
+            while (y*span<projected) ++y;
+            while ((y-1)*span>=projected) --y;
+        }
+        const int first=eye.horizon+y;
+        if (first>row) continue;
+        const bool vertical=a.z==b.z;
+        const bool slope=!vertical && a.y!=b.y;
+        if (!eye.sine && !eye.doubled && first>=0 && !last &&
+            (vertical ? step<0 : step>0 || slope || terrain.p[i+2*step].z!=b.z) &&
+            (trim.count==0 || trim.rows[trim.count-1]-first>=3))
+            trim.rows[trim.count++]=first;
+        const int end=first>0 ? first : 0;
+        const int bright=!last && first>=0 ? 6 : 0;
+        if (vertical) {
+            const int face=faceRate ? (span*faceRate+8192)>>14 :
+                           focus ? fixedRatioQ16(span*16,focus) : 0;
+            for (;row>=end;--row) depth.rows[row]={limit(face,512*256),-10};
+        } else if (slope) {
+            // Intersect the centre ray with the actual sloping segment.
+            // Do not round the extrapolated eye height to a world texel.
+            const int dz=(b.z-a.z)*step;
+            const int drop=(a.y-b.y)*step;
+            const int intercept=height*dz-drop*(b.z-eye.z);
+            const int rise=(drop*focus*step+2048)>>12;
+            for (;row>=end;--row) {
+                const int denominator=(row-eye.horizon)*dz-rise;
+                const int rate=fixedRatioQ16(intercept,denominator)>>8;
+                depth.rows[row]={limit(rate,512*256),-3};
+            }
+        } else {
+            for (;row>=end;--row) {
+                const int rate=(height*table.inverse(row-eye.horizon)+128)>>8;
+                depth.rows[row]={limit(rate,512*256),0};
+            }
+        }
+        depth.rows[end].backQ16+=bright;
+    }
+    return row+1;
+}
+
 // Unsigned Q32 phase wraps at the end of a whole column. Keep the
 // row shift immediate in both the six- and seven-bit sampling kernels.
 template<int Shift, int Nibble=-1>
@@ -164,12 +300,29 @@ struct Column {
     }
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
     int room=0;
+    int base=floorY;
     Ray ray{};
     uint32_t cap[2][20]{};
+    bool prepared=false;
     uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
+    // A room beyond the last shutter may never draw a rail. Prepare
+    // its lighting rows only on the first exposed tread of the frame.
+    TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void prepare() {
+        prepared=true;
+        for (int i=0;i<80;++i) {
+            const int dy=2*i+1-eye.horizon;
+            const int depth=dy>0 ? (((eye.y-railY)*eye.focal>>8)*table.inverse(dy))>>8 : 8192;
+            const auto gain=light::fade(depth);
+            for (int k=0;k<2;++k) {
+                const int ink=((light::ambient[k]+4)*gain+128)>>11;
+                tread(k)[i]=ink ? ink : 1; // Ink zero punches through to the floor.
+            }
+        }
+    }
     // A close counter can cover most of the frame. Copy the aligned
     // interior four pixels at a time, preserving both partial words.
     TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void copyCap(int k,int from,int end) {
+        if (!prepared) prepare();
         const auto* src=tread(k);
         while ((from&3) && from<end) { data()[from]=src[from]; ++from; }
         while (from+4<=end) {
@@ -181,7 +334,17 @@ struct Column {
     TURN_CODE __attribute__((noinline)) void face(unsigned offset,int d,int lo,int hi) {
         if (lo>=hi) return;
         const int step=(d*recip)>>8;
-        const int t=(ceilingY-eye.y)*102+(2*lo+1-eye.horizon)*step;
+        int t=(ceilingY-eye.y+base-floorY)*102+(2*lo+1-eye.horizon)*step;
+        // Lowered wall panels stand on the local floor. Close the taller
+        // plenum above them with a shadowed fascia instead of wrapping
+        // a second copy of the bottom of the painted panel.
+        if (base<floorY && t<0) {
+            while (lo<hi && t<0) {
+                data()[lo++]=2;
+                t+=step*2;
+            }
+            if (lo==hi) return;
+        }
         const int level=light::local(room,eye.x+ray.xAt(d),eye.z+ray.zAt(d));
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,
                    light::ramp(level,light::fade(d)));
@@ -206,12 +369,17 @@ struct Column {
     }
 };
 
-TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
+#ifdef SYS_GBA
+#define DISPLAY_CODE TURN_CODE __attribute__((target("thumb")))
+#else
+#define DISPLAY_CODE
+#endif
+DISPLAY_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
                                                  int roomCut,int gap,[[maybe_unused]] int i) {
     const auto& eye=col.eye;
     const auto dx=ray.dx,dz=ray.dz;
-    const auto tx=[&](int x) TURN_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
-    const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
+    const auto tx=[&](int x) DISPLAY_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
+    const auto tz=[&](int z) DISPLAY_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
     // The boom can pass above one display while looking
     // across the aisle at the other. Draw both intervals.
     const int edge=recess;
@@ -219,7 +387,7 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
     const int end=dx<0 ? limit(depth,tx(edge)) : depth;
     if (begin<end) {
         int cut=dx<0 ? roomCut : gap;
-        auto display=[&](int a,int b,int u) TURN_CODE __attribute__((noinline)) {
+        auto display=[&](int a,int b,int u) DISPLAY_CODE __attribute__((noinline)) {
             if (a>=b) return;
             const int line=col.counter(a,b,u,cut);
 #ifdef STAGE_CAMERA
@@ -242,6 +410,8 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,
     }
     return gap;
 }
+
+#undef DISPLAY_CODE
 
 // Project the two front-facing edges of each Stockroom box once. The
 // disjoint longitudinal intervals give a back-to-front order on both
@@ -295,6 +465,61 @@ struct Projector {
         if (d<0) span({b,d},{a,d},eye.z+d);
     }
 };
+// On the long straights orient X and Z towards the eye's heading.
+// A face interval is bounded by two slopes. Compare the quantized ray
+// directly with each bound, then snap the crossing to the midpoint rule.
+struct Straight {
+    int inv,lo,hi;
+    bool doubled;
+#ifdef SYS_GBA
+    __attribute__((target("thumb")))
+#endif
+    GBA_COLD_CODE GBA_OPTIMIZE("Os") int edge(int x,int z,int strict) const {
+        if (z<=0) return x<0 ? 0 : 120;
+        const int bound=x*256+strict;
+        if (bound<=((-119*inv)>>8)*z) return 0;
+        if (bound>((119*inv)>>8)*z) return 120;
+        int i=0;
+        for (int bit=64;bit;bit>>=1) {
+            const int k=i+bit;
+            if ((((2*k-121)*inv)>>8)*z<bound) i=k;
+        }
+        if ((i&1) && paired(i,doubled))
+            i+=((((2*i-120)*inv)>>8)*z<bound) ? 1 : -1;
+        return i;
+    }
+#ifdef SYS_GBA
+    __attribute__((target("thumb")))
+#endif
+    GBA_COLD_CODE GBA_OPTIMIZE("Os") void span(int a,int b,int plane) {
+        if (a<lo) a=lo;
+        if (b>hi) b=hi;
+        for (int j=a;j<b;++j)
+            if (!stops[j]) stops[j]=plane;
+        while (lo<hi && stops[lo]) ++lo;
+        while (lo<hi && stops[hi-1]) --hi;
+    }
+};
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE void straightPartitions(const View& eye,int x,int z,int inv) {
+    const bool back=eye.cosine<0;
+    const int step=back ? -1 : 1;
+    Straight p{inv,0,120,eye.doubled};
+    for (int i=back ? partitionCount-1 : 0;unsigned(i)<partitionCount && p.lo<p.hi;i+=step) {
+        const auto& box=partitions[i];
+        const int far=back ? z-box.z0 : box.z1-z;
+        if (far<=0 || (eye.cutaway&(1u<<i))) continue;
+        const int near=back ? z-box.z1 : box.z0-z;
+        const int left=back ? x-box.x1 : box.x0-x;
+        const int right=back ? x-box.x0 : box.x1-x;
+        const int lo=p.edge(left,near,0),hi=p.edge(right,near,1);
+        if (near>0) p.span(lo,hi,eye.z+step*near);
+        if (left>0) p.span(p.edge(left,far,0),lo,-eye.x-step*left);
+        if (right<0) p.span(hi,p.edge(right,far,1),-eye.x-step*right);
+    }
+}
 GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
     for (auto& plane:stops) plane=0;
     const int x=eye.x-shutterCenter, z=eye.z-north+shutter.z;
@@ -310,6 +535,8 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
         }
         if (i==partitionCount) return;
     }
+    if (!eye.sine && __builtin_abs(eye.cosine)==4096)
+        return straightPartitions(eye,x,z,inv);
     Projector view{eye,inv,{},{}};
     view.first=view.ray(0);
     view.last=view.ray(119);
@@ -322,25 +549,13 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
     if (i<partitionCount) view.box(i,x,z);
 }
 
-GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page) {
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv) {
 #ifdef STAGE_CAMERA
     audit::eye=eye;
     audit::subject={};
     audit::wrongPanel=false;
 #endif
-    const int inv=fixedRatioQ16(1,eye.focal);
     Column col{eye,(inv*102+128)>>8,{},subjectDepth,0,80,nullptr,0};
-    // Only the two rooms with rails need cap rows. The treads lie
-    // outside the effective reach of either opening.
-    for (int i=0;i<80;++i) {
-        const int dy=2*i+1-eye.horizon;
-        const int depth=dy>0 ? (((eye.y-railY)*eye.focal>>8)*table.inverse(dy))>>8 : 8192;
-        const auto gain=light::fade(depth);
-        for (int k=0;k<2;++k) {
-            const int ink=((light::ambient[k]+4)*gain+128)>>11;
-            col.tread(k)[i]=ink ? ink : 1; // Ink zero punches through to the floor.
-        }
-    }
     auto* out=page.words;
     col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
     const int origin=eye.x<wall ? 0 : eye.z<north ? 1 : 2;
@@ -431,7 +646,8 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             const int coord=alongX ? eye.z+ray.zAt(depth) : eye.x+ray.xAt(depth);
             const int scale=col.scale(depth);
             const int top=col.projectY(ceilingY,scale);
-            const int bottom=col.projectY(floorY,scale);
+            col.base=room==2 ? terrain.base[(unsigned(alongX ? coord : zEnd)&32767)>>4] : floorY;
+            const int bottom=col.projectY(col.base,scale);
             const int first=top>start ? top : start;
             // Only the part above the previous counter remains visible.
             // Clip the tread at the room boundary as well.
@@ -607,19 +823,21 @@ TURN_CODE int counterEdge(const View& v,int depth) {
 // Transparent wall samples reveal a full-resolution affine floor or
 // ceiling. Transform each scanline once, using the same rays as the OBJ
 // pass. Address the two baked regions in folded world coordinates.
-TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
-                                              LightingFrame& lights,MapDepthFrame& depth) {
+TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
+                                              LightingFrame& lights,MapDepthFrame& depth,int gradeStart) {
     // Outside the shutter light pool reuse the last fully Stockroom-lit
     // eight-unit repeat. Both plane banks retain overscan on either side.
     for(int y=0;y<160;++y) {
         const int dy=y-v.horizon;
-        const bool roof=dy<0;
+        const bool ground=y>=gradeStart;
+        const bool roof=dy<0 && !ground;
         const int height=roof ? ceilingY-v.y : v.y-floorY;
         const int r=__builtin_abs(dy);
         // Q16 units per pixel. Bound only the singularity inside
         // the wall silhouettes, well beyond the longest sight line.
         constexpr int maxStride=512*256;
-        const int stride=r ? limit(maxStride,(height*table.inverse(r)+128)>>8) : maxStride;
+        const int stride=ground ? depth.rows[y].frontQ16 :
+            r ? limit(maxStride,(height*table.inverse(r)+128)>>8) : maxStride;
         const int d=(stride*v.focal)>>8;
         const int u=4*(v.x+((v.sine*d)>>12));
         const int w=4*(v.z+((v.cosine*d)>>12));
@@ -636,7 +854,7 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         const int pad=far ? 16*256 : 0;
         const int x=pad+((16*1024+u)>>far);
         const int start=(far ? 54 : 30)*1024;
-        const int repeat=w<start ? 0 : (w-start)&~8191;
+        const int repeat=w<0 && far ? (w+8192)&~8191 : w<start ? 0 : (w-start)&~8191;
         const int z=320*256+pad+((2*1024+w-repeat)>>far);
         a.bg2X=roof*65536+x-120*pa;
         a.bg2Y=z-120*pc;
@@ -651,7 +869,9 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         window.win1V=160;
         window.winIn=0x3400;
         frame.flags[y]=1;
-        lights.rows[y]={{0,uint8_t(bank),1,uint8_t((31*light::fade(d)+64)>>7)},{InvalidLightingGroup,0,0,
+        int shade=(31*light::fade(d)+64)>>7;
+        if (ground) shade=clamp(shade+depth.rows[y].backQ16,32);
+        lights.rows[y]={{0,uint8_t(bank),1,uint8_t(shade)},{InvalidLightingGroup,0,0,
                       uint8_t(v.doubled ? FrontMosaic : 0)}};
         depth.rows[y]={d*256,0};
         if (v.doubled) {
@@ -712,9 +932,11 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Spr
 GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
                         LightingFrame& lights,MapDepthFrame& depth) {
     loadTurn();
-    planes(eye,frame,lights,depth);
-    projectPartitions(eye,fixedRatioQ16(1,eye.focal));
-    rasterElbow(eye,subjectDepth,page);
+    const int inv=fixedRatioQ16(1,eye.focal);
+    planes(eye,frame,lights,depth,projectGrades(eye,depth));
+    if (trim.count) trimFloor(frame,lights);
+    projectPartitions(eye,inv);
+    rasterElbow(eye,subjectDepth,page,inv);
 }
 }
 #endif

@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from tools.camera_path import compile_path, compile_route
-from tools.compile_map import MapError, compile_assets, compile_map, compile_partitions, emit_header
+from tools.compile_map import MapError, compile_assets, compile_grades, compile_map, compile_partitions, emit_header
 from tools.portal_views import allocate_portal_tiles
 from tools.shop_walls import column_ids, shop_columns, shopfront, distant, counter, filter_side
 from tools.generate_demo_assets import (
@@ -372,6 +372,38 @@ class AssetTests(unittest.TestCase):
             for prev, cur in zip(intervals, intervals[1:]):
                 self.assertEqual(prev[1], cur[0])
 
+    def test_shop_grades(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        grades = world["grades"]
+        self.assertEqual([(g["z0"], g["z1"], g["y0"], g["y1"], g["steps"]) for g in grades], [
+            (46*256, 50*256, -768, -1152, 0),
+            (55*256, 60*256, -1152, -1536, 0),
+            (90*256, 100*256, -1536, -2176, 10)])
+        for g in grades:
+            length, drop = g["z1"] - g["z0"], g["y0"] - g["y1"]
+            for t in range(length+1):
+                self.assertEqual(t * g["drop_q16"] >> 16, t * drop // length)
+        lines = {line["id"]: line for line in world["linedefs"]}
+        lines["Market-stairs"]["steps"] = 9
+        with self.assertRaisesRegex(MapError, "treads"):
+            compile_grades(world)
+        lines["Market-stairs"]["steps"] = 10
+        for name in ("Cafe-ramp", "Court-floor", "Market-stairs", "DVD-floor"):
+            world["vertices"][lines[name]["v1"]]["y"] -= 192
+        with self.assertRaisesRegex(MapError, "six-unit"):
+            compile_grades(world)
+        for name in ("Cafe-ramp", "Court-floor", "Market-stairs", "DVD-floor"):
+            world["vertices"][lines[name]["v1"]]["y"] += 192
+        landing = world["vertices"][lines["Service-ramp"]["v1"]]
+        for y in (-512, -1408):
+            landing["y"] = y
+            with self.subTest(y=y), self.assertRaisesRegex(MapError, "descent"):
+                compile_grades(world)
+        landing["y"] = -1152
+        world["vertices"][lines["Service-ramp"]["v0"]]["z"] = 43*256
+        with self.assertRaisesRegex(MapError, "landings"):
+            compile_grades(world)
+
     def test_shop_partitions(self):
         source = PRODUCT / "maps/doorway.json"
         world = compile_map(source)
@@ -390,7 +422,7 @@ class AssetTests(unittest.TestCase):
         first, second = json.loads(source.read_text())["partitions"][:2]
         for bad in (None, [], [None], [first]*9, [first, first], [second, first], [dict(first, y=[0, 1])],
                     [dict(first, id="")], [dict(first, x=[1])], [dict(first, z=[False, 55])],
-                    [dict(first, x=[-13, 0])], [dict(first, x=[-12, 12])], [dict(first, x=[-11, 3])],
+                    [dict(first, x=[-1, 0.75])], [dict(first, x=[-13, 0])], [dict(first, x=[-12, 12])], [dict(first, x=[-11, 3])],
                     [dict(first, z=[54, 54])], [dict(first, z=[41, 43])], [dict(first, z=[120, 123])],
                     [first, dict(second, z=[54, 58])], [first, dict(second, z=[56.5, 59])]):
             with self.subTest(bad=bad), self.assertRaises(MapError):

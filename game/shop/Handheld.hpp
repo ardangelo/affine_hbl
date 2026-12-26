@@ -6,6 +6,8 @@ namespace shop {
 struct Handheld {
     play::CameraMotion gait{};
     int landing{}, hitSide{};
+    static constexpr int8_t drop[] = {-34,-78,-94,-55,-12,18,28,16,4};
+    void land() { landing=sizeof drop; }
 
     // An impulse from a change in resolved travel, followed by one
     // damped correction. Clamp velocity too, so reversing at full speed
@@ -87,7 +89,6 @@ struct Handheld {
 
     void apply(play::FollowConfig& view, const play::Player& p, int tic,
                int recoil, int hurt, int reload, int rearSpace = 256, int tracking = 256, int pan = 0) {
-        constexpr int8_t drop[] = {-34,-78,-94,-55,-12,18,28,16,4};
         constexpr int8_t kick[] = {0,-10,-21,60,104};
         constexpr int8_t impact[] = {0,2,5,4,-3,-11,-14,-3,18,30,19};
 
@@ -154,7 +155,7 @@ struct Handheld {
             offset.z-=coast;
             coast/=2;
         }
-        if (p.motion==play::Vault && !p.travel) landing = sizeof drop;
+        if (p.motion==play::Vault && !p.travel) land();
         if (landing) {
             const int d = drop[sizeof drop-landing--];
             offset.y += d/5;

@@ -1,17 +1,17 @@
 {
   "analysis": {
     "blocked_paths": 0,
-    "bound_surfaces": 20,
-    "bsp_segments": 18,
-    "compiled_edges": 20,
-    "max_depth": 6,
-    "max_sector_boundary_edges": 8,
+    "bound_surfaces": 26,
+    "bsp_segments": 24,
+    "compiled_edges": 26,
+    "max_depth": 7,
+    "max_sector_boundary_edges": 10,
     "max_visible_depth": 2,
     "openings": 2,
     "palette_banks": 10,
     "portal_views": 0,
     "possible_paths": 2,
-    "sector_boundary_edges": 20,
+    "sector_boundary_edges": 26,
     "sector_transitions": 2,
     "software_slots": 0,
     "software_texture_bytes": 8192,
@@ -104,11 +104,41 @@
     },
     {
       "canonical": 16,
+      "id": "Service-ramp",
+      "stable_id": 2385259627
+    },
+    {
+      "canonical": 17,
+      "id": "Landing-floor",
+      "stable_id": 35511119
+    },
+    {
+      "canonical": 18,
+      "id": "Cafe-ramp",
+      "stable_id": 393304183
+    },
+    {
+      "canonical": 19,
+      "id": "Court-floor",
+      "stable_id": 3003588947
+    },
+    {
+      "canonical": 20,
+      "id": "Market-stairs",
+      "stable_id": 3751937674
+    },
+    {
+      "canonical": 21,
+      "id": "DVD-floor",
+      "stable_id": 764594210
+    },
+    {
+      "canonical": 22,
       "id": "Stockroom-lid",
       "stable_id": 2774127270
     },
     {
-      "canonical": 17,
+      "canonical": 23,
       "id": "Stockroom-exit",
       "stable_id": 3627771941
     }
@@ -1024,6 +1054,32 @@
       "vault": 3
     }
   ],
+  "grades": [
+    {
+      "drop_q16": 24576,
+      "steps": 0,
+      "y0": -768,
+      "y1": -1152,
+      "z0": 11776,
+      "z1": 12800
+    },
+    {
+      "drop_q16": 19661,
+      "steps": 0,
+      "y0": -1152,
+      "y1": -1536,
+      "z0": 14080,
+      "z1": 15360
+    },
+    {
+      "drop_q16": 16384,
+      "steps": 10,
+      "y0": -1536,
+      "y1": -2176,
+      "z0": 23040,
+      "z1": 25600
+    }
+  ],
   "layer_stacks": [
     0,
     1,
@@ -1246,6 +1302,79 @@
       "stable_id": 594735933,
       "tag": null,
       "v0": 9,
+      "v1": 21
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 2,
+      "id": "Service-ramp",
+      "sidedef_count": 1,
+      "sidedef_offset": 18,
+      "special": null,
+      "stable_id": 2385259627,
+      "tag": null,
+      "v0": 21,
+      "v1": 20
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 2,
+      "id": "Landing-floor",
+      "sidedef_count": 1,
+      "sidedef_offset": 19,
+      "special": null,
+      "stable_id": 35511119,
+      "tag": null,
+      "v0": 20,
+      "v1": 19
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 2,
+      "id": "Cafe-ramp",
+      "sidedef_count": 1,
+      "sidedef_offset": 20,
+      "special": null,
+      "stable_id": 393304183,
+      "tag": null,
+      "v0": 19,
+      "v1": 18
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 2,
+      "id": "Court-floor",
+      "sidedef_count": 1,
+      "sidedef_offset": 21,
+      "special": null,
+      "stable_id": 3003588947,
+      "tag": null,
+      "v0": 18,
+      "v1": 17
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 2,
+      "id": "Market-stairs",
+      "sidedef_count": 1,
+      "sidedef_offset": 22,
+      "special": null,
+      "stable_id": 3751937674,
+      "steps": 10,
+      "tag": null,
+      "v0": 17,
+      "v1": 16
+    },
+    {
+      "back_sector": 65535,
+      "front_sector": 2,
+      "id": "DVD-floor",
+      "sidedef_count": 1,
+      "sidedef_offset": 23,
+      "special": null,
+      "stable_id": 764594210,
+      "tag": null,
+      "v0": 16,
       "v1": 15
     },
     {
@@ -1253,7 +1382,7 @@
       "front_sector": 2,
       "id": "Stockroom-lid",
       "sidedef_count": 1,
-      "sidedef_offset": 18,
+      "sidedef_offset": 24,
       "special": null,
       "stable_id": 2774127270,
       "tag": null,
@@ -1265,7 +1394,7 @@
       "front_sector": 2,
       "id": "Stockroom-exit",
       "sidedef_count": 1,
-      "sidedef_offset": 19,
+      "sidedef_offset": 25,
       "special": null,
       "stable_id": 3627771941,
       "tag": null,
@@ -1446,12 +1575,22 @@
   "name": "doorway",
   "nodes": [
     {
-      "back": 7,
+      "back": 14,
       "dy": 2560,
       "dz": 0,
       "front": 1,
       "seg_count": 1,
       "seg_offset": 0,
+      "y": -768,
+      "z": 10752
+    },
+    {
+      "back": 8,
+      "dy": 2560,
+      "dz": 0,
+      "front": 2,
+      "seg_count": 1,
+      "seg_offset": 1,
       "y": -768,
       "z": 5248
     },
@@ -1459,9 +1598,9 @@
       "back": 65535,
       "dy": 0,
       "dz": 3200,
-      "front": 2,
+      "front": 3,
       "seg_count": 2,
-      "seg_offset": 1,
+      "seg_offset": 2,
       "y": -768,
       "z": 2048
     },
@@ -1469,19 +1608,19 @@
       "back": 65535,
       "dy": 0,
       "dz": -5248,
-      "front": 3,
+      "front": 4,
       "seg_count": 1,
-      "seg_offset": 3,
+      "seg_offset": 4,
       "y": 1792,
       "z": 5248
     },
     {
-      "back": 5,
+      "back": 6,
       "dy": 512,
       "dz": 0,
-      "front": 4,
+      "front": 5,
       "seg_count": 1,
-      "seg_offset": 4,
+      "seg_offset": 5,
       "y": -768,
       "z": 1856
     },
@@ -1491,17 +1630,17 @@
       "dz": 0,
       "front": 65535,
       "seg_count": 1,
-      "seg_offset": 5,
+      "seg_offset": 6,
       "y": 1792,
       "z": 0
     },
     {
-      "back": 6,
+      "back": 7,
       "dy": 0,
       "dz": 192,
       "front": 65535,
       "seg_count": 1,
-      "seg_offset": 6,
+      "seg_offset": 7,
       "y": -256,
       "z": 1856
     },
@@ -1511,19 +1650,9 @@
       "dz": 0,
       "front": 65535,
       "seg_count": 1,
-      "seg_offset": 7,
+      "seg_offset": 8,
       "y": -256,
       "z": 2048
-    },
-    {
-      "back": 14,
-      "dy": 2560,
-      "dz": 0,
-      "front": 8,
-      "seg_count": 1,
-      "seg_offset": 8,
-      "y": -768,
-      "z": 10752
     },
     {
       "back": 10,
@@ -1586,34 +1715,94 @@
       "z": 6208
     },
     {
-      "back": 65535,
-      "dy": 0,
-      "dz": 20480,
+      "back": 20,
+      "dy": -384,
+      "dz": 1280,
       "front": 15,
       "seg_count": 1,
       "seg_offset": 15,
-      "y": -768,
-      "z": 10752
+      "y": -1152,
+      "z": 14080
+    },
+    {
+      "back": 19,
+      "dy": -640,
+      "dz": 2560,
+      "front": 16,
+      "seg_count": 1,
+      "seg_offset": 16,
+      "y": -1536,
+      "z": 23040
+    },
+    {
+      "back": 65535,
+      "dy": 0,
+      "dz": 5632,
+      "front": 17,
+      "seg_count": 1,
+      "seg_offset": 17,
+      "y": -2176,
+      "z": 25600
     },
     {
       "back": 65535,
       "dy": 0,
       "dz": -20480,
-      "front": 16,
+      "front": 18,
       "seg_count": 1,
-      "seg_offset": 16,
+      "seg_offset": 18,
       "y": 1792,
       "z": 31232
     },
     {
       "back": 65535,
-      "dy": 2560,
+      "dy": 3968,
       "dz": 0,
       "front": 65535,
       "seg_count": 1,
-      "seg_offset": 17,
-      "y": -768,
+      "seg_offset": 19,
+      "y": -2176,
       "z": 31232
+    },
+    {
+      "back": 65535,
+      "dy": 0,
+      "dz": 7680,
+      "front": 65535,
+      "seg_count": 1,
+      "seg_offset": 20,
+      "y": -1536,
+      "z": 15360
+    },
+    {
+      "back": 22,
+      "dy": -384,
+      "dz": 1024,
+      "front": 21,
+      "seg_count": 1,
+      "seg_offset": 21,
+      "y": -768,
+      "z": 11776
+    },
+    {
+      "back": 65535,
+      "dy": 0,
+      "dz": 1280,
+      "front": 65535,
+      "seg_count": 1,
+      "seg_offset": 22,
+      "y": -1152,
+      "z": 12800
+    },
+    {
+      "back": 65535,
+      "dy": 0,
+      "dz": 1024,
+      "front": 65535,
+      "seg_count": 1,
+      "seg_offset": 23,
+      "y": -768,
+      "z": 10752
     }
   ],
   "openings": [
@@ -1748,7 +1937,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 3435421105,
+  "profile_hash": 2294845603,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,
@@ -1885,7 +2074,7 @@
     ],
     "portal": {
       "exitOpening": 1,
-      "exitSurface": 19,
+      "exitSurface": 25,
       "farBottom": 15,
       "farTop": 14,
       "hasTerminal": 0,
@@ -1893,7 +2082,7 @@
       "jambOffset": 0,
       "jambWidth": 0,
       "joined": 0,
-      "lastExtent": 2560,
+      "lastExtent": 3968,
       "lastFlat": 160,
       "lastOffset": 0,
       "lastTop": 1792,
@@ -1910,7 +2099,7 @@
       "pitchLimit": 4736,
       "sideHeight": 1,
       "sideTop": 0,
-      "surface": 19,
+      "surface": 25,
       "terminalBottom": 15,
       "terminalTop": 14
     },
@@ -1978,12 +2167,12 @@
       {
         "bottom": 15,
         "end": 31232,
-        "endLine": 17,
+        "endLine": 23,
         "flatTint": 160,
         "gate": 8,
         "half": 3072,
         "high": 1792,
-        "low": -768,
+        "low": -2176,
         "nearFlat": 48,
         "peak": 23,
         "sideUV": [
@@ -1997,7 +2186,7 @@
           ]
         ],
         "start": 10752,
-        "surface": 19,
+        "surface": 25,
         "top": 14,
         "wallTint": 144,
         "walls": [
@@ -2342,7 +2531,97 @@
       "side": 0,
       "texels_per_unit_q8": 1024,
       "texture_v0_q8": 0,
-      "texture_v_delta_q8": 16384,
+      "texture_v_delta_q8": 768,
+      "vista_v": 65535,
+      "x_left_q8": -3072,
+      "x_right_q8": 3072
+    },
+    {
+      "kind": "floor",
+      "layer": 2,
+      "lighting_group": 0,
+      "material_u0": 192,
+      "material_v0": 64,
+      "material_v1": 128,
+      "side": 0,
+      "texels_per_unit_q8": 1024,
+      "texture_v0_q8": 768,
+      "texture_v_delta_q8": 768,
+      "vista_v": 65535,
+      "x_left_q8": -3072,
+      "x_right_q8": 3072
+    },
+    {
+      "kind": "floor",
+      "layer": 2,
+      "lighting_group": 0,
+      "material_u0": 192,
+      "material_v0": 64,
+      "material_v1": 128,
+      "side": 0,
+      "texels_per_unit_q8": 1024,
+      "texture_v0_q8": 1536,
+      "texture_v_delta_q8": 1024,
+      "vista_v": 65535,
+      "x_left_q8": -3072,
+      "x_right_q8": 3072
+    },
+    {
+      "kind": "floor",
+      "layer": 2,
+      "lighting_group": 0,
+      "material_u0": 192,
+      "material_v0": 64,
+      "material_v1": 128,
+      "side": 0,
+      "texels_per_unit_q8": 1024,
+      "texture_v0_q8": 2560,
+      "texture_v_delta_q8": 1024,
+      "vista_v": 65535,
+      "x_left_q8": -3072,
+      "x_right_q8": 3072
+    },
+    {
+      "kind": "floor",
+      "layer": 2,
+      "lighting_group": 0,
+      "material_u0": 192,
+      "material_v0": 64,
+      "material_v1": 128,
+      "side": 0,
+      "texels_per_unit_q8": 1024,
+      "texture_v0_q8": 3584,
+      "texture_v_delta_q8": 6144,
+      "vista_v": 65535,
+      "x_left_q8": -3072,
+      "x_right_q8": 3072
+    },
+    {
+      "kind": "floor",
+      "layer": 2,
+      "lighting_group": 0,
+      "material_u0": 192,
+      "material_v0": 64,
+      "material_v1": 128,
+      "side": 0,
+      "texels_per_unit_q8": 1024,
+      "texture_v0_q8": 9728,
+      "texture_v_delta_q8": 2048,
+      "vista_v": 65535,
+      "x_left_q8": -3072,
+      "x_right_q8": 3072
+    },
+    {
+      "kind": "floor",
+      "layer": 2,
+      "lighting_group": 0,
+      "material_u0": 192,
+      "material_v0": 64,
+      "material_v1": 128,
+      "side": 0,
+      "texels_per_unit_q8": 1024,
+      "texture_v0_q8": 11776,
+      "texture_v_delta_q8": 4608,
       "vista_v": 65535,
       "x_left_q8": -3072,
       "x_right_q8": 3072
@@ -2398,8 +2677,14 @@
     11,
     8,
     14,
-    16,
+    22,
+    23,
+    21,
+    20,
+    19,
+    18,
     17,
+    16,
     15
   ],
   "sector_polygon_vertices": [
@@ -2422,7 +2707,13 @@
     9,
     8,
     14,
-    15
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21
   ],
   "sectors": [
     {
@@ -2449,7 +2740,7 @@
       "id": "Stockroom",
       "light_level": 20,
       "opening": 65535,
-      "polygon_count": 4,
+      "polygon_count": 10,
       "polygon_offset": 16,
       "stable_id": 3444573194,
       "stack_count": 2,
@@ -2457,6 +2748,14 @@
     }
   ],
   "segs": [
+    {
+      "authored_order": 14,
+      "linedef": 14,
+      "texture_v0": 0,
+      "texture_v1": 16384,
+      "v0": 9,
+      "v1": 8
+    },
     {
       "authored_order": 7,
       "linedef": 7,
@@ -2522,14 +2821,6 @@
       "v1": 4
     },
     {
-      "authored_order": 14,
-      "linedef": 14,
-      "texture_v0": 0,
-      "texture_v1": 16384,
-      "v0": 9,
-      "v1": 8
-    },
-    {
       "authored_order": 9,
       "linedef": 9,
       "texture_v0": 6144,
@@ -2578,28 +2869,76 @@
       "v1": 12
     },
     {
-      "authored_order": 15,
-      "linedef": 15,
-      "texture_v0": 0,
+      "authored_order": 18,
+      "linedef": 18,
+      "texture_v0": 2560,
+      "texture_v1": 3584,
+      "v0": 19,
+      "v1": 18
+    },
+    {
+      "authored_order": 20,
+      "linedef": 20,
+      "texture_v0": 9728,
+      "texture_v1": 11776,
+      "v0": 17,
+      "v1": 16
+    },
+    {
+      "authored_order": 21,
+      "linedef": 21,
+      "texture_v0": 11776,
       "texture_v1": 16384,
-      "v0": 9,
+      "v0": 16,
       "v1": 15
     },
     {
-      "authored_order": 16,
-      "linedef": 16,
+      "authored_order": 22,
+      "linedef": 22,
       "texture_v0": 0,
       "texture_v1": 16384,
       "v0": 14,
       "v1": 8
     },
     {
-      "authored_order": 17,
-      "linedef": 17,
+      "authored_order": 23,
+      "linedef": 23,
       "texture_v0": 0,
       "texture_v1": 16384,
       "v0": 15,
       "v1": 14
+    },
+    {
+      "authored_order": 19,
+      "linedef": 19,
+      "texture_v0": 3584,
+      "texture_v1": 9728,
+      "v0": 18,
+      "v1": 17
+    },
+    {
+      "authored_order": 16,
+      "linedef": 16,
+      "texture_v0": 768,
+      "texture_v1": 1536,
+      "v0": 21,
+      "v1": 20
+    },
+    {
+      "authored_order": 17,
+      "linedef": 17,
+      "texture_v0": 1536,
+      "texture_v1": 2560,
+      "v0": 20,
+      "v1": 19
+    },
+    {
+      "authored_order": 15,
+      "linedef": 15,
+      "texture_v0": 0,
+      "texture_v1": 768,
+      "v0": 9,
+      "v1": 21
     }
   ],
   "sidedefs": [
@@ -2781,12 +3120,72 @@
       "side": 0,
       "stable_id": 345571098,
       "texture_v0": 0,
+      "texture_v1": 768
+    },
+    {
+      "id": "Service-ramp:front:aisle",
+      "layer": 2,
+      "linedef": 16,
+      "material": 9,
+      "side": 0,
+      "stable_id": 1301151940,
+      "texture_v0": 768,
+      "texture_v1": 1536
+    },
+    {
+      "id": "Landing-floor:front:aisle",
+      "layer": 2,
+      "linedef": 17,
+      "material": 9,
+      "side": 0,
+      "stable_id": 2711073560,
+      "texture_v0": 1536,
+      "texture_v1": 2560
+    },
+    {
+      "id": "Cafe-ramp:front:aisle",
+      "layer": 2,
+      "linedef": 18,
+      "material": 9,
+      "side": 0,
+      "stable_id": 842568128,
+      "texture_v0": 2560,
+      "texture_v1": 3584
+    },
+    {
+      "id": "Court-floor:front:aisle",
+      "layer": 2,
+      "linedef": 19,
+      "material": 9,
+      "side": 0,
+      "stable_id": 1459460972,
+      "texture_v0": 3584,
+      "texture_v1": 9728
+    },
+    {
+      "id": "Market-stairs:front:aisle",
+      "layer": 2,
+      "linedef": 20,
+      "material": 9,
+      "side": 0,
+      "stable_id": 3160267041,
+      "texture_v0": 9728,
+      "texture_v1": 11776
+    },
+    {
+      "id": "DVD-floor:front:aisle",
+      "layer": 2,
+      "linedef": 21,
+      "material": 9,
+      "side": 0,
+      "stable_id": 4043539225,
+      "texture_v0": 11776,
       "texture_v1": 16384
     },
     {
       "id": "Stockroom-lid:front:aisle",
       "layer": 2,
-      "linedef": 16,
+      "linedef": 22,
       "material": 10,
       "side": 0,
       "stable_id": 1592537869,
@@ -2796,7 +3195,7 @@
     {
       "id": "Stockroom-exit:front:aisle",
       "layer": 2,
-      "linedef": 17,
+      "linedef": 23,
       "material": 8,
       "side": 0,
       "stable_id": 2252886754,
@@ -4867,8 +5266,32 @@
       "z": 31232
     },
     {
-      "y": -768,
+      "y": -2176,
       "z": 31232
+    },
+    {
+      "y": -2176,
+      "z": 25600
+    },
+    {
+      "y": -1536,
+      "z": 23040
+    },
+    {
+      "y": -1536,
+      "z": 15360
+    },
+    {
+      "y": -1152,
+      "z": 14080
+    },
+    {
+      "y": -1152,
+      "z": 12800
+    },
+    {
+      "y": -768,
+      "z": 11776
     }
   ],
   "visibility_chains": [
@@ -5005,22 +5428,70 @@
       "dy": 0,
       "dz": -20480,
       "far_z": 31232,
-      "linedef": 16,
-      "surface": 18
+      "linedef": 22,
+      "surface": 24
     },
     {
       "destination": 65535,
-      "dy": 2560,
+      "dy": 3968,
       "dz": 0,
       "far_z": 31232,
+      "linedef": 23,
+      "surface": 25
+    },
+    {
+      "destination": 65535,
+      "dy": 0,
+      "dz": 5632,
+      "far_z": 31232,
+      "linedef": 21,
+      "surface": 23
+    },
+    {
+      "destination": 65535,
+      "dy": -640,
+      "dz": 2560,
+      "far_z": 25600,
+      "linedef": 20,
+      "surface": 22
+    },
+    {
+      "destination": 65535,
+      "dy": 0,
+      "dz": 7680,
+      "far_z": 23040,
+      "linedef": 19,
+      "surface": 21
+    },
+    {
+      "destination": 65535,
+      "dy": -384,
+      "dz": 1280,
+      "far_z": 15360,
+      "linedef": 18,
+      "surface": 20
+    },
+    {
+      "destination": 65535,
+      "dy": 0,
+      "dz": 1280,
+      "far_z": 14080,
       "linedef": 17,
       "surface": 19
     },
     {
       "destination": 65535,
+      "dy": -384,
+      "dz": 1024,
+      "far_z": 12800,
+      "linedef": 16,
+      "surface": 18
+    },
+    {
+      "destination": 65535,
       "dy": 0,
-      "dz": 20480,
-      "far_z": 31232,
+      "dz": 1024,
+      "far_z": 11776,
       "linedef": 15,
       "surface": 17
     },

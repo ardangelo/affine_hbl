@@ -255,7 +255,10 @@ void facingSweep() {
         const int end=leg==2 ? stockContact : level::cameraPath::paths[leg].end;
         for (int z=start; z<=end; z+=64) {
             p.sector=(z>=level::openings[0].z)+(z>=level::openings[1].z);
-            if (spatial::sample(p.sector,z-128,z+128).floor!=status.runner.ground) continue;
+            const int support=p.sector==2 ? turns::elbow::groundAt(z) : spatial::sample(p.sector,z-128,z+128).floor;
+            if (p.sector!=2 && support!=status.runner.ground) continue;
+            p.y=MapCoord::fromRaw(support);
+            status.runner.ground=support;
             for (int x : {-2944,-1536,-832,-384,0,384,832,1536,2944}) {
                 if (!turns::elbow::inLane(leg,x,z,movement.body.radius)) continue;
                 if (leg && __builtin_abs(z-level::openings[leg-1].z)<movement.body.radius &&
@@ -280,7 +283,7 @@ void facingSweep() {
             }
         }
     }
-    assert(views==19590);
+    assert(views==19626);
     std::printf("%u two-way follow views\n",views);
 }
 void operatorMotion() {
@@ -559,6 +562,8 @@ void directionalGait() {
         crossRails(Push|Sprint,156);
         // Use the clear floor behind the final rack for the full eight-way gait.
         player().z=MapCoord::fromRaw(stockContact-4*256);
+        status.runner.ground=turns::elbow::groundAt(player().z.raw());
+        player().y=MapCoord::fromRaw(status.runner.ground);
         assert(status.follow(*world,0,true));
         if (reverse) {
             playFor(Reload|Back,1);
@@ -929,15 +934,39 @@ void deepPlanes() {
             const int dy=row-eye.horizon;
             if (__builtin_abs(dy)<16) continue;
             const int height=dy<0 ? e::gate.bottom+2560-eye.y : eye.y-e::gate.bottom;
-            const int d=height*eye.focal/__builtin_abs(dy);
+            int d=height*eye.focal/__builtin_abs(dy);
+            if (dy>0 && eye.cosine) {
+                // March the center ray against the authored profile, independently
+                // of the raster's inverse projection and step boundaries.
+                d=0;
+                while (d*dy<(eye.y-e::physicalGroundAt(eye.z+d))*eye.focal) ++d;
+            }
             const auto& a=frame.affine[row];
+            assert(__builtin_abs((depth.rows[row].frontQ16>>8)-d)<8);
+            if (!a.bg2Pa && !a.bg2Pc) {
+                // The ramp lip uses one constant atlas texel across the row.
+                // Its distance must still match the ray above.
+                assert(eye.cosine && dy>0 && a.bg2Y==320*256);
+                bool boundary=false;
+                for (const auto& g:level::cameraPath::grades) {
+                    for (int edge : {int(g.z0),int(g.z1)}) {
+                        const int span=e::position(2,0,edge).z-eye.z;
+                        const int projected=(eye.y-e::groundAt(edge))*eye.focal;
+                        boundary|=(dy-1)*span<projected && dy*span>=projected;
+                    }
+                }
+                assert(boundary);
+                continue;
+            }
             const int factor=lights.rows[row].front.bank ? 1 : 2;
             const int u=(a.bg2X+120*a.bg2Pa)*factor, v=(a.bg2Y+120*a.bg2Pc)*factor;
             const int x=eye.x+(eye.sine ? d : 0), z=eye.z+(eye.cosine ? d : 0);
             const int pad=factor==2 ? 32*256 : 0;
             assert(__builtin_abs(u-pad-(dy<0 ? 65536*factor : 0)-16*1024-x*4)<32);
-            assert(__builtin_abs(v-pad-320*256*factor-2*1024-z*4)<32);
-            assert(__builtin_abs((depth.rows[row].frontQ16>>8)-d)<8);
+            // Both banks repeat after eight world units beyond the shutter.
+            const int error=v-pad-320*256*factor-2*1024-z*4;
+            const int delta=z<30*256 ? error : ((error+4096)&8191)-4096;
+            assert(__builtin_abs(delta)<32);
         }
     }
 }

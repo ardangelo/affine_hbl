@@ -41,7 +41,8 @@ inline void reference() {
             if (u<a || u>b) return;
             const bool hole=(id==Arch && u>=nearJamb && u<farJamb) ||
                 (id==Door && u>=shutterCenter+shutter.left && u<shutterCenter+shutter.right);
-            span(d,ceilingY,hole ? gate.top : gate.bottom,id);
+            const int base=id==StockWall ? physicalGroundAt(int(xAxis ? u : plane)) : gate.bottom;
+            span(d,ceilingY,hole ? gate.top : base,id);
         };
         for (const auto& panel:walls) {
             // Cast a whole partition once. The hole test above checks
@@ -128,6 +129,62 @@ inline Difference compare(const ObjFrame& page) {
 }
 
 namespace traversal {
+// Independently intersect the centre ray with the authored profile.
+// For each span solve the continuous height equation. Treat a vertical
+// riser as a bounded Z plane rather than interpolating across its edge.
+inline double floorStride(int dy) {
+    if (eye.z<north && (eye.x<wall || eye.cosine<=0))
+        return double(eye.y-gate.bottom)/dy;
+    const double from=eye.z+shutter.z-north;
+    const double delta=eye.focal*eye.cosine/4096.;
+    double best=1e9;
+    auto span=[&](double a,double b,int lo,int hi) {
+        if (a==b) {
+            if (!delta) return;
+            const auto t=(a-from)/delta;
+            const double y=eye.y-dy*t;
+            if (t>0 && y>=hi && y<=lo) best=std::min(best,t);
+            return;
+        }
+        const double m=(hi-lo)/(b-a);
+        if (!delta && (from<a || from>=b)) return;
+        if (dy+m*delta==0) return;
+        const double t=(eye.y-lo-m*(from-a))/(dy+m*delta);
+        const double z=from+t*delta;
+        if (t>0 && z>=a-1e-6 && z<=b+1e-6) best=std::min(best,t);
+    };
+    int y=gate.bottom,prev=-1000000;
+    for (const auto& g:level::cameraPath::grades) {
+        if (!g.steps) {
+            span(prev,g.z0,y,y);
+            span(g.z0,g.z1,g.y0,g.y1);
+            y=g.y1;
+            prev=g.z1;
+        } else for (int j=0;j<g.steps;++j) {
+            const int z=g.z0+128+256*j;
+            span(prev,z,y,y);
+            span(z,z,y,y-64);
+            y-=64;
+            prev=z;
+        }
+    }
+    span(prev,1000000,y,y);
+    return best;
+}
+inline bool matchesLip(int dy) {
+    if (eye.sine || eye.doubled) return false;
+    auto matches=[&](int z,int y) {
+        const int distance=(z-shutter.z+north-eye.z)*(eye.cosine<0 ? -1 : 1);
+        return distance>0 && std::ceil(double(eye.y-y)*eye.focal/distance)==dy;
+    };
+    for (const auto& g:level::cameraPath::grades) {
+        if (!g.steps && (matches(g.z0,g.y0) || matches(g.z1,g.y1))) return true;
+        for (int j=0;j<g.steps;++j)
+            if (matches(g.z0+128+256*j,g.y0-j*64)) return true;
+    }
+    return false;
+}
+
 // Check the affine result at the exposed ends of every span. Affine
 // error is linear within a row, so bounds and phase at both ends
 // constrain every intermediate sample. The hardware truncates PA/PC
@@ -137,9 +194,10 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
     for(int y=0;y<160;++y) {
         const int source=eye.doubled ? y&~1 : y;
         const int dy=source-eye.horizon;
-        const bool roof=dy<0;
-        const int height=roof ? ceilingY-eye.y : eye.y-gate.bottom;
-        const double step=double(height)/std::max(1,std::abs(dy));
+        const double ground=dy>0 || (eye.y<=gate.bottom && eye.cosine<0) ?
+                            floorStride(dy) : 1e9;
+        const bool roof=dy<0 && ground==1e9;
+        const double step=roof ? double(ceilingY-eye.y)/-dy : ground;
         const auto& a=frame.affine[y];
         const auto& line=lights.rows[y];
         const int base=(roof ? 256 : 0);
@@ -147,6 +205,11 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
         const double v=4*(eye.z+eye.cosine*step*eye.focal/4096.);
         const double pa=step*eye.cosine/1024., pc=-step*eye.sine/1024.;
         const bool badDepth=std::abs(depths.rows[y].frontQ16/256.-step*eye.focal)>8;
+        if (!roof && !a.bg2Pa && !a.bg2Pc && !line.front.bank &&
+            (a.bg2X>>8)>=256 && (a.bg2X>>8)<512 && a.bg2Y==320*256) {
+            if (!matchesLip(dy) || badDepth) flags|=512;
+            continue;
+        }
         const int factor=line.front.bank ? 1 : 2;
         const int pad=factor==2 ? 16*256 : 0;
         const int expectedBank=step>=32 ? 0 : step>=23 ? 2-roof : 1+roof;
@@ -163,9 +226,10 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
                 // The native patch can use earlier Stockroom repeats.
                 // Select the same row using the actual fixed-point depth.
                 const int z=eye.z+((eye.cosine*(depths.rows[y].frontQ16>>8))>>12);
-                const int periods=std::max(0,(z-(factor==2 ? 54 : 30)*256)/(8*256));
+                const int periods=z<0 && factor==2 ? ((z+2048)>>11) :
+                    std::max(0,(z-(factor==2 ? 54 : 30)*256)/(8*256));
                 const int repeat=periods*32*256/factor;
-                const bool projection=!dy || badDepth ||
+                const bool projection=badDepth ||
                     std::abs((tu-base*256-pad)*factor-16*1024-u-pa*(x-120))>160 ||
                     std::abs((tv-320*256-pad+repeat)*factor-2*1024-v-pc*(x-120))>160;
                 if(projection || sample) {
