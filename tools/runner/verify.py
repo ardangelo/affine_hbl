@@ -2,7 +2,6 @@
 from base64 import b64encode
 from collections import Counter, defaultdict
 import json
-import os
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -13,10 +12,12 @@ from tools import audio_budget, runner_art
 from tools.compile_map import compile_map
 from tools.profile_renderer import run, symbols
 
-OUTPUT = Path("build/shop/armory")
+from tools import replay_target as target
+
+OUTPUT = target.root / "armory"
 
 
-suffix = "-cart" if os.environ.get("CART") == "1" else ""
+suffix = target.suffix
 
 
 def replay(rom, out, handheld, extra=None):
@@ -174,7 +175,7 @@ holdout = Path(f"build/gba-holdout-{audio_budget.CYCLES}{suffix}/main.gba")
 def measure(camera):
     out = (OUTPUT / camera).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    release, captures = replay(Path("main.gba"), out, camera == "handicam")
+    release, captures = replay(target.release, out, camera == "handicam")
     bench, poses = replay(Path(f"build/gba-bench{suffix}/main.gba"), out, camera == "handicam")
     assert captures.keys() == poses.keys()
     check_captures(out, poses)
@@ -202,7 +203,7 @@ def measure(camera):
 
 if __name__ == "__main__":
     report = {mode: measure(mode) for mode in ("handicam", "steady")}
-    report["transitions"] = {str(rom): transitions(rom) for rom in (Path("main.gba"),holdout)}
+    report["transitions"] = {str(rom): transitions(rom) for rom in (target.release,holdout)}
     (OUTPUT/"summary.json").write_text(json.dumps(report, indent=2)+"\n")
     images = {}
     for camera in ("handicam", "steady"):

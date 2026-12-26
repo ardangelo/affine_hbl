@@ -1,4 +1,6 @@
 """Place the Blender miniatures before the shared wall mip and column passes."""
+from contextvars import ContextVar
+from contextlib import contextmanager
 from functools import lru_cache
 from PIL import Image
 
@@ -19,6 +21,18 @@ def placements():
     return dressing(catalog())
 
 
+_overrides = ContextVar("prop_images", default=None)
+
+
+@contextmanager
+def use_images(images):
+    token = _overrides.set(images)
+    try:
+        yield
+    finally:
+        _overrides.reset(token)
+
+
 def emit(path):
     rows=["#pragma once","#include <cstdint>","namespace streetlife {"]
     for key in ("vendor","hiding"):
@@ -35,7 +49,9 @@ def place(panel, *items):
     # The signed width chooses the facing. A small cast shadow separates
     # silhouettes from the building and remains stationary through a turn.
     for key,x,foot,w,h in items:
-        sprite=load()[key]
+        sprite=(_overrides.get() or load())[key]
+        if sprite is None:
+            continue
         if w<0:
             sprite=sprite.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             w=-w

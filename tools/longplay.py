@@ -3,6 +3,7 @@ from collections import Counter
 from struct import pack
 
 from . import generate_demo_assets as demo, shopfront, street_art, market_art, street_props
+from . import reduction, side_art
 from .shop_walls import counter, distant, filter_side
 
 
@@ -70,6 +71,12 @@ def shutter():
 
 
 def walls(palette, world, tiles, tilemap, first):
+    profile = reduction.policy()
+    with street_props.use_images(reduction.reduce_props(street_props.load(), profile["props"])):
+        return pack_walls(palette, world, tiles, tilemap, first, profile)
+
+
+def pack_walls(palette, world, tiles, tilemap, first, profile):
     """Keep the original affine floor, ceiling, skyline and zero tile."""
     if first != 195:
         raise ValueError("plane slots changed")
@@ -102,12 +109,10 @@ def walls(palette, world, tiles, tilemap, first):
         tiles[bank*16384+64*low:bank*16384+64*high] = bytes(64*(high-low))
     rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
     panels = shopfront.shopfront(world["openings"])
-    fronts, _, sides = shopfront.facades()
+    fronts, _, _ = shopfront.facades()
     panels.update(service=shutter(), dvd=fronts[5], market=market_art.terminal(),
                   exit=street_art.terminal())
-    strips = [sides[i] for i in (7, 8, 1, 5)] + [
-        market_art.facades()[2][3], street_art.facades()[2][3]]
-
+    strips = side_art.panels([profile["side_pairs"][zone] for zone in reduction.ZONES])
     edges = []
     for pair in strips:
         edges.extend(pair)
@@ -145,8 +150,24 @@ def walls(palette, world, tiles, tilemap, first):
     priority.extend(panels['service'][70:118:6])
     priority.extend(panels['service'][250:308:6])
     far = [list(distant(cols, rgb)) for cols in panels.values()]
-    tall = store(4736, 114, [*panels.values(), priority*150], 128)
-    short = store(16384+47*64, 296, far+edges+[far[5]]*12, 64)
+    tall = store(4736, profile["wall_columns"]["near"], [*panels.values(), priority*150], 128)
+    short = store(16384+47*64, profile["wall_columns"]["far"], far+edges+[far[5]]*12, 64)
+    # Check the actual decoded sign regions after dictionary substitution.
+    # Both directional masks and the illuminated EXIT must survive packing.
+    for panel, x, end, top, bottom, ink in (
+            ("service", 10, 54, 77, 101, 11), ("service", 330, 374, 77, 101, 11),
+            ("exit", 132, 252, 52, 86, 15)):
+        total = errors = 0
+        for col in panels[panel][x:end]:
+            addr = tall[col]
+            base, shift = addr & ~3, (addr & 2)*2
+            for y in range(top, bottom):
+                before = col[y] == ink
+                after = ((tiles[base+y] >> shift) & 15) == ink
+                total += before
+                errors += before != after
+        if not total or errors*10 > total:
+            raise ValueError(f"{panel} navigation mask lost at {x}: {errors} errors for {total} pixels")
     rails = {}
     detail = [rails.setdefault(counter(x), len(rails)) for x in range(128)]
     rail = 4736 + 57*128

@@ -26,7 +26,12 @@ TURNS = {
     "offset": (QUARTER, QUARTER),
 }
 
-suffix = "-cart" if os.environ.get("CART") == "1" else ""
+if __package__:
+    from . import replay_target as target
+else:
+    import replay_target as target
+
+suffix = target.suffix
 
 
 def replay(rom, out, handheld, chain=None, *, fork=False, direct=False):
@@ -109,7 +114,7 @@ def check_holdout():
         camera = "handicam" if handheld else "steady"
         gaps = Counter()
         for direct in (False, True):
-            out = Path("build/shop/holdout") / camera
+            out = target.root / "holdout" / camera
             if direct:
                 out /= "direct"
             out.mkdir(parents=True, exist_ok=True)
@@ -128,7 +133,7 @@ def check_holdout():
                     "--rom", rom, "--elf", rom.with_suffix(".elf")], check=True)
 
 
-def measure(handheld, *, root=Path("build/shop"), release=Path("main.gba"),
+def measure(handheld, *, root=target.root, release=target.release,
             timer=Path(f"build/gba-bench{suffix}/main.gba")):
     mode = "handicam" if handheld else "steady"
     out = (root/mode).resolve()
@@ -236,6 +241,6 @@ if __name__ == "__main__":
     measure(True)
     measure(False)
     check_holdout()
-    if __package__:
+    if __package__ and not target.longplay:
         check_chain()
         check_fork()

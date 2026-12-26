@@ -1,6 +1,16 @@
 # From a sector to a frame
 
-[World::Render](../game/render/Renderer.iwram.cpp) receives a camera, world and writable output pages. A full submission follows this path.
+[World::Render](../game/render/Renderer.iwram.cpp) receives a camera, world and writable output pages. The gameplay and inspection paths share the page layout, actor admission and publication rules.
+
+## Last Copy gameplay
+
+[ElbowRaster.hpp](../game/render/ElbowRaster.hpp) projects the folded route. Each scenery column stores the depth of nearby walls, lintels and counters before actor admission. The vendor draws into the visible part of the stall. Static props are already in the elevations. BG2 supplies the plane behind transparent pixels. The wall layer uses twelve doubled affine objects for 120 × 80 samples. A turn also reduces the plane and actor sampling resolution. The HUD stays native.
+
+[Spectrum](lighting.md) writes 8bpp wall tiles with orientation-dependent colors. Exposure writes 4bpp wall tiles. Both use the same geometric tests. [RunnerArt.hpp](../game/render/RunnerArt.hpp) selects a pose and its sight anchors. Cartridge uses lossless packing and Longplay uses a reduced dictionary. The [GBA tile stream](gba.md#gameplay-player) and software sampler resolve the selected pose before the final composition.
+
+## Inspection and private profiles
+
+Cartridge inspection, the structural viewer’s Engine Preview and private maps use the general renderer. A full submission follows this path.
 
 ```text
 locate eye → project boundary chains → clip portal windows → reserve walls
@@ -16,7 +26,7 @@ Each build uses one BSP-authored YZ profile extruded across logical X layers. Th
 2. [Geometry](../game/render/Geometry.iwram.cpp) projects sector edges to row intervals. It evaluates competing spans, maps material coordinates and records window bounds, surface lighting and forward depth. The projected-sector cache can reuse work across lateral movement.
 3. Doorways restrict child rows and horizontal bounds to the parent window. BG2 carries the front layer, BG3 the optional rear. A nested back span must fit the front. A containment failure increments `compositionConflicts` and discards the bad back span. Palette index zero reveals the layer behind.
 4. [SideWalls](../game/render/SideWalls.cpp) builds affine OBJ strips. Where the jamb meets the next side plane a joined strip can cover the surround and adjacent wall together. It must fit before BG3 can be reassigned.
-5. [Portal](../game/render/Portal.cpp) paints more distant scenery into one writable BG tile page. The current C view uses 64×48 samples below 60° FOV and 32×24 at 60° or wider. The terminal D view uses 32×48. Geometry, tile packing and actor clipping share [generated layout descriptors](../tools/portal_views.py). Only one page is live per submission. The view ID distinguishes equally sized pages. Sprite clipping uses the same aperture coordinates and checks the last room’s wall and flat tints inside a nested page. Both software depths sample the same elevations as the live walls. Per-column intersections share scratch storage with geometry and sprites. Each row tests its wall or flat hit before using the side sample. See [map limits](maps.md).
+5. [Portal](../game/render/Portal.cpp) paints more distant scenery into one writable BG tile page. In the four-room castle fixture the C view uses 64×48 samples below 60° FOV and 32×24 at 60° or wider. The terminal D view uses 32×48. Geometry, tile packing and actor clipping share [generated layout descriptors](../tools/portal_views.py). Only one page is live per submission. The view ID distinguishes equally sized pages. Sprite clipping uses the same aperture coordinates and checks the last room’s wall and flat tints inside a nested page. Both software depths sample the same elevations as the live walls. Per-column intersections share scratch storage with geometry and sprites. Each row tests its wall or flat hit before using the side sample. See [map limits](maps.md).
 
 ### Extended profiles
 

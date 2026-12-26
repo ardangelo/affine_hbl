@@ -45,3 +45,30 @@ class CatalogTests(unittest.TestCase):
             assets.unique([("ac", {}), ("ac", {})])
         with self.assertRaisesRegex(ValueError, "invalid art path"):
             assets.art_path("../../Makefile")
+
+
+class ReductionTests(unittest.TestCase):
+    def test_profile_changes_are_local(self):
+        from . import reduction, street_props
+        full = street_props.load()
+        profile = reduction.policy()
+        profile["props"] = {"van": {"omit": True},
+                            "boxes": {"substitute": "ac", "scale": 0.5, "max_colors": 3}}
+        reduction.validate(profile, assets.catalog())
+        bank = reduction.reduce_props(full, profile["props"])
+        self.assertIsNone(bank["van"])
+        self.assertEqual(bank["boxes"].size, (18, 17))
+        self.assertLessEqual(len(set(bank["boxes"].tobytes()) - {0}), 3)
+        self.assertEqual(full["boxes"].size, (32, 36))
+        self.assertIs(bank["vendor"], full["vendor"])
+
+    def test_protected_inputs(self):
+        from . import reduction
+        for rules in ({"vendor": {"omit": True}}, {"van": {"substitute": "hiding"}},
+                      {"ac": {"scale": 0}}, {"boxes": {"omit": False}},
+                      {"ac": {"max_colors": 16}}, {"typo": {"omit": True}}):
+            with self.subTest(rules=rules), self.assertRaises(ValueError):
+                reduction.validate(reduction.policy() | {"props": rules}, assets.catalog())
+        with self.assertRaisesRegex(ValueError, "VRAM"):
+            reduction.validate(reduction.policy() | {"wall_columns": {"near": 115, "far": 12}},
+                               assets.catalog())

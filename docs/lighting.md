@@ -13,11 +13,18 @@ The [lighting compiler](../tools/shop_lighting.py) samples the following curve e
 | Gain before quantization | 100% | 95% | 79% | 61% | 50% | 43% | 38% |
 
 * Wall hits and actor feet sample the same [local light and forward depth](../game/render/RoomLighting.hpp). Market lighting starts at 22.5, 26, 29 or 27 depending on the stretch of aisle. Overhead strips lower it by up to 3 between lamps. The glass arcade, street and courtyard start at 31, 26.5 and 29.5, with shadows of up to 12 between lights. The Stockroom shortcut precomputes the same distance response outside the shutter spill.
-* Walls use ten ink ramps. Cyan and warm highlights keep their brightest color down to the 17 stop, then drop one shade. Actor banks 11–15 use source shades 8, 9, 10, 12 and 14 to keep distant guards visible.
+* Walls use ten ink ramps and retain distinct cyan and warm highlights. Actor banks 11–15 use source shades 8, 9, 10, 12 and 14 to keep distant guards visible.
 * Rail faces use their own room level. Their tops sample depth by row and keep opaque ink even at minimum light.
 * Floor pools and ceiling lamps are painted into the [filtered plane tiles](../tools/shop_planes_art.py). Each [plane row](../game/render/ElbowRaster.hpp) takes the distance gain, rounded to a level out of 31. Hardware darkening is relative to the Gallery horizontal peak of 29. On flat ground the half-unit table visits every darkening step from 0 to 9 sixteenths. Slopes, risers and step edges have separate offsets. The skyline stays at full brightness.
 * Grounded actors receive 16×8 or 32×16 contact shadows behind the scenery when OBJ space and row cycles allow. The 10/16 floor contribution includes the current row falloff. Airborne actors skip the contact. A disabled shadow pass leaves the scenery and actor entries intact.
-* The folded view swaps OBJ banks 10–15 with the inspection palette at page publication. The ordinary inspection renderer retains its material and palette rules.
+
+### Wall and actor palettes
+
+* **Spectrum** uses 8bpp wall samples. OBJ banks 2–10 provide three groups of 48 colors for front, cool and warm surfaces. Each group reserves 25 steel shades, two 11-step neon ramps and a spare entry. Orientation changes the steel tones while preserving the sign colors. Each pixel selects its own group, so a wall can change direction inside one OBJ.
+* **Exposure** uses 4bpp wall samples. Position selects the light along a wall or partition. Opposite sides, front faces and returns have independent grades. The cartridge tables sample every quarter unit. Longplay averages four adjacent lighting values for each whole unit. Distance attenuation still applies.
+* **Both** use [actor reflections](../game/render/ReflectedLight.hpp) on inks 4, 5, 13 and 14. These adjust the jacket and weapon highlights before the damage wash. The vendor uses the stall’s light and depth. [VistaPalette.hpp](../game/render/VistaPalette.hpp) supplies palette calculations shared by GBA video and the software sampler. Returning to free inspection restores the inspection palette.
+
+Check both sides of the café corner, the guard against the market wall and the return past the tram. Use the [asset workflow](assets.md) to compare targets.
 
 ## Castle reference profile
 
@@ -46,7 +53,7 @@ Horizontal surfaces add three levels. Other receivers add zero. Edit the lightin
 
 Transparent texels remain zero. The low nibble of an opaque pixel selects a source color and the high nibble selects a bank.
 
-The compiler identifies gates by the forward boundary. A non-gate riser uses a static bank and row attenuation even when it maps a full texture. Risers in a room share the same peak. A compact chain has a bank per gate and per room's flats, plus distant shades and independent trim copies. Doorway currently uses the following allocation.
+The compiler identifies gates by the forward boundary. A non-gate riser uses a static bank and row attenuation even when it maps a full texture. Risers in a room share the same peak. A compact chain has a bank per gate and per room's flats, plus distant shades and independent trim copies. The castle fixture uses the following allocation.
 
 | Banks | Use |
 | --- | --- |

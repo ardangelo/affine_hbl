@@ -18,4 +18,4 @@ Sprint north after the first vent. Turn right when the opening is beside you. Va
 
 ## Verification
 
-Run `make panorama-test` for the cartridge routes, including a west-side approach with a guard above a sloping rail, and `make shop-mgba` for both camera presets, input timing and audio headroom. Use `make play-test` to compare the native and browser views.
+Run `make panorama-test` for the cartridge routes, including a west-side approach with a guard above a sloping rail, and `make shop-mgba` for both camera presets, input timing and audio headroom. Run `make longplay-test` for the same recorded routes on multiboot. Use `make play-test` to compare the native and browser views.

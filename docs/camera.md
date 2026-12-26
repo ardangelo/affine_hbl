@@ -1,8 +1,8 @@
 # Following a world actor
 
-[Follow](../game/play/Follow.hpp) keeps a damped anchor and velocity independent of the player's feet. Give each view its own state. Snap after binding or teleporting, then update once per gameplay tic after movement and combat. Doorway uses a right-shoulder follow camera during play and a free camera in inspection mode. The viewer and Stage Designer use explicit probe placement.
+[Follow](../game/play/Follow.hpp) keeps a damped anchor and velocity independent of the player's feet. Give each view its own state. Snap after binding or teleporting, then update once per gameplay tic after movement and combat. Doorway uses a right-shoulder follow camera during play and a free camera for inspection on cartridge and SDL. The viewer and Stage Designer use explicit probe placement.
 
-The two presets describe a trailing eye looking along +Z. Distances, offsets and lag limits use Q8. Angles use 65,536 units per turn. Positive shoulder offsets move the eye right. Pitch and FOV remain subject to the engine projection limits. The shop uses a five-unit moving boom on both sides of a corner. Its physical eye follows the signed Z axis on the current straight. The displayed heading includes the authored quarter turns.
+The two presets describe a trailing eye looking along +Z. Distances, offsets and lag limits use Q8. Angles use 65,536 units per turn. Positive shoulder offsets move the eye right. Pitch and FOV remain subject to the engine projection limits. The shop uses a five-unit moving boom on both sides of a corner. Its physical eye follows the signed Z axis on the current straight. Manual turns rotate the displayed heading independently of doorway crossings.
 
 | Default | Moving | Aiming |
 | --- | ---: | ---: |
@@ -20,13 +20,13 @@ The boom searches behind the runner through incoming openings, or through the ou
 
 ## Stockroom end wall
 
-The runner can move to within one body radius (0.5 units) of the shelves. At normal zoom the camera settles 8.25 units from the wall. [The encounter](../game/shop/Encounter.hpp) eases the follow target over four units of runner travel from 5.25 to 1.25 units of runner clearance. Tracking speed falls linearly with clearance. Walking backward reverses the curve. The spring follows this target and Handicam gait fades with the tracking speed. Aim and strafe remain available.
+At a closed end the runner can move to within one body radius (0.5 units) of the wall. The central doorways to the market and street allow a [change of scenery and guard group](gameplay.md#combat). At normal zoom the camera settles 8.25 units from the wall. [The encounter](../game/shop/Encounter.hpp) eases the follow target over four units of runner travel from 5.25 to 1.25 units of runner clearance. Tracking speed falls linearly with clearance. Walking backward reverses the curve. The spring follows this target and Handicam gait fades with the tracking speed. Aim and strafe remain available.
 
 Use the eased focus for the horizon and lens limits. Use the real feet for collision, visibility and sprite projection. On B + Down at the shelves, the physical eye stays inside the room. The drawing eye can look through the back of the end wall to keep at least three units of viewing distance. This cutaway applies only near the end wall. Applying it during the return turn shifts the aimed runner sideways as the camera rotates.
 
 ## Turning into the gallery
 
-The shop follows a north, east, north route. The route is drawn folded in Stage Designer. The BSP stores the forward coordinate on the active straight as Z. X is lateral position and Y is elevation. The Arcade, Gallery and Stockroom floors are all at Y −3. The runner changes rooms by crossing a gate on foot.
+The shop follows a north, east, north route. The route is drawn folded in Stage Designer. The BSP stores the forward coordinate on the active straight as Z. X is lateral position and Y is elevation. The two openings are level at Y −3. Beyond the shutter, [ramps and steps](maps.md#descents-beyond-the-shutter) lead down to Y −8.5. The runner changes rooms by crossing a gate on foot.
 
 [Quarter-turns](turns.md) use B + Left or Right. The view changes over eight tics. The shoulder rotates about the runner and can swing above a low display. The body stops at its visible edge. The guards start their countdown when you cross the exposure line or fire, whichever comes first.
 
@@ -46,7 +46,7 @@ The [shop camera](../game/shop/Handheld.hpp) updates at the simulation rate on G
 
 - **Walking and sprinting** combine stride-driven footfalls with slower side, height and lens curves. The curves keep their phase when speed changes. Smooth interpolation rounds their reversals. The eye rises and falls with a pitch correction so the horizon still moves near the pitch limit.
 - **Starting, stopping and steering** drive three damped responses from actual lateral travel, forward travel and speed after collision. Speed above walking pace gets extra weight. Acceleration lowers the eye and opens the lens. Braking lets the camera pass its resting point and settle. Vaults and changes of coordinates clear this history.
-- **Corners** build a signed lean on approach. The shoulder trails the change of heading, crosses over and recovers before the lens closes. The sampled motion runs through the nine interior tics and carries across the exit through tic 17. The first free step establishes the new velocity baseline.
+- **Corners** use the planted orbit. At the midpoint the heading rotates and the game clears the approach, carry and coast values. The first free step resumes normal movement.
 - **Aiming and firing** use separate gains. Zoom and limited tracking reduce locomotion and landing motion. Rear clearance limits boom and lens travel. Shot, damage and reload impulses are added afterward. Firing dips the eye, changes pitch and widens the lens before a small rebound.
 
 ## Optional camera motion

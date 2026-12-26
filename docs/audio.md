@@ -1,10 +1,10 @@
 # Audio on GBA
 
-The default Last Copy cartridge plays **Menu** at the title and **Radio** from the blue shelf unit in the Stockroom. Both are tracked arrangements of the supplied recordings. The [audio inputs](../audio/README.md) build offline. SDL, the browser mirrors and the timing controls remain silent.
+The default Last Copy cartridge plays **Menu** at the title and **Radio** from the blue shelf unit in the Stockroom. Both are tracked arrangements of the supplied recordings. The [audio inputs](../audio/README.md) build offline. Longplay, SDL, the browser mirrors and the timing controls remain silent.
 
 ## Hear it
 
-Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press **Start** and vault the rails and hold **Up** through both turns. Listen as you pass the shutter, then press **B + Down** to turn away from the shelf. The music keeps its place as you move out of range. Pause mutes playback and resume restarts the station.
+Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press **Start**, take cover with A and vault with Up + A. Turn with B + Right at the first opening. Vault the next vent and turn with B + Left at the landing. Listen as you pass the shutter, then press **B + Down** to turn away from the shelf. The music keeps its place as you move out of range. Pause mutes playback and resume restarts the station.
 
 | Start combination | Encounter |
 | --- | --- |
@@ -26,19 +26,15 @@ The [listener](../game/audio/Listener.cpp) publishes one word between rendering 
 
 The [GBA player](../system/Audio.cpp) advances the score in VBlank. The pulse, wave and noise channels carry the arrangement and vocal. Two software voices mix PCM to the left and right Direct Sound FIFOs at 56 samples per refresh. The listener sends immediate gains for new effects and rotates updates across sustained sounds. The station spreads its range and pan calculation over three quiet updates. Higher priority sounds can mask footsteps. If the player and a guard shoot on the same tic, the guard shot is queued.
 
-The [bank compiler](../tools/audio/bank.py) generates score commands, wave tables and packed samples in `build/gba/audio/bank.hpp`. The [art compiler](../tools/audio/shelf.py) adds the radio at both texture resolutions. Rebuild after editing the charts, sample sources or compilers.
+The [bank compiler](../tools/audio/bank.py) generates score commands, wave tables and packed samples in `build/gba-cart/audio/bank.hpp` for the default cartridge. The [art compiler](../tools/audio/shelf.py) adds the radio at both texture resolutions. Rebuild after editing the charts, sample sources or compilers.
 
 ## Release checks
 
-| Audio cost | Budget | Measured | Remaining |
-| --- | ---: | ---: | ---: |
-| EWRAM including load images | 24,576 B | 24,140 B | 436 B |
-| Peak IWRAM | 1,152 B | 1,148 B | 4 B |
-| Cycles per adjacent pair of refreshes | 4,000 | 3,883 | 117 |
+The release audio allowance is 24,576 bytes of EWRAM, 1,152 bytes of peak IWRAM and 4,000 cycles per adjacent pair of refreshes.
 
 The [link audit](../tools/audio/audit.py) compares the release with a silent build from the same sources. It checks both physical limits, the [silent reserves](gba.md#audio-reserves), the added memory and player placement. Use `make AUDIO=0 main.gba` to play the control. Run the default build again before profiling.
 
-Follow the [testing guide](testing.md#audio-budget-checks) to reproduce these measurements. Across 31 release recordings in mGBA 0.10.5, the combat and Gallery routes tied for the highest cost at refreshes 442 and 549 respectively. Both active FIFOs had two samples queued at refill entry. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
+Follow the [testing guide](testing.md#audio-budget-checks) to measure the current release. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
 
 ## Earlier Pearl FM trial
 

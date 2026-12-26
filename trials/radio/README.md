@@ -2,9 +2,7 @@
 
 **[Start with the sampled Mandarin singer](vox/README.md)** for the current vocal builds, guard calls, weapons and title sound test. The figures below cover the instrumental on the same engine revision.
 
-After running the preview, these local outputs are available.
-
-[Listen to the walk](../../build/audio/radio/Pearl-FM.wav) · [Watch the approach and retreat](../../build/audio/radio/Pearl-FM.mp4) · [Watch the seven-shot clear](../../build/audio/radio/Combat.mp4) · [Play the GBA build](../../build/audio/radio/main.gba)
+The historical preview writes `Pearl-FM.wav`, `Pearl-FM.mp4`, `Combat.mp4` and `main.gba` under `build/audio/radio/`. See [release audio](../../docs/audio.md) for the current cartridge.
 
 Press Start for Free Run. Hold Up through both automatic turns and stop at the blue radio on the right of the last shelf. Hold B and tap Down to turn around, then walk away with Up. R + Start selects combat from the title. Start + Select enters inspection and deliberately forces the loudest arrangement for testing.
 

@@ -1,6 +1,6 @@
 # Arcade to Gallery review
 
-This records the first-corner trial. See [Moving turns](turns.md) for the current map and measurements.
+This records the first-corner trial. See [manual turns](turns.md) for current controls and verification.
 
 **Keep the live tiled renderer and the ten-tic planted turn for evaluation.** The first corner takes about 335 ms. The runner stays at the same physical point through the last tic. Holding Up then takes the first step in the new direction. Releasing Up during the pan leaves the runner standing there. B + Down still reverses on a straight and queues during a turn.
 
@@ -42,7 +42,7 @@ During the nine intermediate frames the selected renderer uses 2 × 2 wall and a
 
 ## Integrated verification
 
-The [timing report](testing.md#last-copy-on-mgba-0105) gives the full breakdown. On the integrated build the ten-tic combat turn peaked at 464,320 cycles with Handicam and 460,288 with Steady. The most expensive gameplay frame used 528,576 of 561,792 cycles. Release replay measured 2,227 intervals per mode at two refreshes each, about 29.86 FPS. The separate 96-path inspection stress test held two refreshes for all 20,884 intervals. Both combat runs finished with full health and seven shots.
+These measurements predate the [current replay](testing.md#last-copy-on-mgba-0105). On the integrated build the ten-tic combat turn peaked at 464,320 cycles with Handicam and 460,288 with Steady. The most expensive gameplay frame used 528,576 of 561,792 cycles. Release replay measured 2,227 intervals per mode at two refreshes each, about 29.86 FPS. The separate 96-path inspection stress test held two refreshes for all 20,884 intervals. Both combat runs finished with full health and seven shots.
 
 [Stage Designer](stage-designer.md#check-the-whole-approach-and-exit) checked 24 round trips spanning 12,530 tics. All finished with zero flags. Fault injection in a temporary checkout confirmed that missing counter coverage, the wrong terminal texture, unintended movement and sprite shear each produced flags and blocked Apply. The checker allows one sample of edge quantization. It tests specific paths and cannot judge how the pan feels.
 

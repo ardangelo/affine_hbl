@@ -2,7 +2,7 @@
 
 Open **build/sump07/Sump07.gba** in mGBA or **build/sump07/Sump07.html**
 in a browser. The page contains the Wasm and artwork and works offline.
-Doorway keeps its original first-person controls.
+This trial has its own controls. See [Last Copy](../../README.md#controls) for the product controls.
 
 ## Play
 

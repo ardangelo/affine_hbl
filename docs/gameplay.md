@@ -8,7 +8,7 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 ## Last Copy
 
-`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Start resets the encounter. All guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. The full route continues through the [two corners](camera.md#turning-into-the-gallery) and continues beyond the DVD shop into the market.
+`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Longplay omits inspection. Start resets the encounter. All guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. Follow the [two corners](camera.md#turning-into-the-gallery), descend to the DVD shop and continue through the market to the courtyard.
 
 B + Left or Right requests an [eight-tic quarter-turn](turns.md). B alone reloads on release. B + Down requests a [12-tic about-face](camera.md#about-face). A turn, vault, reload or recoil finishes first. Release B and repeat the chord to cancel a queued request. During the orbit the same chord queues a return.
 
@@ -26,23 +26,25 @@ Start resets the runner to a pistol. In pause, each Left or Right press selects 
 | Rifle | 6 | Rifle |
 | Shotgun | 18 | Scatter |
 
-Firing requires aim, ammunition, clearance above cover and an unobstructed shot. Reload and cooldown timers must both be clear. Only an accepted shot triggers the flash and four-tic recoil. The three guns use the same muzzle trace and damage. Release B to reload. The 36-tic action divides into reach, lift and seat, with 12 tics per pose. The magazine refills on completion. Pausing freezes the action. Equipping another weapon cancels the reload and retains the cooldown.
+For an aimed shot, hold R until the muzzle rises and press A. Blind fire from cover uses the extended arm and alternates wide and centered shots. Both require ammunition and an unobstructed trace. Reload and cooldown timers must both be clear. Only an accepted shot triggers the flash and four-tic recoil. The three guns use the same muzzle trace and damage. Release B to reload. The 36-tic action divides into reach, lift and seat, with 12 tics per pose. The magazine refills on completion. Pausing freezes the action. Equipping another weapon cancels the reload and retains the cooldown.
 
-The two high bits of the 1,024-unit stride select four leg poses per pace. Walking advances 64 units per tic and sprinting advances 112. Automatic turns advance by distance. The weapon-specific upper body stays fixed within each carry view. Aiming, firing, reload, cover and vault use dedicated poses.
+The two high bits of the 1,024-unit stride select four leg poses per pace. Walking advances 64 units per tic and sprinting advances 112. The weapon-specific upper body stays fixed within each carry view. Aiming, firing, reload, cover and vault use dedicated poses.
 
 ## Combat
 
 Start with three rounds behind the rail. Holding aim raises the muzzle. Tap A at the vent to enter cover. Release A and then press Up+A to vault. A alone in cover blind fires, and Left or Right with A crosses a short doorway gap. Down leaves cover. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Defeating all guards leaves the shop open for exploration.
 
-The café and shop each have a two-hit defender. Three actor slots serve the five persistent guards. Behind the service building and the kitchen partition, the upper guards hold their positions while the lower defenders enter play. The displaced guards retain their actor, health, fire timers, last impact and tactics. Different return thresholds keep a sidestep on a boundary from repeatedly exchanging states. The third slot stays with the pursuing Chief. A guard who was killed stays dead when the player returns.
+Three active guard slots serve **eleven persistent opponents**. [Tactics.cpp](../game/shop/Tactics.cpp) swaps two upper guards with the café and shop defenders behind partitions. Each crossing into the market or street swaps all three slots with the group on the other side of the doorway. Stored guards retain their actor, health, fire timer, tactics and last impact. Defeated guards stay dead. `Won` means the current group is clear. `Status::defeated()` counts casualties in all eleven records.
 
-`Won` describes a cleared local group. `Status::defeated()` counts casualties across active and reserved slots. Reaching the rear four units of the DVD shop completes the trip independently of kills. Landmark captions and left/right hints use the physical partitions and change sides when the runner reverses. Start resets progress.
+A hit at one HP can knock the runner down. Crawl with the D-pad, release aim and tap A to rise. Incoming fire can interrupt recovery. The vendor ducks when nearby combat breaks out and has no guard slot.
 
-`Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#run-it).
+[Itinerary.hpp](../game/shop/Itinerary.hpp) tracks landmarks and lane hints. Within the last four units of the market or street, approach the center of the exit within three lateral units. MARKET END sets `delivered` and COURT END sets `arrived`. Both are independent of kills. Combat and exploration continue. Start resets progress.
+
+`Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#controls).
 
 ## Free inspection
 
-A deterministic inspection test needs only the world and the commands.
+Hold Select and press Start on cartridge, or hold Backspace and press Enter on SDL. L/R move vertically, A/B pitch, Select cycles FOV and L+R toggles shadows. Start returns to play. A deterministic inspection test needs only the world and the commands.
 
 ```cpp
 World world;

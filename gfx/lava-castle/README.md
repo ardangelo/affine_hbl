@@ -12,13 +12,17 @@ The [surface manifest](../../maps/surfaces.json) gives each crop in source pixel
 
 ## Gameplay walls
 
-Edit the three facing bays in [shopfront.py](../../tools/shopfront.py) and the jambs, lintels and counter in [shop_walls.py](../../tools/shop_walls.py). Coordinates run from the top of the panel downward. Use opaque indices 1–15 from the shop palette. The compiler derives the opening edges from the map and builds the 96×64 filtered level from each 384×128 panel. The side walls reuse the packed inspection elevations.
+The [wall compiler](../../tools/shop_walls.py) combines the [shopfront](../../tools/shopfront.py), [market](../../tools/market_art.py) and [street](../../tools/street_art.py) artwork. [Side elevations](market/sides.png) use a 512×192 indexed sheet with 24 opaque 64×64 cells. Keep their order in [side_art.py](../../tools/side_art.py) and use indices 1–15. The compiler prepares near and filtered versions before sharing repeated columns.
 
-Run `make generate` and check `make main.gba check-gba-link` after editing. Repeated vertical strips share storage. A new pair of distinct full-height columns costs 128 bytes before boot compression.
+The Streetlife prop sheet and crop manifest live in `gfx/lava-castle/props/`. Keep index zero transparent. Edit placements in `maps/dressing.json`. The [prop compiler](../../tools/street_props.py) places fixed scenery before filtering and emits both vendor poses into `streetlife.gen.hpp`. Painted props leave collision unchanged. Longplay reuses some storefronts and omits the painted van.
+
+Run `make generate`, inspect the [asset comparison](../../docs/assets.md), then check both [GBA builds](../../docs/testing.md). Use ordinary indexed source art for both. The renderer selects [Spectrum or Exposure](../../docs/lighting.md#wall-and-actor-palettes) when it draws the walls.
 
 ## Gameplay Runner
 
-[armory.png](armory.png) and [armory.json](armory.json) are the gameplay inputs. The 512×1,280 indexed sheet contains 157 cells of 64×64 pixels. Index zero stays transparent. Keep the actor palette, the 17 original patch bindings and the inspection cover at tile 400. Run `make generate` after editing. Commit both inputs and regenerated assets together.
+[armory.png](armory.png) and [armory.json](armory.json) supply carry and action poses. Keep [cover.png](cover.png) and the [directional aim assets](#directional-aim) in sync. The 512×1,280 indexed sheet contains 157 cells of 64×64 pixels. Index zero stays transparent. Keep the actor palette, the 17 original patch bindings and the inspection cover at tile 400. Run `make generate` after editing. Commit inputs and regenerated assets together.
+
+Both builds retain all 994 upper and lower pose parts. Armature packs the indexed source losslessly, keeping frequently used close aiming tiles native for the cartridge. Longplay trades some shading and silhouette detail for space. In two carry views the rifle and shotgun share torso pixels. Keep sight anchors, flashes and weapon behavior distinct. Review rapid shoulder changes, the rails and the backward vault.
 
 ### Build and edit the rig
 
@@ -80,7 +84,7 @@ The front guard camera is offset 14° to keep the muzzle visible beside the face
 
 The first two rows of [actors.png](actors.png) hold Roof-01 (Lookout and Chief) and Electro-04 (Mechanic). Each row has five watch views and three reload views. The rear angles reuse the watch art where the hands are hidden. [actors.json](../../maps/actors.json) mirrors the opposite angles. Each pose fits a 32×32 patch, with its soles ending at the shared pivot (16, 30). The bake filters the 45° and profile renders at 34×34 for weapon clearance and the other views at 38×34 for a stronger silhouette, then trims the transparent borders.
 
-The next 17 patches hold Lynch’s inspection poses. Keeping the guard rows at 16 patches leaves the player stream at tile 256 and the inspection cover pose at tile 400. Both sheets share one 16-color palette.
+The next 17 logical patches describe Lynch’s poses. Spectrum omits the unused boot images after the inspection cover pose. Keeping the guard rows at 16 patches leaves the player stream at tile 256 and the inspection cover pose at tile 400. Both sheets share one 16-color palette.
 
 ### Cell contract
 

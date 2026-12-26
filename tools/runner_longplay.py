@@ -5,7 +5,7 @@ from collections import Counter
 import numpy as np
 from PIL import Image
 
-from . import runner_art
+from . import runner_art, reduction
 from .compile_map import compile_map
 
 ART = Path('gfx/lava-castle')
@@ -79,7 +79,9 @@ def classify(bank, keys, locks, counts, distance):
     return groups[table],packed
 
 
-def build(limit=4200, *, patches=None):
+def build(limit=None, *, patches=None):
+    if limit is None:
+        limit = reduction.policy()["runner_error_limit"]
     cover, aimed, sockets, eyes = [], [], [], []
     if patches is None:
         patches = compile_map(Path('maps/doorway.json'))['sprite_patches']

@@ -1,0 +1,13 @@
+{
+  "runner_error_limit": 4200,
+  "wall_columns": {"near": 114, "far": 296},
+  "side_pairs": {
+    "roof": ["plant", "rail"],
+    "laundry": ["laundry", "plant"],
+    "shop": ["cafe", "diner"],
+    "dvd": ["dvd", "discs"],
+    "market": ["lockup", "lanterns"],
+    "street": ["tram", "hotel"]
+  },
+  "props": {}
+}

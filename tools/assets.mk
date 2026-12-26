@@ -21,7 +21,7 @@ $(CANONICAL) &: $(ASSET_INPUTS) $(if $(filter generate,$(MAKECMDGOALS)),force-as
 .PHONY: force-assets
 $(EXPOSURE_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS)
 	python3 -m tools.build_assets exposure
-$(LONGPLAY_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS) tools/longplay.py tools/runner_longplay.py
+$(LONGPLAY_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS) tools/longplay.py tools/runner_longplay.py tools/reduction.py assets/profiles/multiboot.json
 	python3 -m tools.build_assets multiboot
 
 # Order the first clean build before the compiler has written dependency files.

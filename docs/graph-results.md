@@ -1,5 +1,7 @@
 # Portal renderer measurements at `ab1d193`
 
+Historical results for the four-room Doorway fixture. For the current Last Copy targets see [verification](testing.md).
+
 These figures predate the [memory optimization pass](memory-results.md).
 
 Doorway remains the only product map. The comparison uses the generalized engine at `394c85f` and the same art, camera paths and sprite population. All timing below comes from mGBA. Physical hardware remains untested. See [verification](testing.md) for the commands.

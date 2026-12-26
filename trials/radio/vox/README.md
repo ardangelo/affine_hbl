@@ -1,10 +1,8 @@
 # Pearl FM with vocals
 
-Local outputs after [building and capturing](#build-and-verify) the variants
+After [building and capturing](#build-and-verify) this trial, look under `build/audio/sunny/` for `Compare.mp4`, `Showcase.mp4` and `main.gba`.
 
-[Compare the same four bars](../../../build/audio/sunny/Compare.mp4) · [Watch the whole route](../../../build/audio/sunny/Showcase.mp4) · [Play the sampled singer](../../../build/audio/sunny/main.gba)
-
-**Start with VOX=3.** ElevenLabs Sunny provides the spoken Mandarin sounds. The GBA plays a sequence of small waveforms cut from those sounds, with the original tracker providing the melody and timing. The comparison starts with the [synthesized singer](../../../build/audio/speech/main.gba) and switches to the [sampled singer](../../../build/audio/sunny/main.gba) at 8.57 seconds. Both play identical backing parts and use the same HuoHuo guard clips. A third [all-synth voice option](../../../build/audio/vox/main.gba) uses the wave channel for the guards too.
+**Start with VOX=3.** ElevenLabs Sunny provides the spoken Mandarin sounds. The GBA plays a sequence of small waveforms cut from those sounds, with the original tracker providing the melody and timing. The comparison starts with the synthesized singer (`build/audio/speech/main.gba`) and switches to the sampled singer (`build/audio/sunny/main.gba`) at 8.57 seconds. Both play identical backing parts and use the same HuoHuo guard clips. A third all-synth voice option (`build/audio/vox/main.gba`) uses the wave channel for the guards too.
 
 The reel uses three actual mGBA runs. It starts with a Free Run walk, then the title sound test at 55 seconds and a seven-shot clear at 67 seconds. The caption strip below the game is added to the recording. Headphones make the direction of the bullet passes easier to hear.
 

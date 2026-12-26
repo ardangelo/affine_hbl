@@ -2,7 +2,9 @@
 
 ## Normal build
 
-Use the [build prerequisites](../README.md). The mGBA scripts also need `arm-none-eabi-nm` on PATH and the Lua-capable headless mGBA configured in [.omp](../.omp/skills/mgba-development/project.json). The reference captures use mGBA 0.10.5.
+Use the [build prerequisites](../README.md#run-it), C++17 with sanitizers and SDL2 development files. For viewer and Play, put Bun and Emscripten on PATH and run `(cd tools/bsp-viewer && bun install)`. The emulator scripts use ARM binutils, `arm-none-eabi-gdb` and the Lua-capable headless mGBA configured in [.omp](../.omp/skills/mgba-development/project.json). Reference captures use mGBA 0.10.5.
+
+Start with the narrowest relevant test. Run these broader checks in sequence from the root. Restore the default cartridge before generating scenarios and comparing Spectrum captures.
 
 ```sh
 make generate
@@ -13,6 +15,10 @@ make main-sdl.exe
 make viewer-test viewer
 make play-test
 make shop-mgba
+make test-cartridge
+make test-multiboot
+make test-parity
+make main.gba check-gba-link
 python3 tools/generate_mgba_scenarios.py --elf main.elf
 python3 tools/regression.py --host
 python3 tools/regression.py --gba --stress --captures build/captures
@@ -22,16 +28,42 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 `make play-test` checks the embedded Wasm against native snapshots of combat, the Stockroom, the broadside and the return view, plus both complete 356-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
 
+### Compare the two targets
+
+| Goal | Command |
+| --- | --- |
+| Check asset costs after `make generate` | `make asset-report` and `make asset-compare` |
+| Build Spectrum or Exposure on cartridge | `make cartridge` or `make cartridge LIGHTING=exposure` |
+| Prepare private Longplay assets separately | `make longplay-assets` |
+| Build and audit full multiboot | `make multiboot` or `make longplay` |
+| Check each target | `make test-cartridge` and `make test-multiboot` |
+| Compare recorded encounter state | `make test-parity` |
+
+See the [asset workflow](assets.md) for input files and target packs. Check that generating Longplay leaves the canonical headers, `main.gba`, `main.elf` and `main.map` intact. Run `python3 -m unittest tools.test_runner_longplay` for the reduced bank and its pose and OBJ decoder.
+
+Use `make panorama-test` and `make longplay-test` for the matching 18 routes. Each suite covers 8,661 recorded frames and 8,643 adjacent intervals. The [route driver](../tools/check_routes.py) expects two refreshes per publication on the release ROM. It measures preparation in a **separate instrumented ROM**. Inspect captures and `timing.json` under `build/replays/cart/` and `build/replays/longplay/`.
+
+`make test-multiboot` also runs the 96 stress inputs, combat and weapon checks, and the 4,000-cycle holdout. Start + Select enters inspection on cartridge and resets into normal play on Longplay. These stress results check pacing within each target. Use the 18 gameplay routes for cross-target state comparisons.
+
+For a visual comparison, capture the same release route twice with headless mGBA.
+
+```sh
+make preview PROFILE=cartridge ROUTE=wayfinding/avenue
+make preview PROFILE=multiboot ROUTE=wayfinding/avenue
+```
+
+Look under `build/preview/<profile>/wayfinding/avenue/`. Compare guard silhouettes, directional signs and the approach to the tram. Use `ROUTE=laser/gallery` for rapid shoulder changes. The parity check covers only monitored fields and sampled inputs. Lighting, art and audio can differ. Keep the Spectrum inspection screenshots and stress paths on the default cartridge. Longplay omits free inspection. Emulator results cannot certify hardware timing or a physical cable transfer.
+
 ### Audio budget checks
 
-Run `make shop-mgba` for changes to RAM placement, update cost or interrupt timing. This includes `check-gba-link` on the release ROM. Look for `iwramAfterReserve` and `afterReserve` in its output. Negative values fail the build. The [memory table](gba.md#audio-reserves) gives the current margins.
+Run `make shop-mgba` for changes to RAM placement, update cost or interrupt timing. This includes `check-gba-link` on the release ROM. Look for `iwramAfterReserve` and `afterReserve` in its output. Negative values fail the build. The [memory guide](gba.md#audio-reserves) explains the limits.
 
 The two timing checks serve different purposes.
 
 1. The timer ROM samples simulation and rendering in 64-cycle increments. The check rejects a measured peak above 557,792 cycles on any standard gameplay route. Publication and transfers still have to fit.
-2. A separate release configuration in `build/gba-holdout-4000/` uses Timer 3 to wait at least 4,000 elapsed cycles after rendering, before each flip. Both camera replays, both direct combat starts and the 96 inspection stress paths must still publish every two refreshes. The probe passed 3,695 intervals per camera and 20,884 inspection intervals. Its captures are in `build/shop/holdout/`. The public ROM contains no delay.
+2. A separate release configuration in `build/gba-holdout-4000-cart/` uses Timer 3 to wait at least 4,000 elapsed cycles after rendering, before each flip. Both camera replays, both direct combat starts and the 96 inspection stress paths must still publish every two refreshes. Its captures are in `build/shop/holdout/`. The public ROM contains no delay.
 
-This checks spare time under the recorded inputs. The fixed delay cannot reproduce audio IRQ alignment or FIFO starvation. Profile the real player separately. The separate weapon replay also checks inspection return and the backward-vault detour.
+This checks spare time under the recorded inputs. The fixed delay cannot reproduce audio IRQ alignment or FIFO starvation. Profile the real player separately. The weapon replay covers inspection return and the backward-vault detour.
 
 For [release audio](audio.md#release-checks), use the mGBA 0.10.5 source tree, CMake, GCC, G++, Python 3.10 or newer with NumPy, ARM binutils and ARM GDB. Run from the repository root with the release ELF and ROM in place.
 
@@ -42,69 +74,19 @@ python3 -m tools.audio.profile
 python3 -m tools.audio.probe
 ```
 
-The [profiler](../tools/audio/profile.py) builds a local mGBA capture utility. It records 31 routes under `build/audio/release/` as stereo WAVs, frame traces and JSON summaries keyed by ROM hash. It checks loop lengths, pause, event counts, clipping, FIFO depth and every adjacent pair of refreshes against the cycle budget. The `stride` route switches from walking to sprinting. Routes `sprint0` through `sprint3` vary the timing of patrol encounters against the music. Pass route names such as `stride duo crossfire` for a quick rerun.
+The [profiler](../tools/audio/profile.py) builds a local mGBA capture utility. It records the configured routes under `build/audio/release/` as stereo WAVs, frame traces and JSON summaries keyed by ROM hash. It checks loop lengths, pause, event counts, clipping, FIFO depth and every adjacent pair of refreshes against the cycle budget. The `stride` route switches from walking to sprinting. Routes `sprint0` through `sprint3` vary the timing of patrol encounters against the music. Pass route names such as `stride duo crossfire` for a quick rerun. Some older audio scripts assume automatic corners. Verify the actual listener position before treating a route as evidence of reaching the shelf.
 
 The [probe](../tools/audio/probe.py) rebuilds the bank and compares its arrays with the linked bytes. It uses the target debug symbols to read the rendered camera, live actors and two voices. It checks panning, range, source ownership, aim and simultaneous guard steps against the actual stereo output. All eight footstep variants must play. After editing the hybrid Foley sources, [check the offline render](../audio/README.md#hybrid-foley) as well.
 
-### Courtyard cartridge with manual turns and distance lighting
-
-Run `make panorama-test` to measure all 18 recorded routes. The release ROM took two refreshes per publication across 8,643 intervals in mGBA. The longest route was [Turnwalk](../trials/manual/turnwalk.json) at 2,254 intervals. It also produced the highest separate preparation estimate of 536,128 cycles out of 561,792. The [west rail](../trials/manual/west.json) reached 508,864 cycles. Inspect frames 0065–0068 for a guard above the counter at the end of the turn.
-
-`make shop-mgba` measured a peak of 508,992 cycles with Handicam and 502,144 with Steady on its own combat and movement routes. The extra 4,000-cycle delay held two refreshes across 3,466 intervals in each mode. The independent stress run covered 96 paths and 20,884 intervals. These are emulator measurements on the recorded inputs.
-
-The 670,640-byte cartridge leaves 68 bytes of IWRAM and 90,516 bytes of EWRAM. Audio consumes 1,144 bytes of the 1,152-byte IWRAM allowance. All 256 shared affine tile IDs are occupied. For additional floor art, share or replace an existing variant and regenerate all three filtered banks together.
-
 ### Last Copy on mGBA 0.10.5
 
-The integrated [Cover replay](../trials/cover/README.md) runs with a cartridge and manual vaults. Start activates combat with a one-HP floor. The figures below document the earlier build.
+Run `make shop-mgba` with the default cartridge. [The replay](../tools/shop_replay.lua) uses manual quarter-turns, cover and vaults with both camera presets. Check the [shots near the exposure line](collision.md#reproducing-the-threshold), the reversal, the jamb hiding the runner and the rail top as its near edge drops out of view.
 
-The release ROM first displayed the shop at refresh 19. Both modes cleared combat in 356 tics with three health points and seven shots. All 3,695 intervals per mode took two refreshes. These include 3,340 from the regular replay and 355 from a separate combat run that starts directly from boot. The second run checks a different sequence of player tile uploads on the first aim. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
+The [weapon replay](../tools/runner/verify.py) checks four loadouts, both gaits, shot spacing, dry fire, magazine retention, reload poses, cancellation, pause text and reset. It also checks inspection return and the backward-vault detour. Compare release captures in `build/shop/Armory.html`. The summary and raw images live under `build/shop/armory/`. To repeat the weapon checks after building all three ROMs, run `CART=1 python3 -m tools.runner.verify`.
 
-| Mode | Sample | Median cycles | p95 | Peak |
-| --- | --- | ---: | ---: | ---: |
-| Handicam | Free Run round trip | 436,288 | 462,400 | 533,376 |
-| Steady | Free Run round trip | 417,856 | 450,560 | 498,944 |
-| Handicam | West approach | 437,824 | 502,656 | 525,568 |
-| Steady | West approach | 418,880 | 478,080 | 489,792 |
-| Handicam | East approach | 413,440 | 483,456 | 518,528 |
-| Steady | East approach | 391,872 | 469,696 | 497,664 |
-| Handicam | Shutter offset | 414,848 | 499,264 | 520,128 |
-| Steady | Shutter offset | 397,312 | 479,616 | 494,720 |
-| Handicam | Doorway and display | 441,856 | 495,808 | 532,800 |
-| Steady | Doorway and display | 423,616 | 470,912 | 494,720 |
-| Handicam | Low wall from above | 453,504 | 511,232 | 520,128 |
-| Steady | Low wall from above | 431,424 | 486,080 | 494,720 |
-| Handicam | Early shot through doorway | 439,488 | 489,920 | 518,848 |
-| Steady | Early shot through doorway | 426,368 | 461,504 | 498,944 |
-| Handicam | First archway in combat | 456,448 | 513,088 | 513,088 |
-| Steady | First archway in combat | 441,536 | 481,664 | 481,664 |
-| Handicam | All turn interiors | 414,848 | 511,680 | 518,848 |
-| Steady | All turn interiors | 397,504 | 493,504 | 500,416 |
-| Handicam | Full clear | 437,056 | 481,280 | 513,088 |
-| Steady | Full clear | 426,240 | 464,320 | 501,824 |
-| Handicam | Combat from boot | 436,992 | 481,088 | 508,288 |
-| Steady | Combat from boot | 427,328 | 463,488 | 501,696 |
+The suite builds private fixtures with consecutive right turns and a [fork](stage-designer.md#preview-a-fork) that rejoins before the final bend. Verify both directions on each branch. The native renderer tests separately compare masked sprites with fully restored art and the scenery at each actor depth. Stage Designer checks the projection independently.
 
-Compare `stockroom.png`, `broadside.png` and `about-face.png` in each camera directory to see the start, midpoint and landing of the 12-tic orbit. The cover route checks 287 intervals. Inspect `jamb.png`, `hidden.png` and `display.png` in each camera directory for the near wall, the fully hidden player and the oblique display edge. The overhead route checks 105 intervals. Compare `rail-side.png` and `rail-top.png` as the near face disappears. The early-shot route checks 201 intervals, including [lock before exposure](collision.md#reproducing-the-threshold) and both hits. The archway sample includes all 10 tics from the automatic trigger through the first east-facing frame. The combined turn sample counts only intermediate tics, including reverse turns. For individual turn peaks see [the shop report](turns.md#verification).
-
-The standard routes peaked at 533,376 preparation cycles with Handicam and 501,824 with Steady. The two-refresh budget is 561,792 cycles including transfers and interrupts. Peak published OBJ use on those routes was 54 of 128 entries and 1,150 of 1,210 row cycles. Turn and full clear samples overlap individual routes. The timer ROM checks intermediate turn costs. The release ROM measures actual page changes.
-
-The additional [weapon replay](../tools/runner/verify.py) runs automatically under `make shop-mgba`. It checks all four equipment states, both four-phase gaits and the first bend, live and dry fire, shot spacing, three reload poses, magazine retention, cancellation, pause text and reset. Open `build/shop/Armory.html` to compare the 132 release captures across both cameras. The JSON summary and raw images live under `build/shop/armory/`. To repeat just this part after building all three ROMs, run `python3 -m tools.runner.verify`.
-
-| Weapon route | Two-refresh intervals per ROM | Peak preparation | Peak upload bytes | Peak upload cycles | Peak OAM |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Handicam | 1,106 | 518,464 | 1,248 | 21,440 | 76 |
-| Steady | 1,106 | 495,360 | 1,248 | 21,376 | 77 |
-
-The release and audio holdout produced identical weapon captures. Both passed the inspection return and all 287 measured intervals of the backward-vault detour. To reach the former slowdown in Free Run, sprint through tic 58, hold Right through 108 and Down through 122. The renderer now copies the aligned counter surface four pixels at a time. The replay checks every interval including tics 111 and 112. These results cover mGBA. Hardware timing remains unverified.
-
-The same command builds and link-audits a temporary three-room ROM with two consecutive right turns. Handicam stayed enabled through a sprint across both gates and back. All 179 measured intervals took two refreshes, including 90 inside turns. This fixture uses simple indexed test surfaces and a separate build directory.
-
-The [four-room example](stage-designer.md#preview-a-fork) splits into two stacked passages with opposite turns, then merges into one final bend. The replay checks both joins in both directions with Handicam and verifies the camera sector on the return trip. Both arms held two refreshes for all 192 measured intervals each. Preparation on the lower arm reached 445,440 cycles at p95 and peaked at 452,672. The upper arm reached 447,744 at p95 and peaked at 461,504. This ROM used 225,808 bytes of EWRAM and 26,768 bytes of peak IWRAM. Recheck the link and timing after changing the art, rails or actor placement.
-
-The native replay checks 8,627 frames, including planted about-faces, queued reversals, directional stops and restarts at both speeds, aim transitions, release on each intermediate tic in both directions at both corners, clipping and recovery after vaulting both rails in each direction, the west counter stop, partial and complete occlusion behind a jamb, a strafe along a low display, a rear-wall strafe and eased Stockroom approaches and retreats at both speeds. The vault and doorway replays restore every unmasked player tile in a reference page and compare all pixels inside the visible spans. Separate player-off passes check for leaks into blocked spans. A separate 3,395-frame guard sweep compared the composed view with each guard disabled in turn. No changed pixel fell outside the scenery interval evaluated at that guard’s depth. This checks sprite masking against the raster, while Stage Designer independently checks the projection.
-
-The host sweep checked 39,717 follow views including lanes hidden by walls. A second sweep checked 11,142 two-way views, including the door planes and both sides of the jambs. The separate unrestricted inspection probe recorded a sprite drop in 10 of its 30,000 random poses. No actor drops occurred on the measured gameplay routes.
+Earlier timing tables for automatic turns are available with `git show 76e9670:docs/testing.md`.
 
 ## Blender Stage Designer
 
@@ -155,7 +137,7 @@ When a screenshot differs, compare `build/captures` with [the reference images](
 
 ## Developer builds
 
-Run the release checks above first. The division trace, division benchmark and self-test binaries include instrumentation that consumes 32, 1,080 and 1,112 bytes of the EWRAM reserve respectively on this revision. The three commands below explicitly omit that reserve only for these diagnostics. The IWRAM reserve and physical memory limits still apply.
+Run the release checks above first. Use `CART=1` explicitly for division and self-test builds so the full pose bank stays in ROM. Keep the release reserves enabled for acceptance runs.
 
 Each configuration has a separate directory under `build/`. The public `main.elf`, `main.map` and `main.gba` follow the last selected configuration. Run these commands in sequence. Use the normal build for release comparisons.
 
@@ -168,13 +150,13 @@ python3 tools/profile_renderer.py --pacing --out build/uncapped.json
 make BENCHMARK=1 main.gba check-gba-link
 python3 tools/profile_renderer.py --out build/benchmark.json
 
-make BENCHMARK=1 DIVISION_TRACE=1 EWRAM_RESERVE=0 main.gba check-gba-link
+make CART=1 BENCHMARK=1 DIVISION_TRACE=1 main.gba check-gba-link
 python3 tools/profile_renderer.py --division-trace --out build/trace.json
 
-make DIVISION_BENCHMARK=1 EWRAM_RESERVE=0 main.gba check-gba-link
+make CART=1 DIVISION_BENCHMARK=1 main.gba check-gba-link
 python3 tools/profile_renderer.py --division-benchmark --out build/division.json
 
-make SELF_TEST=1 EWRAM_RESERVE=0 main.gba check-gba-link
+make CART=1 SELF_TEST=1 main.gba check-gba-link
 python3 tools/generate_mgba_scenarios.py --elf main.elf
 python3 tools/profile_renderer.py --self-test --out build/self-test.json
 
@@ -188,6 +170,4 @@ The trace counts divisions. The division benchmark measures 32 cases. The self-t
 
 ## Memory regression checks
 
-For the current shop see [multiboot savings](gba.md#shop-columns). For the historical castle fixture see the [memory and performance report](memory-results.md) for the measured results. Use release Doorway at `ab1d193` as the comparison for memory work. Keep the older acceptance manifest and its images unchanged. The release used 255,344 bytes of EWRAM and peaked at 28,424 bytes of IWRAM. The padded multiboot image was 112,352 bytes. The 504-pose median, p95 and maximum were 252,888, 612,880 and 1,094,869 render cycles. There were 43 renders above 561,792 cycles. The 96-path stress histogram was 19,884 / 626 / 14 / 6 for intervals of two through five refreshes.
-
-`make main.gba check-gba-link` checks the aligned file against the linker's payload extent. Count the unpadded payload and zero-fill once each in EWRAM. Count resident IWRAM, its data, and the larger overlay for the peak. Audit the benchmark and division trace configurations as well since their margin is smaller. Check artwork capacity separately with `python3 tools/renderer_budget.py`.
+Follow [GBA memory and publication](gba.md). Check the aligned file against the linker’s payload extent, the silent reserves and the occupied IWRAM address range. Compare a release with its own previous release. For changes to the image layout, audit both GBA targets and the timer builds. Use the [historical measurements](memory-results.md) only for the castle fixture. Keep the older acceptance manifest and images unchanged.

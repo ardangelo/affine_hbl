@@ -7,16 +7,19 @@
 | Profile, sector lights, layer stacks, surfaces, connections, spawn, probes and things | [maps/doorway.json](../maps/doorway.json) |
 | Patch rectangles, pivots, rotations, states, types and source sheet references | [maps/actors.json](../maps/actors.json) |
 | Named surfaces, sheet rectangles, affine placement and lighting | [maps/surfaces.json](../maps/surfaces.json) |
+| Prop placement and asset inventory | `maps/dressing.json`, `assets/catalog.json` and the [asset workflow](assets.md) |
 | Indexed artwork | [gfx/lava-castle/](../gfx/lava-castle/README.md) |
 | Surface extraction, palettes, packing and generated outputs | [generate_demo_assets.py](../tools/generate_demo_assets.py) |
 | Geometry and asset validation | [compile_map.py](../tools/compile_map.py) |
 | Diagnostics names and halfword order | [diagnostics.py](../tools/diagnostics.py) |
 
-Run `make generate` from the root. It combines the authored actor layers with the environment to create `maps/demo-assets.json`, writes the tile sheet, palette, tileset and viewer atlas, then compiles the level and assets once. The same result feeds the canonical JSON, analysis, C++ header and packed texture banks. The final step emits C++ and TypeScript diagnostics. Generated files are replaced on every run.
+Run `make generate` from the root. It combines the authored actor layers with the environment to create `maps/demo-assets.json`, writes the tile sheet, palette, tileset and viewer atlas, then compiles the level and assets once. The same result feeds the canonical JSON, analysis, C++ header and packed texture banks. The final step emits C++ and TypeScript diagnostics. The canonical outputs include the gameplay runner and Streetlife vendor headers. Generated files are replaced on every run. Keep private target packs under `build/`. Run `make longplay-assets` to rebuild the multiboot pack.
 
 The compiler validates the complete map in Python and emits `static_assert(bsp::validateMap(map))`. The runtime view omits source linedefs, BSP nodes, segments and camera probes so they can drop out of the linked image. The canonical JSON still contains them. Doorway is the sole product map. [Level.hpp](../game/level/Level.hpp) binds the build to one map. The generated map, profile and atlas headers must agree on a content hash. The viewer also checks the canonical JSON against its Wasm build.
 
 ## Camera path
+
+The game uses [manual turns](turns.md). The authored paths place the openings and describe the editor preview. The runner can turn before or after reaching a doorway.
 
 Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curves and compare Handicam with Steady. **Apply + Generate** updates the product map and its matching assets together. You can also edit the ordered `camera_paths` array in [doorway.json](../maps/doorway.json) and run `make generate`.
 
@@ -24,8 +27,8 @@ Use [Stage → Turn](stage-designer.md#turn-preview) in Blender to edit the curv
 | --- | --- |
 | `gate`, `direction` | Name the opening after the corner. Choose `left` or `right` outbound. The return direction is derived. |
 | `anchors` | Two eye Z positions in the approach room, one per facing. On cached bends each eye supplies both ends of its animation. |
-| `travel` | A four-unit authoring interval, with endpoints in eighth-unit increments. This locates the two pivot planes. The runtime computes the body path from pace and remaining distance. |
-| `duration` | 8 to 10 simulation tics including the first frame facing the new aisle. Both shipped turns use 10 for moving bends. Shorter folded turns hold the feet at the pivot. |
+| `travel` | A four-unit authoring interval, with endpoints in eighth-unit increments. This locates the two pivot planes. The interval also sets the approach for the layout preview. |
+| `duration` | 8 to 10 simulation tics including the first frame facing the new aisle. Both authored paths specify 10. Gameplay uses eight-tic planted quarter-turns. |
 | `side_opening.end_wall` | Z of the Arcade end wall. The first turn faces right through the actual archway. |
 | `side_opening.counter_x`, `counter_z` | Inner X edge and leading Z edge of the west counter. Its top sits two units above the Arcade floor. Camera and collision share this footprint. |
 | `side_opening.east_pocket`, `south_pocket` | At the left turn, measure east and south from the shutter pivot to the low displays. Use 3–5.125 and 8–10 units respectively. Both must clear the arch, rail and shutter. The supplied values are 5 and 9.5. |
@@ -42,7 +45,7 @@ Both doorways have a four-unit opening centered at X = 0 in their outgoing aisle
 
 The first bend runs from 13.5 to 17.5. The arch center is at Z `travel[0] + 620/256` (15.921875) and its wall is at X `gate.z - travel[1] + 620/256` (5.421875). Reserve the full turn lane from −6 to +6 around the center. Its near edge clears the back of the Arcade counter by 1.921875 units. The far edge leaves 5.078125 units to the end wall for the returning boom. Keep at least five units there when moving the track.
 
-The shutter wall sits `shutter.z - travel[1] + 620/256` units north of the Gallery centerline, using the second bend’s travel. This distance must clear the far edge of the Arcade turn lane. The shop’s second bend runs from 34.375 to 38.375, leaving 6.046875 units to the wall. The east and south displays meet in an L beyond the Gallery rail. Stop the player at their inner edges and leave space above them for the boom. The shutter center is at X `arch wall + second outbound trigger − archway.z`. Check the wide approach after vaulting as well as a return through each side of the shutter. A narrow opening should be aligned by the quarter turn itself. Avoid moving a player sideways as they approach.
+The shutter wall sits `shutter.z - travel[1] + 620/256` units north of the Gallery centerline, using the second bend’s travel. This distance must clear the far edge of the Arcade turn lane. The shop’s second bend runs from 34.375 to 38.375, leaving 6.046875 units to the wall. The east and south displays meet in an L beyond the Gallery rail. Stop the player at their inner edges and leave space above them for the boom. The shutter center is at X `arch wall + second outbound trigger − archway.z`. Check the wide approach after vaulting as well as a return through each side of the shutter. Allow the player to strafe into alignment. A turn must preserve the foot position.
 
 ### Continuous test profiles
 
@@ -83,7 +86,9 @@ The compiler derives `level::cameraPath::grades` from these floor edges. It chec
 
 ### Partitions beyond the shutter
 
-The folded route uses a top-level `partitions` array in [doorway.json](../maps/doorway.json). Each entry describes one solid rectangle extending from floor to ceiling. These walls and kiosks share the final BSP sector’s floor, ceiling and X bounds. Edit their footprints in route coordinates. X is measured from the shutter center and Z continues along the profile, from 42 at the shutter to 122 at the end wall.
+The shop, market hall and street share the terminal BSP sector. At the centered doorway the game switches the active partition set and rebases local Z. The [encounter](gameplay.md#combat) saves the inactive guards. The [artwork guide](../gfx/lava-castle/README.md#gameplay-walls) covers the elevations and dressing.
+
+The initial stretch uses a top-level `partitions` array in [doorway.json](../maps/doorway.json). Each entry describes one solid rectangle extending from floor to ceiling. These walls and kiosks share the final BSP sector’s floor, ceiling and X bounds. Edit their footprints in route coordinates. X is measured from the shutter center and Z continues along the profile, from 42 at the shutter to 122 at the end wall.
 
 ```json
 {"id": "Cafe kiosk", "x": [-3, 1], "z": [62, 67]}
@@ -134,7 +139,7 @@ The shop Runner uses a separate [64×64 gameplay atlas and manifest](../gfx/lava
 
 ## Place an existing actor
 
-The shop encounter binds Lookout, Mechanic, Chief and Runner in that order. Update the encounter bindings and tests together when changing that roster. The old four-room profile lives in `tests/fixtures/castle` and only builds for tests.
+The shop encounter binds Lookout, Mechanic, Chief and Runner in that order. Three guard slots rotate through the eleven persistent opponents. Update the encounter bindings and tests together when changing that roster. The old four-room profile lives in `tests/fixtures/castle` and only builds for tests.
 
 1. In the `things` layer, duplicate an object such as `Lookout` and give it a unique name. Preserve the Tiled property structure.
 2. Set its `type` to an existing name in `thing-types`. Tiled object X becomes world Z, negative Tiled Y becomes world Y and the custom property `x` supplies lateral X. The pivot must belong to exactly one sector.

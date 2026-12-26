@@ -1,0 +1,96 @@
+# Author once for cartridge and multiboot
+
+Doorway has one map, collision model, encounter script and set of pose IDs. The GBA builds differ in how they encode and render that content. Start with full artwork, check both builds, and add a multiboot override only where it helps the image or the budget.
+
+## Rebuild and inspect
+
+Run from the repository root. Use GNU Make 4.3+, Python 3.10+, Pillow, NumPy, the GBA toolchain and the [project mGBA setup](testing.md). A normal build uses the exported PNGs. Blender is only needed to change 3D sources.
+
+```sh
+make generate
+make longplay-assets
+make cartridge multiboot
+make asset-report
+make asset-compare
+```
+
+When the toolchain container lacks NumPy, run the first two commands on the host in the same checkout. The Make rules reuse these products until an input changes. `make all` builds both GBA releases and SDL when available. The normal cartridge uses Spectrum. `make cartridge LIGHTING=exposure` is a development comparison. It replaces the public cartridge output, so run `make cartridge` again before baseline tests.
+
+| Output | What to check |
+| --- | --- |
+| `main.gba` | Audio cartridge, 8bpp Spectrum walls and lossless Armature |
+| `build/longplay.gba` | Standalone silent multiboot, 4bpp Exposure walls and quantized poses |
+| `build/assets/report.json` | Padded ROM sizes, link audits, runner data totals, data symbols by size and prop dimensions |
+| `build/assets/props.png` | Source sprites before and after explicit prop reductions |
+| `build/assets/comparison.png` | Paired mGBA frames from the roof to the exit, including the effects of wall reuse and quantization |
+
+The symbol list includes buffers and shared storage. Use the audited totals for memory decisions. A prop composited into a wall has no independent ROM allocation. Its cost depends on the other columns in the dictionary. Compare two reports across a single edit. Check the final frames even when the source sheets match.
+
+## Add a prop
+
+1. Export a tightly cropped indexed PNG under `gfx/lava-castle/props/`. Reuse the ink indices in [props.png](../gfx/lava-castle/props/props.png). Index zero is transparent, and visible ink uses indices 1–15. The compiler reads the indices directly. Keep art files in the art root or one directory below it so [the dependency rules](../tools/assets.mk) see edits.
+2. Give it a stable ID in the `props` object in [the catalog](../assets/catalog.json). For example, a new 20 × 28 source could use this entry.
+
+```json
+{"parcel": {"image": "props/parcel.png", "size": [20, 28]}}
+```
+
+A sheet entry uses `sheet`, `region` and `size` instead. Each sheet has an image, its expected size and a regions file with rectangles in `[x, y, width, height]` order. [The Blender kit](../gfx/lava-castle/props/Streetlife.blend) and [its exporter](../gfx/lava-castle/props/props.py) live beside the current sheet. The exporter procedurally rebuilds the scene and overwrites its outputs. Preserve any manual scene edits first. Run it in Blender with Pillow and NumPy installed in Blender's Python.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python gfx/lava-castle/props/props.py
+```
+
+3. Add an entry to [dressing.json](../maps/dressing.json). For example, this places the parcel with its bottom edge at row 126.
+
+```json
+{"surface": "shop/Service landing", "prop": "parcel", "x": 8, "foot": 126, "width": 20, "height": 28, "flip": true}
+```
+
+Coordinates are pixels on the authored elevation, before filtering. The origin is at the upper left. The occupied rectangle starts at `(x, foot - height)`. Later entries paint over earlier ones. Use positive sizes. `flip` is optional and mirrors horizontally. The compiler paints the shadow and prop before producing mip levels.
+
+| Surface | Size | Where the name comes from |
+| --- | --- | --- |
+| `shop/<id>`, `market/<id>`, `street/<id>` | 192 × 128 | The exact partition ID from `partitions`, `market` or `street` in [Doorway](../maps/doorway.json) |
+| `side/<cell>` | 64 × 64 | The catalog's 24 side cells in sheet order |
+| `terminal/exit` | 192 × 128 | Courtyard exit elevation |
+| `compact/shutter` | 192 × 128 | Repeated Longplay shutter |
+
+The visible part of a partition can be narrower than the source panel. Check the game camera before deciding on placement. Static props are scenery. To change cover, traversal or collision, edit the shared map and test the route. The vendor and hiding images have fixed sizes and use a separate visibility-tested draw path.
+
+## Reduce art for multiboot
+
+Edit [the multiboot policy](../assets/profiles/multiboot.json). Empty `props` keeps each source as drawn before the wall packer runs. The packer still substitutes the common shutter for most front panels. To make a detail survive, put it on a retained side cell or the compact shutter. The six `side_pairs` select left and right cells in travel order. A changed pair affects every surface using that slot.
+
+These example entries illustrate the supported overrides. Use only IDs present in the catalog.
+
+```json
+{
+  "ac": {"scale": 0.5, "max_colors": 6},
+  "boxes": {"substitute": "stools"},
+  "van": {"omit": true}
+}
+```
+
+Substitution resolves one original source by ID. This also permits a hand-drawn replacement registered as a separate prop. Scaling reduces source resolution before the usual placement resize. The placement footprint stays fixed. Color reduction retains the most common opaque inks and maps other colors to their nearest retained RGB values. Omission must be used alone. The vendor poses are protected. No rule can remove a guard, a weapon or a gameplay state.
+
+Keep the near and far column limits within the fixed VRAM slots. Lowering a limit can remove details even when file size changes little. The packer checks the decoded shutter arrows and EXIT mask. The runner error limit may be lowered for closer matches, at the cost of more storage. Test the compiled decoder and inspect aiming, cover, crawling and recovery.
+
+```sh
+python3 -m unittest tools.test_catalog tools.test_runner_longplay
+make preview PROFILE=cartridge ROUTE=laser/gallery
+make preview PROFILE=multiboot ROUTE=laser/gallery
+make test-cartridge
+make test-multiboot
+make test-parity
+```
+
+Previews go to `build/preview/<profile>/<route>/`. Compare the same frame number. Run the additional [verification commands](testing.md) for engine changes, including `make shop-mgba` and the native and browser checks.
+
+## Maintain the pipeline
+
+- [build_assets.py](../tools/build_assets.py) selects the binding directory. [generate_demo_assets.py](../tools/generate_demo_assets.py) compiles the shared world, atlas, lighting and actors. The cartridge publishes the canonical files listed in [assets.mk](../tools/assets.mk). Use `make generate` and commit the corresponding tracked outputs as a set.
+- The private Exposure and Longplay include roots override only `demo_assets.gen.hpp`, `runner_art.gen.hpp` and `profile.gen.hpp`. Map and vendor bindings stay shared. Do not commit private headers or copy them into `game/generated/`.
+- [TurnTiles.hpp](../system/TurnTiles.hpp) selects the wall writer. `SHOP_EXPOSURE` selects the 4bpp lighting representation. `SHOP_LONGPLAY` also selects the reduced atlas, boot storage reuse, compact sprite decoder and separate linker layout. The [linker and video constraints](gba.md) still apply to the timing probes.
+- Keep new packer inputs in the dependency graph. To check an incremental build without modifying a file, run `make -n -W maps/dressing.json longplay-assets`. Expect both cartridge and multiboot generation. A change to the reduction policy should only regenerate multiboot.
+- Never relax a budget or update reference images to clear a failure. Inspect the actual render, then regenerate addresses and review any intended baseline changes. The [test guide](testing.md) describes the release, timing and renderer checks.

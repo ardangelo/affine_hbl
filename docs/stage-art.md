@@ -2,6 +2,8 @@
 
 The [Stage Designer](stage-designer.md) reads authored Tiled JSON and indexed PNGs. It previews those files in the engine. The model renders, PhotoCraft styling and conversion to indexed sheets below are a **proposed manual workflow**. The add-on has no PhotoCraft connection or character exporter. It takes a snapshot of the pack when you open a map.
 
+For the production sheets and target-specific packing, use the [artwork guide](../gfx/lava-castle/README.md) and [asset workflow](assets.md).
+
 ## First production trial
 
 Use one new character, one floor, one wall and one doorway. Keep the rest of an existing room unchanged for comparison. Capture a baseline at the spawn and both sides of the doorway. Change the character first and then the surfaces. This makes it easier to tell whether a silhouette disappeared because of the pose, the lighting or the background.

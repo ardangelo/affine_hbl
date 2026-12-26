@@ -1,5 +1,7 @@
 # Doorway memory and performance
 
+Historical results for the four-room Doorway fixture. For the current Last Copy targets see [verification](testing.md).
+
 The comparison starts at `ab1d193` on the same product map, artwork, sprites and camera routes. Measurements use devkitARM builds and mGBA. Physical hardware and a cable transfer remain untested. See [verification](testing.md) for commands and [GBA memory](gba.md) for buffer lifetimes.
 
 ## Release footprint

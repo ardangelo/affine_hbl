@@ -31,7 +31,7 @@ The two presets use vertical FOV. Position, pitch and lens controls lock during 
 
 ## Four-room round trip
 
-Both four-room profiles use the [shared turn renderer](../../docs/architecture.md#optional-rolling-turns). The engine owns the track cursor, partial preparation, two cache slots, actor refresh and single-plane projection. The trial supplies the route, camera controls, sector filtering and frame budgets. `prepare.py` writes `turn_profile.hpp` in each private build directory. The original single-elbow comparisons keep their uncached scheduling and optional two-depth projection in `Runtime.iwram.cpp`. They use the same [sampling kernels](../../game/render/TurnRaster.hpp).
+Both four-room profiles use the [shared turn renderer](../../docs/architecture.md#optional-rolling-turns-in-private-fixtures). The engine owns the track cursor, partial preparation, two cache slots, actor refresh and single-plane projection. The trial supplies the route, camera controls, sector filtering and frame budgets. `prepare.py` writes `turn_profile.hpp` in each private build directory. The original single-elbow comparisons keep their uncached scheduling and optional two-depth projection in `Runtime.iwram.cpp`. They use the same [sampling kernels](../../game/render/TurnRaster.hpp).
 
 Open `build/kl2/chain/LastCopy.gba`. Hold **Up** through Arcade, Stacks, Lobby and Gallery. Hold **Down** to back out. The track turns right, left and right. Release travel halfway through a bend, try the camera controls, then reverse. Four wardens keep patrolling throughout.
 

@@ -224,22 +224,36 @@ multiboot: longplay
 longplay-assets: $(LONGPLAY_ASSETS)
 
 longplay: longplay-assets
-	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 build/gba-silent-longplay/main.gba
+	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 LIGHTING=exposure build/gba-silent-longplay/main.gba
 	python3 tools/check_gba_link.py --audio --turn-overlay --longplay \
 	    --rom build/gba-silent-longplay/main.gba --elf build/gba-silent-longplay/main.elf \
 	    --map build/gba-silent-longplay/main.map --objdump arm-none-eabi-objdump
 	cp build/gba-silent-longplay/main.gba build/longplay.gba
 
 longplay-test: longplay
-	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 BENCHMARK=1 build/gba-bench-longplay/main.gba
+	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 LIGHTING=exposure BENCHMARK=1 build/gba-bench-longplay/main.gba
 	python3 tools/check_routes.py --target longplay $(PANORAMA_ROUTES)
 
 PROFILE ?= cartridge
+# The report and labeled captures require the two normal release profiles.
+ifneq ($(filter asset-report asset-compare,$(MAKECMDGOALS)),)
+ifneq ($(CONFIG),gba-cart)
+$(error Run asset-report and asset-compare with the default cartridge configuration)
+endif
+endif
+.PHONY: asset-report asset-compare
+asset-report: cartridge multiboot
+	python3 -m tools.asset_report
+asset-compare: cartridge multiboot
+	python3 -m tools.asset_compare
 .PHONY: cartridge test-cartridge test-multiboot test-parity preview
 cartridge: main.gba check-gba-link
 
 test-cartridge: panorama-test
 test-multiboot: longplay-test
+	python3 tools/regression.py --stress --rom build/gba-silent-longplay/main.gba --elf build/gba-silent-longplay/main.elf
+	LONGPLAY=1 CART=0 AUDIO=0 python3 -m tools.shop_replay
+	LONGPLAY=1 CART=0 AUDIO=0 python3 -m tools.runner.verify
 test-parity: cartridge multiboot
 	python3 tools/verify_status.py main.gba build/gba-silent-longplay/main.gba $(PANORAMA_ROUTES)
 

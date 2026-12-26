@@ -1,5 +1,7 @@
 # Renderer decisions and measurements
 
+Historical results for the four-room Doorway fixture. For the current Last Copy targets see [verification](../testing.md).
+
 These results use Doorway with all eight authored actors, lighting and full-width optional shadows enabled. The reference build is `0dc1eb1`. The [verification guide](../testing.md) lists the commands and acceptance rules. The original experimental write-ups are available through `git show 0dc1eb1:docs/sprite-rewrite.md` and `git show 0dc1eb1:docs/wall-experiments.md`.
 
 ## Keep one shared two-refresh budget
