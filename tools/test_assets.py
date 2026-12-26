@@ -519,17 +519,18 @@ class AssetTests(unittest.TestCase):
     def test_runner_atlas(self):
         from tools.runner_art import compile_sheet, pack
         art = PRODUCT / 'gfx/lava-castle'
-        sheet = art/'runner64.png'
+        sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
-        tiles, ids = compile_sheet(patches, sheet, art/'actors.png')
-        self.assertEqual(len(ids), 56*64)
+        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png')
+        self.assertEqual(len(ids)%32, 0)
+        self.assertEqual((len(legs), len(actions)), (81, 72))
         # Read back the encoded ROM data, including blank cells, prefix
         # escapes and literals. No pose may lose a palette index.
         data = pack(tiles, ids)
         for pose, start in enumerate(data['starts']):
             entries = iter(data['entries'][start:])
-            for i in range(64):
-                mask = data['masks'][pose*8+i//8]
+            for i in range(32):
+                mask = data['masks'][pose*4+i//8]
                 offset = next(entries) if mask & (1 << (i%8)) else 0
                 src = iter(data['stream'][offset:offset+50])
                 bits = next(src) + 256*next(src)
@@ -544,19 +545,56 @@ class AssetTests(unittest.TestCase):
                             hi = next(src) if code == 255 else data['prefixes'][code-192]
                             v = 256*hi + next(src)
                     raw.append(v)
-                self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*64+i]])
+                self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*32+i]])
         self.assertEqual(set(ids), set(range(len(tiles))))
+        layout = json.loads(sheet.with_suffix('.json').read_text())
         with Image.open(sheet) as atlas:
-            for i in range(17):
+            def cell(angle, kit, t):
+                i = layout.index([angle, kit, t])
                 x, y = i%8*64, i//8*64
-                pose = atlas.crop((x, y, x+64, y+64))
-                if i == 13:
-                    pose = pose.crop((6, 0, 70, 64))
-                for j in range(64):
-                    tile = tiles[ids[i*64+j]]
-                    u, v = j%8*8, j//8*8
+                return atlas.crop((x,y,x+64,y+64))
+
+            def compare(part, source, top):
+                for j in range(32):
+                    tile = tiles[ids[part*32+j]]
+                    u, v = j%8*8, top+j//8*8
                     raw = bytes(n for b in tile for n in (b&15, b>>4))
-                    self.assertEqual(raw, pose.crop((u,v,u+8,v+8)).tobytes())
+                    self.assertEqual(raw, source.crop((u,v,u+8,v+8)).tobytes())
+
+            for view, angle in enumerate((22,-26,62,0,112,157,-158,-113,-68)):
+                for kit in range(4):
+                    compare(view*4+kit, cell(angle,kit,0), 0)
+                order = range(9) if angle==22 else (0,1,6,3,8,5,6,7,8)
+                for step, pose in enumerate(order if angle else (0,0,1,2,3,0,1,2,3)):
+                    compare(legs[view*9+step], cell(angle,2,pose), 32)
+            for kit in range(4):
+                for i,t in enumerate((9,10,11,12,13,14,19,16,17,18,20,21,22,23,32,33,34,35)):
+                    if not kit and t>=15:
+                        continue
+                    pair = actions[18*kit+i]
+                    if t in (19,20,21):
+                        y = -4*(t-19)
+                        pose = cell(22,kit,15).crop((6,y,70,y+64))
+                    else:
+                        pose = cell(22,kit,t)
+                    compare(pair&255, pose, 0)
+                    compare(pair>>8, pose if t<32 else cell(22,2,0), 32)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp)/sheet.name
+            bad.write_bytes(sheet.read_bytes())
+            bad.with_suffix('.json').write_text(json.dumps(layout))
+            with Image.open(sheet) as source:
+                damaged = source.copy()
+            row, col = divmod(layout.index([22, 1, 0]), 8)
+            damaged.putpixel((64*col, 64*row+63), 15)
+            damaged.save(bad, bits=4, transparency=0)
+            with self.assertRaisesRegex(ValueError, 'carry seam'):
+                compile_sheet(patches, bad, art/'actors.png')
+            bad.write_bytes(sheet.read_bytes())
+            layout[0] = layout[-1]
+            bad.with_suffix('.json').write_text(json.dumps(layout))
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                compile_sheet(patches,bad,art/'actors.png')
         with self.assertRaisesRegex(ValueError, 'patches'):
             compile_sheet(patches[:-1], sheet, art/'actors.png')
 

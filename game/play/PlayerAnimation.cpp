@@ -25,6 +25,7 @@ void animate(World& world, Player& p, const Movement& cfg, const Character& art,
             strafe=false;
             stride=world.heading.gait;
         }
+        world.spritePlan.gait=stride>>8;
 #endif
         if (strafe) pose = art.strafe[p.side > 0];
         else if (p.motion == Run) pose = art.run[!(stride & 512)];

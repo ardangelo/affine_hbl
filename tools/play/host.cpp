@@ -42,6 +42,10 @@ extern "C" int readBearing() { return status.bearing; }
 
 // Keep browser presentation independent of Status padding and replay offsets.
 #ifdef __wasm__
+extern "C" __attribute__((export_name("readWeapon"))) int readWeapon() { return status.weapon; }
+extern "C" __attribute__((export_name("switchWeapon"))) void switchWeapon(int step) {
+    status.equip(*world,step);
+}
 extern "C" __attribute__((export_name("readContacts"))) uintptr_t readContacts() {
     static int32_t values[11];
 #ifdef SHOP_ELBOW

@@ -223,10 +223,14 @@ static void banners(Overlay& h, const Session& session) {
         h.tag(77,score);
         h.tag(101,"START RETRY");
     } else {
-        h.tag(89,mode==Ready ? "LAST COPY" : "PAUSED");
+        if (mode==Paused) {
+            constexpr const char* names[]={"UNARMED","PISTOL","RIFLE","SHOTGUN"};
+            h.tag(89,names[s.weapon]);
+            h.tag(76,"LEFT RIGHT");
+        } else h.tag(89,"LAST COPY");
         h.tag(102,session.handheld ? "B HANDICAM ON" : "B HANDICAM OFF");
         h.tag(115,mode==Ready ? "R START FIGHT" : session.hideHud ? "A HUD OFF" : "A HUD ON");
-        h.tag(128,mode==Ready ? "START FREE RUN" : "SELECT RESUME");
+        h.tag(128,mode==Ready ? "START FREE RUN" : "SELECT GO");
     }
 }
 
@@ -237,10 +241,10 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     const auto& s = session.status;
     const auto mode = session.mode;
     if (mode!=Ready) h.text(6,5,s.freeRun ? "FREE" : "HP");
-    h.text(189,5,"MAG");
+    if (s.weapon) h.text(189,5,"MAG");
     for (int i=0; i<3; ++i) {
         if (!s.freeRun) h.put(20+8*i,5,i<s.health ? Health : Empty);
-        h.put(210+8*i,5,i<s.ammo ? Round : Empty);
+        if (s.weapon) h.put(210+8*i,5,i<s.ammo ? Round : Empty);
     }
     if (s.phase>=Won || mode!=Running) {
         banners(h, session);
@@ -278,7 +282,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
         else if (!s.freeRun && s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
         else if (danger) h.tag(140,"INCOMING",true);
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
-        else if (!s.ammo) h.tag(140,"RELOAD",true);
+        else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);
         else if (s.lock>=0) h.tag(140,"ON TARGET");
         if (engaged) guards(h,s,engaged);
     }

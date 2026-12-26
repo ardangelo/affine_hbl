@@ -576,11 +576,12 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
 // Actor sorting and mosaic alignment are complete. Use the hardware
 // origin and matrix so the mask follows even a shifted or magnified pose.
 // Leave the turn overlay loaded for the following scenery pass.
-GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,unsigned reserved) {
+GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan) {
     for (unsigned i=0;i<page.actorCount;++i) {
         auto& o=page.oam[i];
-        const unsigned pose=(o.attr2&1023)-RunnerTile;
-        if (pose>=runner64::poseCount || (o.attr1>>14)!=3) continue;
+        const unsigned base=(o.attr2&1023)-RunnerTile;
+        if (base>18 || (o.attr1>>14)!=3) continue;
+        const unsigned pose=runner64::select(base,plan);
         const int left=o.attr1&511, top=o.attr0&255;
         const auto* matrix=page.oam+4*((o.attr1>>9)&31);
         RunnerClip clip;
@@ -593,7 +594,7 @@ GBA_COLD_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,unsigned 
         if (!clip.clear) {
             const int step=(o.attr0&tonc::ObjMosaic::mask) ? 2 : 1;
             const unsigned previous=page.entryCount;
-            repairRunner(page,map,clip,x,y,a,d,step,reserved);
+            repairRunner(page,map,clip,x,y,a,d,step,plan.overlayEntries);
             if (page.entryCount!=previous) publishRunnerEdges(page,diag,i,previous);
         }
         return;

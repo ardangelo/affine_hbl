@@ -14,14 +14,14 @@ struct Previous {
 EWRAM_BSS Previous last;
 
 // Title audition. Leave the game's actual input and combat rules intact.
-EWRAM_BSS unsigned held, serial, weapon;
+EWRAM_BSS unsigned held, serial;
 GBA_COLD_CODE void audition(unsigned keys) {
     const unsigned pressed=keys&~held;
     held=keys;
     unsigned event=0;
-    if (pressed&32) weapon=event=3;
-    if (pressed&64) weapon=event=9;
-    if (pressed&16) weapon=event=10;
+    if (pressed&32) event=3;
+    if (pressed&64) event=9;
+    if (pressed&16) event=10;
     if (pressed&128) event=6;
     if (pressed&1) event=keys&256 ? 8 : 7;
     radioCommand=(0x66u<<20)|64|((++serial&3)<<16)|(event<<8)|((keys&512) ? 32 : 0);
@@ -58,7 +58,7 @@ __attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned 
     const auto& p=world.actor(shop::playerSlot);
     const auto ears=room::position(leg,p.x.raw(),p.z.raw());
     if (cue || active) {
-        const unsigned owner=cue ? cue>>18 : rotate.owner[tic&3][active];
+        const unsigned owner=cue ? cue>>18 : active==1 ? 0 : rotate.owner[tic&3][active];
         unsigned pair;
         if (owner) {
             const auto& g=world.actor(owner-1);
@@ -94,7 +94,10 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
         if (s.recoil!=4) return attack;
         last.pending=attack;
     }
-    if (s.recoil==4) return (weapon ? weapon : 3)<<8;
+    if (s.recoil==4) {
+        constexpr uint8_t cue[shop::WeaponCount]={0,3,9,10};
+        return cue[s.weapon]<<8;
+    }
     if (s.reload==shop::reloadTime || s.reload==12) return 4<<8;
     if ((last.gait&3)==play::Vault && s.runner.motion!=play::Vault) return 2<<8;
     if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|((foot&512)>>5);
@@ -102,12 +105,15 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
         if (s.ticks==9) return (1<<18)|(7<<8);
         if (g[1].untilShot==62 && g[1].health && (s.phase==shop::Gallery || s.phase==shop::Crossing)) return (2<<18)|(8<<8);
     }
+    // All three guards are in the first two rooms. Avoid looking up
+    // their footstep and velocity while the Stockroom radio is active.
+    if (world.heading.leg==2) return 0;
     // Patrols advance 32 Q8 per tic. Offset the Gallery guards by
     // one tic so their two-unit steps can overlap.
     static constexpr uint8_t steps[]={0,0,0,0,1,0,0,0,2,3,0,0,0,0,0,0};
     if (const unsigned owner=steps[s.ticks&15]) {
         const auto& actor=world.actor(owner-1);
-        if (actor.active && actor.velocityX.raw() && world.heading.leg==int(owner!=1))
+        if (world.heading.leg==int(owner!=1) && actor.active && actor.velocityX.raw())
             return (owner<<18)|(1<<8)|((s.ticks&16)^(owner==3 ? 16 : 0));
     }
     return 0;

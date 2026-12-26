@@ -77,6 +77,9 @@ function start(){
 function toggle(){if(running){stop();draw()}else start()}
 function press(key,bit){
   if(!api||phase>=4)return;
+  if(started&&!running&&(bit===1||bit===2)){
+    api.switchWeapon(bit===2?1:-1);draw();return;
+  }
   if(!running)start();
   held.set(key,bit);tapped|=bit;highlight();
 }
@@ -88,6 +91,7 @@ function draw(){
   const [mode,hp,ammo,blocked,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
   const [aim,motion,,,cover,vault,duck]=s.slice(29);
   const turn=api.readTurn(),bearing='NESW'[api.readBearing()];
+  const weapon=api.readWeapon(),kit=['Unarmed','Pistol','Rifle','Shotgun'][weapon];
   phase=mode;
   const contacts=new Int32Array(api.memory.buffer,api.readContacts(),11);
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
@@ -100,10 +104,10 @@ function draw(){
     if(running)tag(bearing,8,cream);
     if(hurt>0){const v=hurt>6?4:2;rect(0,0,240,v,red);rect(0,160-v,240,v,red);rect(0,0,v,160,red);rect(240-v,0,v,160,red)}
     if(!freeRun){rect(5,5,44,11,ink);text('HP',9,8,cream)}
-    rect(191,5,44,11,ink);text('MAG',196,8,cream);
+    if(weapon){rect(191,5,44,11,ink);text('MAG',196,8,cream)}
     for(let i=0;i<3;i++){
       if(!freeRun)rect(20+i*9,8,7,5,i<hp?red:dim);
-      rect(212+i*7,7,4,7,i<ammo?gold:dim);
+      if(weapon)rect(212+i*7,7,4,7,i<ammo?gold:dim);
     }
     if(!freeRun)for(const guard of engaged){
       const [x,y,h,t]=guard;
@@ -143,27 +147,28 @@ function draw(){
       else if(!freeRun&&vault)tag(cover?'COVER / Z VAULT':'Z VAULT BACK',140);
       else if(danger)tag('INCOMING !',140,red);
       else if(motion===3)tag('SPRINT',140);
-      else if(!ammo)tag('RELOAD',140,gold);
+      else if(weapon&&!ammo)tag('RELOAD',140,gold);
       else if(lock>=0)tag('ON TARGET',140);
     }
   }
   if(mode>=4){
     rect(48,57,144,46,ink);tag(mode===4?'SHIFT CLEAR':'DOWN',65,mode===4?ice:red,2);
     tag(shots+' SHOTS / '+Math.floor(ticks/30)+' SEC',87,cream);
-  }else if(!running && overlay)tag(started?'PAUSED':'READY',140,cream);
+  }else if(!running && overlay)tag(started?'PAUSED / '+kit.toUpperCase():'READY',140,cream);
   set('pause',mode>=4?'Retry':running?'Pause':started?'Resume':'Start');
   const room=api.readRoom();
   const location=['01 / Arcade','02 / Gallery','03 / Stockroom'][room];
   set('signal',freeRun?location:['01 / Arcade','01 / Secure','01 / Doorway','02 / Gallery','Shift clear','Shift failed'][mode]);
-  set('count',(freeRun?'Free run':(3-alive)+' / 3 cleared')+(drops+rejects+conflicts?' • render warning':''));
+  set('count',kit+' • '+(freeRun?'Free run':(3-alive)+' / 3 cleared')+(drops+rejects+conflicts?' • render warning':''));
   const guide=room===2&&bearing==='S'?'Hold ↑ to return through the shutter. Stay in the center of the aisle.':
     room===2?'Explore the Stockroom. Press X + ↓ to face back and ↑ to return.':
     'Hold ↑ to move, vault and follow bends. Shift sprints. X + ↓ turns around.';
-  set('hint',started&&!running&&mode<4?'Paused. Press Enter to resume.':
+  set('hint',started&&!running&&mode<4?'Use ← or → to change weapons. Press Enter or tap Resume.':
+    !started?'Start with the pistol. Pause and use ← or → to change weapons.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
     freeRun?guide:
     mode>=4?'Press Enter or tap the screen to retry.':
-    !started?'Move left, hold C to aim, then fire with Z when the sight turns cyan.':
+    !weapon?'Unarmed. Pause and use ← or → to equip a weapon.':
     loading?'Changing magazines. Keep moving or stay low at the rail.':
     !ammo?'Empty magazine. Press X to reload.':
     motion===1?'Vaulting. Hold ↑ and Shift to sprint after landing.':

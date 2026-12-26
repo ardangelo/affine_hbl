@@ -124,16 +124,17 @@ void checkVisibleTexels() {
     const auto& map=level::runtime;
     const auto& art=map.spriteFrames[map.spriteStates[player().state].frame];
     unsigned pose=(map.spritePatches[art.patches[0]].tileIndex-RunnerTile)/16;
-    pose=SpritePlan::runnerPose(pose,shop::runnerView(*world));
+    auto plan=world->spritePlan;
+    plan.runnerView=shop::runnerView(*world);
     ObjFrame uncut=objects;
     for (int i=0;i<objects.actorCount;++i) {
         const auto& o=objects.oam[i];
         if ((o.attr2&1023)!=objects.portal.firstTile) continue;
         const int d=objects.oam[4*((o.attr1>>9)&31)+3].affine;
-        if (pose==13) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
+        if (pose==13 && !plan.actionBeat) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
         break;
     }
-    const runner64::Pose source(pose);
+    const runner64::Pose source(runner64::select(pose,plan));
     for (unsigned i=0;i<64;++i) {
         uint16_t tile[16];
         runner64::unpack(source.tile[i],tile);
@@ -526,8 +527,9 @@ void directionalGait() {
                 assert(player().state==play::stateNamed("idle"));
                 assert(h.body==headings[j] && h.gait==gait && h.spin==spin);
                 const auto rest=runnerView(*world);
-                const auto pose=SpritePlan::runnerPose(0,rest);
-                assert(!rest ? pose==0 : pose>=49 && pose<runner64::poseCount);
+                auto plan=world->spritePlan;
+                plan.runnerView=rest;
+                assert((runner64::select(0,plan)&255)==unsigned(4*rest+status.weapon));
             }
             // Stop partway through the turn and resume in the same sense.
             playFor(Push|pace,1,true);
@@ -907,6 +909,56 @@ void hudRowBudget() {
     assert(page.entryCount==20 && page.actorCount==page.entryCount);
 }
 
+void equipmentTests() {
+    for (int view=0;view<9;++view) for (int base : {1,5}) {
+        SpritePlan plan{};
+        plan.runnerView=view;
+        bool seen[256]={};
+        for (plan.gait=0;plan.gait<4;++plan.gait) {
+            const unsigned legs=runner64::select(base,plan)>>8;
+            assert(legs<256 && !seen[legs]);
+            seen[legs]=true;
+            for (int kit=0;kit<WeaponCount;++kit) {
+                plan.weapon=kit;
+                assert(runner64::select(base,plan)==((legs<<8)|unsigned(4*view+kit)));
+            }
+        }
+    }
+    restart(1);
+    status.equip(*world,-1);
+    playFor(Aim|Action,12,true);
+    playFor(Reload,1);
+    playFor(0,1);
+    assert(status.weapon==Unarmed && !status.ammo && !status.shots && !status.runner.zoom);
+    assert(!status.reload && status.lock<0);
+    for (int kit=Pistol;kit<=Shotgun;++kit) {
+        restart(1);
+        for (int i=Pistol;i<kit;++i) status.equip(*world,1);
+        playFor(Aim,8,true);
+        playFor(Aim|Action,1,true);
+        assert(status.ammo==2 && world->spritePlan.actionBeat==1);
+        const int gap=weapons[kit].interval;
+        playFor(Aim|Action,gap-1,true);
+        assert(status.shots==1 && !world->spritePlan.actionBeat);
+        playFor(Aim|Action,gap+6,true);
+        assert(status.shots==3 && !status.ammo && !world->spritePlan.actionBeat);
+        playFor(Aim|Reload,1);
+        playFor(Aim,1,true);
+        assert(status.reload==36 && world->spritePlan.actionBeat==2);
+        const int now=status.ticks;
+        status.equip(*world,1);
+        status.equip(*world,-1);
+        assert(status.ticks==now && !status.reload && !status.ammo && status.weapon==kit);
+        playFor(Reload,1);
+        playFor(0,1,true);
+        for (int i=2;i<=4;++i) {
+            assert(world->spritePlan.actionBeat==i);
+            playFor(0,12,true);
+        }
+        assert(status.ammo==magazine && !status.reload && !world->spritePlan.actionBeat);
+    }
+}
+
 void sessionTests() {
     restart();
     Session session{};
@@ -1163,6 +1215,7 @@ void designerFrames() {
 int main(int argc,char** argv) {
     if (argc==1) foldedLighting();
     hudRowBudget();
+    equipmentTests();
     sessionTests();
     vaultClipping();
     doorwayClipping();

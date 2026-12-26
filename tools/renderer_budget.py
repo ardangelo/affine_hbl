@@ -18,10 +18,10 @@ def report():
     banks, tilemap = assets.allocate_banks(tiles, data["tilemap"], world)
     obj, palette = assets.load_obj_assets(data)
     if world.get('camera_paths') and 'side_opening' in world['camera_paths'][0]:
-        blocks, ids = assets.runner_art.compile_sheet(world['sprite_patches'],
-                                                      assets.ART/'runner64.png', data['obj_image_path'])
-        dictionary, maps = assets.runner_art.sizes(assets.runner_art.pack(blocks, ids))
-        print("Runner dictionary", dictionary, "maps", maps, "resident bytes")
+        art = assets.runner_art.compile_art(world['sprite_patches'],
+                                              assets.ART/'armory.png', data['obj_image_path'])
+        dictionary, maps = assets.runner_art.sizes(art)
+        print("Runner dictionary", dictionary, "maps", maps, "total", dictionary+maps, "bytes")
     capacity = assets.allocate_portal_tiles(world, banks, tilemap, faces)
     actors = len(obj) // 16
     unique = len(Counter(tuple(obj[i:i + 16]) for i in range(0, len(obj), 16)))

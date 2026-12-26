@@ -74,7 +74,7 @@ __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,in
     return {uint8_t(top),uint8_t(bottom<edge ? edge : bottom)};
 }
 int counterEdge(const View&, int depth);
-void finishRunner(ObjFrame&, SpriteDiagnostics&, unsigned reserved);
+void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
 void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

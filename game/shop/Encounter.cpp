@@ -79,6 +79,20 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
     }
 }
 
+// A paused change consumes no tic. Only the current magazine lives in
+// ammo (the replay ABI). An interrupted reload never grants ammunition.
+void Status::equip(World& w,int direction) {
+    if (!direction) return;
+    rounds[weapon]=ammo;
+    weapon=Weapon((weapon+(direction>0 ? 1 : WeaponCount-1))%WeaponCount);
+    ammo=rounds[weapon];
+    reload=recoil=hit=obstructed=0;
+    lock=-1;
+    bHeld=chord=false;
+    if (weapon==Unarmed) runner.aiming=runner.zoom=0;
+    animate(w);
+}
+
 void Status::reset(World& world, bool explore) {
     TicCommand command{};
     command.reset=true;
@@ -246,6 +260,10 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     }
 #endif
     keys = controls(world,keys);
+    if (weapon==Unarmed) {
+        if (keys&Aim) keys&=~Action;
+        keys&=~(Aim|Reload);
+    }
 #ifdef SHOP_FOLDED
     flipped |= rebased;
 #endif
@@ -345,7 +363,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
         --ammo;
         ++shots;
-        cooldown=10;
+        cooldown=weapons[weapon].interval;
         recoil=4;
         if (lock>=0) {
             hit=6;
@@ -729,6 +747,8 @@ void Status::animate(World& w) {
 #ifdef SHOP_FOLDED
     p.facing = Angle{uint16_t(w.heading.backward ? 32768 : 0)};
 #endif
+    w.spritePlan.weapon=weapon;
+    w.spritePlan.actionBeat=reload ? (reload>24 ? 2 : reload>12 ? 3 : 4) : int(recoil>=3);
     play::animate(w,runner,movement,art,reload,recoil);
 #ifdef SHOP_ELBOW
     if (runner.close) w.spritePlan.subjectLiftQ8=384;
@@ -762,7 +782,10 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
     if (mode != Running) {
         if (pressed & mask(Key::B)) handheld = !handheld;
         if (mode == Ready) world.Tick();
-        else if (pressed & mask(Key::A)) hideHud = !hideHud;
+        else {
+            if (pressed & mask(Key::A)) hideHud = !hideHud;
+            status.equip(world,bool(pressed & mask(Key::Right))-bool(pressed & mask(Key::Left)));
+        }
         return;
     }
     unsigned keys = handheld ? HandCam : 0;

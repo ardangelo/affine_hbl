@@ -99,6 +99,29 @@ assert.equal(game.readRoom(),0);
 assert.equal(stats[1],3);
 console.log('Matched native world frames, both directions through the shop and a full-health clear');
 
+game.restart(1);
+assert.equal(game.readWeapon(),1);
+game.switchWeapon(-1);
+step(136,12);
+assert.equal(game.readWeapon(),0);
+assert.equal(stats[2]+stats[9]+stats[29],0);
+game.switchWeapon(-1);
+assert.equal(game.readWeapon(),3);
+step(128,8);
+step(136,1);
+step(144,5);
+step(128,1);
+assert.ok(stats[4]>0);
+const paused=stats[10];
+game.switchWeapon(-1);
+assert.equal(game.readWeapon(),2);
+assert.equal(stats[2],3);
+game.switchWeapon(1);
+assert.equal(stats[2],2);
+assert.equal(stats[4],0);
+assert.equal(stats[10],paused);
+console.log('Matched paused swaps, cancelled reload and unarmed inputs');
+
 if (process.argv.includes('--study')) {
   const size = 240 * 160 * 4;
   for (const [mode, flag] of [['steady', 0], ['handheld', 256]]) {

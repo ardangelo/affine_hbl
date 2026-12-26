@@ -533,7 +533,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
             o.attr1&=~1u;
         }
     }
-    bend::finishRunner(page,w.spriteDiagnostics,plan.overlayEntries);
+    bend::finishRunner(page,w.spriteDiagnostics,plan);
 #endif
     return true;
 }

@@ -6,6 +6,9 @@
 
 namespace shop {
 enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128, HandCam=256 };
+enum Weapon : uint8_t { Unarmed, Pistol, Rifle, Shotgun, WeaponCount };
+struct WeaponSpec { uint8_t interval; };
+inline constexpr WeaponSpec weapons[WeaponCount]={{0},{10},{6},{18}};
 enum TurnHint { AboutFace=2 };
 // Reserve four doubled backdrop strips and up to four simultaneous actor boxes.
 constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
@@ -48,6 +51,9 @@ struct Status {
     play::Follow camera;
     Handheld handicam;
     bool freeRun;
+    Weapon weapon = Pistol;
+    uint8_t rounds[WeaponCount] = {0,magazine,magazine,magazine};
+    void equip(World&, int direction);
     // About-face prompt, heading in quarter turns, and input edge latches.
     int turnHint{}, bearing{};
     bool bHeld{}, chord{}, flipped{};

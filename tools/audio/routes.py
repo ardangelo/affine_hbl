@@ -50,8 +50,9 @@ COMBAT = (Path('trials/radio/combat.txt')).read_text()
 GALLERY = "0 80\n10 2\n64 180\n0 300\n64 400\n0 60\n"
 SCENARIOS = {
     **EXTRA, 'duo':DUO, 'combat': COMBAT, 'gallery': GALLERY, 'aim': AIM,
-    'rifle': EXTRA['crossfire'].replace('0 80\n','0 40\n64 4\n0 36\n',1),
-    'shotgun': EXTRA['crossfire'].replace('0 80\n','0 40\n16 4\n0 36\n',1),
+    # Equip on pause. The title keys only audition the three cues.
+    'rifle': CROSSFIRE.replace('266 2\n','266 2\n4 2\n16 2\n0 2\n4 2\n',1),
+    'shotgun': CROSSFIRE.replace('266 2\n','266 2\n4 2\n16 2\n0 2\n16 2\n0 2\n4 2\n',1),
     'idle': AIM.replace('256 240', '0 240'),
     'steady': EXTRA['tracking'].replace('0 120\n', '0 60\n2 4\n0 56\n', 1),
 }

@@ -1,13 +1,12 @@
 #pragma once
 // Included in the actor overlay after Writer. Inspection and masked
 // guards use normal art.
-GBA_COLD_CODE Result emitRunner(Writer& w, const Candidate& c, unsigned view) {
+GBA_COLD_CODE Result emitRunner(Writer& w, const Candidate& c, unsigned beat) {
     unsigned pose=(c.patch->tileIndex-RunnerTile)/16;
     if (pose>=17 || c.transform.pb || c.transform.pa<=0) return Result::Tiles;
-    pose=SpritePlan::runnerPose(pose,view);
     int x=c.cx, y=c.cy;
     const int a=2*c.transform.pa, d=2*c.transform.pd;
-    if (pose==13) {
+    if (pose==13 && !beat) {
         x+=sdiv(6*256+a/2,a);
         const int shift=d<=96 ? 8 : d<=104 ? 4 : 0;
         if (shift) {

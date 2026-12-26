@@ -921,11 +921,11 @@ def generate(map_path, asset_map, art):
     write_viewer_atlas(data, tiles, palette, surfaces, world)
     banks, table = allocate_banks(tiles, data, world)
     allocate_portal_tiles(world, banks, table, surfaces)
-    write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
     out = HEADER.parent
     if world.get("camera_paths") and "side_opening" in world["camera_paths"][0]:
-        runner_art.emit(world, art / "runner64.png", assets["obj_image_path"],
-                        out / "runner_art.gen.hpp")
+        runner = runner_art.compile_art(world["sprite_patches"], art / "armory.png", assets["obj_image_path"])
+        runner_art.emit(runner, out / "runner_art.gen.hpp")
+    write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world)
     write_outputs(
         world,
         "doorway",

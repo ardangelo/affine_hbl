@@ -52,6 +52,11 @@ int main() {
     shop::displayed.x=0;
     shop::displayed.z=800;
     assert(tick(12,3,0)==0x66);
+    status.weapon=shop::Rifle;
+    tick(13,9,0);
+    status.weapon=shop::Shotgun;
+    tick(14,10,0);
+    status.weapon=shop::Pistol;
     status.recoil=0;
     first.velocityX=WorldX{};
     tick(20,0,0);
