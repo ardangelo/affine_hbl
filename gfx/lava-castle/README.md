@@ -24,16 +24,28 @@ Run `make generate` and check `make main.gba check-gba-link` after editing. Repe
 
 Use Blender 5.2 and Python with Pillow. Place the original packed A-poses in `build/kl2/` as `L01-Lynch.blend`, `L01-Roof-01.blend` and `L01-Electro-04.blend`. The source files and editable scene stay local. The [skin binding](../../tools/runner/skin.py) reads their mesh IDs, verifies the triangle counts and fits each character to the same joints. It weights the original textured meshes, curls the fingers around the grip and widens heads and shoulders for the final pixel sizes.
 
+Put the individual weapon files alongside the A-poses. The [weapon importer](../../tools/runner/weapons.py) appends just the numbered prop collection from each file, checks the mesh and keeps the source UVs and packed textures. It converts the side profiles to the rig’s +Y axis and thickens thin surfaces for the 32 and 64 pixel sprites.
+
+| File | Character | Sight frame | Reload frames |
+| --- | --- | ---: | --- |
+| `KL2-M9.blend` | Lynch, pistol | 41 | 43, 47, 48 |
+| `KL2-AK-74.blend` | Lynch, rifle | 65 | 67, 71, 72 |
+| `KL2-Hawk.blend` | Lynch, shotgun | 89 | 91, 95, 96 |
+| `KL2-AK-74.blend` | Roof-01 | 97 | 98 |
+| `KL2-MPi-69.blend` | Electro-04 | 99 | 100 |
+
 From the repository root run
 
 ```sh
 make runner-rig
 ```
 
-Open `build/runner/runner.blend`, select **Runner controls** and enter Pose Mode. Timeline markers identify the poses. Lynch’s four equipment blocks start at frames 1, 25, 49 and 73. Roof-01 holds a rifle at 97 and reloads at 98. Electro-04 holds a pistol at 99 and reloads at 100. Visibility keys switch characters automatically. The engine controls timing independently of Blender interpolation.
+Open `build/runner/runner.blend`, select **Runner controls** and enter Pose Mode. Timeline markers identify the poses. Lynch’s four equipment blocks start at frames 1, 25, 49 and 73. Visibility keys switch characters automatically. The engine controls timing independently of Blender interpolation.
 
 - Move **Pelvis**, **Chest**, **Knee.L/R**, **Foot.L/R** and **Elbow.L/R**. Stretch constraints drive the weighted limbs.
-- Move **Grip** to position the weapon and primary glove. Local +Y points downrange. Each weapon collection has stock, support, muzzle and loading port markers. The left glove follows the support socket, changes to **Plant** on vault contact and uses **Support** for unarmed and reload poses.
+- Move **Grip** to position the weapon and primary glove. Local +Y points downrange. Each prop has support, muzzle, sight, port and magazine markers. The AK and MPi also have stock markers. The left glove follows the support socket, changes to **Plant** on vault contact and uses **Support** for unarmed and reload poses.
+- Scrub to the sight frame and check from the side and above. The exporter checks the right eye against the sight axis and the AK stock against the shoulder. Use **Neck** and **Head** for cheek placement. Keep the M9 two-handed and the stockless Hawk clear of the shoulder.
+- Move **Spare** with **Support** through reach, lift and seating. The AK, Hawk and MPi use magazine geometry separated from their own meshes. The M9 grip includes the base plate, so its handheld spare is a separate prop.
 - Key controls at the desired marker. Preserve the names used by [the exporter](../../tools/runner/rig.py). Flash and loading parts have visibility keys.
 - Save edits under another name. Both `make runner-rig` and a default `make runner-bake` rebuild the procedural master. To bake a saved edit instead, run
 
@@ -44,6 +56,8 @@ make runner-bake RUNNER_SCENE=build/runner/edit.blend
 For a reproducible change to the poses, update [rig.py](../../tools/runner/rig.py) or [runner_poses.py](../../tools/runner_poses.py) and run `make runner-bake`. It renders both framings, writes both indexed sheets and the pose manifest, and runs `make generate`. Review `build/runner/contact.png`, run `python3 tools/renderer_budget.py`, then verify with `make check play-test` and `make main.gba check-gba-link shop-mgba`. Compare the faces, hands, weapon tips and planted feet in `build/shop/Armory.html` and the gate, jamb and display captures in each camera directory. Run `python3 tools/regression.py --gba --stress` after changing the silhouette. A single pixel at the rail or a pitched screen edge can change the cost of clipping. Normal game builds require no Blender installation.
 
 ### Guards and inspection
+
+The front guard camera is offset 14° to keep the muzzle visible beside the face. The close player camera uses a higher 34° view to separate the barrel from the rail. These are bake angles. The game keeps its existing view selectors.
 
 The first two rows of [actors.png](actors.png) hold Roof-01 (Lookout and Chief) and Electro-04 (Mechanic). Each row has five watch views and three reload views. The rear angles reuse the watch art where the hands are hidden. [actors.json](../../maps/actors.json) mirrors the opposite angles. Each pose fits a 32×32 patch, with its soles ending at the shared pivot (16, 30). The bake filters the 45° and profile renders at 34×34 for weapon clearance and the other views at 38×34 for a stronger silhouette, then trims the transparent borders.
 

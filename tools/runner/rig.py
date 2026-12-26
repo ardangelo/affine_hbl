@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from skin import MODELS, bind
+from weapons import PROPS, append_prop, attach
 from runner_poses import ACTIONS, CLOSE, GUARDS, KITS, action_id, frame, layout, source_id
 
 OUT = HERE.parents[1] / 'build/runner'
@@ -56,13 +57,16 @@ def setup():
 
 def camera(angle, close):
     cam = bpy.context.scene.camera
+    if close:
+        # Open up the barrel silhouette and clear the rail behind the sight.
+        angle = 34
     center = 1.625 if close else 1.09
     cam.data.ortho_scale = 1.25 if close else 2.395
     x, y = (4.1, -10) if angle == 22 else (10.81*sin(radians(angle)), -10.81*cos(radians(angle)))
-    cam.location = (x, y, center + 1.35)
+    cam.location = (x, y, center + (3.7 if close else 1.35))
     cam.rotation_euler = (Vector((0, 0, center)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
     if close:
-        cam.location += cam.rotation_euler.to_matrix() @ Vector((.121, .036, 0))
+        cam.location += cam.rotation_euler.to_matrix() @ Vector((.260, .055, 0))
 
 
 def control(name, parent=None, point=(0, 0, 0), length=.1):
@@ -80,10 +84,10 @@ def constraint(name, kind, target):
     return c
 
 
-# Local +Y of the grip points toward the muzzle. All weapon parts share that transform.
-LENGTH = (0, .36, .74, .78)
-SUPPORT = (None, (-.11, .06, -.02), (-.03, .39, -.035), (-.03, .44, -.035))
-PORT = (None, (0, 0, -.16), (0, .15, -.13), (0, .16, -.055))
+WEAPONS = KITS + ('SMG',)  # The compact fourth prop is guard-only.
+# Right-eye centers relative to the head bone, from lashes and eye surfaces.
+EYES = {'Lynch': (.055, .187, .194), 'Roof-01': (.051, .169, .191),
+        'Electro-04': (.052, .155, .185)}
 
 
 def skeleton():
@@ -95,6 +99,7 @@ def skeleton():
     control('Plant')
     control('Left glove')
     links = [('Jacket', 'Pelvis', 'Chest', (0, 0, .91), (0, 0, 1.55))]
+    control('Neck', 'Chest')
     control('Head', point=(0, 0, 1.55))
     for side in ('.L', '.R'):
         sign = 1 if side == '.R' else -1
@@ -116,12 +121,13 @@ def skeleton():
     for name, _, _, a, b in links:
         bone = rig.data.edit_bones.new(name)
         bone.head, bone.tail = a, b
-    for kit in range(1, 4):
-        for name, pos in [('Support', SUPPORT[kit]), ('Stock', (0, -.32 if kit > 1 else 0, .06)),
-                          ('Muzzle', (0, LENGTH[kit], .075)), ('Port', PORT[kit])]:
-            control(KITS[kit]+'.'+name, 'Grip', pos)
+    control('Spare')
+    for kit, prop in enumerate(PROPS[1:], 1):
+        for name in ('Support', 'Muzzle', 'Port', 'Sight', 'Stock', 'Magazine'):
+            if getattr(prop, name.lower()) is not None:
+                control(WEAPONS[kit]+'.'+name, 'Grip', prop.socket(name))
     bpy.ops.object.mode_set(mode='OBJECT')
-    constraint('Head', 'COPY_LOCATION', 'Chest')
+    constraint('Head', 'COPY_LOCATION', 'Neck')
     for name, target in [('Shoe.L', 'Foot.L'), ('Shoe.R', 'Foot.R')]:
         constraint(name, 'COPY_TRANSFORMS', target)
     for name, start, end, _, _ in links:
@@ -130,57 +136,109 @@ def skeleton():
         stretch.rest_length = rig.data.bones[name].length
         stretch.volume = 'NO_VOLUME'
     constraint('Left glove', 'COPY_LOCATION', 'Support')
-    for target in ['Plant'] + [kit+'.Support' for kit in KITS[1:]]:
+    for target in ['Plant'] + [kit+'.Support' for kit in WEAPONS[1:]]:
         constraint('Left glove', 'COPY_LOCATION', target).name = target
 
 
 def box(parent, name, center, size, mat, *, group):
-    # Mesh local origin is the head of its bone, Blender bone parents use the tail.
     mesh = bpy.data.meshes.new(name)
     verts = [(x*size[0]/2, y*size[1]/2, z*size[2]/2)
              for z in (-1, 1) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     mesh.from_pydata(verts, [], [(3, 2, 1, 0), (4, 5, 6, 7)] +
                      [(i, (i+1)%4, (i+1)%4+4, i+4) for i in range(4)])
     ob = bpy.data.objects.new(name, mesh)
-    groups[group].objects.link(ob)
-    ob.parent, ob.parent_type, ob.parent_bone = rig, 'BONE', parent
-    ob.location = Vector(center) - Vector((0, rig.data.bones[parent].length, 0))
+    attach(ob, rig, parent, groups[group], center)
     mesh.materials.append(mat)
     bevel = ob.modifiers.new('Welt', 'BEVEL')
     bevel.width = min(size)*.29
     bevel.segments = 2
-    return ob
+
+
+def flash(name, size):
+    """A tapered burst with an incandescent center, anchored to the muzzle."""
+    mesh = bpy.data.meshes.new(name+' flash')
+    verts = [(0, 0, 0), (0, size*.68, 0)]
+    faces = []
+    for i in range(16):
+        length = size * (.24 if i%2 else .67 if i%4 else .86)
+        a = radians(22.5*i + 8)
+        verts.append((length*cos(a), size*.26, length*sin(a)))
+        j, k = 2+i, 2+(i+1)%16
+        faces.extend([(0, j, k), (1, k, j)])
+    mesh.from_pydata(verts, [], faces)
+    mesh.materials.append(gold)
+    ob = bpy.data.objects.new(name+' flash', mesh)
+    attach(ob, rig, name+'.Muzzle', groups[name+' fire'], (0, 0, 0))
+    box(name+'.Muzzle', 'Core', (0, size*.26, 0),
+        (size*.54, size*.68, size*.61), light, group=name+' fire')
 
 
 def weapon(kit):
-    group = KITS[kit]
-    def part(name, pos, size, mat):
-        return box('Grip', name, pos, size, mat, group=group)
-    long = kit > 1
-    length = LENGTH[kit]
-    part('Trigger', (0, 0, -.025), (.105, .11, .23), ink)
-    part('Slide', (0, .15, .075), (.14, .43, .14), ink)
-    part('Rail', (0, .15, .15), (.08, .4, .055), ice)
-    if long:
-        part('Stock', (0, -.18, .055), (.17, .35, .17), slate if kit == 2 else gold)
-        part('Butt', (0, -.33, .045), (.19, .09, .24), ink if kit == 2 else gold)
-        part('Barrel', (0, (length+.3)/2, .075),
-             (.08, length-.3, .09) if kit == 2 else (.14, length-.3, .14), steel)
-        if kit == 2:
-            part('Scope', (0, -.075, .205), (.125, .34, .125), ink)
-            part('Reticle', (0, -.24, .205), (.08, .026, .08), ice)
-            part('Magazine', (0, .15, -.075), (.12, .16, .2), ink)
+    name, prop = WEAPONS[kit], PROPS[kit]
+    append_prop(prop, rig, groups[name], groups[name+' load'])
+    if kit == 1:
+        # The pistol's magazine base is part of the grip mesh.
+        box('Spare', 'M9 spare', (0, 0, 0), (.042, .055, .17), steel, group=name+' load')
+    if kit < len(KITS):
+        flash(name, (.18, .18, .22)[kit-1])
+
+
+def elbow(shoulder, wrist, sign):
+    # Place the elbow on the bend plane of the two arm segments.
+    delta = wrist - shoulder
+    axis = delta.normalized()
+    pole = Vector((sign*.62, -.38, -1))
+    bend = (pole - axis*axis.dot(pole)).normalized()
+    return shoulder + delta*.5 + bend*max(.0064, .355**2 - delta.length_squared*.25)**.5
+
+
+def handling(kit, action, chest, eye):
+    """Return grip, orientation and free hand when it leaves the support socket."""
+    _, y, z = chest
+    load = action in (18, 22, 23)
+    prop = PROPS[kit]
+    support = Vector((-.34, y+.17, z-.50))
+    if not kit:
+        return Vector((.34, y+.13, z-.52)), Quaternion(), support
+    if action in (15, 16, 17):
+        # Position the sight axis through the posed right eye. Only the AK
+        # braces at the shoulder. The Hawk has a short, stockless receiver.
+        depth = (0, .66, .315, .44, .48)[kit]
+        hand = eye - prop.socket('Sight')
+        hand.y = y + depth
+        pitch = 0
+        if action == 15:
+            pitch = -.27
+            hand += Vector((.09, -.07, -.16))
+        if action == 17:
+            pitch = (0, .25, .08, .20)[kit]
+            hand += Vector((0, -.034, .025)) if kit == 2 else Vector((0, -.063, .032))
+        rot = Quaternion((1, 0, 0), pitch)
+    elif load:
+        # Cant the receiver inwards. Bring the spare from the belt to
+        # just below the well and seat it on the last exposure.
+        tilt = (0, .66, .26, .38, .40)[kit] - (.18 if action == 23 else 0)
+        hand = Vector((.28 if action == 22 else .24, y+.27, z-(.22 if action == 18 else .105)))
+        rot = Quaternion(Z, .13 if action == 23 else .035) @ Quaternion((1, 0, 0), tilt) @ Quaternion((0, 1, 0), -.31)
+        if action == 18:
+            support = Vector((-.29, y-.09, z-.58))
         else:
-            part('Pump', (0, .44, .018), (.165, .26, .13), gold)
-    for name, size, mat in [('Flare', (.29, .23, .28), gold), ('Core', (.13, .25, .44), light)]:
-        box(group+'.Muzzle', name, (0, .04, 0), size, mat, group=group+' fire')
-    box('Left glove', 'Shell' if kit == 3 else 'Spare', (0, 0, .065),
-        (.10, .12, .19 if kit == 3 else .32), gold, group=group+' load')
+            support = hand + rot @ (prop.socket('Magazine') - Z*(.16 if action == 22 else 0))
+    elif action in (11, 12, 13, 14):
+        hand = Vector((.28, y+.23, z-.22))
+        rot = Quaternion(Z, -.12 if action == 13 else .23) @ Quaternion((1, 0, 0), -.18)
+    elif kit == 1:
+        hand = Vector((.195, y+.48, z-.20))
+        rot = Quaternion(Z, -.09) @ Quaternion((1, 0, 0), -.27)
+    else:
+        hand = Vector((.225, y+.295, z-.20))
+        rot = Quaternion(Z, .018 if kit == 2 else .05) @ Quaternion((1, 0, 0), -.30 if kit == 2 else -.21)
+    return hand, rot, support
 
 
 def pose(kit, action, guard=None):
     f = guard[2]+int(action == 18) if guard else frame(kit, action)
-    label = guard[0] if guard else KITS[kit]
+    label = guard[0] if guard else WEAPONS[kit]
     bpy.context.scene.timeline_markers.new(label+' '+ACTIONS[action], frame=f)
     def move(name, pos):
         b = rig.pose.bones[name]
@@ -194,12 +252,16 @@ def pose(kit, action, guard=None):
     lean = .43 if cover else .19 if 12 <= action <= 14 else 0
     hip, neck = .94-bend, 1.67-bend-lean
     reach = .49 if cover else .36 if plant or tuck else .1
-    dx = -.07 if sight else 0
+    model = guard[0] if guard else 'Lynch'
+    if sight:
+        reach, neck = .09, 1.59
     head = rig.pose.bones['Head']
-    head.rotation_quaternion = Quaternion((1, 0, 0), -.04 if guard else -.18 if cover or load else -.05)
+    pitch = -.26 if sight else -.18 if cover or load else -.05
+    roll = .31 if sight and kit == 2 else .12 if sight else 0
+    head.rotation_quaternion = Quaternion((0, 1, 0), roll) @ Quaternion((1, 0, 0), pitch)
     head.keyframe_insert('rotation_quaternion', frame=f)
     move('Pelvis', (0, 0, hip))
-    move('Chest', (dx, reach, neck-hip))
+    move('Chest', (0, reach, neck-hip))
     gait = {1: 1, 3: -1, 5: 1, 7: -1, 9: -1, 10: 1}.get(action, 0)
     # Lift the trailing leg while the leading foot carries the weight.
     passing = {2: -1, 4: 1, 6: -1, 8: 1}.get(action, 0)
@@ -224,49 +286,34 @@ def pose(kit, action, guard=None):
         boot.keyframe_insert('rotation_quaternion', frame=f)
         swing = .20 if passing == sign else 0
         move('Knee'+side, (sign*(.34 if cover or tuck else .20), y*.6+.17+bend*.5+swing, (hip+lift)*.53))
-        elbow = (dx+sign*.395, reach-.06, neck-.37)
-        if sight:
-            elbow = (sign*.39, reach+.16, neck-.25)
-        elif load:
-            elbow = (sign*.40, reach-.32 if action in (18, 22) and sign < 0 else reach+.07, neck-.38)
-        elif plant and sign < 0:
-            elbow = (-.45, .34, .58)
-        elif not kit:
-            elbow = (sign*.40, reach-.18, neck-.27)
-        move('Elbow'+side, elbow)
-    hand = (.33, reach+.33, neck-.30)
-    support = (-.31, reach+.26, neck-.32)
-    direction = (-.94, .34, -.04) if kit > 1 else (.17, .97, -.13)
-    if not kit:
-        hand = (.34, reach+.13, neck-.52)
-        support = (-.34, reach+.17, neck-.50)
-        direction = (0, 1, 0)
-    elif sight:
-        hand = (.31, .53, neck+(.035 if fire else -.06)) if kit > 1 else (.295, .61, neck+(.055 if fire else -.04))
-        direction = (-.26 if kit > 1 else -.24, 1, .112 if fire else 0)
-    elif load:
-        hand = {18: (.43, .36, neck-.21), 22: (.37, .35, neck-.12), 23: (.31, .40, neck-.11)}[action]
-        direction = (-.21 if kit > 1 else -.04, .72, (.26 if action == 18 else .37) if kit > 1 else (.52 if action == 18 else .78))
-        support = (-.31, -.23, neck-.51) if action == 18 else (-.05, -.39, neck-.24)
-    elif plant:
-        direction = (.1, .93, -.34)
     if guard:
-        hand = (.23, .38, neck-.19)
-        direction = (-.38, 1, .055)
-        if kit == 1:
-            hand = (.15, .65, neck-.13)
-            direction = (-.12, 1, 0)
-        if load:
-            hand = (.34, .31, neck-.37)
-            direction = (.22, .66, .66)
-            support = (.14, .42, neck-.48)
         for side, sign in (('.R', 1), ('.L', -1)):
             move('Foot'+side, (sign*.25, -sign*.15, .10))
             move('Knee'+side, (sign*.24, .14-sign*.1, .48))
-            move('Elbow'+side, (sign*.37, .08 if load else .22, neck-.41 if load else neck-.32))
-    rot = Vector(direction).to_track_quat('Y', 'Z')
-    if action == 23:
-        support = Vector(hand) + rot @ Vector(PORT[kit]) - Z*.07
+    chest = Vector((0, reach, neck))
+    offset = Vector((.074, 0, -.034)) if sight and kit == 2 else Vector()
+    move('Neck', offset)
+    eye = chest + offset + head.rotation_quaternion @ Vector(EYES[model])
+    hand, rot, support = handling(kit, action, chest, eye)
+    if guard and load:
+        # A single reload cell must show both the magazine and its destination.
+        hand = Vector((.19, reach+.29, neck-.29))
+        rot = Quaternion(Z, .49) @ Quaternion((1, 0, 0), .41)
+        support = hand + rot @ (PROPS[kit].socket('Magazine') - Z*.08)
+    left = Vector((-.42, .46, .15)) if plant else support
+    if kit and not plant and not load:
+        left = hand + rot @ PROPS[kit].socket('Support')
+    for side, sign, target in (('.L', -1, left), ('.R', 1, hand)):
+        shoulder = chest + Vector((sign*.265, 0, -.08))
+        if kit:
+            joint = elbow(shoulder, target, sign)
+        else:
+            joint = (-.45, .34, .58) if plant and sign < 0 else (sign*.40, reach-.18, neck-.27)
+        move('Elbow'+side, joint)
+    move('Spare', support)
+    spare = rig.pose.bones['Spare']
+    spare.rotation_quaternion = rot if guard or action != 18 else Quaternion()
+    spare.keyframe_insert('rotation_quaternion', frame=f)
     move('Grip', hand)
     move('Support', support)
     move('Plant', (-.42, .46, .15))
@@ -274,14 +321,14 @@ def pose(kit, action, guard=None):
     grip.rotation_quaternion = rot
     grip.keyframe_insert('rotation_quaternion', frame=f)
     for c in list(rig.pose.bones['Left glove'].constraints)[1:]:
-        c.influence = float(c.name == ('Plant' if plant else KITS[kit]+'.Support' if kit and not load else ''))
+        c.influence = float(c.name == ('Plant' if plant else WEAPONS[kit]+'.Support' if kit and not load else ''))
         c.keyframe_insert('influence', frame=f)
     for name, group in groups.items():
         if name in MODELS:
             continue
-        visible = name == KITS[kit] or (fire and name == KITS[kit]+' fire') or (load and name == KITS[kit]+' load')
+        visible = name == WEAPONS[kit] or (fire and name == WEAPONS[kit]+' fire') or (load and name == WEAPONS[kit]+' load')
         for ob in group.objects:
-            removed = ob.name == 'Magazine' and load
+            removed = ob.get('detachable', False) and name == WEAPONS[kit] and load
             ob.hide_render = ob.hide_viewport = not visible or removed
             ob.keyframe_insert('hide_render', frame=f)
             ob.keyframe_insert('hide_viewport', frame=f)
@@ -291,6 +338,7 @@ def check_binding(scene, kit, action, model):
     """Check the evaluated rig, including when rendering an edited .blend."""
     controls = scene.objects['Runner controls']
     bones = controls.pose.bones
+
     def visible_model(name):
         collection = bpy.data.collections[name]
         return not collection.hide_render and any(not ob.hide_render for ob in collection.objects)
@@ -298,17 +346,38 @@ def check_binding(scene, kit, action, model):
     visible_models = [name for name in MODELS if visible_model(name)]
     if visible_models != [model]:
         raise ValueError(f'Expected {model} at frame {scene.frame_current}, got {visible_models}')
-    for k, name in enumerate(KITS[1:], start=1):
-        visible = any(not o.hide_render for o in bpy.data.collections[name].objects)
-        if visible != (kit == k):
+    reloading = action in (18, 22, 23)
+    for k, name in enumerate(WEAPONS[1:], start=1):
+        if (visible_model(name) != (kit == k) or
+                visible_model(name+' load') != (kit == k and reloading) or
+                visible_model(name+' fire') != (kit == k and action == 17)):
             raise ValueError(f'Incorrect binding for {name} at frame {scene.frame_current}')
     target = 'Plant' if action == 13 else 'Support'
     if kit and action not in (13, 18, 22, 23):
-        target = KITS[kit]+'.Support'
+        target = WEAPONS[kit]+'.Support'
     if (bones['Left glove'].head-bones[target].head).length > .001:
         raise ValueError(f'Left glove disconnected from {target} at frame {scene.frame_current}')
     if kit:
-        muzzle = controls.matrix_world @ bones[KITS[kit]+'.Muzzle'].head
+        prop = PROPS[kit]
+        for ob in bpy.data.collections[WEAPONS[kit]].objects:
+            if ob.hide_render != (reloading and bool(ob.get('detachable'))):
+                raise ValueError(f'Incorrect {ob.name} visibility at frame {scene.frame_current}')
+        grip = bones['Grip'].matrix
+        if action == 16:
+            eye = bones['Head'].matrix @ Vector(EYES[model])
+            line = bones[WEAPONS[kit]+'.Sight'].head - eye
+            axis = grip.to_3x3() @ Vector((0, 1, 0))
+            if line.dot(axis) <= 0 or line.cross(axis).length > .005:
+                raise ValueError(f'{prop.model} sight misses the right eye')
+            if kit == 2:
+                stock = bones['Rifle.Stock'].head
+                if (stock - bones['Shoulder.R'].head).length > .18:
+                    raise ValueError('Unseated rifle stock')
+        if action in (18, 22, 23) and (bones['Spare'].head-bones['Left glove'].head).length > .001:
+            raise ValueError(f'Disconnected magazine on {prop.model}')
+        if action == 23 and (bones['Spare'].head-bones[WEAPONS[kit]+'.Magazine'].head).length > .001:
+            raise ValueError(f'Unseated magazine on {prop.model}')
+        muzzle = controls.matrix_world @ bones[WEAPONS[kit]+'.Muzzle'].head
         p = world_to_camera_view(scene, scene.camera, muzzle)
         if not (0 <= p.x < 1 and 0 <= p.y < 1 and p.z > 0):
             raise ValueError(f'Muzzle outside cell at frame {scene.frame_current}')
@@ -330,7 +399,7 @@ def render():
         for act, count in [(16, 5), (18, 3)]:
             scene.frame_set(start+int(act == 18))
             for view in range(count):
-                camera(180-45*view, False)
+                camera(166 if view == 0 else 180-45*view, False)
                 bpy.context.view_layer.update()
                 check_binding(scene, kit, act, model)
                 scene.render.filepath = str(OUT/f'{model}_{act}_{view}.png')
@@ -355,7 +424,7 @@ if __name__ == '__main__':
         bpy.ops.wm.read_factory_settings(use_empty=True)
         setup()
         groups = {}
-        for name in list(MODELS) + [kit+suffix for kit in KITS[1:] for suffix in ('', ' fire', ' load')]:
+        for name in list(MODELS) + [kit+suffix for kit in WEAPONS[1:] for suffix in ('', ' fire', ' load')]:
             groups[name] = bpy.data.collections.new(name)
             bpy.context.scene.collection.children.link(groups[name])
         bpy.ops.object.add(type='ARMATURE')
@@ -364,10 +433,7 @@ if __name__ == '__main__':
         rig.data.display_type = 'STICK'
         rig.show_in_front = True
         skeleton()
-        ink = material('Kevlar', '12172b')
-        slate = material('Fatigues', '526985')
         steel = material('Steel', 'bfd2ef')
-        ice = material('Reflector', '4bffff')
         gold = material('Brass', 'ffb034')
         light = material('Flash', 'fffee1')
         leather = material('Chestnut leather', 'b26932')
@@ -377,7 +443,7 @@ if __name__ == '__main__':
             if ob['PRM mesh'] == 1660:
                 ob.data.materials[0] = leather
         key_models()
-        for k in range(1, 4):
+        for k in range(1, len(WEAPONS)):
             weapon(k)
         for k in range(4):
             for i in ACTIONS:

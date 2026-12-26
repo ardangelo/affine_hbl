@@ -1,6 +1,6 @@
 """Frame numbers are one-based in Blender. Source indices are zero-based."""
 ANGLES = (22, 62, 157, -26, 0, 112, -158, -113, -68)
-GUARDS = (('Roof-01', 2, 97), ('Electro-04', 1, 99))  # Model, kit, ready frame
+GUARDS = (('Roof-01', 2, 97), ('Electro-04', 4, 99))  # Model, kit, ready frame
 KITS = ('Free', 'Pistol', 'Rifle', 'Shotgun')
 CLOSE = (16, 17, 18, 22, 23)
 ACTIONS = {

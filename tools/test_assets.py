@@ -580,6 +580,20 @@ class AssetTests(unittest.TestCase):
                     raw = bytes(n for b in tile for n in (b&15, b>>4))
                     self.assertEqual(raw, source.crop((u,v,u+8,v+8)).tobytes())
 
+            for kit in (1, 2, 3):
+                for ready, fire, reloads in ((16, 17, (18, 22, 23)), (15, 32, (33, 34, 35))):
+                    # A bright finish can already contain index 6 before firing.
+                    burst = cell(22, kit, fire)
+                    self.assertGreater(burst.histogram()[6], cell(22, kit, ready).histogram()[6])
+                    _, top, right, _ = burst.getbbox()
+                    self.assertGreater(top, 0)
+                    self.assertLess(right, 64)
+                    # The belt reach, lift and insertion must survive quantization
+                    # as distinct silhouettes, even without color or shading.
+                    masks = {cell(22, kit, t).point([0]+[255]*255, 'L').tobytes()
+                             for t in reloads}
+                    self.assertEqual(len(masks), 3)
+
             for view, angle in enumerate((22,-26,62,0,112,157,-158,-113,-68)):
                 for kit in range(4):
                     compare(view*4+kit, cell(angle,kit,0), 0)

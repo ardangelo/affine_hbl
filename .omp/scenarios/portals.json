@@ -215,139 +215,139 @@
     {
       "op": "read",
       "id": "frame",
-      "address": 33756094,
+      "address": 33754642,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33756096,
+      "address": 33754644,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33756098,
+      "address": 33754646,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33756100,
+      "address": 33754648,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33756102,
+      "address": 33754650,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33756104,
+      "address": 33754652,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33756106,
+      "address": 33754654,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33756108,
+      "address": 33754656,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33756064,
+      "address": 33754612,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33756066,
+      "address": 33754614,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33756068,
+      "address": 33754616,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33756070,
+      "address": 33754618,
       "width": 16
     },
     {
       "op": "read",
       "id": "masked_objects",
-      "address": 33756072,
+      "address": 33754620,
       "width": 16
     },
     {
       "op": "read",
       "id": "admitted",
-      "address": 33756074,
+      "address": 33754622,
       "width": 16
     },
     {
       "op": "read",
       "id": "fragment_bytes",
-      "address": 33756076,
+      "address": 33754624,
       "width": 16
     },
     {
       "op": "read",
       "id": "peak_cycles",
-      "address": 33756078,
+      "address": 33754626,
       "width": 16
     },
     {
       "op": "read",
       "id": "line_drops",
-      "address": 33756080,
+      "address": 33754628,
       "width": 16
     },
     {
       "op": "read",
       "id": "tile_drops",
-      "address": 33756082,
+      "address": 33754630,
       "width": 16
     },
     {
       "op": "read",
       "id": "entry_drops",
-      "address": 33756084,
+      "address": 33754632,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrix_drops",
-      "address": 33756086,
+      "address": 33754634,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrices",
-      "address": 33756088,
+      "address": 33754636,
       "width": 16
     },
     {
       "op": "read",
       "id": "entries",
-      "address": 33756090,
+      "address": 33754638,
       "width": 16
     },
     {
       "op": "read",
       "id": "shadows",
-      "address": 33756092,
+      "address": 33754640,
       "width": 16
     }
   ],
@@ -408,19 +408,19 @@
     },
     {
       "artifact": "screenshots/shop.png",
-      "sha256": "dd88e4f9a81c06bc006df61bda26db4cf417e2b406494502552e4b95cfc9c457"
+      "sha256": "12bb35d20f91aa57ceae59429d2a2543131935a6b8dfc45ce83958802f4a75d4"
     },
     {
       "artifact": "screenshots/turn.png",
-      "sha256": "a6d9055bec3663902d35ad79ada4b09fc93a3ea8000c99953a1d5e3901fe96fa"
+      "sha256": "dc5a14fc836ae0e43f624b60958c1faa385a7ca783451fe8a759e399a4fe77dc"
     },
     {
       "artifact": "screenshots/gate.png",
-      "sha256": "c968b8ac62331febf770b63cacdf17ffa576c620a14a56b4bc05d5a7f6b45451"
+      "sha256": "3cdc6e018ec98bbede0da64bc31871b3bdccb7ef40c6645fc7c775d3ce3f7d45"
     },
     {
       "artifact": "screenshots/clear.png",
-      "sha256": "28ab51b6f13586e04f7aa13799f5bcd40c51826dfe1720079e957062dba51e8a"
+      "sha256": "0797e45d04a1036d6107aac03074808ce000792e5427e5a4e5e2a920276d0ea0"
     }
   ]
 }
