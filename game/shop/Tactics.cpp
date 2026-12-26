@@ -85,7 +85,7 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
         return {outer,clamp(pz+front*depth,room::shutter.z+2*256,stockContact)};
     }
     int rear=leg ? gate.z+radius : 2*256;
-    int far=leg ? room::shutterCenter+room::pivot+3*256 : room::farJamb-radius;
+    int far=leg ? room::shutterCenter+room::pivot+3*256 : room::arcadeLimit-radius;
     const int rail=front>0 ? farRail(leg) : nearRail(leg);
     const bool opposite=front>0 ? pz<=nearRail(leg) && z>=rail : pz>=farRail(leg) && z<=rail;
     if (opposite) {

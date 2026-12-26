@@ -2,6 +2,7 @@
 #include "game/World.hpp"
 #include "Handheld.hpp"
 #include "Folded.hpp"
+#include "Cover.hpp"
 #include "game/level/Level.hpp"
 
 namespace shop {
@@ -65,6 +66,7 @@ struct Status {
     // About-face prompt, heading in quarter turns, and input edge latches.
     int turnHint{}, bearing{};
     bool bHeld{}, chord{}, flipped{};
+    Cover cover{};
 #ifdef SHOP_ELBOW
     // Keep the replay prefix stable. World contacts survive camera motion.
     struct Impact {

@@ -175,20 +175,24 @@ def compile_path(path, world):
         center = start+620
         wall = round(number(side["end_wall"], 0, 64)*256)
         back = world["vertices"][lines["Arcade-bed1"]["v1"]]["z"]
-        jamb = center+gate["left"]
+        # The runner may still be in an outer turn lane before aligning
+        # with the opening. Check the landing against that full sweep.
+        if lane[0] != -lane[1] or not 3*112+128 <= gate["right"] <= lane[1]:
+            raise ValueError("side opening needs a centered lane and clearance for a sprint turn")
+        jamb = center-lane[1]
         if jamb <= back:
-            raise ValueError(f"Arcade-bed1 ends at {back/256:g}, archway begins at {jamb/256:g}. "
+            raise ValueError(f"Arcade-bed1 ends at {back/256:g}, turn lane begins at {jamb/256:g}. "
                              f"Leave clearance beyond the counter (overlap {(back-jamb)/256:g} units)")
-        if not (center+gate["right"]+128 <= wall <= center+before["half"] and
+        if not (center+lane[1]+128 <= wall <= center+before["half"] and
                 4*256 <= 620+gate["z"]-end < before["half"]):
             raise ValueError("side opening needs a visible jamb and a clear return")
         cx = round(number(side["counter_x"], -6, -4)*256)
         cz = round(number(side["counter_z"], 0, 64)*256)
         # Both chart coordinates must land on level floor, clear of the
         # original rail, at every possible entry and return lane.
-        if not (back+256 <= cz <= center-128 and gate["z"]-end+620+128 < gate["right"] and
-                end-620+cx >= back and center-gate["right"] >= back and
-                wall-center >= gate["right"]+5*256):
+        if not (back+256 <= cz <= center-128 and gate["z"]-end+620+128 < lane[1] and
+                end-620+cx >= back and center-lane[1] >= back and
+                wall-center >= lane[1]+5*256):
             raise ValueError("insufficient level landing or counter clearance for a folded turn")
         extra["side_opening"] = dict(end_wall=wall, counter_x=cx, counter_z=cz)
     return dict(**extra, rooms=[first, last], mirror=path["direction"]=="left", anchors=anchors,
@@ -259,13 +263,13 @@ def compile_route(doc, world):
         south = left["side_opening"]["south_pocket"]
         rail = next(line for line in world["linedefs"] if line["id"]=="Gallery-bed1")
         back = world["vertices"][rail["v1"]]["z"]
-        if (south < arch["right"] or left["end"]-620-south < back or
+        if (south < baked[0]["lane"][1] or left["end"]-620-south < back or
                 left["start"]+620+east > shutter["z"]):
             raise ValueError("shutter landing would overlap the rail, arch or shutter")
         if run <= rooms[1]["half"] or shutter["right"] >= east:
             raise ValueError("Stockroom would intersect the arch or cut off the Gallery return")
         if (not left["mirror"] or left["end"]-left["start"] != 4*256 or
-                not world["openings"][0]["right"] <= clearance < rooms[1]["half"] or
+                not baked[0]["lane"][1] <= clearance < rooms[1]["half"] or
                 shutter["bottom"] != rooms[1]["low"] or shutter["top"]-shutter["bottom"] != 1600):
             raise ValueError("Gallery needs a four-unit left bend and room for both openings")
         for p in baked:

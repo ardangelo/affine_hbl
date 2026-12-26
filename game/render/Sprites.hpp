@@ -32,7 +32,7 @@ struct SpritePlan {
     const uint8_t* counterEdges = nullptr;
     uint16_t guardDrop[3]{};
     uint8_t zoom = 0, runnerView = 0;
-    uint8_t weapon = 1, gait = 0, actionBeat = 0;
+    uint8_t weapon = 1, gait = 0, actionBeat = 0, coverPose = 0;
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.

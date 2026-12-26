@@ -48,6 +48,8 @@ The [probe](../tools/audio/probe.py) rebuilds the bank and compares its arrays w
 
 ### Last Copy on mGBA 0.10.5
 
+The integrated [Cover replay](../trials/cover/README.md) runs with a cartridge and manual vaults. Start activates combat with a one-HP floor. The figures below document the earlier build.
+
 The release ROM first displayed the shop at refresh 19. Both modes cleared combat in 356 tics with three health points and seven shots. All 3,695 intervals per mode took two refreshes. These include 3,340 from the regular replay and 355 from a separate combat run that starts directly from boot. The second run checks a different sequence of player tile uploads on the first aim. Free Run waits under aim, sprints through both automatic turns, enters the Stockroom, turns around and returns to the Arcade. Three additional sprints approach the arch from X ±4.75 and the shutter from X −2.5 after the vault. The replay checks the eye sector, a single complete animation per approach, no damage while staging, the queued reversal, pause and reset.
 
 | Mode | Sample | Median cycles | p95 | Peak |

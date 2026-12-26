@@ -26,11 +26,11 @@ constexpr int muzzleOffset=56;
 // Test the chest first, then the head and both shoulders. Use the
 // target's local lateral axis even when firing on the return trip.
 GBA_OPTIMIZE("Os") bool exposed(bend::Contact from,const Mobj& target,int leg,int height,
-                                int lift,bend::Contact& point) {
+                                int lift,bend::Contact& point,int lean=0) {
     constexpr int shoulder=movement.body.radius;
     const int offsets[]={0,0,-shoulder,shoulder};
     for (int sample=0;sample<4;++sample) {
-        const auto to=bend::contact(leg,target.x.raw()+offsets[sample],
+        const auto to=bend::contact(leg,target.x.raw()+lean+offsets[sample],
                         target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw());
         bend::Contact obstruction;
         if (!bend::blocked(from,to,obstruction)) {
@@ -113,6 +113,10 @@ void Status::reset(World& world) {
     if (!runner.bind(world,playerSlot,movement)) { phase=Lost; return; }
 #ifdef SHOP_FOLDED
     controls(world,0);
+#ifdef SHOP_ELBOW
+    runner.crouch=0;
+    cover.probe(world,*this);
+#endif
     follow(world,0,true);
 #else
     camera.update(world,runner,movement,viewConfig,true);
@@ -147,6 +151,9 @@ unsigned Status::controls(World& w,unsigned keys) {
         if (!chord) keys |= Reload;
         bHeld = chord = false;
     }
+#ifdef SHOP_ELBOW
+    if (cover.down || cover.rising || cover.crossing) flip=false;
+#endif
     if (flip) h.pendingFlip = !h.pendingFlip;
 #ifdef SHOP_ELBOW
     // Consume the landing tic as well. A second chord can queue a
@@ -168,6 +175,12 @@ unsigned Status::controls(World& w,unsigned keys) {
         handicam.approach=handicam.carry=handicam.coast=0;
         flipped = true;
     }
+#ifdef SHOP_ELBOW
+    if (cover.down || cover.rising || cover.inward()) {
+        w.camera.reverse=h.backward;
+        return keys;
+    }
+#endif
     // Forward intent commits the crossing. The timer can finish at rest,
     // but neither standing on the line nor an about-face retriggers it.
     const unsigned next = h.leg-int(h.backward);
@@ -278,6 +291,11 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     }
 #endif
     keys = controls(world,keys);
+#ifdef SHOP_ELBOW
+    cover.input(world,*this,keys);
+    // Keep physical edges across bends and orbits that mask the action.
+    cover.held=intent&Action;
+#endif
     if (weapon==Unarmed) {
         if (keys&Aim) keys&=~Action;
         keys&=~(Aim|Reload);
@@ -344,8 +362,11 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     lock=-1;
     obstructed=0;
     int score=32767;
-    const int muzzle=800-runner.crouch*110;
-    for (int i=0;runner.aiming && i<3;++i) {
+    const bool blind=cover.blind && !cover.crossing;
+    const int muzzle=cover.down ? 336 : blind ? 704 : 800-runner.crouch*84;
+    const int muzzleSide=cover.left && (cover.attached==Rail || cover.down) ? -sign : sign;
+    const int lateral=cover.inward() ? cover.lean() : muzzleSide*muzzleOffset;
+    for (int i=0;(runner.aiming || blind) && i<3;++i) {
 #ifdef SHOP_ELBOW
         if (!enemies[i].health || !targetVisible(world,i)) continue;
 #else
@@ -353,11 +374,12 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
         const auto& a=world.actor(i);
         const int range=sign*(a.z.raw()-p.z.raw());
-        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-sign*muzzleOffset);
+        const int offset=__builtin_abs(a.x.raw()-p.x.raw()-lateral);
         const int error=offset-(i==last ? 64 : 0);
-        if (range<=0 || error>224+range/20 || error>=score) continue;
+        const int tolerance=cover.inward() ? 256+range/3 : 224+range/20;
+        if (range<=0 || error>tolerance || error>=score) continue;
 #ifdef SHOP_ELBOW
-        const auto from=bend::contact(h.leg,p.x.raw()+sign*muzzleOffset,p.y.raw()+muzzle,p.z.raw());
+        const auto from=bend::contact(h.leg,p.x.raw()+lateral,p.y.raw()+muzzle,p.z.raw());
         bend::Contact point;
         if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,point)) {
             if (lock<0) { obstructed=1; aim=point; }
@@ -372,16 +394,28 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         score=error;
     }
     if (lock>=0) obstructed=0;
+#ifdef SHOP_ELBOW
+    // Even an unaimed shot needs a clear path out of the muzzle.
+    if (lock<0 && !obstructed && (cover.down || blind) && (runner.aiming || blind)) {
+        auto from=bend::contact(h.leg,p.x.raw()+lateral,p.y.raw()+muzzle,p.z.raw());
+        auto to=bend::contact(h.leg,p.x.raw()+lateral,p.y.raw()+muzzle,p.z.raw()+sign*1024);
+        obstructed=bend::blocked(from,to,aim);
+    }
+#endif
     // Holding R+A on entry waits for the muzzle to rise above the rail.
-    if (runner.aiming && (keys&Action) && !obstructed && runner.crouch<4 && !reload && !cooldown && ammo) {
+    if ((runner.aiming || blind) && (keys&Action) && !obstructed && (runner.crouch<4 || blind || cover.down) && !reload && !cooldown && ammo) {
 #ifdef SHOP_ELBOW
         if (h.leg==1 && !alerted) {
             alerted=true;
             phase=Crossing;
         }
 #endif
+        // A blind shot alternates a wide and a centred round. Neither
+        // bypasses a blocked trace or borrows a later aimed lock.
+        if (blind && !(cover.blindShots++ & 1)) lock=-1;
         --ammo;
         ++shots;
+        cover.blindRecoil=blind;
         cooldown=weapons[weapon].interval;
         recoil=4;
         if (lock>=0) {
@@ -395,6 +429,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         }
     }
 #ifdef SHOP_ELBOW
+    if (blind) lock=-1;
     counterattack(world);
 #else
     for (int i=0;i<3;++i) {
@@ -457,7 +492,10 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
             if (bend::blocked(from,end.point,impact)) end.point=impact;
             end.blocked=true;
         } else {
-            end.blocked=!exposed(from,p,h.leg,832-runner.crouch*92,128-runner.crouch*12,end.point);
+            const int height=cover.down ? 224 : 832-runner.crouch*92;
+            const int lift=cover.down ? 64 : 128-runner.crouch*12;
+            const int lean=runner.aiming ? cover.lean() : 0;
+            end.blocked=!exposed(from,p,h.leg,height,lift,end.point,lean);
         }
         g.untilShot=cycle;
         ++t.bursts;
@@ -470,7 +508,11 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         } else {
             hurt=10;
             handicam.hitSide=a.x<p.x ? -1 : 1;
-            if (health>healthFloor && !--health) { phase=Lost; break; }
+            if (health>healthFloor) {
+                if (!--health) { phase=Lost; break; }
+            } else if (!cover.down && !cover.rising) {
+                cover.knockOut(w,*this);
+            }
         }
     }
 }
@@ -484,6 +526,24 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     view.normal.distance = 5*256;
 #ifdef SHOP_ELBOW
     view.aim.shoulder = 544;
+    // The second rail is just over three units beyond the first arch.
+    // Bring the eye inside the Gallery before the runner slides to a flank.
+    if (world.heading.leg==1 && !world.heading.backward && p.z.raw()>gate.z+384) {
+        const int past=p.z.raw()-gate.z;
+        const int near=past<832 ? past-384 : past<1344 ? 448 : 1792-past;
+        if (near>0) {
+            view.normal.distance-=near+near/7;
+            view.normal.shoulder-=near/3;
+            view.aim.distance-=near/7;
+        }
+    }
+    if (cover.inward()) view.normal.shoulder=cover.inward()*576;
+    if (cover.attached==Rail && cover.left) view.aim.shoulder=-view.aim.shoulder;
+    if (cover.down || cover.rising) {
+        view.normal.eye=768;
+        view.normal.pitch=-1520;
+        view.normal.shoulder=352;
+    }
     // As the camera yaws, lateral travel in the old chart becomes
     // depth. Do not charge it to the shoulder spring until rebase.
     if (world.heading.elapsed) view.normal.lagX=view.aim.lagX=0;
@@ -535,7 +595,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #ifdef SHOP_FOLDED
     const int dir = world.heading.backward ? -1 : 1;
     int low = room.left+256, high = room.right-256;
-    if (unsigned(eye.passage)<profile::gates) {
+    if (world.heading.leg && unsigned(eye.passage)<profile::gates) {
         const auto& opening=level::openings[eye.passage];
         const int dz=dir*(eye.z.raw()-opening.z);
         if (dz<=0 && p.x.raw()>=opening.left && p.x.raw()<=opening.right) {
@@ -670,7 +730,7 @@ void Status::move(World& w,unsigned keys) {
     const int z = w.actor(playerSlot).z.raw();
     const unsigned next = h.leg-int(h.backward);
 #ifdef SHOP_ELBOW
-    if (!h.leg) cmd.forwardLimit=bend::farJamb-radius;
+    if (!h.leg) cmd.forwardLimit=bend::arcadeLimit-radius;
     if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
     if (h.leg==2) cmd.forwardLimit=stockContact;
     if (next<level::cameraPath::count) {
@@ -714,8 +774,19 @@ void Status::move(World& w,unsigned keys) {
     const int startX=feet.x.raw(), startZ=feet.z.raw();
 #ifdef SHOP_ELBOW
     const int stride=w.heading.spin ? w.heading.gait : runner.stride;
-#endif
+    cmd.action=cover.vault;
+    cmd.autoDuck=cover.attached==Rail;
+    if (cover.down || cover.rising || cover.inward()) {
+        auto cfg=movement;
+        cover.movement(w,cfg,cmd);
+        w.Tick(runner,cfg,cmd);
+    } else {
+        w.Tick(runner,movement,cmd);
+    }
+    cover.settle(w,*this,feet.z.raw()-startZ);
+#else
     w.Tick(runner,movement,cmd);
+#endif
 #ifdef SHOP_ELBOW
     // Use the swept displacement. Sliding along a wall can turn a diagonal
     // into an axial step. Corners and the full weapon blend own their poses.
@@ -810,6 +881,7 @@ void Status::animate(World& w) {
     w.spritePlan.actionBeat=reload ? (reload>24 ? 2 : reload>12 ? 3 : 4) : int(recoil>=3);
     play::animate(w,runner,movement,art,reload,recoil);
 #ifdef SHOP_ELBOW
+    w.spritePlan.coverPose=cover.pose(*this);
     if (runner.close) w.spritePlan.subjectLiftQ8=384;
 #endif
 }
@@ -854,7 +926,7 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
     if (held & mask(Key::Up)) keys |= Push;
     if (held & mask(Key::L)) keys |= Sprint;
     if (held & mask(Key::R)) keys |= Aim;
-    if (held & mask(Key::A)) keys |= Action;
+    if ((held|pressed) & mask(Key::A)) keys |= Action;
     if (held & mask(Key::B)) keys |= Reload;
     status.advance(world, keys);
 }

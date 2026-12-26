@@ -7,12 +7,30 @@ namespace runner64 {
 // The OAM marker contains only the original patch or aim crop (0..18).
 // Keep the larger upper/lower combination out of the hardware tile field.
 inline unsigned select(unsigned base, const SpritePlan& plan) {
+    const unsigned beat=plan.actionBeat;
+    if (plan.coverPose) {
+        // Each weapon has a part-bank base, 62 full poses, five left
+        // shoulder poses and three left standing reloads.
+        constexpr unsigned stride=1+62+5+3;
+        static_assert(sizeof(cover)/sizeof(cover[0])==4*stride);
+        const auto* bank=cover+plan.weapon*stride;
+        unsigned pose=plan.coverPose;
+        // Right-facing rail poses reuse the standard shoulder crops
+        // and standing reloads. Their reflections follow the full poses.
+        const bool close=base>=14 && base<=16;
+        const bool load=base==13 && beat>=2;
+        if (pose<25 || pose>30 || (!close && !load))
+            return (bank[0]<<16) | bank[pose];
+        if (pose>=28) {
+            const unsigned crop=base==16 && beat>=3 ? beat : base-14;
+            return (bank[0]<<16) | bank[close ? 63+crop : 68+beat-2];
+        }
+    }
     if (base<7) {
         const unsigned step=base ? (base>=5 ? 5 : 1)+plan.gait : 0;
         return (4*plan.runnerView+plan.weapon) | (legs[9*plan.runnerView+step]<<8);
     }
     // 0 idle, 1 firing, 2..4 reaching, lifting and inserting.
-    const unsigned beat=plan.actionBeat;
     if (base==16 && beat>=3) base=19+(beat-3);
     if (base==13 && beat) base=20+beat;
     return actions[18*plan.weapon+base-7];
@@ -23,8 +41,9 @@ inline unsigned select(unsigned base, const SpritePlan& plan) {
 struct Pose {
     uint16_t tile[64];
     explicit Pose(unsigned pair) {
+        const unsigned bank=pair>>16;
         for (unsigned half=0;half<2;++half,pair>>=8) {
-            const unsigned part=pair&255, start=starts[part];
+            const unsigned part=bank+(pair&255), start=starts[part];
             const auto* src=entries+start;
             for (int y=0;y<4;++y) {
                 unsigned mask=masks[part*4+y];

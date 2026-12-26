@@ -151,7 +151,11 @@ inline int planes(const RenderFrame& frame,const LightingFrame& lights,const Map
                 const int tu=a.bg2X+a.bg2Pa*x,tv=a.bg2Y+a.bg2Pc*x;
                 const bool sample=wrongBank || (tu>>8)<base || (tu>>8)>=base+256 ||
                                   (tv>>8)<320 || (tv>>8)>=512;
-                const int repeat=eye.doubled && eye.z>=stockEnd && factor==1 ? 32*256 : 0;
+                // The native patch can use earlier Stockroom repeats.
+                // Select the same row using the actual fixed-point depth.
+                const int z=eye.z+((eye.cosine*(depths.rows[y].frontQ16>>8))>>12);
+                const int periods=int(eye.doubled && eye.z>=stockEnd)+int(z>=38*256);
+                const int repeat=factor==2 ? 0 : periods*32*256;
                 const bool projection=!dy || badDepth ||
                     std::abs((tu-base*256-pad)*factor-16*1024-u-pa*(x-120))>160 ||
                     std::abs((tv-320*256-pad+repeat)*factor-2*1024-v-pc*(x-120))>160;
@@ -178,6 +182,8 @@ inline int run(int route,int review) {
     prepareCorner();
     Status s{};
     s.reset(world);
+    // Let guards move, but hold shots until the traversal audit ends.
+    for (auto& guard:s.enemies) guard.untilShot=1201;
     const int lane=route<18 ? (route/6)%3 : 0, gait=route<20 ? (route/2)%3 : 0;
     int strafe=0,lastX=0,stopped=0;
     View lastEye{};
@@ -226,7 +232,7 @@ inline int run(int route,int review) {
         const auto before=position(leg,p.x.raw(),z);
         const bool wasTurning=h.elapsed, wasOrbiting=h.orbit;
         if ((keys&Push) && s.runner.canVault && (s.runner.landing<z)==h.backward)
-            keys|=Action;
+            keys=s.cover.attached==Rail ? (s.cover.held ? 0 : Push|Action) : Action;
         s.advance(world,keys|camera);
         const auto feet=position(h.leg,p.x.raw(),p.z.raw());
         const bool turning=wasTurning || h.elapsed;

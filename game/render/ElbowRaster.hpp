@@ -486,7 +486,11 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             auto a=col.samples[j*2], b=col.samples[j*2+1];
             a=(a|(a>>4))&0x00ff00ff;
             b=(b|(b>>4))&0x00ff00ff;
-            out[offset+(j>>2)*512+(j&3)*8]=((a|(a>>8))&65535)|((b|(b>>8))<<16);
+            const int addr=offset+(j>>2)*512+(j&3)*8;
+            const auto packed=((a|(a>>8))&65535)|((b|(b>>8))<<16);
+            out[addr]=packed;
+            // Store both columns now to avoid rereading the first from EWRAM.
+            if (pair) out[addr+1]=packed;
 #ifdef SYS_GBA
             // Keep the compiler from scheduling all twenty loads ahead
             // of the stores and spilling half the column to the stack.
@@ -497,10 +501,6 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             runner[i+1]=runner[i];
             sight[i+1]=sight[i];
             for (int k=0;k<=col.count;++k) col.hits[stride+k]=col.hits[k];
-            for (int k=0;k<10;++k) {
-                const int addr=offset+(k>>2)*512+(k&3)*8;
-                out[addr+1]=out[addr];
-            }
 #ifdef STAGE_CAMERA
             for (int y=0;y<80;++y) {
                 trace::owner[y][i+1]=trace::owner[y][i];
@@ -523,9 +523,10 @@ TURN_CODE int counterEdge(const View& v,int depth) {
 // pass. Address the two baked regions in folded world coordinates.
 TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame,
                                               LightingFrame& lights,MapDepthFrame& depth) {
-    // The native patch ends at Z=46. During the cutaway use the previous
-    // repeat of the Stockroom texture to keep sideways rays inside it.
-    // The half-scale bank has its own overscan and lighting throughout.
+    // A doubled wall edge can expose texels just beyond the Stockroom
+    // shelves at Z=46. Shift the last native repeat back one period,
+    // with a second period for sideways rays during the cutaway.
+    // Both repeats sit in the Stockroom. The far bank has overscan.
     const int nearBias=v.doubled && v.z>=stockEnd ? 32*256 : 0;
     for(int y=0;y<160;++y) {
         const int dy=y-v.horizon;
@@ -551,7 +552,8 @@ TURN_CODE __attribute__((noinline)) void planes(const View& v,RenderFrame& frame
         // A doubled wall edge can expose the floor just beyond a jamb.
         const int pad=far ? 16*256 : 0;
         const int x=pad+((16*1024+u)>>far);
-        const int z=320*256+pad+((2*1024+w)>>far)-(far ? 0 : nearBias);
+        const int repeat=far ? 0 : nearBias+(w>=38*1024)*32*256;
+        const int z=320*256+pad+((2*1024+w)>>far)-repeat;
         a.bg2X=roof*65536+x-120*pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;

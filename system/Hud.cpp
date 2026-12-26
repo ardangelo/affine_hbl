@@ -273,14 +273,20 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 #ifdef SHOP_FOLDED
         h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");
 #endif
-        if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
+        if (s.cover.down) h.tag(135,"A GET UP",true);
+        else if (s.cover.rising) h.tag(135,"RECOVER");
+        else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
         else if (s.reload) {
             h.tag(137,"RELOADING");
             h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
         } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
         else if (s.block) h.tag(140,"BLOCKED");
         else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
-        else if (s.runner.canVault) h.tag(140,s.runner.cover ? "COVER  A VAULT" : "A VAULT BACK");
+        else if (s.cover.crossing) h.tag(140,"MOVING");
+        else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"B RELOAD",true);
+        else if (s.cover.attached>=LeftJamb && !s.runner.aiming) h.tag(140,s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
+        else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
+        else if (s.cover.near && !s.runner.aiming) h.tag(140,"A COVER");
         else if (danger) h.tag(140,"INCOMING",true);
         else if (s.runner.motion==Run) h.tag(140,"SPRINT");
         else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);

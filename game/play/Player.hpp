@@ -33,6 +33,7 @@ struct PlayerCommand {
     uint16_t previewRooms = 0;
     int rearLimit = -262144;
     bool backward = false;
+    bool autoDuck = true;
 #endif
 };
 struct Player {

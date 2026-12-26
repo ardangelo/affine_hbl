@@ -44,6 +44,9 @@ COMMON_SOURCES := $(ENTRY) $(SHOP_HUD) game/Game.cpp game/Game.iwram.cpp system/
 ifneq (,$(UNCAPPED))
 GBA_CXXFLAGS += -DUNCAPPED
 endif
+# The integrated pose banks require cartridge storage. Keep the old layout for
+# private geometry fixtures and self-tests. CART=0 requests a multiboot audit.
+CART ?= $(if $(or $(PROFILE_DIR),$(SELF_TEST),$(DIVISION_BENCHMARK),$(DIVISION_TRACE)),0,$(if $(SHOP_GAME),1,0))
 CONFIG := gba$(if $(AUDIO_HOLDOUT),-holdout-$(AUDIO_HOLDOUT))$(if $(UNCAPPED),-uncapped)$(if $(BENCHMARK),-bench)$(if $(SELF_TEST),-self)$(if $(DIVISION_TRACE),-trace)$(if $(DIVISION_BENCHMARK),-div)$(if $(STACK_USAGE),-stack)
 # Private profiles and the timing controls keep the silent engine layout.
 AUDIO ?= 1
@@ -53,12 +56,18 @@ ifeq ($(strip $(PROFILE_DIR)),)
 ifeq ($(AUDIO),1)
 SHOP_AUDIO := 1
 else
+# The integrated pose banks require cartridge storage. Keep the old layout for
+# private geometry fixtures and self-tests. CART=0 requests a multiboot audit.
+CART ?= $(if $(or $(PROFILE_DIR),$(SELF_TEST),$(DIVISION_BENCHMARK),$(DIVISION_TRACE)),0,$(if $(SHOP_GAME),1,0))
 CONFIG := gba-silent
 endif
 endif
 endif
 endif
 ifeq ($(CART),1)
+# The integrated pose banks require cartridge storage. Keep the old layout for
+# private geometry fixtures and self-tests. CART=0 requests a multiboot audit.
+CART ?= $(if $(or $(PROFILE_DIR),$(SELF_TEST),$(DIVISION_BENCHMARK),$(DIVISION_TRACE)),0,$(if $(SHOP_GAME),1,0))
 CONFIG := $(CONFIG)-cart
 GBA_CXXFLAGS += -DSHOP_CARTRIDGE
 GBA_SPECS = -specs=$(GB)/shop.specs
@@ -233,8 +242,8 @@ stage-test:
 .PHONY: shop-mgba
 shop-mgba: main.gba check-gba-link
 	$(MAKE) BENCHMARK=1 build/gba-bench$(if $(filter 1,$(CART)),-cart)/main.gba
-	python3 -m tools.shop_replay
-	python3 -m tools.runner.verify
+	CART=$(CART) python3 -m tools.shop_replay
+	CART=$(CART) python3 -m tools.runner.verify
 
 .PHONY: play play-test
 play:
@@ -253,3 +262,4 @@ play-test: play
 	tests/renderer_tests.exe steady
 	tests/renderer_tests.exe handheld
 	bun tools/play/replay.mjs --study
+	bun trials/cover/replay.mjs

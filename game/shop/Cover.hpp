@@ -1,0 +1,31 @@
+#pragma once
+
+#include <cstdint>
+
+class World;
+namespace play { struct Movement; struct PlayerCommand; }
+
+namespace shop {
+struct Status;
+enum Shelter : int8_t { Open, Rail, LeftJamb, RightJamb };
+enum CoverPose : uint8_t {
+    Ordinary, Tucked, Lean, LeanShot, ReachShot, HighShot, Ground,
+    Drag, Prop, GroundAim, GroundShot, Fall, Kneel,
+    RailRise=25, RailAim, RailShot, Crawl=31, Mirrored=12
+};
+
+struct Cover {
+    Shelter near{}, attached{};
+    bool crossing{}, held{}, blind{}, vault{}, down{}, blindRecoil{}, left{}, consumed{};
+    uint8_t crawlView{};
+    uint8_t falling{}, rising{}, rest{}, blindShots{};
+    int inward() const { return attached==LeftJamb ? 1 : attached==RightJamb ? -1 : 0; }
+    int lean() const { return inward()*320; }
+    void probe(World&,const Status&);
+    void input(World&,Status&,unsigned& keys);
+    void movement(World&,play::Movement&,play::PlayerCommand&) const;
+    void settle(World&,Status&,int dz);
+    uint8_t pose(const Status&) const;
+    void knockOut(World&,Status&);
+};
+}

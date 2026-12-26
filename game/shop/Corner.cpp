@@ -331,7 +331,9 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane) {
     const auto k=keys[exit ? 2*orbitHalf-h.orbit : h.orbit];
     // Swing into the wider lane. Reversing the local axes at the
     // midpoint must leave the transverse component unchanged.
-    const int sign=lane>0 ? 1 : -1;
+    // On the Gallery centreline swing toward the shutter. This keeps
+    // the nearest guard clear of the camera as it passes the counter.
+    const int sign=lane>0 || (!lane && h.leg==1) ? 1 : -1;
     const int c=h.leg==1 ? -sign*k.s : (h.backward ? -k.c : k.c);
     const int s=h.leg==1 ? (h.backward ? -k.c : k.c) : sign*k.s;
     const auto old=v.relative(feet);
@@ -398,7 +400,7 @@ bend::View localEye(World& w, bool turning) {
         const int inset=current.index ?
             clamp(side,feet.z-bend::north+64,feet.z-bend::southWall-64) :
             clamp(side,-bend::half+256-feet.x,bend::wall-256-feet.x);
-        const int exit=current.index ? side :
+        const int exit=current.index || (!h.backward && feet.x<bend::wall) ? side :
             clamp(side,feet.z-bend::farJamb+64,feet.z-bend::nearJamb-64);
         // Distribute the shoulder change over the entire pan, including
         // the slow first and last degrees of the eased yaw curve.
@@ -412,7 +414,7 @@ bend::View localEye(World& w, bool turning) {
     // the adjoining solid panel. Keep an inset for grazing rays.
     if (!h.leg || (h.leg==1 && p.z.raw()<gate.z)) {
         x=clamp(x,-bend::half+64,bend::wall+6*256);
-        if (h.leg && !turning && x>=bend::wall)
+        if (h.leg && !turning && x>=bend::wall-256)
             z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
         if (!h.leg || z<bend::nearJamb+64 || z>bend::farJamb-64)
             x=clamp(x,-bend::half+64,bend::wall-256);
@@ -423,7 +425,7 @@ bend::View localEye(World& w, bool turning) {
             z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
         const bool door=__builtin_abs(x-bend::shutterCenter)<bend::shutter.right;
         const bool arch=z>=bend::nearJamb && z<bend::farJamb;
-        x=clamp(x,arch || x<bend::wall ? -bend::half+64 : bend::wall+64,bend::east-64);
+        x=clamp(x,arch || x<bend::wall ? -bend::half+64 : bend::wall+32,bend::east-64);
         const int edge=x<bend::recess+64 ? bend::aisle : bend::southWall;
         z=clamp(z,edge+64,door ? bend::stockEnd-64 : bend::north-64);
     } else {

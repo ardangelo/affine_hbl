@@ -14,6 +14,9 @@ constexpr int center = path.start + reach;
 constexpr int wall = gate.z - path.end + reach;
 constexpr int endWall = level::cameraPath::endWall;
 constexpr int nearJamb = center - gate.right, farJamb = center - gate.left;
+// The return lands in the Arcade chart. Its forward extent ends at
+// the unfolded sector boundary even when the turn lane extends farther.
+constexpr int arcadeLimit = gate.z < center-path.lane[0] ? gate.z : center-path.lane[0];
 constexpr int half = -level::layers[0].xOffset;
 inline constexpr auto& left = level::cameraPath::paths[1];
 inline constexpr auto& shutter = level::openings[1];
@@ -57,10 +60,16 @@ constexpr Point rebase(int index,int x,int z,bool returning) {
     return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
 }
 constexpr bool inLane(int leg,int x,int z,int radius) {
-    if (!leg) return x<=wall-radius && z<=farJamb-radius &&
+    if (!leg) return x<=wall-radius && z<=arcadeLimit-radius &&
         (z<=counterZ-radius || x>=counterX+radius);
     if (leg==1) {
-        if (z<gate.z) return z>=pivot+counterX+radius && x>=gate.left+radius && x<=gate.right-radius;
+        if (z<gate.z) {
+            // The approach retains its full turn lane. Only a body that
+            // overlaps the gate plane must fit between its jambs.
+            if (z>gate.z-radius) return x>=gate.left+radius && x<=gate.right-radius;
+            const int lo=z>=gate.z-512 ? path.lane[0] : center-arcadeLimit;
+            return z>=pivot+counterX+radius && x>=lo+radius && x<=path.lane[1]-radius;
+        }
         return x>=center-north+radius && (z<shop::secondExit || x<=center-south-radius) &&
                z<=approach(1)+eastCounter-shutterCenter-radius;
     }

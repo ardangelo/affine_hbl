@@ -7,7 +7,7 @@ inline constexpr int farSixteenths = 13;
 inline constexpr int horizontalBoost = 2;
 inline constexpr int fadeDistance = 32;
 inline constexpr int shadowWeight = 10;
-inline constexpr uint32_t hash = 3737067795u;
+inline constexpr uint32_t hash = 2323585450u;
 inline constexpr int actorBase = 11;
 inline constexpr int texelShift = 6;
 inline constexpr int gateBase = 1;
@@ -39,7 +39,7 @@ inline constexpr uint16_t endLines[] = {
     7, 14, 17,
 };
 inline constexpr int32_t ends[] = {
-    4864, 10752, 16896,
+    5248, 10752, 16896,
 };
 struct Copy { unsigned offset, u, v, width, transpose, reverse, block; };
 inline constexpr int copyCount = 0;
@@ -52,7 +52,7 @@ struct Layout {
     constexpr int tiles() const { return width() * height() / 64; }
 };
 inline constexpr Layout apertures[gates ? gates : 1] = {
-    {24, 72, 0, 40},
+    {40, 56, 0, 40},
     {136, 152, 0, 40},
 };
 inline constexpr Layout full{0, 0, 0, 0};
@@ -70,8 +70,8 @@ inline constexpr int terminalBottom = 15;
 inline constexpr int hasTerminal = 0;
 inline constexpr int nested = 0;
 inline constexpr int joined = 0;
-inline constexpr int maxLateral = 2304;
-inline constexpr int pitchLimit = 3328;
+inline constexpr int maxLateral = 1792;
+inline constexpr int pitchLimit = 4736;
 inline constexpr int jambOffset = 0;
 inline constexpr int jambWidth = 0;
 inline constexpr int jambMargin = 0;

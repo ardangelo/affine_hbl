@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from runner_poses import COVER_NAMES, COVER_STILLS, WALK_ANGLES, cover_available
 from runner_poses import ANGLES, CLOSE, GUARDS, KITS, layout, source_id
 
 ROOT = HERE.parents[1]
@@ -162,6 +163,48 @@ def actors_sheet(reduce):
     return actors
 
 
+def bake_cover(reduce):
+    atlas = Image.new('P', (64*len(COVER_NAMES), 64*len(KITS)))
+    atlas.putpalette(PALETTE)
+    for kit in range(len(KITS)):
+        for i in range(len(COVER_NAMES)):
+            if not cover_available(kit, i):
+                continue
+            cell = reduce(f'cover/{kit}_{i}', 64)
+            l, t, r, b = cell.getbbox()
+            if l == 0 or r == 64 or b == 64 or t == 0:
+                raise ValueError(f'Clipped cover pose {kit}/{i}')
+            atlas.paste(cell, (64*i, 64*kit))
+    atlas.save(ART/'cover.png', bits=4, transparency=0)
+
+    def review(name, columns, rows):
+        sheet = Image.new('RGB', (80+len(columns)*132, 28+len(rows)*130), '#404955')
+        draw = ImageDraw.Draw(sheet)
+        for col, label in enumerate(columns):
+            draw.text((94+132*col, 10), label)
+        for row, (label, kit, indices, mirror) in enumerate(rows):
+            y = 28+row*130
+            draw.text((6, y+60), label)
+            for col, i in enumerate(indices):
+                cell = atlas.crop((64*i, 64*kit, 64*i+64, 64*kit+64))
+                if mirror:
+                    cell = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                cell = cell.resize((128, 128), Image.Resampling.NEAREST)
+                sheet.paste(cell.convert('RGB'), (80+132*col, y), cell.point(lambda n: 255 if n else 0, 'L'))
+        sheet.save(OUT/f'{name}.png')
+
+    for label, indices in [('cover', (11, 12, 13, 14, 4, 0, 1, 2, 3)),
+                           ('ground', (10, 5, 8, 9, 6, 7))]:
+        review(label, [COVER_NAMES[i] for i in indices],
+               [(f"{name} {'L' if left else 'R'}", kit, indices, left)
+                for kit, name in enumerate(KITS) for left in (False, True)])
+    for kit, name in enumerate(KITS):
+        start = len(COVER_STILLS)
+        review('crawl-'+name, ['Left', 'Drive', 'Right', 'Recover'],
+               [(f'{angle} deg', kit, range(start+4*i, start+4*i+4), False)
+                for i, angle in enumerate(WALK_ANGLES)])
+
+
 def bake():
     palette = PALETTE
     keys = list(layout())
@@ -207,6 +250,9 @@ def bake():
         finish(cell, name)
         return cell
 
+    if '--cover' in sys.argv:
+        bake_cover(reduce)
+        return
     actors = actors_sheet(reduce)
     frames = {}
     for angle, kit, index in keys:

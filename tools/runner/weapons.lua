@@ -127,6 +127,9 @@ local function gait(id,sprint)
         tic(key)
         assert(word(30)~=1 and word(34)==1, "uncommanded vault "..label)
     end
+    tic(A)
+    tic(0)
+    assert(shots()==0 and word(31)==0, "attach "..label)
     for i=1,20 do
         tic(i==1 and key+A or key)
         assert(word(30)==1, "manual vault "..label)

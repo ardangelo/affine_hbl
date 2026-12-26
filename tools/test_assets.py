@@ -390,9 +390,9 @@ class AssetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "both shop turns"):
             compile_route({"camera_paths":[{k:v for k,v in p.items() if k!="side_opening"}
                                            for p in (path,second)]},world)
-        self.assertEqual(baked["side_opening"]["end_wall"],25.5*256)
+        self.assertEqual(baked["side_opening"]["end_wall"],27*256)
         with self.assertRaisesRegex(ValueError, "Arcade-bed1.*0.578125"):
-            compile_path(dict(path,travel=[11,15],exposure=18),world)
+            compile_path(dict(path,anchors=[7,17],travel=[11,15],exposure=18),world)
         for wall in [18, 21, 30, True]:
             with self.assertRaises(ValueError):
                 compile_path(dict(path,side_opening=dict(path["side_opening"],end_wall=wall)),world)
@@ -403,7 +403,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(other["image"],baked["image"]+2)
         for bad in (dict(duration=7),dict(duration=True),dict(duration=14),dict(travel=[11,13]),
                     dict(direction="left"),dict(exposure=12),
-                    dict(anchors=[6,19]),dict(travel=[7,11]),dict(gate="shutter")):
+                    dict(anchors=[6,21]),dict(travel=[7,11]),dict(gate="shutter")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compile_route({"camera_paths":[{**path,**bad}, second]}, world)
         for bad in (dict(direction="right"),dict(travel=[35,39]),dict(travel=[34,38.375])):
@@ -414,7 +414,7 @@ class AssetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compile_route(bad, world)
         with self.assertRaisesRegex(ValueError,"keep actors outside"):
-            compile_route({"camera_paths":[path,second]},dict(world,map_things=[dict(z_q8=12*256)]))
+            compile_route({"camera_paths":[path,second]},dict(world,map_things=[dict(z_q8=14*256)]))
         self.assertFalse(baked["mirror"])
         self.assertEqual(baked["left"][0], [0, -620, 4096, 0])
         self.assertEqual(baked["right"][-1], [620, 0, 0, 4096])
@@ -540,7 +540,9 @@ class AssetTests(unittest.TestCase):
         art = PRODUCT / 'gfx/lava-castle'
         sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
-        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png')
+        from tools.runner_poses import CLOSE, WALK_ANGLES, cover_available, cover_layout
+        cover = []
+        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions)), (81, 72))
         # Read back the encoded ROM data, including blank cells, prefix
@@ -612,6 +614,29 @@ class AssetTests(unittest.TestCase):
                         pose = cell(22,kit,t)
                     compare(pair&255, pose, 0)
                     compare(pair>>8, pose if t<32 else cell(22,2,0), 32)
+            # Reconstruct both halves of every cover pose, including the
+            # left shoulder/standing actions taken from the original atlas.
+            self.assertEqual(len(cover), 4*71)
+            self.assertEqual(WALK_ANGLES, (22, -26, 62, 112, 157, -158, -113, -68))
+            with Image.open(art/'cover.png') as source:
+                for kit in range(4):
+                    bank = cover[71*kit:71*kit+71]
+
+                    def compare_pose(index, ref):
+                        pair = bank[index]
+                        compare(bank[0]+(pair&255), ref, 0)
+                        compare(bank[0]+(pair>>8), ref, 32)
+
+                    for index, (i, mirror) in enumerate(cover_layout(), 1):
+                        if not cover_available(kit, i):
+                            self.assertEqual(bank[index], 0)
+                            continue
+                        ref = source.crop((64*i, 64*kit, 64*i+64, 64*kit+64))
+                        compare_pose(index, ref.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if mirror else ref)
+                    self.assertEqual(len(set(bank[31:63])), 32)
+                    if kit:
+                        for index, t in enumerate(CLOSE+(33, 34, 35), 63):
+                            compare_pose(index, cell(22, kit, t).transpose(Image.Transpose.FLIP_LEFT_RIGHT))
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp)/sheet.name
             bad.write_bytes(sheet.read_bytes())

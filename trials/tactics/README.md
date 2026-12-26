@@ -1,10 +1,10 @@
 # Last Copy · Crossfire
 
-Press **Start** to begin or reset. On GBA, hold B while starting to have the Gallery guards patrol until alerted. Hits drain health down to one. After clearing the shop, you can keep moving, reload or pause.
+Press **Start** to begin or reset. On GBA, hold B while starting to have the Gallery guards patrol until alerted. The third exposed hit knocks the runner down at one HP. After the six-tic fall, release aim and tap A to get up. After clearing the shop, you can keep moving, reload or pause.
 
-* **Beat the Lookout.** Move left about three units and stay low for the first shot. The cyan trail and BLOCKED message signal a hit on the rail. Aim and fire twice while he reloads. Vault with A when you release aim.
-* **Break the pair.** The Mechanic takes the right side of the counter, ducks, then rises. The Chief holds farther back on the left. Shoot the Mechanic after he fires. Slide left, reload, then take the second shot window. Stay put too long with both still alive and the Chief can vault on the left while his partner falls back to cover him.
-* **Run through.** Vault both counters and sprint into the Stockroom. Press B + Down to turn back. The Lookout holds the shutter and the others fan out. You can still kill all three here. A rear threat prompts B DOWN. A quick sidestep during the last twelve tics of a wind-up spoils the shooter's aim.
+* **Beat the Lookout.** Move left about three units, tap A to take cover at the rail and stay low for the first shot. The cyan trail and BLOCKED message signal a hit on the rail. Aim and fire twice while he reloads. Release aim and A, then press Up + A to vault.
+* **Break the pair.** The Mechanic takes the right side of the counter, ducks, then rises. The Chief holds farther back on the left. Tap A at the Gallery counter to get low. Shoot the Mechanic after he fires. Slide left, reload, then take the second shot window. Stay put too long with both still alive and the Chief can vault on the left while his partner falls back to cover him.
+* **Run through.** At each counter tap A, release it, then press Up + A. Sprint into the Stockroom. Press B + Down to turn back. The Lookout holds the shutter and the others fan out. You can still kill all three here. A rear threat prompts B DOWN. A quick sidestep during the last twelve tics of a wind-up spoils the shooter's aim.
 
 ## Design sources
 
@@ -14,36 +14,34 @@ I used the local Steam installation path from [the KL2 reference reader](../kl2/
 
 ## Reproduction
 
-From the checkout root run
+From the checkout root, run the focused native replay.
 
 ```sh
-make -j3 -f trials/tactics/Makefile
+make -j4 -f trials/tactics/Makefile
 build/tactics/replay
-make -j3 CART=1 check-gba-link
-make -j3 CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
-make play
 ```
 
-The native replay checks cover and peeking, a safe 180-tic wait before the arch, the seven-shot full-health win at tic 356, a flanking vault with return fire, and a pursuit through both bends. It also checks pursuit at one HP, pausing after clearing the shop, weapon switching and restarting. Each frame checks actor life against health and bounds each guard's physical movement across chart changes. It writes seven raw 240 × 160 RGBA samples to `build/tactics/`. Open `build/shop/LastCopy.html` for the standalone game.
+The replay checks cover, peeking, a 180-tic wait before the arch, and movement after the last guard falls. It also checks pausing, changing weapons and restarting. Every frame checks the renderer diagnostics, guard health and movement across room boundaries. The seven 240 × 160 RGBA samples go to `build/tactics/`. For controls, see the [cover guide](../cover/README.md).
 
-The JSON files give buttons and durations in tics for mGBA. With the shared trial recorder, substitute the desired route and build in this command.
+Each JSON file lists button combinations and durations in simulation tics. A dash releases all buttons.
+
+| Route | What to check |
+| --- | --- |
+| `clear.json` | Take cover at both counters. All three guards fall in seven shots by tic 356 with full health. |
+| `flank.json` | Wait behind the Gallery counter. The Chief vaults while the Mechanic holds back. Turn around to see the Chief behind you. |
+| `chase.json` | Sprint past the guards without shooting. Turn around in the Stockroom to watch them spread out and continue moving after the runner falls. |
+| `return.json` | Get up in the Stockroom, return through both bends, recover again in the Arcade and cross both counters on the way back. |
+
+To measure publication intervals and preparation cycles separately with the shared mGBA recorder, run the following from the checkout root. Omit `--measure` on the first recorder command to save screenshots.
 
 ```sh
-python3 trials/fieldwork/capture.py trials/tactics/chase.json build/gba-cart/main.gba build/film
+make -j4 CART=1 check-gba-link
+make -j4 CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
+for route in clear flank chase return; do
+    python3 tools/capture_route.py "trials/tactics/$route.json" build/gba-cart/main.gba "build/tactics/$route" --measure
+    python3 tools/capture_route.py "trials/tactics/$route.json" build/gba-bench-cart/main.gba "build/tactics/$route" --measure
+done
 ```
-
-## Focused mGBA measurements
-
-The cartridge published every measured interval in two refreshes in mGBA 0.10.5. The separate benchmark build supplied the preparation timer peaks for the same Handicam inputs.
-
-| Route | Intervals | Peak OBJ row cycles | Peak objects | Peak preparation cycles |
-| --- | ---: | ---: | ---: | ---: |
-| clear.json | 386 | 1,158 | 59 | 499,328 |
-| chase.json | 295 | 1,150 | 66 | 490,368 |
-| flank.json | 411 | 1,158 | 56 | 483,456 |
-| return.json | 1,677 | 1,142 | 56 | 523,904 |
-
-The cartridge link audit passed with 166,468 EWRAM bytes and 224 IWRAM bytes free. The native Handicam renderer run passed 8,734 checked frames.
 
 ## Scope
 

@@ -12,6 +12,10 @@ for y in range(15):
     for x in range(36):
         key = tuple(frames.getpixel((32*i + (2*x+1)*32//72, 73 + (2*y+1)*14//30)) for i in range(3))
         sheet.putpixel((30+x, 7+y), indices[key])
+# Extend the flanking shelves and their jambs by two tiles per side.
+# The remaining 16 clear texels set the four-unit opening in the BSP.
+for source, target in ((8, 24), (72, 56)):
+    sheet.paste(sheet.crop((source, 24, source+16, 64)), (target, 24))
 sheet.save(here / "station.png", transparency=0)
 
 # Cut two shutter openings in the Gallery and pack narrow aisle ends from

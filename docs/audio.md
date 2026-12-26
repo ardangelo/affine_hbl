@@ -1,6 +1,6 @@
 # Audio on GBA
 
-The default Last Copy multiboot ROM plays **Menu** at the title and **Radio** from the blue shelf unit in the Stockroom. Both are tracked arrangements of the supplied recordings. The [audio inputs](../audio/README.md) build offline. SDL, the browser mirrors and the timing controls remain silent.
+The default Last Copy cartridge plays **Menu** at the title and **Radio** from the blue shelf unit in the Stockroom. Both are tracked arrangements of the supplied recordings. The [audio inputs](../audio/README.md) build offline. SDL, the browser mirrors and the timing controls remain silent.
 
 ## Hear it
 

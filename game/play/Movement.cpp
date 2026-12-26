@@ -133,7 +133,11 @@ void Player::move(Mobj& m, const Movement& cfg, PlayerCommand cmd) {
     m.sector = p.sector;
     aiming = cmd.aim && motion != Vault;
     zoom = clamp(zoom + (aiming ? 1 : -1),0,cfg.zoomTicks);
-    crouch = motion == Vault ? 0 : clamp(crouch + (cover && !aiming ? 1 : -1),0,cfg.riseTicks);
+    bool duck = cover && !aiming;
+#ifdef SHOP_GAME
+    duck = duck && cmd.autoDuck;
+#endif
+    crouch = motion == Vault ? 0 : clamp(crouch + (duck ? 1 : -1),0,cfg.riseTicks);
     held = cmd.action;
 }
 } // namespace play

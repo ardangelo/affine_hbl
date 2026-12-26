@@ -24,10 +24,10 @@ def check(release, silent):
     symbols = subprocess.check_output(['arm-none-eabi-objdump','-tC',release/'main.elf'],text=True)
     placements = {
         '.iwram': ('pearl::tick','pearl::refill','pearl::play','pearl::update'),
-        '.ewram.slow': ('pearl::stop','pearl::phrase','pearl::activate')
+        '.ewram.slow': ('pearl::stop','pearl::activate')
     }
-    listener = '.text' if release.name.endswith('-cart') else '.ewram.slow'
-    placements[listener] = (*placements.get(listener, ()), 'audio::listen')
+    code = '.text' if release.name.endswith('-cart') else '.ewram.slow'
+    placements[code] = (*placements.get(code, ()), 'audio::listen', 'pearl::phrase')
     for section, names in placements.items():
         for name in names:
             if not re.search(rf'\s{re.escape(section)}\s+[0-9a-fA-F]+ {re.escape(name)}\(', symbols):

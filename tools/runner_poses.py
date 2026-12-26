@@ -42,3 +42,27 @@ def layout():
     for kit in range(1, 4):
         for index in range(32, 36):
             yield 22, kit, index
+
+
+# RunnerView order, omitting the head-on sprint-only view 3.
+WALK_ANGLES = (22, -26, 62, 112, 157, -158, -113, -68)
+COVER_STILLS = ('Jamb', 'Lean', 'Lean fire', 'Reach round', 'Over top', 'Down',
+                'Drag', 'Push off', 'Down sight', 'Down fire', 'Fall', 'Low',
+                'Rise', 'Rail aim', 'Rail fire')
+CRAWL = tuple((angle, phase) for angle in WALK_ANGLES for phase in range(4))
+COVER_NAMES = COVER_STILLS + tuple(f'Crawl {a}° {p}' for a, p in CRAWL)
+COVER_FLASH = (2, 3, 4, 9, 14)
+
+
+def cover_available(kit, i):
+    return bool(kit) or i in (0, 5, 6, 7, 10, 11, 12) or i >= len(COVER_STILLS)
+
+
+def cover_layout():
+    """Source column and mirror flag, in one-based CoverPose order."""
+    for cols in (range(12), range(12, 15)):
+        for mirror in (False, True):
+            for i in cols:
+                yield i, mirror
+    for i in range(len(COVER_STILLS), len(COVER_NAMES)):
+        yield i, False

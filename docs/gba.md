@@ -6,6 +6,8 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 
 ## Buffer ownership
 
+The default integrated Cover build uses a cartridge. With audio it has a 265,744-byte payload, 95,548 bytes live in EWRAM and a peak of 28,628 IWRAM bytes. The original multiboot figures below are retained as a reference.
+
 The multiboot payload and zero-fill share 256 KiB of EWRAM. The audio release uses 256,692 bytes, including a 202,548-byte payload and 54,144 bytes of zero-fill. The file pads to 202,560 bytes. The remaining margins are 5,452 bytes of EWRAM and 232 bytes below the 28 KiB IWRAM ceiling. The [silent control](#audio-reserves) measures what remains for the shared engine. The [earlier measurements](memory-results.md) cover the castle. The main allocations below include both slots where applicable.
 
 | Storage | Bytes | Lifetime |

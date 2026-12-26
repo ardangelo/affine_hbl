@@ -171,7 +171,10 @@ inline void hiss(unsigned freq, unsigned env) {
 
 // Each event points to one precomputed set of register values. No division,
 // sample synthesis or mixing runs on the device.
-GBA_COLD_CODE GBA_OPTIMIZE("O2","no-jump-tables") void phrase(unsigned event) {
+#ifndef SHOP_CARTRIDGE
+GBA_COLD_CODE
+#endif
+GBA_OPTIMIZE("O2","no-jump-tables") void phrase(unsigned event) {
     const auto* next=t.next;
     if (!t.mix) {
         while (!(*++next >> 11)) {}

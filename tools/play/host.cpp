@@ -42,6 +42,11 @@ extern "C" int readBearing() { return status.bearing; }
 
 // Keep browser presentation independent of Status padding and replay offsets.
 #ifdef __wasm__
+extern "C" __attribute__((export_name("readCoverPose"))) unsigned readCoverPose() { return world->spritePlan.coverPose; }
+extern "C" __attribute__((export_name("readCover"))) unsigned readCover() {
+    const auto& c=status.cover;
+    return c.attached | (c.near<<2) | (c.crossing<<4) | (c.down<<5) | (bool(c.rising)<<6);
+}
 extern "C" __attribute__((export_name("readWeapon"))) int readWeapon() { return status.weapon; }
 extern "C" __attribute__((export_name("switchWeapon"))) void switchWeapon(int step) {
     status.equip(*world,step);

@@ -23,10 +23,13 @@ suffix = "-cart" if os.environ.get("CART") == "1" else ""
 def replay(rom, out, handheld, chain=None, *, fork=False, direct=False):
     elf = rom.with_suffix(".elf")
     table = symbols(elf)
-    status = int(subprocess.check_output([
+    status, attached, fallen, crossing = subprocess.check_output([
         "arm-none-eabi-gdb", "-nx", "-batch", "-ex",
-        'printf "%u\\n", &((Game*)gameStorage)->session.status', str(elf)
-    ], text=True).splitlines()[-1])
+        'printf "%u %u %u %u\\n", &((Game*)gameStorage)->session.status, '
+        '&((Game*)gameStorage)->session.status.cover.attached, '
+        '&((Game*)gameStorage)->session.status.cover.down, '
+        '&((Game*)gameStorage)->session.status.cover.crossing', str(elf)
+    ], text=True).splitlines()[-1].split()
     script = f"""
 local direct = {json.dumps(direct)}
 local fork = {json.dumps(fork)}
@@ -34,6 +37,7 @@ local chain = {json.dumps(chain is not None)}
 local handheld = {json.dumps(handheld)}
 local display = {table["frames::displayIndex"]}
 local status = {status}
+local attached, fallen, crossing = {attached}, {fallen}, {crossing}
 local sprites = {table["spriteDiagnostics"]}
 local diag = {table["rendererDiagnostics"]}
 local cost = {table.get("frameCost", "nil")}

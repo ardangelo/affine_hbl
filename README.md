@@ -8,7 +8,7 @@ Press **Start** to play or reset the encounter. Guards can pursue, flank and sho
 
 Use **X** for B on desktop and in the browser. The letter at the top shows your compass heading. Steer around the low counter on the left. Holding forward keeps your lane until the archway turn.
 
-You start behind the counter. Strafe left and aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
+You start within reach of the counter. Press A to take cover, move left and hold R to aim at the lookout. Fire when the brackets turn cyan. Lower your weapon to duck behind cover, then press Up + A to vault the counter and walk toward the bend. Check the room and sprint to the next rail. Two more guards are waiting in the gallery.
 
 **Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
 
@@ -31,7 +31,7 @@ For the GBA build install devkitARM, libgba and the devkitPro tools. The Makefil
 make main.gba check-gba-link
 ```
 
-Open `main.gba` in mGBA. Plain `make` also builds SDL when `sdl2-config` is available. Generated content is checked in. Run `make generate` after editing art, map data or generators.
+The default shop build uses a cartridge. Its expanded pose set exceeds the multiboot EWRAM budget. Open `main.gba` in mGBA. Plain `make` also builds SDL when `sdl2-config` is available. Generated content is checked in. Run `make generate` after editing art, map data or generators.
 
 For the standalone browser game, run `make play` with Emscripten and Python installed. Open `build/shop/LastCopy.html` directly. The page includes the Wasm engine and works offline.
 
@@ -42,7 +42,11 @@ For the standalone browser game, run `make play` with Emscripten and Python inst
 | Sprint | L | A | Shift |
 | Aim | R | S | C |
 | Fire while aiming | R + A | S + Z | C + Z |
-| Vault at a rail | A | Z | Z |
+| Enter cover, blind fire or get up | A | Z | Z |
+| Vault from cover | Up + A | Up + Z | Up + Z |
+| Transfer between nearby jambs | Left or Right + A | Left or Right + Z | Left or Right + Z |
+| Leave cover | Down | Down | Down |
+| Crawl after knockdown | D-pad | Arrows | Arrows or WASD |
 | Face back anywhere | B + Down | X + Down | X + Down |
 | Follow a corner | Hold Up | Hold Up | Hold Up or W |
 | Reload | Release B alone | Release X alone | Release X alone |
@@ -61,7 +65,7 @@ Handicam starts enabled. Hold Select and press Start for free inspection on GBA,
 
 ## Hear the Stockroom radio
 
-Open `main.gba` in mGBA with stereo enabled. Press **Start** and walk toward the Stockroom to hear the shelf radio. Use **B + Start** for moving patrols or **B + R + Start** for combat with moving guards. Their footsteps, calls and gunfire follow the view. The [audio guide](docs/audio.md) covers both songs, the controls and the memory and timing checks. The SDL and browser builds remain silent.
+The default shop build uses a cartridge. Its expanded pose set exceeds the multiboot EWRAM budget. Open `main.gba` in mGBA with stereo enabled. Press **Start** and walk toward the Stockroom to hear the shelf radio. Use **B + Start** for moving patrols. The guards react in either case. Their footsteps, calls and gunfire follow the view. The [audio guide](docs/audio.md) covers both songs, the controls and the memory and timing checks. The SDL and browser builds remain silent.
 
 ## Play the separate Sump 07 trial
 

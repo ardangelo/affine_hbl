@@ -5,15 +5,17 @@ from struct import unpack
 from PIL import Image
 
 if __package__:
-    from .runner_poses import layout as pose_layout
+    from .runner_poses import (layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
+                               cover_available, cover_layout)
 else:
-    from runner_poses import layout as pose_layout
+    from runner_poses import (layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
+                               cover_available, cover_layout)
 
 
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
 
 
-def compile_sheet(patches, sheet_path, actors):
+def compile_sheet(patches, sheet_path, actors, cover=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
@@ -101,13 +103,56 @@ def compile_sheet(patches, sheet_path, actors):
             actions.append(upper | lower<<8)
     if len(ids)//32>256:
         raise ValueError("armory part ID overflow")
+    if cover is not None:
+        # Each weapon starts a fresh bank of 8-bit half IDs. All banks
+        # share one dictionary, so identical tiles still cost one stream.
+        with Image.open(sheet_path.with_name("cover.png")) as art:
+            if (art.size != (len(COVER_NAMES)*64, 4*64) or art.mode != 'P' or art.getextrema()[1] > 15 or
+                    art.info.get('transparency') != 0 or art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
+                raise ValueError("expected indexed cover sheet with the armory palette")
+            for kit in range(4):
+                parts.clear()
+                first = len(ids)//32
+                cover.append(first)
+
+                def append_pose(cell, mirror):
+                    # Mirror before packing so masking and edge repair see
+                    # the very same pose as the hardware sampler.
+                    if mirror:
+                        cell = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                    cover.append((half(cell)-first) | (half(cell, True)-first)<<8)
+
+                for i, mirror in cover_layout():
+                    cell = art.crop((64*i, 64*kit, 64*i+64, 64*kit+64))
+                    if not cover_available(kit, i):
+                        if cell.getbbox():
+                            raise ValueError("unexpected unarmed shooting pose")
+                        cover.append(0)
+                        continue
+                    bounds = cell.getbbox()
+                    if not bounds or min(bounds[:2]) == 0 or max(bounds[2:]) == 64:
+                        raise ValueError(f"clipped cover pose {kit}/{i}")
+                    if i in COVER_FLASH and 6 not in cell.tobytes():
+                        raise ValueError(f"missing cover flash {kit}/{i}")
+                    append_pose(cell, mirror)
+
+                # Shoulder camera and standing reloads retain the full
+                # equipment sequence when the runner faces left.
+                for index in CLOSE + (33, 34, 35):
+                    if kit:
+                        append_pose(cells[22,kit,index], True)
+                    else:
+                        cover.append(0)
+                if len(ids)//32-first > 256:
+                    raise ValueError("cover part ID overflow")
     return list(tiles), ids, legs, actions
 
 
 def compile_art(patches, sheet_path, actors):
-    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors)
+    cover = []
+    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover)
     data = pack(tiles, ids)
-    data.update(legs=legs, actions=actions)
+    data.update(legs=legs, actions=actions, cover=cover)
     return data
 
 
@@ -154,14 +199,14 @@ def pack(tiles, ids):
 def sizes(data):
     return (2*len(data['groups']) + len(data['prefixes']) + len(data['stream']),
             2*(len(data['starts'])+len(data['entries'])) + len(data['masks'])
-            +len(data['legs'])+2*len(data['actions']))
+            +len(data['legs'])+2*(len(data['actions'])+len(data['cover'])))
 
 
 def emit(data, out):
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
         for name, values in data.items():
-            bits = 16 if name in ('groups','entries','starts','actions') else 8
+            bits = 16 if name in ('groups','entries','starts','actions','cover') else 8
             print(f'inline constexpr uint{bits}_t {name}[] = {{', file=header)
             for i in range(0, len(values), 24):
                 print('    ' + ','.join(map(str, values[i:i+24])) + ',', file=header)

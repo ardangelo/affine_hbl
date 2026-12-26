@@ -20,7 +20,7 @@
     "strict": true,
     "writable_tiles": 0
   },
-  "asset_hash": "22285a40273440787e607cd8334321f10e8e3be8c9bc6c5aeaed56cebcb9ab88",
+  "asset_hash": "16939f5da8366fac2ddfb8365353b327cd8097acfc06aae98a1db6d8be2facb7",
   "authored_linedefs": [
     {
       "canonical": 0,
@@ -117,12 +117,12 @@
     {
       "anchors": [
         1792,
-        4352
+        4736
       ],
       "duration": 10,
-      "end": 4096,
+      "end": 4480,
       "exit_image": 1,
-      "exposure": 4864,
+      "exposure": 5248,
       "image": 0,
       "lane": [
         -1536,
@@ -550,9 +550,9 @@
       "side_opening": {
         "counter_x": -1408,
         "counter_z": 2944,
-        "end_wall": 6528
+        "end_wall": 6912
       },
-      "start": 3072
+      "start": 3456
     },
     {
       "anchors": [
@@ -1453,12 +1453,12 @@
       "seg_count": 1,
       "seg_offset": 0,
       "y": -768,
-      "z": 4864
+      "z": 5248
     },
     {
       "back": 65535,
       "dy": 0,
-      "dz": 2816,
+      "dz": 3200,
       "front": 2,
       "seg_count": 2,
       "seg_offset": 1,
@@ -1468,12 +1468,12 @@
     {
       "back": 65535,
       "dy": 0,
-      "dz": -4864,
+      "dz": -5248,
       "front": 3,
       "seg_count": 1,
       "seg_offset": 3,
       "y": 1792,
-      "z": 4864
+      "z": 5248
     },
     {
       "back": 5,
@@ -1538,7 +1538,7 @@
     {
       "back": 65535,
       "dy": 0,
-      "dz": -5888,
+      "dz": -5504,
       "front": 65535,
       "seg_count": 1,
       "seg_offset": 10,
@@ -1568,12 +1568,12 @@
     {
       "back": 65535,
       "dy": 0,
-      "dz": 1344,
+      "dz": 960,
       "front": 13,
       "seg_count": 1,
       "seg_offset": 13,
       "y": -768,
-      "z": 4864
+      "z": 5248
     },
     {
       "back": 65535,
@@ -1619,13 +1619,13 @@
   "openings": [
     {
       "bottom": -768,
-      "left": -1536,
+      "left": -512,
       "linedef": 7,
       "next": 1,
-      "right": 1536,
+      "right": 512,
       "start": 2048,
       "top": 832,
-      "z": 4864
+      "z": 5248
     },
     {
       "bottom": -768,
@@ -1646,7 +1646,7 @@
       "expect_sector": 0,
       "x": 0,
       "y": 0,
-      "z": 4608
+      "z": 4992
     },
     {
       "connection": 7,
@@ -1654,7 +1654,7 @@
       "expect_sector": 1,
       "x": 0,
       "y": 0,
-      "z": 5120
+      "z": 5504
     },
     {
       "connection": 65535,
@@ -1678,7 +1678,7 @@
       "expect_sector": 1,
       "x": 0,
       "y": 0,
-      "z": 5120
+      "z": 5504
     },
     {
       "connection": 14,
@@ -1697,7 +1697,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 3737067795,
+  "profile_hash": 2323585450,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,
@@ -1726,8 +1726,8 @@
     ],
     "holes": [
       [
-        24,
-        72,
+        40,
+        56,
         0,
         40
       ],
@@ -1848,7 +1848,7 @@
       "lastTop": 1792,
       "lastWall": 144,
       "lastWidth": 96,
-      "maxLateral": 2304,
+      "maxLateral": 1792,
       "middleFlat": 160,
       "middleOffset": 0,
       "middleWall": 144,
@@ -1856,7 +1856,7 @@
       "nearBottom": 15,
       "nearTop": 14,
       "nested": 0,
-      "pitchLimit": 3328,
+      "pitchLimit": 4736,
       "sideHeight": 1,
       "sideTop": 0,
       "surface": 19,
@@ -1866,7 +1866,7 @@
     "rooms": [
       {
         "bottom": 3,
-        "end": 4864,
+        "end": 5248,
         "endLine": 7,
         "flatTint": 48,
         "gate": 0,
@@ -1915,7 +1915,7 @@
             512
           ]
         ],
-        "start": 4864,
+        "start": 5248,
         "surface": 15,
         "top": 8,
         "wallTint": 80,
@@ -4765,11 +4765,11 @@
     },
     {
       "y": 1792,
-      "z": 4864
+      "z": 5248
     },
     {
       "y": -768,
-      "z": 4864
+      "z": 5248
     },
     {
       "y": -768,
@@ -4824,8 +4824,8 @@
     {
       "destination": 65535,
       "dy": 0,
-      "dz": -4864,
-      "far_z": 4864,
+      "dz": -5248,
+      "far_z": 5248,
       "linedef": 6,
       "surface": 6
     },
@@ -4833,15 +4833,15 @@
       "destination": 1,
       "dy": 2560,
       "dz": 0,
-      "far_z": 4864,
+      "far_z": 5248,
       "linedef": 7,
       "surface": 7
     },
     {
       "destination": 65535,
       "dy": 0,
-      "dz": 2816,
-      "far_z": 4864,
+      "dz": 3200,
+      "far_z": 5248,
       "linedef": 3,
       "surface": 3
     },
@@ -4888,7 +4888,7 @@
     {
       "destination": 65535,
       "dy": 0,
-      "dz": -5888,
+      "dz": -5504,
       "far_z": 10752,
       "linedef": 13,
       "surface": 14
@@ -4936,7 +4936,7 @@
     {
       "destination": 65535,
       "dy": 0,
-      "dz": 1344,
+      "dz": 960,
       "far_z": 6208,
       "linedef": 8,
       "surface": 9
@@ -4945,7 +4945,7 @@
       "destination": 0,
       "dy": 2560,
       "dz": 0,
-      "far_z": 4864,
+      "far_z": 5248,
       "linedef": 7,
       "surface": 8
     },

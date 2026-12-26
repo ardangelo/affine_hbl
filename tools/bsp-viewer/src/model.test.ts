@@ -57,7 +57,7 @@ describe("canonical BSP viewer model", () => {
     const changed = structuredClone(map);
     changed.render_surfaces[0]!.kind = "ceiling";
     expect(structuralSurface(changed, 0, 1024, 1024).kind).toBe("ceiling");
-    expect(resolveProvenance(map, "sector", 0)["Exit mask"]).toBe("48 × 40 texels");
+    expect(resolveProvenance(map, "sector", 0)["Exit mask"]).toBe("16 × 40 texels");
     expect(resolveProvenance(map, "sector", 0)["Side walls"]).toBe("Arcade-left / Arcade-right");
     expect(resolveProvenance(map, "sector", 0)["Forward paths"]).toBe(
       "Gallery",
@@ -110,7 +110,7 @@ describe("canonical BSP viewer model", () => {
     expect(camera.fov).toBeCloseTo(60, 2);
     const state: ViewerState = {
       tab: "engine",
-      camera: { ...camera, z: 20 },
+      camera: { ...camera, z: 21.5 },
       showNodes: true,
       showSegs: true,
       showFrustum: true,

@@ -1,5 +1,4 @@
 """Additional in-engine stereo tests. Values are GBA keys and refresh counts."""
-from pathlib import Path
 
 CROSSFIRE = """0 80
 8 2
@@ -14,13 +13,14 @@ CROSSFIRE = """0 80
 32 58
 0 80
 """
-# Movement alone stops at a counter. Give each vault its own A press,
-# including both counters on the way back to the Arcade.
-WALK_OUT = '1 40\n64 132\n1 40\n64 414\n'
-RUN_BACK = '576 204\n1 40\n576 80\n1 40\n576 80\n'
-WALK = ('0 120\n8 4\n0 20\n' + WALK_OUT +
-        '0 180\n16 90\n0 134\n32 94\n0 620\n130 10\n0 122\n' +
-        RUN_BACK + '0 78\n130 10\n0 36\n64 30\n' + WALK_OUT + '0 192\n')
+# A attaches to the rail. Release, then hold Up+A to vault.
+VAULT = '1 2\n0 2\n65 36\n'
+WALK_OUT = VAULT + '64 132\n' + VAULT + '64 414\n'
+RUN_BACK = '576 204\n' + VAULT + '576 80\n' + VAULT + '576 80\n'
+# Recover from sustained fire before turning back in each room.
+RETURN = '0 640\n1 2\n0 14\n130 2\n0 22\n' + RUN_BACK
+WALK = ('0 120\n8 4\n0 20\n' + WALK_OUT + RETURN +
+        '0 58\n1 2\n0 18\n130 10\n0 36\n64 30\n' + WALK_OUT + '0 192\n')
 PATROL = """0 78
 8 4
 0 84
@@ -37,15 +37,17 @@ SHELF = """0 72
 EXTRA = {'crossfire':CROSSFIRE, 'patrol':PATROL, 'shelf':SHELF,
          'coincident':CROSSFIRE.replace('256 20\n257 8','256 24\n257 4'),
          'tracking':WALK}
-# Listen to a pair of guard footsteps as the player vaults, then
-# repeat the same approach with an about-face for reversed stereo.
-GALLERY = "0 80\n8 2\n1 40\n64 140\n0 300\n1 40\n64 360\n0 60\n"
-DUO = GALLERY.replace('0 300\n', '0 270\n130 2\n0 28\n')
+# Listen to both guards from the front and after turning towards
+# the arch. Strafe before the turn to separate the two channels.
+GALLERY = '0 80\n8 2\n' + VAULT + '64 132\n0 8\n' + VAULT + '64 360\n0 60\n'
+DUO = '0 80\n8 2\n' + VAULT + '576 80\n16 4\n130 2\n0 30\n' + VAULT + '0 74\n'
 # Position the Lookout close to a panning boundary. Both passes
 # have identical actor paths. Only the camera moves with R.
 AIM = "0 80\n8 2\n32 32\n0 4\n256 240\n0 44\n"
 
-COMBAT = Path('trials/radio/combat.txt').read_text().replace('264 2\n','8 2\n',1)
+COMBAT = ("0 80\n8 2\n32 24\n1 2\n0 86\n256 16\n257 22\n1 8\n258 2\n256 18\n16 50\n0 6\n"
+          "65 20\n0 34\n64 8\n576 44\n0 12\n576 24\n16 26\n1 2\n0 72\n"
+          "256 16\n257 22\n32 48\n2 2\n0 90\n256 16\n257 42\n0 98\n")
 SCENARIOS = {
     **EXTRA, 'duo':DUO, 'combat': COMBAT, 'gallery': GALLERY, 'aim': AIM,
     # Equip on pause. The title keys only audition the three cues.

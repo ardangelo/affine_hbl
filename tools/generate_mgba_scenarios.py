@@ -92,7 +92,7 @@ def main():
                   "active_mobjs": 1 if sector else 4, "admitted": 1 if sector else 2,
                   "masked_objects": 0 if sector else 1, "secondary": 0}
         write(args.out / f"{name}.json", {
-            **common, "name": name, "frame_budget": 800,
+            **common, "name": name, "frame_budget": 880,
             "actions": [*actions, *read_fields(diagnostics, RENDERER),
                         *read_fields(sprite_diagnostics, SPRITES)],
             "expect": [
@@ -105,22 +105,24 @@ def main():
         })
 
     hashes = {
-        "shop": "c22031da27958ab842f1c54ec96185ccc1d3a52c0ce0907ac4881065d584483d",
-        "aim": "d90b10bd20fe12bc5ad6adca8948ce0692363295ef8f832163542a5f73a2a594",
-        "turn": "dc5a14fc836ae0e43f624b60958c1faa385a7ca783451fe8a759e399a4fe77dc",
-        "gate": "eaa787f2ef2de723f829fdbc9f05f6fcab6c7868b25f001e10e1446def6cd9f1",
-        "clear": "e6291add6b20e059e5c5387755d95648b3f17f3ebb32896f42367dc5534fd197"
+        "shop": "44ed1d73a059f3728c25978a3f80cf27735243e8f41e409248960c89a43e18ab",
+        "aim": "b3ea280edf3858d1fb9f4bf89e64f8d6b3a5abd681c7853616d1428ab7c6a0de",
+        "turn": "7f366fb645e9a09f558c6603950d34c7a2af6f1fe860ea24c35daa2ce064a274",
+        "gate": "550658ca4c99135ce9df8e4d72f2e42fc0b6ce4f71ad04074d7a9e9d76c02290",
+        "clear": "0066ead2f3c88c7fb94db55c8423c0f701507d2785ad6c3a269c4bc8c397040a"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.
-    approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), idle(88), hold(256, 16)]
+    approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), hold(1, 2), idle(86), hold(256, 16)]
     scenario("doorway", [*approach, shot("aim")], 0, 0)
     scenario("portals", [
         *approach, hold(257, 22), hold(1, 8), hold(258, 2), hold(256, 18), hold(16, 50), idle(6),
-        hold(1, 20), idle(40), hold(64, 8), hold(576, 24), shot("turn"),
-        hold(576, 14), idle(12), shot("gate"), hold(576, 24), hold(16, 26), idle(74), hold(256, 16),
+        hold(65, 20), idle(34), hold(64, 8), hold(576, 30), shot("turn"),
+        hold(576, 14), idle(12), shot("gate"), hold(576, 24), hold(16, 26), hold(1, 2), idle(72), hold(256, 16),
         hold(257, 22), hold(32, 48), hold(2, 2), idle(90), hold(256, 16), hold(257, 42),
         idle(8), shot("clear"),
-    ], 1, 3)
+        # Move the follow camera through the arch after clearing the guards.
+        hold(65, 40), hold(576, 10),
+    ], 1, 1)
 
 
 def write_self_tests(out: Path, table, common):

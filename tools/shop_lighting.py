@@ -46,7 +46,7 @@ class Field:
         self.shutter = self.wall+(b['start']-g['z']+step)/256
         self.north = self.center+(step+h['z']-b['end'])/256
         self.widths = (g['right']/256,h['right']/256)
-        if self.widths != (6,2) or g['left']!=-g['right'] or h['left']!=-h['right']:
+        if self.widths != (2,2) or g['left']!=-g['right'] or h['left']!=-h['right']:
             raise ValueError('Expected the two centered Doorway apertures')
         self.grades = sorted(set([*self.levels,*[(x+y)/2 for x,y in zip(self.levels,self.levels[1:])]]))
 

@@ -95,7 +95,7 @@ def check_captures(out, poses):
 
 
 def transitions(rom):
-    # Check inspection handoff and the backward vault along the Gallery counter.
+    # Check inspection handoff and the return vault along the Gallery counter.
     inspect, _ = replay(rom, Path.cwd(), True, """
 hold(0,80)
 route="armory"
@@ -112,14 +112,29 @@ print("PROFILE|END")
 hold(0,80)
 hold(8,4)
 route="armory"
-untilTick(1,21)
-untilTick(576,55)
-untilTick(577,58)
+untilTick(1,2)
+untilTick(0,3)
+untilTick(65,23)
+untilTick(576,64)
+untilTick(1,65)
+untilTick(0,66)
+untilTick(577,86)
 untilTick(16,108)
-untilTick(129,122)
-assert(word(30)==1, "missing backward vault")
+untilTick(128,113)
+assert(word(30)~=1, "backpedal vaulted")
+untilTick(130,114)
+untilTick(0,126)
+untilTick(1,127)
+untilTick(0,128)
+untilTick(65,136)
+assert(word(30)==1, "missing return vault")
+untilTick(0,149)
+untilTick(130,150)
+untilTick(0,162)
 untilTick(32,168)
-untilTick(577,169)
+untilTick(1,169)
+untilTick(0,170)
+untilTick(577,171)
 assert(word(30)==1, "missing return vault")
 untilTick(576,205)
 untilTick(16,245)
@@ -129,7 +144,7 @@ print("PROFILE|END")
 """)
     flips=detour["FLIP"]
     late=[(b[1],b[0]-a[0]) for a,b in zip(flips,flips[1:]) if b[0]-a[0]!=2]
-    print(rom, "inspection return OK, backward vault late tics and intervals", late)
+    print(rom, "inspection return OK, return vault late tics and intervals", late)
     assert len(flips)>=286 and not late, late
     return dict(inspectionFlips=len(frames),detourIntervals=len(flips)-1,late=late)
 

@@ -35,6 +35,7 @@ void playFor(unsigned keys,int count) {
 void begin() {
     restart();
     lastShot=-42;
+    assert(!status.cover.attached && status.cover.near==Rail);
 }
 void shot(const char* name) {
     Session session{};
@@ -48,10 +49,43 @@ void shot(const char* name) {
     assert(out && std::fwrite(pixels,sizeof pixels,1,out)==1);
     std::fclose(out);
 }
+void attach() {
+    const int shots=status.shots;
+    playFor(Action,1);
+    assert(status.cover.attached==Rail && !status.runner.travel && status.shots==shots);
+}
+void vault() {
+    assert(status.cover.attached==Rail);
+    playFor(Push|Action,1);
+    assert(status.runner.travel && !status.cover.attached);
+    playFor(0,19);
+    assert(!status.runner.travel);
+}
+void crossRail() {
+    attach();
+    playFor(0,1);
+    vault();
+}
+void walkOut() {
+    crossRail();
+    playFor(Push,64);
+    assert(world->heading.leg==1);
+    crossRail();
+    playFor(Push,205);
+    assert(world->heading.leg==2);
+}
+void recover() {
+    assert(status.cover.down && status.health==healthFloor);
+    playFor(Action,1);
+    assert(!status.cover.down && status.cover.rising);
+    playFor(0,7);
+    assert(!status.cover.rising && status.health==healthFloor);
+}
 void entry() {
     begin();
     playFor(Left,12);
-    playFor(0,7);
+    attach();
+    playFor(0,6);
     assert(status.tactics[0].duck==rise && status.enemies[0].x==-256);
     shot("duck");
     playFor(0,20);
@@ -68,10 +102,10 @@ void entry() {
     assert(!world->actor(0).active && status.reload);
     playFor(Right,25);
     playFor(0,3);
-    playFor(Action,10);
-    playFor(0,20);
+    vault();
+    playFor(0,7);
     playFor(Push,4);
-    playFor(Push|Sprint,19);
+    playFor(Push|Sprint,22);
     playFor(0,6);
     playFor(Push|Sprint,12);
 }
@@ -83,14 +117,17 @@ int main() {
     begin();
     playFor(Left,12);
     playFor(Aim|Action,14);
-    playFor(0,8);
-    playFor(Action,20);
-    playFor(Push|Sprint,13);
+    playFor(0,1);
+    attach();
+    playFor(0,6);
+    vault();
+    playFor(Push|Sprint,17);
     playFor(0,180);
     assert(status.health==3 && !status.alerted && status.enemies[1].untilShot==68);
     entry();
     playFor(Right,13);
-    playFor(0,37);
+    attach();
+    playFor(0,36);
     assert(status.block && status.health==3 && status.incoming[1].blocked);
     playFor(Aim,8);
     playFor(Aim|Action,11);
@@ -119,7 +156,8 @@ int main() {
     for (int i=0;i<3;++i) assert(world->actor(i).active && session.status.enemies[i].health);
 
     entry();
-    playFor(0,152);
+    attach();
+    playFor(0,151);
     assert(status.tactics[2].vault && !status.tactics[1].vault);
     shot("flank");
     playFor(0,27);
@@ -130,9 +168,9 @@ int main() {
     shot("behind");
 
     begin();
-    playFor(Action,20);
+    crossRail();
     playFor(Push|Sprint,41);
-    playFor(Action,20);
+    crossRail();
     playFor(Push|Sprint,75);
     assert(world->heading.leg==2 && world->actor(0).sector==1);
     playFor(Reload|Back,1);
@@ -148,5 +186,30 @@ int main() {
     playFor(Left,12);
     playFor(0,36);
     assert(status.health==healthFloor && world->actor(1).x!=x);
+    // After a knockdown in the Stockroom, face back towards the Arcade.
+    begin();
+    playFor(0,11);
+    walkOut();
+    playFor(0,320);
+    recover();
+    playFor(Reload|Back,1);
+    playFor(0,11);
+    playFor(Push|Sprint,102);
+    assert(world->heading.backward && world->heading.leg==1);
+    crossRail();
+    playFor(Push|Sprint,38);
+    assert(world->heading.leg==0);
+    crossRail();
+    playFor(Push|Sprint,38);
+    playFor(0,29);
+    recover();
+    playFor(0,2);
+    playFor(Reload|Back,5);
+    playFor(0,18);
+    assert(!world->heading.backward);
+    playFor(Push,15);
+    walkOut();
+    playFor(0,96);
+    assert(status.health==healthFloor && !status.shots && status.phase==Gallery);
     std::puts("Passed staging, cover, peek, clear, flank and two-door pursuit.");
 }

@@ -329,13 +329,13 @@ def audible_overlap(scratch,rows,ends):
     block = rate//2
     period = profile.CYCLES/(512*rate)
     assert rate%8==0 and profile.CYCLES%rate==0
-    for name in ('gallery','duo'):
+    for name, tic in (('gallery',104),('duo',88)):
         raw = scratch/'duo.raw'
         subprocess.run([profile.OUT/'capture',ROM,info,cmd,raw,'/dev/null'],
                        input=SCENARIOS[name],text=True,stdout=subprocess.DEVNULL,check=True)
         stereo = np.fromfile(raw,dtype='<i2').reshape(-1,2).astype(float)
         trace = rows[name]
-        frame = publication(trace,248)
+        frame = publication(trace,tic)
         pair = trace[frame],trace[frame+2]
         assert [r.cmd>>18&3 for r in pair]==[2,3]
         assert all(r.cmd>>8&15==1 for r in pair)

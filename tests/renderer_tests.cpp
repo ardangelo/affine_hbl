@@ -42,7 +42,8 @@ bool behindJamb() {
 }
 unsigned railAction() {
     const auto& p=status.runner;
-    return p.canVault && (p.landing<player().z.raw())==world->heading.backward ? Action : 0;
+    return p.canVault && !status.cover.held &&
+           (p.landing<player().z.raw())==world->heading.backward ? Action : 0;
 }
 void foldedLighting() {
     restart();
@@ -135,7 +136,7 @@ void checkVisibleTexels() {
         const auto& o=objects.oam[i];
         if ((o.attr2&1023)!=objects.portal.firstTile) continue;
         const int d=objects.oam[4*((o.attr1>>9)&31)+3].affine;
-        if (pose==13 && !plan.actionBeat) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
+        if (pose==13 && !plan.actionBeat && !plan.coverPose) pose=d<=96 ? 18 : d<=104 ? 17 : 13;
         break;
     }
     const runner64::Pose source(runner64::select(pose,plan));
@@ -234,7 +235,7 @@ void sweep() {
             }
         }
     }
-    assert(views==39717);
+    assert(views==36747);
     std::printf("%u camera views including occluded lanes\n",views);
 }
 // Exercise the actual follow policy in both directions, including a flip
@@ -273,7 +274,7 @@ void facingSweep() {
             }
         }
     }
-    assert(views==11142);
+    assert(views==11070);
     std::printf("%u two-way follow views\n",views);
 }
 void operatorMotion() {
@@ -419,7 +420,7 @@ void operatorMotion() {
     }
     // Hesitation before the trigger must not commit or replay a turn.
     restart();
-    for (int i=0;i<28;++i) advance(Push|Sprint|HandCam|railAction());
+    for (int i=0;i<34;++i) advance(Push|Sprint|HandCam|railAction());
     assert(status.handicam.approach>0 && !world->heading.elapsed);
     for (int i=0;i<8;++i) advance(HandCam);
     assert(!status.handicam.approach && !status.handicam.carry && !world->heading.elapsed);
@@ -444,7 +445,7 @@ void operatorMotion() {
     }
 }
 void movingCamera() {
-    for (int x : {-1408,1408}) {
+    for (int x : {gate.left+movement.body.radius,gate.right-movement.body.radius}) {
         restart();
         auto& p=player();
         status.phase=Crossing;
@@ -452,7 +453,9 @@ void movingCamera() {
         world->actor(0).active=false;
         p.x=WorldX::fromRaw(x);
         for (int i=0;i<80;++i) {
-            int z=shop::gate.z-320+(i<40 ? i : 79-i)*38;
+            constexpr int start=shop::gate.z-320;
+            constexpr int stop=shop::tread("Gallery-bed1",false)-movement.body.radius;
+            int z=start+(i<40 ? i : 79-i)*(stop-start)/39;
             p.z=MapCoord::fromRaw(z);
             p.sector=z>=shop::gate.z;
             auto& runner=status.runner;
@@ -471,7 +474,7 @@ void movingCamera() {
             assert(visible(playerSlot)>50);
         }
         assert(world->diagnostics.stackTransitions>=2);
-        p.z=MapCoord::fromRaw(shop::secondExit+movement.body.radius+64);
+        p.z=MapCoord::fromRaw(shop::secondExit+movement.body.radius+448);
         p.sector=1;
         status.runner.zoom=0;
         assert(status.follow(*world,cameraMode,true));
@@ -485,9 +488,11 @@ void galleryZoom() {
     restart();
     cameraMode=HandCam;
     playFor(Left,12);
+    playFor(Action,1);
+    playFor(0,6);
     playFor(Aim|Action,14);
     playFor(0,8);
-    playFor(Action,1);
+    playFor(Action|Push,1);
     playFor(0,27);
     playFor(Push|Right,29);
     playFor(Push|Sprint,49);
@@ -504,6 +509,7 @@ void crossRails(unsigned keys,int tics,bool checkEdges=false) {
 void directionalGait() {
     for (int reverse=0;reverse<=1;++reverse) {
         restart();
+        for (auto& guard:status.enemies) guard.untilShot=4096; // Isolate the gait from knockdowns.
         crossRails(Push|Sprint,156);
         playFor(Back,22);
         if (reverse) {
@@ -560,6 +566,7 @@ void directionalGait() {
             assert(h.spin && h.body);
         }
         restart();
+        for (auto& guard:status.enemies) guard.untilShot=4096; // Isolate the gait from knockdowns.
         assert(!world->heading.body && !world->heading.spin);
     }
 }
@@ -572,7 +579,7 @@ void movingLanes() {
         for (int release=1;release<=10;++release) {
             restart();
             playFor(side,19);
-            crossRails(Push|Sprint,29);
+            crossRails(Push|Sprint,35);
             const int x=feet().x;
             assert(!world->heading.elapsed && feet().z<e::center);
             for (int t=1;t<=10;++t) {
@@ -698,6 +705,93 @@ void sceneClipping() {
     }
 }
 
+void coverTrial() {
+    namespace e=turns::elbow;
+    restart();
+    playFor(Back,1);
+    assert(!status.cover.attached && status.cover.near==Rail);
+    playFor(Action,10,true);
+    assert(status.cover.attached==Rail && !status.shots && !status.runner.travel);
+    playFor(0,1);
+    playFor(Action,4,true);
+    assert(status.shots==1 && status.ammo==2 && world->spritePlan.coverPose==HighShot);
+    playFor(0,12);
+    playFor(Action|Push,1);
+    assert(status.runner.travel && status.ammo==2);
+    restart();
+    playFor(Left,12);
+    playFor(Action,1);
+    playFor(0,6);
+    playFor(Aim|Action,14);
+    playFor(0,8);
+    playFor(Push|Action,1);
+    assert(status.runner.travel);
+    playFor(0,20);
+    playFor(Push,28);
+    playFor(0,14);
+    playFor(Push,28);
+    playFor(Left,12);
+    playFor(Action,1);
+    playFor(0,12,true);
+    assert(status.cover.attached==LeftJamb && world->spritePlan.coverPose==Tucked);
+    assert(player().z.raw()==gate.z-movement.body.radius);
+    status.alerted=true;
+    for (auto side:{LeftJamb,RightJamb}) {
+        if (side==RightJamb) {
+            playFor(Right,3);
+            assert(!status.cover.crossing && status.cover.attached==LeftJamb);
+            playFor(Right|Action,1);
+            assert(status.cover.crossing);
+            playFor(0,30,true);
+            assert(!status.cover.crossing && status.cover.attached==side);
+            assert(e::center-player().x.raw()>=e::northRail+e::northWidth+movement.body.radius);
+        }
+        for (int i:{1,2}) {
+            status.ceaseFire=0;
+            status.tactics[i].aimX=player().x.raw();
+            status.tactics[i].aimZ=player().z.raw();
+            status.enemies[i].untilShot=1;
+            playFor(0,1);
+        }
+        assert(status.incoming[1].blocked && status.incoming[2].blocked && status.health==3);
+        playFor(Aim,2,true);
+        assert(status.lock==(side==LeftJamb ? 2 : 1));
+        playFor(0,1);
+    }
+    status.ceaseFire=0;
+    status.enemies[1].untilShot=1;
+    playFor(Aim,1);
+    assert(status.health==2);
+    restart();
+    status.health=1;
+    status.tactics[0].aimZ=player().z.raw();
+    status.enemies[0].untilShot=10;
+    playFor(Aim|Action,10);
+    assert(status.cover.down && world->spritePlan.coverPose==Fall);
+    playFor(Action,10,true);
+    assert(status.cover.down && status.health==1);
+    playFor(Aim|Action,1);
+    assert(status.obstructed && status.shots==1);
+    const int x=player().x.raw();
+    playFor(Left,7,true);
+    assert(player().x.raw()==x-7*24);
+    playFor(Action,1);
+    assert(status.cover.rising && status.health==1 && status.cover.attached==Rail);
+    playFor(0,128,true);
+    assert(status.health==3);
+    restart();
+    playFor(Back,12);
+    status.health=1;
+    status.tactics[0].aimZ=player().z.raw();
+    status.enemies[0].untilShot=1;
+    playFor(0,1);
+    assert(status.cover.down);
+    status.tactics[0].aimZ=player().z.raw();
+    status.enemies[0].untilShot=1;
+    playFor(0,1);
+    assert(status.health==1 && status.phase!=Lost);
+}
+
 void combatGeometry() {
     namespace e=turns::elbow;
     e::Contact impact;
@@ -730,14 +824,15 @@ void combatGeometry() {
         cameraMode=mode;
         restart();
         playFor(Left,12);
-        playFor(0,44);
+        playFor(Action,1);
+        playFor(0,43);
         const auto& stop=status.incoming[0];
         assert(status.block && stop.blocked && stop.point.y==e::railY &&
                stop.point.z>=e::northRail && stop.point.z<=e::northRail+e::northWidth);
         int x,y;
         assert(projectContact(stop.point,x,y) && x==stop.x && y==stop.y);
         playFor(Aim|Action,1);
-        assert(status.obstructed && status.ammo==magazine && status.aim.z==e::northRail);
+        assert(status.runner.crouch>=4 && !status.shots && status.ammo==magazine);
         playFor(Aim,7);
         playFor(Aim|Action,11);
         playFor(Action,4);
@@ -745,22 +840,24 @@ void combatGeometry() {
         playFor(Aim,9);
         playFor(Right,25);
         playFor(0,3);
-        playFor(Action,10);
+        playFor(Action|Push,10);
         playFor(0,10);
         playFor(Push,4);
-        playFor(Push|Sprint,8);
-        playFor(0,13);
+        playFor(Push|Sprint,12);
+        playFor(0,9);
         assert(!world->heading.elapsed && !status.alerted);
-        playFor(Right,12);
+        playFor(Right,9);
+        playFor(Action,1);
+        playFor(0,4);
         playFor(Aim,8);
         assert(player().z.raw()<gate.z && status.lock==1 && !status.engaged(1));
         assert(status.enemies[1].untilShot==68 && status.aimX==status.enemies[1].x &&
                status.aimY==status.enemies[1].y);
         playFor(Aim|Action,1);
-        assert(status.ticks==183 && status.alerted && status.engaged(1) &&
+        assert(status.ticks==185 && status.alerted && status.engaged(1) &&
                status.enemies[1].health==1 && status.enemies[1].untilShot==67);
-        playFor(Aim|Push,19);
-        assert(player().z.raw()>=gate.z && status.lock==1);
+        playFor(Aim|Push,17);
+        assert(status.cover.attached==RightJamb && player().z.raw()<gate.z && status.lock==1);
         playFor(Aim|Action,1);
         assert(!status.enemies[1].health && status.health==3);
     }
@@ -856,6 +953,8 @@ void cameraCurve() {
     playFor(Reload|Back,1);
     playFor(0,2*orbitHalf-1);
     assert(!world->heading.backward && player().x.raw()==-movement.walk);
+    playFor(Action,1);
+    playFor(0,1);
     playFor(Push|Action,5);
     assert(status.runner.travel);
     playFor(Reload|Back,1);
@@ -866,15 +965,15 @@ void cameraCurve() {
     restart();
     // The same side opening is visible before yaw, not on the terminal wall.
     namespace elbow = turns::elbow;
-    crossRails(Push|Sprint,29);
-    assert(!status.turnHint && !world->heading.elapsed && player().z.raw()<elbow::center);
+    crossRails(Push|Sprint,35);
+    assert(status.turnHint==AboutFace && !world->heading.elapsed && player().z.raw()<elbow::center);
     // Rebuild the scenery in isolation before the runner upload
     // reclaims portal scratch. Only the side rays enter the Gallery.
     auto approachView=elbow::View{world->camera.x.raw(),world->camera.z.raw(),4096,0,
         world->camera.y.raw(),(world->camera.projection.focalDistance+128)>>8,world->camera.projection.horizon};
     ObjFrame scene{};
     elbow::draw(approachView,1280,scene,frame,lights,depth);
-    assert((scene.portal.words[104*elbow::stride]>>24) && !(scene.portal.words[60*elbow::stride]>>24));
+    assert((scene.portal.words[92*elbow::stride]>>24) && !(scene.portal.words[60*elbow::stride]>>24));
     capture("approach");
     auto feet=[] {return elbow::position(world->heading.leg,player().x.raw(),player().z.raw());};
     auto prev=feet();
@@ -890,9 +989,10 @@ void cameraCurve() {
             assert(shop::runnerView(*world)==2);
             assert(frame.affine[130].bg2Pa>0 && frame.affine[130].bg2Pc<0);
             capture("turn");
-            assert(visible(1)+visible(2)>0);
+            assert(!visible(1) && !visible(2)); // The jamb still occludes the Gallery.
         }
     }
+    assert(visible(1)+visible(2)>0);
     assert(status.bearing==1 && player().z.raw()==elbow::pivot+prev.x && prev.z==elbow::center);
     assert(frame.affine[130].bg2Pa==0 && frame.affine[130].bg2Pc<0);
     playFor(0,4);
@@ -1081,6 +1181,8 @@ void vaultClipping() {
         int last=-1;
         assert(visible(playerSlot,&last)>50 && last>140);
         playFor(Action,1,true);
+        playFor(0,1,true);
+        playFor(Push|Action,1,true);
         assert(status.runner.travel);
         playFor(0,play::VaultTicks+8,true);
         assert(p.z.raw()==(back ? rail-192 : rail+384));
@@ -1098,18 +1200,18 @@ void doorwayClipping() {
     // Walk a real input path through the arch. Stop inside the old
     // three-unit camera exclusion zone and slide all the way to the wall.
     restart();
-    crossRails(Push|Sprint,46,true);
+    crossRails(Push|Sprint,52,true);
     auto& p=player();
     const int z=p.z.raw();
     assert(p.sector==1 && z>=gate.z+movement.body.radius && z<gate.z+viewConfig.minimum);
     const int clear=visible(playerSlot,nullptr,true);
     assert(clear>2000);
-    playFor(Right,24,true);
+    playFor(Right,gate.right/movement.walk,true);
     const int partial=visible(playerSlot,nullptr,true);
     assert(partial>0 && partial<clear && p.x.raw()==gate.right);
     playFor(Right,6,true);
     assert(!visible(playerSlot,nullptr,true) && behindJamb());
-    playFor(Right,20,true);
+    playFor(Right,44-gate.right/movement.walk,true);
     assert(p.x.raw()==spatial::bounds(p.sector).right-movement.body.radius && p.z.raw()==z);
     playFor(Back,14,true);
     assert(p.z.raw()>=gate.z+movement.body.radius && p.z.raw()<gate.z+movement.body.radius+32);
@@ -1207,7 +1309,8 @@ void traversalTests() {
         for (bool back : {false,true}) {
             int turns=0, elapsed=0;
             for (int i=0;i<280;++i) {
-                crossRails(Push|pace|HandCam,1);
+                if (status.cover.down && !status.cover.falling && !status.cover.held) playFor(Action|HandCam,1);
+                else crossRails(Push|pace|HandCam,1);
                 const auto& h=world->heading;
                 if (h.elapsed) {
                     assert(h.elapsed==elapsed+1 && !status.turnHint);
@@ -1276,7 +1379,12 @@ void designerFrames() {
 }
 
 int main(int argc,char** argv) {
-    if (argc==1) foldedLighting();
+    if (argc==2 && !std::strcmp(argv[1],"cover")) {
+        coverTrial();
+        std::printf("Cover passed %d frames\n",count);
+        return 0;
+    }
+    if (argc==1) { foldedLighting(); coverTrial(); }
     hudRowBudget();
     equipmentTests();
     sessionTests();
@@ -1327,14 +1435,15 @@ int main(int argc,char** argv) {
                            "recoil,hurt,x,y,z,pitch,fov,horizon,lockY\n");
     }
     sample("spawn");
-    assert(status.runner.cover && status.runner.canVault && status.runner.crouch==rise);
+    assert(!status.cover.attached && status.runner.cover && status.runner.canVault);
     playFor(Left,12);
-    playFor(0,44);
+    playFor(Action,1);
+    playFor(0,43);
     assert(status.block && status.health==3);
     assert(world->actor(0).state==play::stateNamed("reload"));
     sample("blocked");
     playFor(Aim,1);
-    assert(status.obstructed && status.lock<0);
+    assert(status.runner.crouch>=4 && !status.shots);
     playFor(Aim,3);
     sample("raise");
     playFor(Aim,4);
@@ -1352,7 +1461,7 @@ int main(int argc,char** argv) {
     playFor(Right,25);
     playFor(0,3);
     assert(status.ammo==3);
-    playFor(Action,10);
+    playFor(Action|Push,10);
     sample("vault");
     // The shifted top piece must never sample an unwritten tile row.
     uint32_t vault[240*160];
@@ -1362,23 +1471,25 @@ int main(int argc,char** argv) {
     assert(!std::memcmp(vault,pixels,sizeof vault));
     playFor(0,10);
     assert(!status.runner.travel && player().y.raw()==status.runner.ground);
-    playFor(0,10);
+    playFor(0,7);
     playFor(Push,4);
     sample("walk");
     playFor(Push|Sprint,6);
     sample("run");
-    playFor(Push|Sprint,13);
+    playFor(Push|Sprint,16);
     playFor(0,6);
     assert(player().sector==1 && world->diagnostics.currentSector==0);
     sample("portal");
     playFor(Push|Sprint,12);
     playFor(Right,13);
-    playFor(0,37);
+    playFor(Action,1);
+    playFor(0,36);
     assert(status.phase==Gallery && status.block && status.health==3);
     // Both guards are in the same view. A shot must keep the right
     // costume through the reload and the return to the ready pose.
     assert(world->actor(1).state==play::stateNamed("electroReload"));
     assert(world->actor(2).state==play::stateNamed("watch"));
+    assert(visible(playerSlot,nullptr,true)>1000);
     sample("second");
     playFor(Aim,8);
     assert(status.lock==1 && visible(1)>100);
@@ -1405,7 +1516,10 @@ int main(int argc,char** argv) {
     for (int i=0;i<3;++i) assert(!status.enemies[i].health && !world->actor(i).active);
     restart();
     world->actor(0).z=MapCoord::fromInteger(10);
-    playFor(Action,1);
+    playFor(Action|Push,4);
+    assert(!status.runner.travel && !status.shots && status.cover.attached==Rail);
+    playFor(Push,1);
+    playFor(Push|Action,1);
     assert(status.runner.travel && !status.shots && world->actor(0).active);
     restart();
     playFor(Back|Sprint,10);
@@ -1413,7 +1527,10 @@ int main(int argc,char** argv) {
     playFor(Action,1);
     assert(!status.shots && !status.runner.travel);
     playFor(Aim|Action,1);
-    assert(status.shots==1 && status.lock<0);
+    assert(!status.shots);
+    playFor(Aim,1);
+    playFor(Aim|Action,1);
+    assert(status.shots==1);
     playFor(0,270);
     assert(status.health==1 && status.phase==Arcade);
     // A hit at the floor still drives feedback, and movement remains live.
@@ -1423,6 +1540,8 @@ int main(int argc,char** argv) {
     playFor(Right,1);
     assert(player().x>xBefore && status.hurt==9);
     restart();
+    playFor(Back,1);
+    playFor(Push,1);
     playFor(Push|Right,1);
     assert(player().x.raw()==45 && player().z.raw()==1664+45);
     playFor(Push|Right|Sprint,40);
@@ -1439,22 +1558,26 @@ int main(int argc,char** argv) {
     assert(player().z.raw()==1664);
     restart();
     playFor(Left,12);
+    playFor(Action,1);
+    playFor(0,6);
     world->SetView(WorldX{},MapCoord{},MapCoord::fromRaw(20*256),SignedAngle{},angle30);
     playFor(Aim|Action,14);
     assert(status.phase==Clear && player().sector==0);
     playFor(0,8);
-    playFor(Action,20);
-    playFor(Push,25);
+    playFor(Action|Push,20);
+    playFor(Push,31);
     playFor(0,44);
     assert(status.health==3 && !status.hurt && !status.turnHint && status.bearing==1);
     // Walk into the solid part of the gate, slide into the aperture,
     // vault the second rail and return to its protected side.
     restart();
     playFor(Left,12);
+    playFor(Action,1);
+    playFor(0,6);
     playFor(Aim|Action,14);
     playFor(0,8);
-    playFor(Action,20);
-    playFor(Push,20);
+    playFor(Action|Push,20);
+    playFor(Push,26);
     playFor(0,16);
     playFor(Left|Sprint,18);
     playFor(Left|Push|Sprint,26);
@@ -1463,10 +1586,18 @@ int main(int argc,char** argv) {
     assert(player().sector==1);
     playFor(Push|Sprint,12);
     assert(status.runner.cover && status.runner.canVault);
-    playFor(Action,20);
+    playFor(Action,1);
+    playFor(0,1);
+    playFor(Action,1);
+    playFor(0,1);
+    playFor(Action|Push,20);
     assert(player().z.raw()>shop::secondExit);
     playFor(0,1);
-    playFor(Action,20);
+    playFor(Action,1);
+    playFor(0,1);
+    playFor(Action|Push,20);
+    playFor(0,1);
+    playFor(Action,1);
     playFor(0,rise);
     assert(status.runner.cover && status.runner.crouch==rise);
     std::printf("%d frames free of drops, rejections and conflicts\n",count);
