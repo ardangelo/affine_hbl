@@ -16,14 +16,14 @@ void install();
 #if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 namespace {
 // Gameplay uses BG banks 2..11 and OBJ banks 10..15. Dynamic gate and
-// cycle colors are resolved separately on publication. Bake the nine
+// cycle colors are resolved separately on publication. Bake the sixteen
 // ramps once so damage costs a pair of short DMAs, even on multiboot.
 // Each palette page can house two ramps beyond its lighting history.
 struct Colors { uint16_t bg[160],obj[96]; };
 struct Pair { Colors data[2]; };
 static_assert(648+sizeof(Pair)<=sizeof(PaletteFrame::reserved));
 static_assert(648>=sizeof(LightingFrame)+alignof(LightingFrame)-1);
-EWRAM_BSS Colors extra[5];
+EWRAM_BSS Colors extra[12];
 EWRAM_BSS uint8_t published;
 Colors& colors(unsigned i) {
     if (i>=4) return extra[i-4];
@@ -32,7 +32,7 @@ Colors& colors(unsigned i) {
 }
 void buildColors() {
     for (auto& p:frames::storage.live.palettes) new (p.reserved+648) Pair;
-    for (unsigned i=0;i<=8;++i) {
+    for (unsigned i=0;i<=15;++i) {
         auto& ramp=colors(i);
         for (unsigned j=0;j<160;++j)
             ramp.bg[j]=washed(backgroundColor(32+j),i);
@@ -113,6 +113,7 @@ void video::publishColors(const ObjFrame& o) {
         const auto& ramp=colors(o.wash);
         upload(ramp.bg,GBA::palette()+32,160);
         upload(o.roomLighting ? ramp.obj : generated::assets::objPalette+160,GBA::objPalette()+160,96);
+        if (o.roomLighting>1) upload(shopLamps.ramp[o.roomLighting][o.wash],GBA::objPalette()+160,16);
         published=key;
     }
     const auto& shades=frames::storage.live.palettes[frames::paletteDisplayIndex];

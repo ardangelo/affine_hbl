@@ -51,7 +51,7 @@ EWRAM_BSS Station station;
 __attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned cue,int tic) {
     const unsigned active=activeOwner;
     const int leg=world.heading.leg;
-    if (!leg) {
+    if (!leg || room::inMarket) {
         station.phase=station.mix=0;
         if (!(cue || active)) return 0;
     }

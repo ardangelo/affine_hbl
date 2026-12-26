@@ -118,11 +118,14 @@ struct Status {
         Impact impact;
         bool deployed;
     } reserve[2]{};
-    static constexpr int rosterSize=5;
+    Reserve relief[3]{};
+    static constexpr int rosterSize=8;
+    void changeBank(World&);
     int defeated() const;
     void deploy(World&);
-    uint8_t district{}, locationTicks{}, routeHint{};
+    uint8_t district{}, locationTicks{}, routeHint{}, lamps{1};
     bool delivered{};
+    uint8_t shade{}, emerge{};
 #endif
     unsigned controls(World&,unsigned keys);
 

@@ -22,6 +22,15 @@
       "right": [[0, -2.421875, 0], [0.08, -1.44, 16], [0.38, -0.33, 45], [1.45, -0.08, 74], [2.421875, 0, 90]]
     }
   ],
+  "market": [
+    {"id": "Middle hall", "x": [-12, 2], "z": [56, 58]},
+    {"id": "Submarket fruit stand", "x": [-6, 0], "z": [64, 69]},
+    {"id": "Submarket arcade", "x": [1, 12], "z": [75, 78]},
+    {"id": "Submarket butcher stalls", "x": [-12, -3], "z": [82, 87]},
+    {"id": "Market center", "x": [-3, 4], "z": [93, 97]},
+    {"id": "Fish hall", "x": [1, 12], "z": [103, 105]},
+    {"id": "Ice display", "x": [-12, -2], "z": [111, 114]}
+  ],
   "partitions": [
     {"id": "Service landing", "x": [-12, 2], "z": [51, 55]},
     {"id": "Cafe kiosk", "x": [-3, 1], "z": [62, 67]},

@@ -5,17 +5,17 @@ namespace shop {
 namespace {
 constexpr int radius=shop::movement.body.radius;
 constexpr int inset=256;
-using turns::elbow::partitions;
+using turns::elbow::panels;
 int wallGap(World& w,int panel) {
     if (panel) {
-        const auto& b=partitions[panel-1];
+        const auto& b=panels()[panel-1];
         return (w.heading.backward ? b.z1+radius : b.z0-radius)-w.actor(playerSlot).z.raw();
     }
     return level::openings[w.heading.leg-1].z-radius-w.actor(playerSlot).z.raw();
 }
 int anchor(World& w,Shelter side,int panel) {
     if (panel) {
-        const auto& b=partitions[panel-1];
+        const auto& b=panels()[panel-1];
         return side==LeftJamb ? b.x1-inset : b.x0+inset;
     }
     const auto& opening=level::openings[w.heading.leg-1];
@@ -31,9 +31,9 @@ void Cover::probe(World& w,const Status& s) {
     const auto& feet=w.actor(playerSlot);
     if (s.runner.cover) {
         near=Rail;
-    } else if (h.leg==2 && feet.z.raw()>=partitions[0].z0-512) {
+    } else if (h.leg==2 && feet.z.raw()>=panels()[0].z0-512) {
         const int x=feet.x.raw(), z=feet.z.raw();
-        for (const auto& b:partitions) {
+        for (const auto& b:panels()) {
             if (b.z0>z+512) break;
             const int gap=h.backward ? z-b.z1 : b.z0-z;
             if (gap<radius || gap>512) continue;
@@ -43,7 +43,7 @@ void Cover::probe(World& w,const Status& s) {
                 near=RightJamb;
             if (b.x1<turns::elbow::half && __builtin_abs(x-b.x1)<=512 &&
                 (!near || 2*x>b.x0+b.x1)) near=LeftJamb;
-            if (near) nearbyPanel=&b-partitions+1;
+            if (near) nearbyPanel=&b-panels()+1;
             break;
         }
     } else if (h.leg && !h.backward) {
@@ -163,7 +163,7 @@ void Cover::settle(World& w,Status& s,int dz) {
         if (crossing) crossing=wallGap(w,panel) || w.actor(playerSlot).x.raw()!=anchor(w,attached,panel);
         if (panel && !crossing) {
             // A slide across a kiosk face changes the open shoulder.
-            const auto& b=partitions[panel-1];
+            const auto& b=panels()[panel-1];
             if (b.x0>-turns::elbow::half && b.x1<turns::elbow::half)
                 attached=2*w.actor(playerSlot).x.raw()<b.x0+b.x1 ? RightJamb : LeftJamb;
         }

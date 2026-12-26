@@ -84,7 +84,7 @@ struct ObjFrame {
     uint16_t wallWordCount, fragmentWords;
 #ifdef SHOP_GAME
     uint8_t wash;
-    bool roomLighting; // Published with the OAM page, in existing alignment padding.
+    uint8_t roomLighting; // Published with the OAM page, in existing alignment padding.
 #endif
 #ifdef SYS_GBA
     uint32_t words[WallWordCapacity];

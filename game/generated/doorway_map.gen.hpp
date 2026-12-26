@@ -621,6 +621,15 @@ inline constexpr Partition partitions[] = {
     {-3072, 512, 26624, 27136},
     {-512, 512, 27904, 28672},
 };
+inline constexpr Partition market[] = {
+    {-3072, 512, 14336, 14848},
+    {-1536, 0, 16384, 17664},
+    {256, 3072, 19200, 19968},
+    {-3072, -768, 20992, 22272},
+    {-768, 1024, 23808, 24832},
+    {256, 3072, 26368, 26880},
+    {-3072, -512, 28416, 29184},
+};
 struct Grade { int16_t z0, z1, y0, y1; uint16_t dropQ16; uint8_t steps; };
 inline constexpr Grade grades[] = {
     {11776, 12800, -768, -1152, 24576, 0},
@@ -628,7 +637,7 @@ inline constexpr Grade grades[] = {
     {23040, 25600, -1536, -2176, 16384, 10},
 };
 }
-inline constexpr uint32_t profileHash = 2294845603u;
+inline constexpr uint32_t profileHash = 3639326729u;
 inline constexpr bsp::MapData map = {{vertices, 22}, {materials, 11}, {layers, 3}, {authored, 24}, {linedefs, 24}, {sidedefs, 26}, {renderSurfaces, 26}, {segs, 24}, {nodes, 23}, {sectors, 3}, {polygonVertices, 26}, {boundaryLinedefs, 26}, {visibilityChains, 26}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 21}, {spriteStates, 21}, {thingTypes, 4}, {mapThings, 4}, {probes, 7}, 0, 0x16939f5du};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

@@ -410,12 +410,12 @@ void stockCutaway(bend::View& v,bend::Point feet,int depth) {
     v.z-=((extend*v.cosine+2048)>>12);
     v.x=clamp(v.x,bend::shutterCenter-bend::half+64,bend::east-64);
     constexpr int offset=bend::north-bend::shutter.z;
-    for (const auto& b:bend::partitions) {
+    for (const auto& b:bend::panels()) {
         if (v.z<offset+b.z0 && feet.z<offset+b.z0) break;
         if (v.z>offset+b.z1 && feet.z>offset+b.z1) continue;
         const int lo=bend::shutterCenter+b.x0, hi=bend::shutterCenter+b.x1;
         if ((v.x<lo && feet.x<lo) || (v.x>hi && feet.x>hi)) continue;
-        v.cutaway|=1u<<(&b-bend::partitions);
+        v.cutaway|=1u<<(&b-bend::panels());
     }
 }
 
@@ -496,7 +496,7 @@ bend::View localEye(World& w, bool turning) {
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
     if (h.orbit) orbitEye(view,feet,h,p.x.raw(),ground);
-    if (h.leg==2 && p.z.raw()>=bend::partitions[0].z0-6*256) {
+    if (h.leg==2 && p.z.raw()>=bend::panels()[0].z0-6*256) {
         const int depth=view.relative(feet).z;
         if (depth<viewConfig.minimum) stockCutaway(view,feet,depth);
     }

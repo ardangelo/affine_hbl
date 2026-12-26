@@ -1,13 +1,15 @@
 # Affine HBlank · Last Copy
 
-Reach the back counter of the DVD shop. Press **Start** to play or restart. Five guards stand between the roof and the shop. Fight through them, outrun them or double back. During testing, damage stops at one HP. Color drains as you take damage, and the red arc points toward your attacker. After a knockdown use the D-pad to crawl and tap **A** to get back up.
+Find the illuminated EXIT shutter beyond the fish market. Press **Start** to play or restart. Eight guards stand between the roof and the exit. Fight through them, outrun them or double back. During testing, damage stops at one HP. Color drains as you take damage, and the red arc points toward your attacker. After a knockdown use the D-pad to crawl and tap **A** to get back up.
 
 1. **Roofline and laundry.** At the first vent press **A** for cover. Hold **R** to lean out, steer the laser with the D-pad and fire with **A**. Release both buttons, then press **Up + A** while in cover to vault. Keep holding Up through the right turn and vault the second vent the same way.
 2. **Service landing and café.** Follow the bend left. Sprint off the lip to drop, or walk down the slope. Pass to the right of the fans. Take cover at the café island, watch the far corner and cross left in front of the striped awning.
 3. **Market and stairs.** Go right around the stall and down the center of the steps. Follow the DVD sign to the right.
-4. **DVD shop.** Pass either side of the rack and reach the back counter for **SHOP REACHED**. Exploration and combat stay active. Use **B + Down** to face back and hold Up to retrace the route.
+4. **DVD shop.** Pass either side of the rack and head for the blue chevron in the middle of the rear wall. Walk through the doorway.
+5. **Middle hall and Submarket.** Stay right past the screens and produce counter. Move left around the shuttered arcade, then back to the middle at the butcher stalls.
+6. **Market center and fish hall.** Pass left of the van and the fish sign. Move right around the ice display, then approach the middle of the EXIT shutter for **MARKET END**. Exploration and combat stay active. Use **B + Down** to face back and hold Up to retrace the route.
 
-In the browser, **Z** is A, **X** is B, **C** is R and **Shift** is L. See the [controller recordings and checks](trials/world/README.md).
+In the browser, **Z** is A, **X** is B, **C** is R and **Shift** is L. See the [district recordings and checks](trials/district/README.md).
 
 **Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
 

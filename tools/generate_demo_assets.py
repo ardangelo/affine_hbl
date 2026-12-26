@@ -10,14 +10,14 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
-    from . import shop_lighting, shop_planes_art
+    from . import shop_lighting, shop_planes_art, shop_sky
     from .shop_walls import shop_columns, emit_panels
     from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
-    import shop_lighting, shop_planes_art
+    import shop_lighting, shop_planes_art, shop_sky
     from shop_walls import shop_columns, emit_panels
     import runner_art
     from compile_map import compile_level, write_outputs
@@ -737,6 +737,7 @@ def shop_planes(banks, tilemap, colors, world):
         tilemap[dest] = index
     if first+len(slots)>MAX_TILES:
         raise ValueError("filtered shop planes exceed common tile slots")
+    shop_sky.install(banks, tilemap, first)
     for b in range(3):
         banks[b].extend([bytes(64)]*(first-len(banks[b])))
         banks[b].extend(group[b] for group in slots)
@@ -768,6 +769,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     if shop:
         ids, columns, bases, panels, ink = shop_columns(palette, world)
         lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
+        lines += emit_array("skyPalette", "uint16_t", shop_lighting.pack(shop_sky.PALETTE))
         lines.append("namespace walls {")
         lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
         for name, base in bases.items():
@@ -778,6 +780,18 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
             lines += emit_panels(name, values)
         lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
         lines += emit_array("facadeInk", "uint8_t", ink)
+        if "market" in world:
+            if __package__:
+                from . import market_art
+            else:
+                import market_art
+            extra, _, _, facades, pool = shop_columns(palette, world, market_art)
+            lines.append("namespace market {")
+            lines += emit_array("zone", "uint8_t", extra["zone"])
+            for name, values in facades.items():
+                lines += emit_panels(name, values)
+            lines += emit_array("facadeInk", "uint8_t", pool)
+            lines.append("}")
         lines.append("}")
         count = sum(map(len, ids.values()))
         print(f"Wall columns logical={count} bytes={len(columns)} "

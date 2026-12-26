@@ -69,59 +69,29 @@ def fan(p, x, y):
     r(x+6, y+10, 3, 4, 6)
 
 
-def skyline(p):
+def parapet(p):
+    """Metal coping on a low wall with corrugated panels and a cable tray."""
     r = p.rect
-    for y, k in ((0, 4), (31, 5), (53, 6), (82, 7)):
-        r(0, y, 192, 128-y, k)
-    # Beacon spires and continuous strips of luminous glazing.
-    for x in (32, 55):
-        r(x+3, 37, 2, 18, 2)
-        r(x+13, 37, 2, 18, 2)
-        r(x+3, 37, 2, 4, 15)
-        r(x+2, 46, 14, 17, 2)
-        r(x+2, 48, 14, 6, 11)
-        r(x, 57, 18, 45, 1)
-        for j in range(59, 99, 12):
-            r(x+1, j, 16, 9, 11)
-            r(x+1, j+8, 16, 2, 10)
-            r(x+8, j, 2, 10, 9)
-    # Lattice crane above the construction site.
-    r(140, 53, 5, 50, 1)
-    for y in range(67, 102, 6):
-        r(141, y, 3, 4, 5)
-    r(110, 60, 49, 6, 1)
-    r(150, 64, 9, 10, 3)
-    r(136, 64, 6, 9, 13)
-    r(136, 66, 6, 7, 15)
-    p.line([(110, 60), (142, 49), (158, 60)], 3, 3)
-    r(141, 47, 3, 4, 14)
-    r(119, 64, 2, 23, 2)
-    r(118, 84, 4, 6, 1)
-    r(118, 84, 4, 3, 14)
-    # A terrace of silhouettes underneath the crane.
-    r(0, 97, 192, 31, 2)
-    r(0, 108, 192, 2, 5)
-    # The close roof, cables and corrugated sheds are below the skyline.
-    r(116, 88, 2, 32, 1)
-    r(112, 91, 10, 2, 1)
-    r(112, 94, 10, 2, 1)
-    r(110, 100, 37, 8, 3)
-    r(110, 100, 37, 2, 6)
-    for u in range(111, 146, 4):
-        r(u, 102, 2, 6, 4)
-        r(u, 111, 3, 7, 1)
-    r(0, 120, 192, 8, 1)
-    for x in (0, 16, 74, 92, 156, 174):
-        r(x, 79, 14, 20, 4)
-        r(x+2, 75, 8, 4, 4)
-        for j in (82, 88):
-            r(x+2, j, 8, 3, 5)
-        r(x+2, 93, 16, 15, 2)
-        r(x+2, 93, 16, 2, 3)
-        for u in (3, 8, 13):
-            r(x+u, 99, 4, 5, 1)
-            r(x+u, 100, 4, 3, 15 if u == 8 else 4)
-            r(x+u, 111, 4, 7, 3)
+    r(0, 0, 192, 128, 2)
+    r(0, 60, 192, 5, 6)
+    r(0, 65, 192, 9, 4)
+    r(0, 74, 192, 8, 1)
+    for x in range(0,192,32):
+        r(x+1, 84, 30, 31, 3)
+        for u in range(x+3,x+29,4):
+            r(u, 84, 2, 30, 4)
+        r(x+1, 93, 30, 3, 2)
+        r(x+1, 94, 30, 1, 5)
+        r(x, 116, 32, 4, 1)
+        r(x, 116, 32, 1, 5)
+        r(x, 70, 2, 46, 2)
+        r(x, 70, 2, 3, 5)
+        r(x+2, 84, 3, 3, 6)
+    for x in (12, 140):
+        r(x, 88, 12, 14, 1)
+        r(x+2, 90, 8, 5, 13)
+        r(x+2, 90, 8, 3, 15)
+        r(x+2, 98, 8, 1, 5)
 
 
 def laundry(p):
@@ -160,6 +130,21 @@ def laundry(p):
 def gate(p, left, right, ink):
     r = p.rect
     w = right-left
+    if ink == 10:
+        # The frame rises clear of the parapet. Boxed electrical piers
+        # on each side carry the cross rail above the open passage.
+        for x in (left-15, right+6):
+            r(x, 34, 9, 94, 1)
+            r(x+1, 36, 7, 80, 4)
+            r(x+2, 37, 1, 78, 5)
+            r(x+1, 38, 7, 2, 7)
+            r(x+1, 44, 7, 11, 2)
+            for y in range(45,54,3):
+                r(x+2, y, 5, 1, 5)
+            r(x+1, 64, 7, 10, 1)
+            r(x+2, 65, 5, 6, 9)
+            r(x+2, 65, 5, 3, 11)
+            r(x+1, 92, 7, 3, 2)
     r(left-6, 34, w+12, 94, 1)
     r(left-4, 37, w+8, 8, 4)
     r(left-4, 38, w+8, 2, 6)
@@ -197,22 +182,33 @@ def terminal():
     r(70, 0, 52, 128, 2)
     r(73, 15, 46, 103, 4)
     r(74, 17, 44, 100, 1)
-    # A trio of face-out titles and a lightbox between the bookcases.
-    for x, c in ((77, 8), (90, 12), (103, 5)):
-        r(x, 22, 12, 35, c)
-        r(x+1, 24, 10, 5, c+2)
-        r(x+3, 33, 6, 13, 2)
-        r(x+1, 42, 10, 9, 2)
-        r(x+2, 53, 8, 2, 7)
-    r(75, 69, 42, 38, 8)
-    p.stamp(80, 73, DVD, 2, 4, 11)
-    r(81, 100, 30, 2, 10)
+    # Recessed public passage through the back of rentals. Keep the
+    # lit jambs just outside the walkable four-unit opening.
+    r(80,44,32,84,1)
+    for x in (76,112):
+        r(x,44,4,84,8)
+        r(x+1,47,2,78,10)
+    r(75,42,42,9,9)
+    r(78,44,36,3,11)
+    # A recessed alcove, its bright floor tapering into the hall.
+    for i in range(6):
+        r(81+2*i,113-3*i,30-4*i,3,4 if i%2 else 5)
+        for x in (80+2*i,110-2*i):
+            r(x,53+i*3,2,59-6*i,3 if i%2 else 5)
+            r(x,72+i*2,2,14-i,8)
+    r(91,71,10,2,10)
+    for y in (55,):
+        for x in range(4):
+            for u in (88+x*2,102-x*2):
+                r(u,y+9-3*x,2,10,11)
+    r(80,119,32,2,9)
+    r(80,124,32,4,5)
     return p.columns()
 
 
 def shopfront(openings=None):
     panels = {'terminal': terminal()}
-    for i, (name, portal, paint) in enumerate((('arcade', 'arch', skyline), ('gallery', 'door', laundry))):
+    for i, (name, portal, paint) in enumerate((('arcade', 'arch', parapet), ('gallery', 'door', laundry))):
         p = Panel()
         paint(p)
         panels[name] = p.columns()
@@ -449,7 +445,7 @@ def walkway(p):
 
 
 def shed(p):
-    skyline(p)
+    parapet(p)
     r = p.rect
     for x in range(0, 64, 4):
         r(x, 77, 4, 51, 3)
@@ -487,7 +483,7 @@ def sides():
     return [
         (units, drying), (kitchen, tables), (tables, kitchen),
         (stalls, tables), (stalls, stalls), (shop, glazing),
-        (glazing, shop), (utility, strip(skyline, 108)), (drying, utility),
+        (glazing, shop), (utility, strip(parapet, 108)), (drying, utility),
     ]
 
 

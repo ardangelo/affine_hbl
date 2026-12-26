@@ -172,34 +172,45 @@ if (process.argv.includes('--study')) {
   }
 }
 
-// Run a real controller recording across all seven landmarks. Passing a
-// guard or crossing the active-slot boundary cannot count as a kill.
-const trip = JSON.parse(readFileSync(new URL('../../trials/geometry/retrace.json',import.meta.url)));
+// Crossing the DVD threshold swaps the active actor slots. Check the
+// entire roster and delivery state even after leaving the market.
 const pad = {'-':0, Left:1, Right:2, Down:4, A:8, B:16, Up:32, L:64, R:128};
-for (const cam of [0,256]) {
-  game.restart();
-  const visited = [0], hints = new Set();
-  let reached = false;
-  for (const [buttons,n] of trip.slice(1)) {
-    const keys = buttons.split('+').reduce((k,b)=>k|pad[b],cam);
-    for (let i=0;i<n;i++) {
-      game.advance(keys);
-      game.paint();
-      const r=game.readRoute(), zone=r&15;
-      if (visited.at(-1)!==zone) visited.push(zone);
-      hints.add((r>>4)&3);
-      if (reached) assert.ok(r&64);
-      if (!reached && (r&64)) {
-        assert.equal(zone,6);
-        reached=true;
+for (const [route,zones,delivery] of [
+  ['geometry/retrace',[0,1,2,3,4,5,6,5,4,3,2,1],false],
+  ['district/passage',[0,1,2,3,4,5,6,7,8,9,10,11,12,11,10,9,8,7,6],true],
+  ['district/counter',[0,1,2,3,4,5,6,7,8,7,6,7],false]
+]) {
+  const trip = JSON.parse(readFileSync(new URL('../../trials/'+route+'.json',import.meta.url)));
+  for (const cam of [0,256]) {
+    game.restart();
+    const visited = [0], hints = new Set();
+    let reached = false, kills = 0;
+    for (const [buttons,n] of trip.slice(1)) {
+      const keys = buttons.split('+').reduce((k,b)=>k|pad[b],cam);
+      for (let i=0;i<n;i++) {
+        game.advance(keys);
+        game.paint();
+        const r=game.readRoute(), zone=r&15;
+        if (visited.at(-1)!==zone) visited.push(zone);
+        hints.add((r>>4)&3);
+        if (reached) assert.ok(r&64);
+        if (!reached && (r&64)) {
+          assert.equal(zone,12);
+          reached=true;
+        }
+        const roster=game.readRoster();
+        assert.equal(roster>>8,8);
+        assert.ok((roster&255)>=kills);
+        kills=roster&255;
+        assert.equal(stats[11]+stats[12]+stats[13],0);
       }
-      assert.equal(game.readRoster(),5<<8);
-      assert.equal(stats[11]+stats[12]+stats[13],0);
     }
+    assert.deepEqual(visited,zones);
+    assert.equal(reached,delivery);
+    assert.equal(kills,route==='district/counter' ? 1 : 0);
+    assert.ok(hints.has(1) && hints.has(2));
+    game.restart();
+    assert.equal(game.readRoute(),0);
   }
-  assert.deepEqual(visited,[0,1,2,3,4,5,6,5,4,3,2,1]);
-  assert.ok(reached && hints.has(1) && hints.has(2));
-  game.restart();
-  assert.equal(game.readRoute(),0);
+  console.log(route,'matched both cameras with all eight guards accounted for');
 }
-console.log('Reached the DVD counter and returned with all five guards accounted for');

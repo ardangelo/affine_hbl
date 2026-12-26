@@ -580,6 +580,35 @@ class AssetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "opaque"):
                 shop_columns(palette, world)
 
+    def test_market_column_pool(self):
+        from tools import market_art
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        palette = list(map(gba_color, read_artwork()[2]))
+        rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
+        tables, _, _, panels, ink = shop_columns(palette, world, market_art)
+
+        def unpack(code):
+            self.assertLess(code, 65536)
+            self.assertEqual(code & 12, 8)
+            start, height = (code >> 4)*64, 64 << (code & 1)
+            self.assertLessEqual(start+height, len(ink))
+            return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[start:start+height])
+
+        fronts, backs, sides = market_art.facades()
+        self.assertEqual(len(world["market"]), 7)
+        self.assertNotEqual(world["market"], world["partitions"])
+        for i, box in enumerate(world["market"]):
+            for z in range(box["z0"] >> 8, (box["z1"] >> 8)+1):
+                self.assertEqual(tables["zone"][z], i)
+            for name, source in (("fronts", fronts[i]), ("returns", backs[i])):
+                self.assertEqual(list(map(unpack, panels[name][i])), source + list(distant(source, rgb)))
+            for j, source in enumerate(sides[i]):
+                self.assertEqual(list(map(unpack, panels["sides"][i][0][j])), source)
+                self.assertEqual(list(map(unpack, panels["sides"][i][1][j])),
+                                 [filter_side(c, rgb) for c in source])
+        exit_wall = market_art.terminal()
+        self.assertEqual(list(map(unpack, panels["terminal"])), exit_wall + list(distant(exit_wall, rgb)))
+
     def test_shop_filters(self):
         rgb = [(r, 0, 0) for r in range(16)]
         self.assertEqual(filter_side(bytes([3, 6, 9, 6]), rgb), bytes([4, 6, 7, 7]))
@@ -788,6 +817,27 @@ class AssetTests(unittest.TestCase):
                         self.assertTrue(all(i%16 and i//16 not in dynamic for i in banks[b][tile]))
             self.assertGreaterEqual(len(seen),2)
             self.assertTrue(any(banks[1][i]!=banks[2][i] for i in seen))
+
+    def test_roof_panorama(self):
+        from tools.shop_sky import panorama
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        faces, specs, palette = read_artwork()
+        banks, table = allocate_banks(*compose(faces, specs), world)
+        _, table = compact_affine_map(table)
+        first = max(map(len, banks[:3]))
+        shop_planes(banks, table, palette, world)
+        sky = panorama()
+        for half in range(2):
+            for y in range(7):
+                for x in range(56):
+                    cell = (24+half*7+y)*64+x
+                    tile = table[cell]
+                    self.assertLess(tile, first)
+                    ink = banks[1 if y<4 else 2][tile]
+                    self.assertGreaterEqual(min(ink),32)
+                    self.assertLess(max(ink),192)
+                    u = (x*8+half*256-32)%512
+                    self.assertEqual(ink, sky.crop((u,8*y,u+8,8*y+8)).tobytes())
 
     def test_doorway_lighting(self):
         from tools import shop_lighting

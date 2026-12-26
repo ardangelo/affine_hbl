@@ -56,7 +56,7 @@ void vault(Mobj& a,Status::Tactic& t) {
 // two-unit gaps between rows leave a turning strip in both directions.
 GBA_OPTIMIZE("Os") Goal aisle(int x,int z,Goal g) {
     const bool forward=g.z>=z;
-    const auto& panels=room::partitions;
+    const auto& panels=room::panels();
     constexpr int count=sizeof(panels)/sizeof(*panels);
     for (int n=0;n<count;++n) {
         const auto& b=panels[forward ? n : count-1-n];
@@ -81,7 +81,7 @@ GBA_OPTIMIZE("Os") Goal aisle(int x,int z,Goal g) {
 
 GBA_OPTIMIZE("Os") void step(Mobj& a,Status::Tactic& t,Goal g) {
     const int x=a.x.raw(), z=a.z.raw();
-    if (a.sector==2 && (z>room::partitions[0].z0-radius || g.z>room::partitions[0].z0-radius))
+    if (a.sector==2 && (z>room::panels()[0].z0-radius || g.z>room::panels()[0].z0-radius))
         g=aisle(x,z,g);
     const int dx=g.x-x, dz=g.z-z;
     const int speed=!a.sector || (dx && dz) ? 40 : pace;
@@ -114,11 +114,11 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
         const int depth=(i==1 ? 6 : 8)*256;
         const int outer=clamp(px/2,-448,448)+(i==1 ? 6*256 : -6*256);
         int stop=clamp(pz+front*depth,room::shutter.z+2*256,stockContact);
-        if (pz>=room::partitions[0].z0-radius) {
+        if (pz>=room::panels()[0].z0-radius) {
             // Keep distinct firing positions on the runner's side of
             // each island, even when both pursuers stop at the same row.
             int lo=radius-room::half, hi=room::half-radius;
-            for (const auto& b:room::partitions) {
+            for (const auto& b:room::panels()) {
                 const int near=b.z0-radius, far=b.z1+radius;
                 if (near>=pz && near>=stop) break;
                 if (far<=pz && far<=stop) continue;
@@ -167,16 +167,42 @@ int Status::defeated() const {
     int count=0;
     for (const auto& g:enemies) count+=!g.health;
     for (const auto& r:reserve) count+=!r.guard.health;
+    for (const auto& r:relief) count+=!r.guard.health;
     return count;
 }
 
+// The door hides the local-origin change. Keep both sets of guard
+// states intact, including casualties, between any number of crossings.
+GBA_OPTIMIZE("Os") void Status::changeBank(World& w) {
+    room::inMarket=!room::inMarket;
+    emerge=7;
+    auto& p=w.actor(playerSlot);
+    const int z=room::inMarket ? room::marketEntry+256 : stockContact-256;
+    p.z=MapCoord::fromRaw(z);
+    runner.ground=room::groundAt(z);
+    p.y=MapCoord::fromRaw(runner.ground);
+    flipped=true;
+    lock=-1;
+    ceaseFire=42;
+    phase=Gallery;
+    for (int i=0;i<3;++i) {
+        auto& r=relief[i];
+        const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],false};
+        w.actor(i)=r.actor;
+        enemies[i]=r.guard;
+        tactics[i]=r.tactic;
+        incoming[i]=r.impact;
+        r=old;
+        w.spritePlan.guardDrop[i]=tactics[i].duck*84;
+    }
+}
 GBA_OPTIMIZE("Os") void Status::deploy(World& w) {
     const int z=w.actor(playerSlot).z.raw();
     for (int i=0;i<2;++i) {
         auto& r=reserve[i];
         // The upper guard holds behind the shutter or the service
         // landing. On retreat wait until the far post is hidden again.
-        const auto& wall=room::partitions[i ? 2 : 0];
+        const auto& wall=room::panels()[i ? 2 : 0];
         if (r.deployed ? z>wall.z0-6*256 : z<wall.z1-radius) continue;
         const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],!r.deployed};
         w.actor(i)=r.actor;
@@ -200,18 +226,18 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
         auto& g=enemies[i];
         t.moving=t.underCover=false;
         a.velocityX=WorldX{};
-        if (leg==2 && i<2 && reserve[i].deployed) {
+        if (leg==2 && (room::inMarket || (i<2 && reserve[i].deployed))) {
             // The defender slides along the rear face of the kiosk or
             // rack. Reload in cover, step out on the exposed side, then
             // yield the aisle laterally if the runner closes the gap.
-            const auto& b=room::partitions[i ? 6 : 1];
+            const auto& b=room::panels()[room::inMarket ? 1+i*2 : i ? 6 : 1];
             const int dz=a.z.raw()-p.z.raw(), x=a.x.raw(), px=p.x.raw();
             int goal=(b.x0+b.x1)/2;
             if (__builtin_abs(dz)<6*256) {
                 const int side=x<px ? -1 : 1;
                 goal=clamp(px+side*4*256,radius-room::half,room::half-radius);
             } else if (dz<=13*256 && dz>=-10*256 && g.untilShot<=ready) {
-                goal=px<b.x0 ? b.x0-2*256 : b.x1+2*256;
+                goal=(px<b.x0 || b.x1==room::half) ? b.x0-2*256 : b.x1+2*256;
             }
             t.moving=goal!=x;
             a.x=WorldX::fromRaw(x+clamp(goal-x,-pace,pace));
@@ -237,8 +263,8 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
                     cross(a,leg);
             }
         } else {
-            const bool watch=leg==2 && i==1 && p.z.raw()>=room::partitions[0].z0-radius;
-            const auto goal=watch ? Goal{-6*256,room::partitions[0].z0-radius} :
+            const bool watch=leg==2 && i==1 && p.z.raw()>=room::panels()[0].z0-radius;
+            const auto goal=watch ? Goal{-6*256,room::panels()[0].z0-radius} :
                                     station(i,leg,a,p,t,alerted);
             const bool covering=i==2 && !t.bursts && g.untilShot>68 && leg==1 && p.z.raw()<secondExit;
             if (!covering && g.untilShot>windup && (!t.bursts || g.untilShot<=ready)) step(a,t,goal);

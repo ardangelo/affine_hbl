@@ -91,7 +91,7 @@ struct Segment {
 
 GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye) {
     constexpr int margin=48;
-    for (const auto& b:partitions) {
+    for (const auto& b:panels()) {
         const int near=b.z0-margin, far=b.z1+margin;
         if (p.z<=near && eye.z<=near) break;
         if (p.z>=far && eye.z>=far) continue;
@@ -139,9 +139,9 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
             if (floorHit.before(ray.first)) ray.first=floorHit;
         }
     }
-    constexpr int first=north-shutter.z+partitions[0].z0;
+    const int first=north-shutter.z+panels()[0].z0;
     if (!local && (from.z>=first || to.z>=first)) {
-        for (const auto& b:partitions) {
+        for (const auto& b:panels()) {
             const int z0=north-shutter.z+b.z0;
             if (from.z<z0 && to.z<z0) break;
             const int z1=north-shutter.z+b.z1;

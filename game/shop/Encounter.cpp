@@ -119,10 +119,11 @@ void Status::reset(World& world) {
         enemies[i].untilShot=i==2 ? 100 : i==1 ? 68 : 52;
     }
 #ifdef SHOP_ELBOW
-    for (int i=0;i<2;++i) {
-        auto& post=reserve[i];
-        post.actor=world.actor(i);
-        const auto& b=bend::partitions[i ? 6 : 1];
+    bend::inMarket=false;
+    for (int i=0;i<5;++i) {
+        auto& post=i<2 ? reserve[i] : relief[i-2];
+        post.actor=world.actor(i<2 ? i : i-2);
+        const auto& b=i<2 ? bend::partitions[i ? 6 : 1] : level::cameraPath::market[1+(i-2)*2];
         const int z=b.z1+movement.body.radius;
         post.actor.sector=2;
         post.actor.x=WorldX::fromRaw((b.x0+b.x1)/2);
@@ -443,8 +444,27 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #ifdef SHOP_ELBOW
     if (h.elapsed) arcStep=roundCorner(world,intent);
 #endif
+#ifdef SHOP_ELBOW
+    const int oldZ=world.actor(playerSlot).z.raw();
+#endif
     move(world,keys);
 #ifdef SHOP_ELBOW
+    if (shade) --shade;
+    if (h.leg==2 && !h.orbit) {
+        const auto& p=world.actor(playerSlot);
+        const bool entering=!bend::inMarket && p.z.raw()>=stockContact;
+        const bool leaving=bend::inMarket && p.z.raw()<=bend::marketEntry;
+        const int dz=(bool(keys&Push)-bool(keys&Back))*(h.backward ? -1 : 1);
+        if (((entering && dz>0) || (leaving && dz<0)) &&
+            __builtin_abs(p.x.raw())<=bend::doorClearance) changeBank(world);
+        // The trailing eye passes beneath the lintel. Never leave the
+        // player dark if they stop on the threshold or turn around.
+        const int gap=bend::inMarket ? p.z.raw()-bend::marketEntry : stockContact-p.z.raw();
+        const bool approaching=bend::inMarket ? p.z.raw()<oldZ : p.z.raw()>oldZ;
+        if (approaching && gap<672 && __builtin_abs(p.x.raw())<=bend::doorClearance)
+            shade=6-(gap*6)/672;
+    }
+    if (emerge) shade=emerge--;
     if (arcStep) {
         runner.stride=(runner.stride+arcStep)&1023;
         runner.motion=turnSpeed>movement.walk ? Run : play::Walk;
@@ -485,7 +505,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #endif
 #ifdef SHOP_ELBOW
-    if (h.leg==2) deploy(world);
+    if (h.leg==2 && !bend::inMarket) deploy(world);
     maneuver(world);
     sight(world,stick);
     const bool blind=cover.blind && !cover.crossing;
@@ -599,7 +619,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 static bool behindPanel(const Mobj& a,const Mobj& p) {
     const int z=a.z.raw(), dz=p.z.raw()-z;
     const int x=a.x.raw(), dx=p.x.raw()-x;
-    for (const auto& b:bend::partitions) {
+    for (const auto& b:bend::panels()) {
         if (z<b.z0 && p.z.raw()<b.z0) break;
         if (z>b.z1 && p.z.raw()>b.z1) continue;
         const int face=dz>0 ? b.z0 : b.z1;
@@ -619,7 +639,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto& g=enemies[i];
         auto& a=w.actor(i);
         auto& t=tactics[i];
-        if (h.leg==2 && i<2 && reserve[i].deployed) {
+        if (h.leg==2 && (bend::inMarket || (i<2 && reserve[i].deployed))) {
             const int dz=a.z.raw()-p.z.raw();
             if (dz>13*256 || dz< -10*256) {
                 if (g.untilShot<=26) g.untilShot=27;
@@ -629,7 +649,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         if (t.rush) --t.rush;
         if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
         if (g.untilShot<=27) {
-            const bool deploying=(h.leg==2 && i && a.z.raw()<bend::partitions[0].z0-movement.body.radius &&
+            const bool deploying=(h.leg==2 && i && a.z.raw()<bend::panels()[0].z0-movement.body.radius &&
                                   __builtin_abs(a.x.raw())<4*256) ||
                 (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
             if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
@@ -926,7 +946,10 @@ void Status::move(World& w,unsigned keys) {
 #ifdef SHOP_ELBOW
     if (!h.leg) cmd.forwardLimit=bend::arcadeLimit-radius;
     if (h.leg==1) cmd.rearLimit=bend::pivot+bend::counterX+radius;
-    if (h.leg==2) cmd.forwardLimit=stockContact;
+    if (h.leg==2) {
+        cmd.forwardLimit=stockContact;
+        if (bend::inMarket) cmd.rearLimit=bend::marketEntry;
+    }
     if (next<level::cameraPath::count) {
         const int line=bend::trigger(next,h.backward);
         if (!h.backward && z<line) cmd.forwardLimit=line;

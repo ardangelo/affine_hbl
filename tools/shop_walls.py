@@ -77,7 +77,7 @@ def column_ids(offsets, bank):
     return ids
 
 
-def shop_columns(palette, world):
+def shop_columns(palette, world, market=None):
     # The short, frequently used doorway tables stay in work RAM.
     # Distinct per-zone panels use a separate pool of initialized data.
     tables = {}
@@ -138,10 +138,14 @@ def shop_columns(palette, world):
         raise ValueError("doorway IDs overlap the radio shelf")
     resident = pool
     pool = bytearray()
-    fronts, returns, sides = facades()
+    if market:
+        fronts, returns, sides = market.facades()
+        sides = sides + facades()[2][-2:]
+    else:
+        fronts, returns, sides = facades()
     if len(fronts) != 7 or len(returns) != 7 or len(sides) != 9:
         raise ValueError("expected seven partitions and nine pairs of sides")
-    facing = fronts + returns
+    facing = fronts + returns + ([market.terminal()] if market else [])
     if any(len(p) != 384 for p in facing) or any(
             len(pair) != 2 or any(len(p) != 64 for p in pair) for pair in sides):
         raise ValueError("unexpected facade width")
@@ -154,7 +158,9 @@ def shop_columns(palette, world):
     small = bank("facadeSmall", (c for p in small_panels for c in p), 64)
     small_bytes = len(pool)
     near = bank("facadeNear", (c for p in facing for c in p), 128)
-    if len(pool) > 110*1024:
+    if len(pool) > 256*1024:
+        raise ValueError("facade exceeds 16-bit tagged column addresses")
+    if not market and len(pool) > 110*1024:
         raise ValueError("facade columns exceed 110 KiB EWRAM allocation")
 
     def encode(addr):
@@ -168,7 +174,12 @@ def shop_columns(palette, world):
                  for level in pair] for pair in zip(sides, filtered)]
     zones = [sum(z >= boundary for boundary in (58, 71, 83, 91, 102, 108)) for z in range(128)]
     tables["zone"] = zones
-    baked = dict(fronts=faces[:7], returns=faces[7:], sides=side_ids)
+    baked = dict(fronts=faces[:7], returns=faces[7:14], sides=side_ids)
+    if market:
+        boxes = world["market"]
+        cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes,boxes[1:])]
+        tables["zone"] = [sum(z*256 >= cut for cut in cuts) for z in range(128)]
+        baked["terminal"] = faces[14]
     return tables, resident, dict(mipBase=mip_base, railBase=rail_base, smallInkBytes=small_bytes), baked, pool
 
 

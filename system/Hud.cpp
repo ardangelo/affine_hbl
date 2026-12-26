@@ -271,7 +271,7 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     if (s.cover.down) h.tag(135,"A GET UP",true);
     else if (s.cover.rising) h.tag(135,"RECOVER");
 #ifdef SHOP_ELBOW
-    else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,"SHOP REACHED");
+    else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,"MARKET END");
 #endif
     else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
     else if (s.reload) {
@@ -291,7 +291,8 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     else if (!s.runner.aiming && s.routeHint)
         h.tag(140,s.routeHint==GoLeft ? "GO LEFT" : "GO RIGHT");
     else if (!s.runner.aiming && s.locationTicks && s.district>=Landing) {
-        constexpr const char* names[]={"LANDING","CAFE","MARKET","STAIRS","DVD SHOP"};
+        constexpr const char* names[]={"LANDING","CAFE","MARKET","STAIRS","DVD SHOP",
+            "MIDDLE HALL","PRODUCE","BUTCHERS","MARKET CENTER","FISH MARKET","EXIT HALL"};
         h.tag(140,names[s.district-Landing]);
     }
 #endif
@@ -535,6 +536,10 @@ static void arc(Overlay& h,const Status& s) {
 
 GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Session* session) {
     page.wash=s.desaturation();
+#ifdef SHOP_ELBOW
+    if (s.shade) page.wash=8+s.shade;
+    if (page.roomLighting) page.roomLighting=s.lamps;
+#endif
     if (session && session->hideHud && session->mode==Running && s.phase!=Lost) session=nullptr;
 #ifdef SHOP_ELBOW
     const bool sight=s.laser && s.phase!=Lost && (!session || session->mode==Running || session->mode==Paused);

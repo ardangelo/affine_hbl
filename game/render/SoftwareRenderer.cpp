@@ -130,6 +130,9 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         // HUD bank zero retains full saturation during damage recovery.
         if (!bank && index==hud::beamInk && (entry.attr0&0xc00)==0x400)
             return {hud::beamRed,0,true,true};
+        if (frame.roomLighting>1 && bank==10)
+            return {shopLamps.ramp[frame.roomLighting][frame.wash][index],
+                    uint8_t((entry.attr2 >> 10) & 3u),true,(entry.attr0 & 0xc00)==0x400};
         if (frame.roomLighting && bank >= 10)
             color = generated::assets::roomPalette[(bank - 10) * 16u + index];
 #endif

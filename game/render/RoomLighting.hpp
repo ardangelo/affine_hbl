@@ -14,6 +14,13 @@ inline const uint8_t* ramp(int level,int attenuation) {
 }
 inline int roomAt(int x,int z) { return x<wall ? 0 : z<north ? 1 : 2; }
 inline int local(int room,int x,int z) {
+    if (inMarket) {
+        // Strips of overhead light alternate with the shadowed stalls.
+        const int aisleZ=z-north+shutter.z;
+        const int bulb=(aisleZ>>10)&3;
+        return (aisleZ<60*256 ? 90 : aisleZ<90*256 ? 104 : aisleZ<101*256 ? 116 : 108)
+               - 6*__builtin_abs(bulb-2);
+    }
     const int a=(__builtin_abs(x-wall)+128)>>8, u=(__builtin_abs(z-center)+128)>>8;
     if (u<8 && a<(room ? 8 : 2) && room!=2)
         return archLight[(room*2+a)*8+u];

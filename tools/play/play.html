@@ -29,7 +29,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <main>
 <header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
 <div class="row"><button id="pause">Start</button><button id="reset">Restart</button></div></header>
-<section><canvas width="240" height="160" aria-label="Last Copy. Cross the roofs and reach the back counter in the DVD shop."></canvas></section>
+<section><canvas width="240" height="160" aria-label="Last Copy. Cross the roofs and reach the exit beyond the fish market."></canvas></section>
 <div class="status"><span id="signal">Roofline</span><span id="count"></span></div>
 <p id="hint">Loading the DVD shop…</p>
 <nav aria-label="Hold controls">
@@ -85,7 +85,7 @@ function press(key,bit){
 }
 function release(key){held.delete(key);highlight()}
 function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
-const districts=['Roofline','Laundry','Landing','Café','Market','Stairs','DVD shop'];
+const districts=['Roofline','Laundry','Landing','Café','Market','Stairs','DVD shop','Middle hall','Produce','Butchers','Market center','Fish market','Exit hall'];
 function draw(){
   if(!api)return;
   const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
@@ -138,7 +138,7 @@ function draw(){
       if(down)tag('Z GET UP',140,red);
       else if(rising)tag('RECOVER',140);
       else if(crossing)tag('MOVING',140);
-      else if(delivered&&caption>24&&!aim)tag('SHOP REACHED',140);
+      else if(delivered&&caption>24&&!aim)tag('MARKET END',140);
       else if(turn)tag('X DOWN',140,gold);
       else if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
       else if(motion===1)tag('VAULT',140);
@@ -162,16 +162,16 @@ function draw(){
     tag(shots+' SHOTS / '+Math.floor(ticks/30)+' SEC',87,cream);
   }else if(!running && overlay)tag(started?'PAUSED / '+kit.toUpperCase():'READY',140,cream);
   set('pause',mode===5?'Retry':running?'Pause':started?'Resume':'Start');
-  const location='0'+(district+1)+' / '+districts[district]+(delivered?' ✓':'');
+  const location=String(district+1).padStart(2,'0')+' / '+districts[district]+(delivered?' ✓':'');
   set('signal',mode===5?'Down':location);
   set('count',kit+' • '+cleared+' / '+total+' cleared'+(drops+rejects+conflicts?' • render warning':''));
   set('hint',started&&!running&&mode!==5?'Use ← or → to change weapons. Press Enter or tap Resume.':
-    !started?'Reach the back counter of the DVD shop. Press Start, then tap Z at the vent for cover.':
+    !started?'Find the exit beyond the fish market. Press Start, then tap Z at the vent for cover.':
     mode===5?'Press Enter or tap the screen to retry.':
     down?'Crawl with the arrows. C + Z fires from the floor. Release C and tap Z to get up.':
     rising?'Getting up. Remain in cover to recover health.':
     crossing?'Moving into cover. You can still take damage here.':
-    delivered&&district===6&&(turn===2||caption>24)?'Shop reached. Use X + ↓ to turn back or restart for another run.':
+    delivered&&district===12&&(turn===2||caption>24)?'Market end reached. Use X + ↓ to turn back or restart for another run.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
     aim?'Steer the laser with the arrows. Hold Z to fire. Release C to move.':
     hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
@@ -185,7 +185,8 @@ function draw(){
     shelter?'Z blind fires. C + Z aims and fires. Up + Z vaults a clear rail. Down leaves cover.':
     near?'Tap Z to enter cover. Once attached, ↑ + Z vaults a rail.':
     direction?'Move '+lane.toLowerCase()+' to pass the corner, then continue forward.':
-    !delivered&&district===6?'Follow either aisle past the rack to reach the back counter.':
+    district===6?'Walk through the blue doorway behind the DVD rack.':
+    !delivered&&district===12?'Approach the middle of the illuminated EXIT shutter.':
     district>=2?'Follow the signs. Tap Z at a corner for cover, then hold C to lean out.':
     cleared===total&&!vault?'Patrol cleared. Explore or press Restart. X + ↓ turns you around.':
     mode===1&&!vault?'Hold ↑ to approach the doorway. Use X + ↓ to turn around.':

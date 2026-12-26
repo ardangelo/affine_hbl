@@ -12,6 +12,20 @@ PALETTE = [
 
 def pattern(tx, ty, roof):
     """The last aisle's center falls at tile X 18.9 in the near bank."""
+    # The second hall samples the unused west edge of the same map,
+    # with the same three filtered footprints and longitudinal scale.
+    if ty >= 6 and tx < 12:
+        if roof:
+            if ty<10:
+                return "market_truss", tx%2
+            return ("lightbox",1) if tx%3==1 else ("market_truss",int(ty<15))
+        if ty<10:
+            return "gallery", int(tx%4==1)
+        if ty<15:
+            return "red_tile", (tx+ty)%3
+        if tx in (2,9):
+            return "drain", 0
+        return "wet", (tx+2*ty)%4
     if roof:
         if ty < 9:
             # The corner sample is reserved for stair nosing in the far bank.
@@ -51,6 +65,25 @@ def pattern(tx, ty, roof):
 
 def pixel(kind, k, x, y):
     grain = (13*x+23*y+11*x*y+7*k)%31
+    if kind=="market_truss":
+        if y in (0,1,7) or not x: return 113
+        if x==y or x==7-y: return 118 if k else 116
+        return 125 if k else 114
+    if kind=="gallery":
+        if y%3==0 or not x: return 114
+        if y%3==1: return (121 if k and x in (2,3,4,5) else 119)
+        return 118 if k else 117
+    if kind=="red_tile":
+        if x%4==0 or y%4==0: return 113
+        if y%4==1: return 77 if k==1 else 118
+        return 125 if k!=1 else 76
+    if kind=="wet":
+        if not y or not x: return 114
+        if y==4: return 113
+        if y in (1,5) and (x+k)%6<4:
+            return 74 if k==2 else 126
+        if grain<5: return 118
+        return 125 if k==1 else 114
     if kind == "sky" or kind == "nosing":
         return 114 + min(2, k//2)
     if kind == "zinc":

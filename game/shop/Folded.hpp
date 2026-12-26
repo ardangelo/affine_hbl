@@ -62,7 +62,15 @@ constexpr Point rebase(int index,int x,int z,bool returning) {
     return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
 }
 using level::cameraPath::partitions;
-constexpr bool inLane(int leg,int x,int z,int radius) {
+// The production runtime has one active scenery bank. Switch collision,
+// visibility, NPC movement and contact traces together at a closed door.
+inline bool inMarket{};
+inline const auto& panels() {
+    return inMarket ? level::cameraPath::market : partitions;
+}
+inline constexpr int marketEntry=49*256;
+inline constexpr int doorClearance=shutter.right-play::Movement{}.body.radius;
+inline bool inLane(int leg,int x,int z,int radius) {
     if (!leg) return x<=wall-radius && z<=arcadeLimit-radius &&
         (z<=counterZ-radius || x>=counterX+radius);
     if (leg==1) {
@@ -83,8 +91,8 @@ constexpr bool inLane(int leg,int x,int z,int radius) {
     }
     // Successive rows have disjoint depth ranges. After the first
     // overlap no later panel can touch the half-unit body.
-    if (leg==2 && z+radius>partitions[0].z0) {
-        for (const auto& b:partitions) {
+    if (leg==2 && z+radius>panels()[0].z0) {
+        for (const auto& b:panels()) {
             if (z+radius<=b.z0) break;
             if (z-radius<b.z1) return x+radius<=b.x0 || x-radius>=b.x1;
         }

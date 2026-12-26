@@ -933,15 +933,28 @@ void combatGeometry() {
 void deepPlanes() {
     namespace e=turns::elbow;
     restart();
-    // The three reported views. Test the physical derivative on both
-    // sides of the horizon, before any wall or actor occlusion.
+    // The outdoor shots share the same horizon as the affine floor.
+    // Retain a view inside the landing for the physical ceiling test.
     for (auto eye : {e::View{2092,1760,0,4096,384,135,29},
                      e::View{2668,1760,0,4096,384,135,29},
-                     e::View{5911,3039,4096,0,384,135,29}}) {
+                     e::View{5911,3039,4096,0,384,135,29},
+                     e::View{5911,e::north+512,4096,0,384,135,29}}) {
         turns::beginBackdrop(objects);
         e::draw(eye,0,objects,frame,lights,depth);
-        for (int row=0;row<160;++row) {
+        const int rows=eye.z<e::north ? 160 : eye.horizon;
+        for (int row=0;row<rows;++row) {
             const int dy=row-eye.horizon;
+            if (dy<0 && eye.z<e::north) {
+                const auto& a=frame.affine[row];
+                const int center=(a.bg2X+120*a.bg2Pa)>>8;
+                assert(center==(eye.sine ? 224 : 96));
+                assert(a.bg2Pa>0 && !a.bg2Pc);
+                assert(a.bg2X>=0 && a.bg2X+239*a.bg2Pa<448*256);
+                assert(a.bg2Y>=192*256 && a.bg2Y<248*256);
+                assert(lights.rows[row].front.bank==(a.bg2Y<224*256 ? 1 : 2));
+                assert(depth.rows[row].frontQ16==32767*256);
+                continue;
+            }
             if (__builtin_abs(dy)<16) continue;
             const int height=dy<0 ? e::gate.bottom+2560-eye.y : eye.y-e::gate.bottom;
             int d=height*eye.focal/__builtin_abs(dy);
@@ -1445,30 +1458,135 @@ void doorwayClipping() {
     // The same settled pose in the open must recover substantial area.
     assert(visible(playerSlot,nullptr,true)*4>near*5);
 }
+void runToDVD() {
+    restart();
+    auto vault=[] {
+        playFor(Action,1);
+        playFor(0,1);
+        playFor(Push|Action,1);
+        playFor(0,19);
+    };
+    vault();
+    playFor(Push|Sprint,38);
+    vault();
+    playFor(Push|Sprint,40);
+    playFor(Push|Right|Sprint,15);
+    playFor(Push|Sprint,49);
+    playFor(Left|Sprint,21);
+    playFor(Push|Sprint,31);
+    playFor(Right|Sprint,10);
+    playFor(Push|Sprint,42);
+    playFor(Right|Sprint,10);
+    playFor(Push|Sprint,30);
+}
+
+void marketCombat() {
+    namespace e=turns::elbow;
+    // Match trials/district/counter.json. Eliminate one guard, transfer
+    // to his display, then double back to check both sets of occupants.
+    runToDVD();
+    playFor(Left|Sprint,10);
+    playFor(Push|Sprint,18);
+    assert(e::inMarket && objects.wash==15);
+    playFor(Right|Sprint,9);
+    assert(!status.shade);
+    playFor(Push|Sprint,26);
+    playFor(Left|Sprint,5);
+    playFor(0,4);
+    playFor(Aim|Action,16);
+    assert(status.shots==2 && status.ammo==1 && status.defeated()==1);
+    assert(!world->actor(0).active && !status.enemies[0].health);
+    playFor(0,10);
+    playFor(Push|Sprint,4);
+    playFor(Action,1);
+    playFor(0,14);
+    assert(status.cover.panel==2 && status.cover.inward() && !status.cover.crossing);
+    playFor(Aim,8);
+    assert(status.laser && status.runner.aiming);
+    capture("lean");
+    playFor(0,6);
+    playFor(Back,3);
+    playFor(Right|Sprint,11);
+    playFor(Reload|Back,1);
+    playFor(0,11);
+    assert(world->heading.backward);
+    playFor(Push|Sprint,22);
+    playFor(Right|Sprint,9);
+    playFor(Push|Sprint,12);
+    playFor(0,10);
+    assert(!e::inMarket && status.defeated()==1 && world->actor(0).active);
+    playFor(Reload|Back,1);
+    playFor(0,11);
+    playFor(Push|Sprint,5);
+    playFor(0,10);
+    assert(e::inMarket && !status.shade && status.ammo==1 && !status.delivered);
+    assert(status.defeated()==1 && !world->actor(0).active && !status.enemies[0].health);
+    assert(world->actor(1).active && world->actor(2).active);
+    restart();
+    assert(!e::inMarket && !status.defeated() && status.ammo==magazine);
+}
+
+void marketWalk() {
+    namespace e=turns::elbow;
+    runToDVD();
+    auto step=[](unsigned keys) {
+        playFor(keys|Sprint,1);
+        assert(!status.cover.down);
+        assert(e::inLane(2,player().x.raw(),player().z.raw(),movement.body.radius));
+        for (int i=0;i<3;++i) {
+            const auto& g=world->actor(i);
+            if (g.sector==2) assert(e::inLane(2,g.x.raw(),g.z.raw(),movement.body.radius));
+        }
+    };
+    auto lane=[&](int target) {
+        for (int i=0;i<60;++i) {
+            const int dx=target*256-player().x.raw();
+            if (__builtin_abs(dx)<64) return;
+            step(dx>0 ? Right : Left);
+        }
+        assert(false);
+    };
+    lane(0);
+    capture("door");
+    const int ammo=status.ammo, hp=status.health;
+    for (int i=0;i<24 && !e::inMarket;++i) step(Push);
+    assert(e::inMarket && !status.delivered && !status.defeated());
+    assert(status.ammo==ammo && status.health==hp);
+    assert(objects.wash==15);
+    const int slots[]={4,4,-2,0,-5,-5,2};
+    constexpr const char* views[]={"hall-entry","fruit","butcher","center","steps","fish","ice"};
+    auto travel=[&](int target,bool back) {
+        for (int i=0;i<64;++i) {
+            if (back ? player().z.raw()<=target : player().z.raw()>=target) return;
+            step(back ? Back : Push);
+        }
+        assert(false);
+    };
+    for (int i=0;i<7;++i) {
+        lane(slots[i]);
+        if (!i) capture("hall");
+        capture(views[i]);
+        travel(e::panels()[i].z1+256,false);
+    }
+    travel(stockContact,false);
+    capture("market-end");
+    assert(e::inMarket && status.delivered && !status.defeated());
+    for (int i=6;i>=0;--i) {
+        lane(slots[i]);
+        travel(e::panels()[i].z0-256,true);
+    }
+    lane(0);
+    for (int i=0;i<32 && e::inMarket;++i) step(Back);
+    assert(!e::inMarket && player().z.raw()>118*256);
+    assert(status.reserve[0].deployed && status.reserve[1].deployed && status.delivered);
+    restart();
+    assert(!e::inMarket && !status.delivered && !status.defeated());
+}
+
 void stockroomApproach() {
     constexpr int parked=stockFocus-5*256;
     for (unsigned pace : {0u,unsigned(Sprint)}) {
-        restart();
-        // Reach the back aisles under real controls. Thread the right side
-        // of the landing and the café, then cut inside the market stalls.
-        auto vault=[] {
-            playFor(Action,1);
-            playFor(0,1);
-            playFor(Push|Action,1);
-            playFor(0,19);
-        };
-        vault();
-        playFor(Push|Sprint,38);
-        vault();
-        playFor(Push|Sprint,40);
-        playFor(Push|Right|Sprint,15);
-        playFor(Push|Sprint,49);
-        playFor(Left|Sprint,21);
-        playFor(Push|Sprint,31);
-        playFor(Right|Sprint,10);
-        playFor(Push|Sprint,42);
-        playFor(Right|Sprint,10);
-        playFor(Push|Sprint,30);
+        runToDVD();
         assert(player().z.raw()>113*256);
         // Running past the entire first group must not suppress either
         // ambush. The original Lookout and Mechanic are still alive.
@@ -1501,7 +1619,7 @@ void stockroomApproach() {
             }
             assert(intermediate>=6 && previous==(leaving ? speed : 0));
             if (!leaving) {
-                assert(player().z.raw()==profile::lastZ-movement.body.radius && status.turnHint==AboutFace);
+                assert(player().z.raw()==profile::lastZ-movement.body.radius && status.routeHint);
                 assert(world->camera.z.raw()==parked);
             }
         }
@@ -1618,6 +1736,11 @@ void designerFrames() {
 }
 
 int main(int argc,char** argv) {
+    if (argc==1 || !std::strcmp(argv[1],"market")) {
+        marketWalk();
+        marketCombat();
+        if (argc==2) return 0;
+    }
     if (argc==2 && !std::strcmp(argv[1],"cover")) {
         coverTrial();
         std::printf("Cover passed %d frames\n",count);
