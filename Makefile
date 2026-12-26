@@ -279,7 +279,7 @@ panorama-test:
 	python3 tools/check_routes.py $(PANORAMA_ROUTES)
 
 check:
-	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_profiles.py tools/test_audio_budget.py
+	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_catalog.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
 
 viewer:

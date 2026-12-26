@@ -3,7 +3,7 @@
 ART := gfx/lava-castle
 ASSET_INPUTS := maps/doorway.json maps/actors.json maps/surfaces.json \
     $(wildcard $(ART)/*.png $(ART)/*.json $(ART)/*/*.png $(ART)/*/*.json) \
-    trials/streetlife/props.png trials/streetlife/props.json \
+    assets/catalog.json maps/dressing.json tools/asset_catalog.py \
     $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
     diagnostics.py camera_path.py render_plan.py visibility.py graph_plan.py portal_views.py runner_art.py runner_poses.py shop_walls.py \
     shopfront.py street_props.py market_art.py street_art.py shop_sky.py \

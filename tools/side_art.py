@@ -16,35 +16,6 @@ if __package__:
 else:
     from stonework import crt, notice, weather, wires
 
-CELLS = (
-    'vent',
-    'laundry',
-    'cafe',
-    'diner',
-    'stall',
-    'dvd',
-    'discs',
-    'plant',
-    'rail',
-    'screen',
-    'produce',
-    'shutter',
-    'lockup',
-    'lanterns',
-    'ice',
-    'crate',
-    'cold',
-    'glass',
-    'ticket',
-    'flats',
-    'hotel',
-    'tram',
-    'meters',
-    'drying',
-)
-SHEET = Path(__file__).resolve().parents[1] / 'gfx/lava-castle/market/sides.png'
-
-
 def finish(tile, name, index):
     if __package__:
         from .shopfront import DVD, HEART, Panel
@@ -88,12 +59,14 @@ def finish(tile, name, index):
     if name in ('discs', 'dvd', 'cafe', 'ice'):
         p.rect(7, 46, 13, 1, 11)
         p.rect(31, 46, 8, 1, 7)
-    street_props.place(p,*street_props.SIDES.get(name,()))
+    street_props.place(p,*street_props.placements().sides.get(name,()))
     return p.columns(1)
 
 
-def panels(pairs, path=SHEET):
+def panels(pairs, path=None):
     """Keep both walls upright. The renderer reverses the right winding."""
+    sides = street_props.catalog()["sides"]
+    path = path or Path(__file__).resolve().parents[1] / "gfx/lava-castle" / sides["image"]
     with Image.open(path) as sheet:
         if sheet.mode != 'P' or sheet.size != (512, 192):
             raise ValueError('expected 512 × 192 indexed side elevations')
@@ -103,7 +76,7 @@ def panels(pairs, path=SHEET):
 
         @lru_cache(None)
         def columns(name):
-            i = CELLS.index(name)
+            i = sides["cells"].index(name)
             x, y = i % 8 * 64, i // 8 * 64
             tile = sheet.crop((x, y, x + 64, y + 64))
             return finish(tile, name, i)

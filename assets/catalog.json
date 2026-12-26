@@ -1,0 +1,115 @@
+{
+  "sheets": {
+    "street": {
+      "image": "props/props.png",
+      "regions": "props/props.json",
+      "size": [
+        192,
+        144
+      ]
+    }
+  },
+  "props": {
+    "bicycle": {
+      "sheet": "street",
+      "region": "bicycle",
+      "size": [
+        42,
+        26
+      ]
+    },
+    "ac": {
+      "sheet": "street",
+      "region": "ac",
+      "size": [
+        36,
+        34
+      ]
+    },
+    "boxes": {
+      "sheet": "street",
+      "region": "boxes",
+      "size": [
+        32,
+        36
+      ]
+    },
+    "stools": {
+      "sheet": "street",
+      "region": "stools",
+      "size": [
+        27,
+        18
+      ]
+    },
+    "van": {
+      "sheet": "street",
+      "region": "van",
+      "size": [
+        64,
+        40
+      ]
+    },
+    "vendor": {
+      "sheet": "street",
+      "region": "vendor",
+      "size": [
+        22,
+        44
+      ]
+    },
+    "hiding": {
+      "sheet": "street",
+      "region": "hiding",
+      "size": [
+        22,
+        28
+      ]
+    },
+    "fish": {
+      "sheet": "street",
+      "region": "fish",
+      "size": [
+        36,
+        24
+      ]
+    },
+    "scooter": {
+      "sheet": "street",
+      "region": "scooter",
+      "size": [
+        42,
+        30
+      ]
+    }
+  },
+  "sides": {
+    "image": "market/sides.png",
+    "cells": [
+      "vent",
+      "laundry",
+      "cafe",
+      "diner",
+      "stall",
+      "dvd",
+      "discs",
+      "plant",
+      "rail",
+      "screen",
+      "produce",
+      "shutter",
+      "lockup",
+      "lanterns",
+      "ice",
+      "crate",
+      "cold",
+      "glass",
+      "ticket",
+      "flats",
+      "hotel",
+      "tram",
+      "meters",
+      "drying"
+    ]
+  }
+}

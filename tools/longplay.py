@@ -63,7 +63,7 @@ def shutter():
         r(x, 66, 8, 10, 6)
         r(x, 66, 8, 3, 8)
         r(x+3, 71, 4, 1, 3)
-    street_props.place(p, ("ac", 35, 78, 24, 34), ("boxes", 125, 127, 29, 43))
+    street_props.place(p, *street_props.placements().special["compact/shutter"])
     shopfront.sign(p, 5, 77, True)
     shopfront.sign(p, 165, 77)
     return p.columns()

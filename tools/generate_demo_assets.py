@@ -968,20 +968,23 @@ def generate(map_path, asset_map, art, *, profile='cartridge', out=None):
     allocate_portal_tiles(world, banks, table, surfaces)
     compact = profile == "multiboot"
     pack_walls = None
+    shop = world.get("camera_paths") and "side_opening" in world["camera_paths"][0]
     if compact:
         # Keep the NumPy dependency local to the reduced bank.
         from . import longplay, runner_longplay
         pack_walls = longplay.walls
         runner = runner_longplay.build(patches=world["sprite_patches"])
-    else:
+    elif shop:
         runner = runner_art.compile_art(world["sprite_patches"], art / "armory.png",
                                         assets["obj_image_path"], spectrum=canonical)
-    runner_art.emit(runner, out / "runner_art.gen.hpp")
+    if shop:
+        runner_art.emit(runner, out / "runner_art.gen.hpp")
     write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world,
                  out / "demo_assets.gen.hpp", spectrum=canonical, longplay=pack_walls)
     if not canonical:
         return
-    street_props.emit(out / "streetlife.gen.hpp")
+    if shop:
+        street_props.emit(out / "streetlife.gen.hpp")
     write_outputs(
         world,
         "doorway",

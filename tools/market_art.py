@@ -212,7 +212,7 @@ def facades():
             fish_sign(p,141)
         if arrow:
             sign(p,x+w-25 if arrow>0 else x+3,77,arrow<0,11 if len(front)%2==0 else 15)
-        street_props.place(p,*street_props.FACES["market"].get(len(front),()))
+        street_props.place(p,*street_props.placements().faces["market"].get(len(front),()))
         front.append(p.columns())
         q=Panel()
         reverse(q,x,w)

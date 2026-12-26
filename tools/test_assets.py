@@ -835,8 +835,8 @@ class AssetTests(unittest.TestCase):
         sprites = props.load()
         self.assertEqual(sprites["vendor"].size, (22,44))
         self.assertEqual(sprites["hiding"].size, (22,28))
-        self.assertEqual(set(props.FACES), {"shop", "street", "market"})
-        for room in props.FACES.values():
+        self.assertEqual(set(props.placements().faces), {"shop", "street", "market"})
+        for room in props.placements().faces.values():
             for index,items in room.items():
                 self.assertIn(index, range(7))
                 panel=Panel()

@@ -165,7 +165,7 @@ def facades():
             if d:
                 sign(p,x+2 if d<0 else x+w-24,77,d<0,11)
             if dest is front:
-                street_props.place(p,*street_props.FACES["street"].get(len(front),()))
+                street_props.place(p,*street_props.placements().faces["street"].get(len(front),()))
             dest.append(p.columns()[::1 if dest is front else -1])
 
     return front, back, side_panels([
@@ -177,7 +177,7 @@ def facades():
 def terminal():
     p=Panel()
     washing(p,0,192)
-    street_props.place(p,("boxes",26,126,24,40),("scooter",138,126,-43,50))
+    street_props.place(p, *street_props.placements().special["terminal/exit"])
     p.rect(60,52,72,76,2)
     p.rect(66,56,60,72,12)
     p.rect(70,86,52,42,1)

@@ -494,7 +494,7 @@ def facades():
     marquee(panels[5])
     shelf(panels[6], 78)
     cases(panels[6], 80, 32)
-    for i,items in street_props.FACES["shop"].items():
+    for i,items in street_props.placements().faces["shop"].items():
         street_props.place(panels[i], *items)
     fronts = [p.columns() for p in panels]
     # Only the end caps carry directions. Mirror their openings on return,
