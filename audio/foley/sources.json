@@ -1,0 +1,68 @@
+{
+  "walk-1": {
+    "id": "9k4GWediAncoMyKfygBi",
+    "prompt": "A single soft rubber sneaker footstep on indoor tile, heel then a light sole slap. Close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "walk-2": {
+    "id": "fiQYn84AicKKff85PGRU",
+    "prompt": "A single soft rubber sneaker footstep on indoor tile, heel then a light sole slap. Close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "walk-3": {
+    "id": "uDeJgU6CIh1qx3gDtujr",
+    "prompt": "A single soft rubber sneaker footstep on indoor tile, heel then a light sole slap. Close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "run-1": {
+    "id": "Ek7IbTUP6chNLAQeDimk",
+    "prompt": "One firm running shoe landing on polished tile, quick flat impact and short rubber scuff. Close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "run-2": {
+    "id": "T9EWYScBaplb0oQX0dGR",
+    "prompt": "One firm running shoe landing on polished tile, quick flat impact and short rubber scuff. Close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "guard-1": {
+    "id": "d2Rk9ud9f3U4OJfPCRlK",
+    "prompt": "One heavy hard-heeled work boot step on tile, solid low knock and sole settling. Isolated close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "guard-2": {
+    "id": "v6POl40X9eIe4tH9LlJi",
+    "prompt": "One heavy hard-heeled work boot step on tile, solid low knock and sole settling. Isolated close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "guard-3": {
+    "id": "WaGsMQGmPycG2mfaV35x",
+    "prompt": "One heavy hard-heeled work boot step on tile, solid low knock and sole settling. Isolated close dry Foley.",
+    "seconds": 0.48,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "shot-1": {
+    "id": "avt93kfSbOywpodOZtIx",
+    "prompt": "One close pistol shot, crisp front, chunky midrange thump, brief slide action. Dry isolated game sound.",
+    "seconds": 1,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "rifle-3": {
+    "id": "RktHDbZPvIsgIc1SXVfe",
+    "prompt": "One rifle shot, sharp short crack with a dense low-mid body and tight metallic finish, minimal room sound.",
+    "seconds": 1,
+    "model": "eleven_text_to_sound_v3"
+  },
+  "scatter-2": {
+    "id": "ChhDPpTKG73Z8g0rMPTU",
+    "prompt": "A single broad shotgun blast, heavy chesty onset, short rough decay. Dry isolated sound without a pump cycle.",
+    "seconds": 1,
+    "model": "eleven_text_to_sound_v3"
+  }
+}
