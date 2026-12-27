@@ -629,7 +629,9 @@ static_assert([] {
     constexpr auto b=level::cameraPath::market[counterSlot];
     return !((shutterCenter|north|shutter.z|b.x0|b.x1|b.z0|b.z1)&slotMask);
 }());
-EWRAM_SCRATCH int16_t lowFaces[120];
+// The multiboot resident load area holds the other rays but is too
+// small for this additional plane. Zero-fill it without growing the ROM.
+EWRAM_BSS int16_t lowFaces[120];
 // Keep the clipper and its callers together in compact Thumb code.
 // The ray loop and straight sweeps retain their fast overlay placement.
 #ifdef SYS_GBA

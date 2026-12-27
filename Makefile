@@ -286,7 +286,8 @@ pocket-test: pocket
 PANORAMA_ROUTES := manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
 	wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
 	geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun \
-	streets/row streets/park streets/front streets/east produce/lean produce/sweep
+	streets/row streets/park streets/front streets/east produce/lean produce/sweep \
+	stride/poses stride2/poses stride2/recovery stride2/arms
 
 panorama-test:
 	$(MAKE) CART=1 AUDIO=1 main.gba check-gba-link
@@ -320,13 +321,27 @@ BLENDER ?= blender
 # The game builds from the checked-in indexed atlas without Blender.
 RUNNER_BLENDER = ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy $(BLENDER) -b --factory-startup -t 8
 RUNNER_EXPORT = --python-exit-code 1 -P tools/runner/rig.py
-.PHONY: runner-rig runner-bake
+.PHONY: runner-rig runner-bake runner-stride runner-motion
 runner-rig:
 	$(RUNNER_BLENDER) $(RUNNER_EXPORT)
 
 runner-bake:
 	$(RUNNER_BLENDER) $(if $(RUNNER_SCENE),"$(RUNNER_SCENE)") $(RUNNER_EXPORT) -- $(if $(RUNNER_SCENE),--edited) --render
 	python3 tools/runner/bake.py
+	$(MAKE) runner-stride
+
+runner-stride:
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/sprint.py
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/crouch.py
+	python3 tools/runner/stride.py
+	$(MAKE) runner-motion
+
+runner-motion:
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/vault.py
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/sidestep.py
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/recovery.py
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/crawl.py
+	python3 tools/runner/motion.py
 	$(MAKE) generate
 
 .PHONY: stage-worker stage-designer stage-test

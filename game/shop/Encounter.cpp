@@ -1019,6 +1019,7 @@ void Status::move(World& w,unsigned keys) {
     // Use the swept displacement. Sliding along a wall can turn a diagonal
     // into an axial step. Corners and the full weapon blend own their poses.
     auto& facing=w.heading;
+    w.spritePlan.lateral=0;
     if (h.orbit) {
         // The local forward axis changes sign under the planted feet.
         // Ease any previous strafe or backstep into the outgoing stance.
@@ -1039,6 +1040,7 @@ void Status::move(World& w,unsigned keys) {
         // Stand keeps the last resolved heading, turn sense and foot phase.
         // Releasing partway through a rotation stops it at that angle too.
         const int dx=screenX, dz=screenZ;
+        if (!dz && runner.motion==play::Walk) w.spritePlan.lateral=(dx>0)-(dx<0);
         const int x=__builtin_abs(dx), z=__builtin_abs(dz);
         // Keep the feet stepping forward through reversals. Diagonal
         // components are shorter than the distance actually travelled.
@@ -1111,8 +1113,10 @@ void Status::animate(World& w) {
 #ifdef SHOP_ELBOW
     w.spritePlan.vendorHiding=vendorHiding;
     w.spritePlan.coverPose=cover.pose(*this);
-    if ((fallTicks || plantTicks) && !runner.aiming && !runner.close && !reload && !w.spritePlan.coverPose)
+    if ((fallTicks || plantTicks) && !runner.aiming && !runner.close && !reload && !w.spritePlan.coverPose) {
+        w.spritePlan.gait=!fallTicks ? 3 : fallTicks<8 ? 1 : 2;
         play::SetMobjState(level::runtime,p,fallTicks && fallTicks<8 ? art.tuck : art.plant);
+    }
     w.spritePlan.yaw=yaw;
     w.spritePlan.pitch=pitch;
     w.spritePlan.swayX=swayX;

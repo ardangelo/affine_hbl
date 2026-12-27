@@ -41,9 +41,18 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 See the [asset workflow](assets.md) for input files and target packs. Check that generating Longplay leaves the canonical headers, `main.gba`, `main.elf` and `main.map` intact. Run `python3 -m unittest tools.test_runner_longplay` for the reduced bank and its pose and OBJ decoder.
 
-Use `make panorama-test` and `make longplay-test` for the matching 24 routes. Each suite covers 12,589 recorded frames and 12,565 adjacent intervals. The [produce routes](../trials/produce/README.md) include the long face, a manual turn to the short end, aiming and blind fire. The [route driver](../tools/check_routes.py) expects two refreshes per publication on the release ROM. It measures preparation in a **separate instrumented ROM**. Inspect captures and `timing.json` under `build/replays/cart/` and `build/replays/longplay/`.
+Use `make panorama-test` and `make longplay-test` for the matching 28 routes. Each suite covers 13,544 recorded frames and 13,516 adjacent intervals. Stride covers [crouch and sprint](../trials/stride/poses.json), [lateral steps and vaults](../trials/stride2/poses.json), [ground recovery](../trials/stride2/recovery.json) and [arm reach during vaulting and blind fire](../trials/stride2/arms.json). The [produce routes](../trials/produce/README.md) include the long face, a manual turn to the short end, aiming and blind fire. The [route driver](../tools/check_routes.py) expects two refreshes per publication on the release ROM. It measures preparation in a **separate instrumented ROM**. Inspect captures and `timing.json` under `build/replays/cart/` and `build/replays/longplay/`.
 
 `make test-multiboot` also runs the 96 stress inputs, combat and weapon checks, and the 4,000-cycle holdout. Start + Select enters inspection on cartridge and resets into normal play on Longplay. These stress results check pacing within each target. Use the 24 gameplay routes for cross-target state comparisons.
+
+For stair and camera work, also check the [Kitchen replays](../trials/stairs/README.md) after both suites have built their benchmark ROMs.
+
+```sh
+stairs="stairs/climb stairs/exit stairs/dash stairs/steady stairs/back stairs/change stairs/turn stairs/close stairs/sprint stairs/look stairs/landing stairs/combat"
+python3 tools/check_routes.py $stairs
+python3 tools/check_routes.py --target longplay $stairs
+python3 tools/verify_status.py main.gba build/gba-silent-longplay/main.gba $stairs
+```
 
 For a visual comparison, capture the same release route twice with headless mGBA.
 

@@ -15,7 +15,7 @@ def policy():
 
 
 def validate(spec, catalog):
-    if set(spec) != {"side_pairs", "props", "runner_error_limit", "wall_columns", "cover"}:
+    if set(spec) != {"side_pairs", "props", "runner_error_limit", "runner_aim_kit", "wall_columns", "cover"}:
         raise ValueError("invalid multiboot profile fields")
     cover = spec["cover"]
     if (cover != {"width_divisor": 4, "rows": 32, "top_size": 16}
@@ -32,6 +32,9 @@ def validate(spec, catalog):
             type(counts[key]) is not int or not 0 < counts[key] <= limit
             for key, limit in (("near", 114), ("far", 296))):
         raise ValueError("wall columns exceed fixed VRAM slots")
+    kit = spec["runner_aim_kit"]
+    if type(kit) is not int or kit not in (1, 2, 3):
+        raise ValueError("expected an armed runner sight bank")
     error = spec["runner_error_limit"]
     if type(error) is not int or not 1 <= error <= 4200:
         raise ValueError("runner error exceeds the validated range")

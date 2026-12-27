@@ -48,6 +48,7 @@ struct SpritePlan {
         return (coverPose>=13 && coverPose<=24) || (coverPose>=28 && coverPose<=30);
     }
     uint8_t weapon = 1, gait = 0, actionBeat = 0, coverPose = 0;
+    int8_t lateral = 0;
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.

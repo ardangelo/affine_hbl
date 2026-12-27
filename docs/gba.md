@@ -11,7 +11,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 | Target | Storage and lifetime |
 | --- | --- |
 | Cartridge | The load image lives in Game Pak ROM. Runtime state, copied code and working storage consume RAM. The audio and silent control builds have independent link maps. |
-| Longplay multiboot | The unpadded image and zero-fill share 256 KiB of EWRAM. Count the overlay load images here too. The [private linker layout](../tools/longplay_link.py) gives scratch storage the resident code’s original load address after relocation to IWRAM. Never overwrite an overlay source. |
+| Longplay multiboot | The unpadded image and zero-fill share 256 KiB of EWRAM. Count the overlay load images here too. The [private linker layout](../tools/longplay_link.py) gives scratch storage the resident code’s original load address after relocation to IWRAM. The 120 low face planes occupy 240 bytes of zero-filled EWRAM outside this region. Never overwrite an overlay source. |
 
 The [Spectrum trial](../trials/chromatic/README.md) records the original 865,488-byte audio cartridge at 207,060 EWRAM bytes and 28,636 peak IWRAM bytes. The pre-integration Longplay reference was 232,192 bytes padded, 235,872 EWRAM bytes and 27,396 peak IWRAM bytes. These describe those builds only. The [castle report](memory-results.md) covers a separate historical fixture.
 
@@ -71,7 +71,7 @@ The [column compiler](../tools/shop_walls.py) shares repeated vertical strips ac
 
 ### Gameplay player
 
-The [64×64 runner](../gfx/lava-castle/README.md#gameplay-runner) uses 994 pose parts. Its source sheets include 273 directional aim cells. [RunnerArt.hpp](../game/render/RunnerArt.hpp) resolves upper and lower maps independently. Armature references below `0xb000` select compressed halfword offsets, `0xb000` through `0xbfff` select native 4bpp tiles for rapid shoulder changes, and higher values mirror plain tiles in scratch. Maps and tiles can each apply at most one patch. Longplay has a separate reduced dictionary. Preserve the eye, grip and muzzle data in both.
+The [64×64 runner](../gfx/lava-castle/README.md#gameplay-runner) uses 1,284 pose parts on cartridge and 1,028 on Longplay. Cartridge retains all 273 directional aim cells. Longplay shares one 91-cell body bank and its grip and eye anchors. [RunnerArt.hpp](../game/render/RunnerArt.hpp) resolves upper and lower maps independently. Armature references below `0xb000` select compressed halfword offsets, `0xb000` through `0xbfff` select native 4bpp tiles for shoulder changes, sprinting and rail transitions, and higher values mirror plain tiles in scratch. Maps and tiles can each apply at most one patch. Longplay has a separate reduced dictionary. Preserve the eye, grip and muzzle data in both.
 
 Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 

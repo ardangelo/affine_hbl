@@ -183,6 +183,31 @@ def weapon(kit):
         flash(name, (.18, .18, .22)[kit-1])
 
 
+def reach_elbow(side, shoulder, wrist, pole):
+    """Solve the supported reach with the actual sleeve and forearm lengths."""
+    upper = rig.data.bones['Sleeve'+side].length
+    lower = rig.data.bones['Bracer'+side].length
+    delta = wrist-shoulder
+    d = delta.length
+    if not abs(upper-lower) < d < upper+lower:
+        raise ValueError(f'Unreachable wrist on {side} at {d}')
+    axis = delta/d
+    along = (upper*upper-lower*lower+d*d)/(2*d)
+    bend = (pole-axis*pole.dot(axis)).normalized()
+    return shoulder + axis*along + bend*(upper*upper-along*along)**.5
+
+
+def check_reach(scene, side):
+    """Measure the evaluated arm, including edits to the saved Blender scene."""
+    bones = scene.objects['Runner controls'].pose.bones
+    arm, forearm = bones['Sleeve'+side], bones['Bracer'+side]
+    for segment in (arm, forearm):
+        if abs(segment.length-segment.bone.length) > .002:
+            raise ValueError(f'Stretched {segment.name} at frame {scene.frame_current}')
+    if arm.vector.normalized().dot(forearm.vector.normalized()) > .90:
+        raise ValueError(f'Locked elbow on {side} at frame {scene.frame_current}')
+
+
 def elbow(shoulder, wrist, sign):
     # Place the elbow on the bend plane of the two arm segments.
     delta = wrist - shoulder

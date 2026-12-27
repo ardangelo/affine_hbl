@@ -79,14 +79,36 @@ def classify(bank, keys, locks, counts, distance):
     return groups[table],packed
 
 
+def compact_maps(maps, aimed):
+    # Both orientations use one sparse map. 11xx names a direct part
+    # index, never another alias. Decode first, then swap tile keys.
+    near = runner_art.near_parts(maps, aimed)
+    rows, first, aliases = [], {}, {}
+    for i, row in enumerate(maps):
+        reverse = tuple(row[j^7]^0x8000 if row[j^7] else 0 for j in range(32))
+        if reverse in first and reverse not in near and row not in near and any(row):
+            aliases[i] = first[reverse]
+        else:
+            first.setdefault(row, i)
+            rows.append(row)
+    if len(maps) >= 16384:
+        raise ValueError('Longplay part index overflow')
+    starts, entries = runner_art.pack_maps(rows, [], dense=near)
+    offsets = iter(starts)
+    return [0xc000 | aliases[i] if i in aliases else next(offsets)
+            for i in range(len(maps))], entries
+
+
 def build(limit=None, *, patches=None):
+    policy = reduction.policy()
     if limit is None:
-        limit = reduction.policy()["runner_error_limit"]
-    cover, aimed, sockets, eyes = [], [], [], []
+        limit = policy["runner_error_limit"]
+    cover, aimed, sockets, eyes, sprint = [], [], [], [], []
     if patches is None:
         patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
     source, ids, legs, actions = runner_art.compile_sheet(
-        patches, ART/'armory.png', ART/'actors.png', cover, aimed, sockets, eyes)
+        patches, ART/'armory.png', ART/'actors.png', cover, aimed, sockets, eyes, sprint,
+        aim_kit=policy["runner_aim_kit"])
     with Image.open(ART/'armory.png') as image:
         colors = np.array(image.getpalette()[:48]).reshape(16, 3)
     distance = ((colors[:,None]-colors[None,:])**2).sum(axis=2)//100
@@ -139,7 +161,7 @@ def build(limit=None, *, patches=None):
         raise ValueError('Longplay Runner tile zero must be blank')
     codes = [offsets[k&32767] | (k&32768) for k in codes]
     maps = [tuple(codes[k] for k in ids[pos:pos+32]) for pos in range(0,len(ids),32)]
-    starts, entries = runner_art.pack_maps(maps, aimed)
+    starts, entries = compact_maps(maps, aimed)
     words = groups.dot([1,16,256,4096]).tolist()
     return dict(groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
-                legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes)
+                legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)

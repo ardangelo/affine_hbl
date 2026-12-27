@@ -37,16 +37,21 @@ struct Sight {
 
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static unsigned aimPose(unsigned base,const SpritePlan& plan,uint16_t* gripUV,Sight* sight) {
+#ifdef SHOP_LONGPLAY
+    constexpr unsigned kit=0, banks=1;
+#else
+    constexpr unsigned banks=3;
+    const unsigned kit=plan.weapon-1;
+#endif
     constexpr unsigned count=5*2*9+1;
-    static_assert(sizeof(aimed)/sizeof(aimed[0])==3*(count+1));
-    static_assert(sizeof(sockets)/sizeof(sockets[0])==3*count);
+    static_assert(sizeof(aimed)/sizeof(aimed[0])==banks*(count+1));
+    static_assert(sizeof(sockets)/sizeof(sockets[0])==banks*count);
     static_assert(sizeof(eyes)==sizeof(sockets));
     const unsigned pose=plan.coverPose;
     const bool rail=pose>=25 && pose<=30;
     const unsigned side=pose && plan.mirrorAim() ? pose-(rail ? 3 : 12) : pose;
     const bool close=base==14 || base==15;
     const unsigned view=close ? 0 : rail ? 2 : side==2 || side==3 ? 3 : side==9 || side==10 ? 4 : 1;
-    const unsigned kit=plan.weapon-1;
     const unsigned first=18*view+9*plan.actionBeat;
     const unsigned slot=kit*count+first;
     const unsigned angle=sight ? sight->closest(eyes[slot+4]) : 4;
@@ -56,6 +61,33 @@ static unsigned aimPose(unsigned base,const SpritePlan& plan,uint16_t* gripUV,Si
     if (gripUV) *gripUV=sockets[cell];
     if (sight) sight->align(eyes[cell],sockets[cell]);
     return (bank[0]<<16) | bank[1+index];
+}
+
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
+#else
+inline
+#endif
+static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
+    if (base<5) {
+        const unsigned step=base ? 1+plan.gait : 0;
+        return (4*plan.runnerView+plan.weapon) | (legs[5*plan.runnerView+step]<<8);
+    }
+    if (base>=7) {
+        static_assert(sizeof(actions)/sizeof(*actions)==4*26);
+        const unsigned beat=plan.actionBeat;
+        unsigned offset;
+        if (base<9) offset=4*(base-6)+plan.gait;
+        else if (base==11 || base==12) offset=plan.gait;
+        else if (base<11) offset=base+3;
+        else if (base==16 && beat>=3) offset=17+beat;
+        else if (base==13 && beat) offset=21+beat;
+        else offset=base+1;
+        return actions[26*plan.weapon+offset];
+    }
+    static_assert(sizeof(sprint)/sizeof(*sprint)==9*17);
+    const auto* bank=sprint+17*plan.runnerView;
+    return (bank[0]<<16) | bank[1+4*plan.weapon+plan.gait];
 }
 
 // The OAM marker contains only the original patch or aim crop (0..18).
@@ -81,15 +113,21 @@ inline unsigned select(unsigned base, const SpritePlan& plan,uint16_t* gripUV=nu
             return (bank[0]<<16) | bank[close ? 63+crop : 68+beat-2];
         }
     }
-    if (base<7) {
-        const unsigned step=base ? (base>=5 ? 5 : 1)+plan.gait : 0;
-        return (4*plan.runnerView+plan.weapon) | (legs[9*plan.runnerView+step]<<8);
-    }
-    // 0 idle, 1 firing, 2..4 reaching, lifting and inserting.
-    if (base==16 && beat>=3) base=19+(beat-3);
-    if (base==13 && beat) base=20+beat;
-    return actions[18*plan.weapon+base-7];
+    return gaitPose(base,plan);
 }
+
+#ifdef SHOP_LONGPLAY
+#ifdef SYS_GBA
+GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
+#endif
+static void mirrorHalf(uint16_t* dst) {
+    for (unsigned i=0;i<32;++i) if (!(i&4)) {
+        const unsigned a=dst[i], b=dst[i^7];
+        dst[i]=b ? b^32768 : 0;
+        dst[i^7]=a ? a^32768 : 0;
+    }
+}
+#endif
 
 // Maps and tiles both use at most one patch over a plain base. A pose
 // can be selected in any order without reference to prior animation.
@@ -98,7 +136,11 @@ struct Pose {
     explicit Pose(unsigned pair) {
         const unsigned bank=pair>>16;
         for (unsigned half=0;half<2;++half,pair>>=8) {
-            const unsigned start=starts[bank+(pair&255)];
+            unsigned start=starts[bank+(pair&255)];
+#ifdef SHOP_LONGPLAY
+            const bool mirrored=start>=0xc000;
+            if (mirrored) start=starts[start&16383];
+#endif
             if (start&16384) {
                 const auto* dense=entries+(start&16383);
                 __builtin_memcpy(tile+32*half,dense,64);
@@ -117,6 +159,9 @@ struct Pose {
                 for (unsigned i=0;mask;++i,mask>>=1)
                     if (mask&1) dst[i]=*patch++;
             }
+#ifdef SHOP_LONGPLAY
+            if (mirrored) mirrorHalf(dst);
+#endif
         }
     }
 };

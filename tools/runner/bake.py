@@ -237,29 +237,33 @@ def bake_aim(reduce):
     (ART/'aim.json').write_text(json.dumps(manifest).replace('], [', '],\n [')+'\n')
 
 
+lookup = {}
+
+
+def indexed(pixel):
+    palette = PALETTE
+    r, g, b, alpha = pixel
+    if alpha < 110:
+        return 0
+    key = r, g, b
+    if key not in lookup:
+        # Lift dark fabrics above the shop walls before palette fitting.
+        if r > g+14 and g > b and r > 66 and r < 215:
+            return 10 if r >= 149 else 9 if r >= 105 else 8
+        if g > r+30 and b > r+30:
+            return 14 if g >= 145 else 13
+        gain = 1 + max(0, 150-max(key)) / 103
+        r, g, b = r*gain, g*gain, b*gain
+        lookup[key] = min(range(1, 16), key=lambda k:
+                          (r-palette[3*k])**2+(g-palette[3*k+1])**2+(b-palette[3*k+2])**2)
+    return lookup[key]
+
+
 def bake():
     palette = PALETTE
     keys = list(layout())
     sheet = Image.new('P', (512, 64*((len(keys)+7)//8)))
     sheet.putpalette(palette)
-    lookup = {}
-
-    def indexed(pixel):
-        r, g, b, alpha = pixel
-        if alpha < 110:
-            return 0
-        key = r, g, b
-        if key not in lookup:
-            # Lift dark fabrics above the shop walls before palette fitting.
-            if r > g+14 and g > b and r > 66 and r < 215:
-                return 10 if r >= 149 else 9 if r >= 105 else 8
-            if g > r+30 and b > r+30:
-                return 14 if g >= 145 else 13
-            gain = 1 + max(0, 150-max(key)) / 103
-            r, g, b = r*gain, g*gain, b*gain
-            lookup[key] = min(range(1, 16), key=lambda k:
-                              (r-palette[3*k])**2+(g-palette[3*k+1])**2+(b-palette[3*k+2])**2)
-        return lookup[key]
 
     def reduce(name, size, guard_width=None):
         with Image.open(OUT/f'{name}.png') as src:

@@ -88,15 +88,28 @@ def check_captures(out, poses):
     art = Path('gfx/lava-castle')
     aimed = []
     patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
-    runner_art.compile_sheet(patches, art/'armory.png', art/'actors.png', [], aimed, [], [])
-    stride = len(aimed)//3
+    sprint = []
+    aim_kit = None
+    if target.longplay:
+        from tools import reduction
+        aim_kit = reduction.policy()["runner_aim_kit"]
+    runner_art.compile_sheet(patches, art/'armory.png', art/'actors.png', [], aimed, [], [],
+                             sprint, aim_kit=aim_kit)
+    stride = 0 if aim_kit else len(aimed)//3
     for id_, kit in enumerate(("unarmed", "pistol", "rifle", "shotgun")):
         for pace in ("walk", "sprint"):
             ids = [poses[f"{kit}-{pace}-{i}"] for i in range(4)]
+            # Turning in place uses the idle hold of another view.
+            corner = poses[f"{kit}-{pace}-corner"] & 255
+            assert corner % 4 == id_ and corner != id_, (kit, pace, corner)
+            if pace == "sprint":
+                # The timing probe records both local half IDs (16 bits).
+                offset = 1+4*id_
+                assert ids == sprint[offset:offset+4], (kit, pace, ids)
+                assert (ids[0]&255) != (ids[2]&255)
+                continue
             assert len({pose & 255 for pose in ids}) == 1 and ids[0] % 4 == id_, (kit, pace, ids)
             assert len({pose >> 8 for pose in ids}) == 4, (kit, pace, ids)
-            corner = poses[f"{kit}-{pace}-corner"] & 255
-            assert corner % 4 == id_ and corner != (ids[0] & 255), (kit, pace, corner)
         if id_:
             actions = [poses[f"{kit}-{key}"] for key in ("aim", "fire", "reload-30", "reload-18", "reload-6")]
             assert len(set(actions)) == 5, (kit, actions)

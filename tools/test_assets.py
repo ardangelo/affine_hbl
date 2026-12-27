@@ -688,15 +688,15 @@ class AssetTests(unittest.TestCase):
         art = PRODUCT / 'gfx/lava-castle'
         sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
-        from tools.runner_poses import CLOSE, WALK_ANGLES, aim_layout, cover_available, cover_layout
-        cover, aimed, sockets, eyes = [], [], [], []
-        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets, eyes)
+        from tools.runner_poses import ANGLES, CLOSE, WALK_ANGLES, aim_layout, cover_available, cover_layout
+        cover, aimed, sockets, eyes, sprint = [], [], [], [], []
+        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets, eyes, sprint)
         self.assertEqual(len(ids)%32, 0)
-        self.assertEqual((len(legs), len(actions)), (81, 72))
+        self.assertEqual((len(legs), len(actions), len(sprint)), (45, 104, 153))
         # Read every sparse map and every tile back from the packed data.
         # A base may never reference another base. This bounds decode cost
         # even for an arbitrary jump between poses or equipment.
-        data = pack(tiles, ids, aimed)
+        data = pack(tiles, ids, aimed, sprint, cover)
 
         def read_tile(key, patch=True):
             self.assertLess(key, 65535)  # the OBJ page cache stores key+1
@@ -747,6 +747,14 @@ class AssetTests(unittest.TestCase):
                     result[j] = next(src)
             return result
 
+        # Both rail entry frames may replace the full OBJ in a crowded room.
+        for first in range(0,len(cover),71):
+            for pose in (12,24,25,28):
+                pair = cover[first+pose]
+                for part in (pair&255, pair>>8):
+                    keys = read_map(data['starts'][cover[first]+part])
+                    self.assertTrue(all(k == 0 or 45056 <= k < 49152 for k in keys))
+
         self.assertEqual(32*len(data['starts']), len(ids))
         for pose, start in enumerate(data['starts']):
             for i, key in enumerate(read_map(start)):
@@ -784,14 +792,30 @@ class AssetTests(unittest.TestCase):
             for view, angle in enumerate((22,-26,62,0,112,157,-158,-113,-68)):
                 for kit in range(4):
                     compare(view*4+kit, cell(angle,kit,0), 0)
-                order = range(9) if angle==22 else (0,1,6,3,8,5,6,7,8)
-                for step, pose in enumerate(order if angle else (0,0,1,2,3,0,1,2,3)):
-                    compare(legs[view*9+step], cell(angle,2,pose), 32)
+                order = range(5) if angle==22 else (0,1,6,3,8)
+                for step, pose in enumerate(order if angle else (0,0,1,2,3)):
+                    compare(legs[view*5+step], cell(angle,2,pose), 32)
+                with Image.open(art/'sprint.png') as running:
+                    y = 64*ANGLES.index(angle)
+                    first = sprint[17*view]
+                    for i in range(16):
+                        pose = running.crop((64*i, y, 64*i+64, y+64))
+                        pair = sprint[17*view+1+i]
+                        compare(first+(pair&255), pose, 0)
+                        compare(first+(pair>>8), pose, 32)
+                        if angle==22:
+                            self.assertGreater(pose.getbbox()[1], cell(angle,i//4,0).getbbox()[1])
             for kit in range(4):
-                for i,t in enumerate((9,10,11,12,13,14,19,16,17,18,20,21,22,23,32,33,34,35)):
+                with Image.open(art/'motion.png') as motion:
+                    for i in range(12):
+                        pose = motion.crop((64*i,64*kit,64*i+64,64*kit+64))
+                        pair = actions[26*kit+i]
+                        compare(pair&255,pose,0)
+                        compare(pair>>8,pose,32)
+                for i,t in enumerate((11,12,19,16,17,18,20,21,22,23,32,33,34,35)):
                     if not kit and t>=15:
                         continue
-                    pair = actions[18*kit+i]
+                    pair = actions[26*kit+12+i]
                     if t in (19,20,21):
                         y = -4*(t-19)
                         pose = cell(22,kit,15).crop((6,y,70,y+64))

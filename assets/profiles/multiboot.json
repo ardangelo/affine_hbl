@@ -1,6 +1,7 @@
 {
   "cover": {"width_divisor": 4, "rows": 32, "top_size": 16},
   "runner_error_limit": 4200,
+  "runner_aim_kit": 2,
   "wall_columns": {"near": 114, "far": 296},
   "side_pairs": {
     "roof": ["plant", "rail"],

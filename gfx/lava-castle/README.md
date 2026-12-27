@@ -22,7 +22,13 @@ Run `make generate`, inspect the [asset comparison](../../docs/assets.md), then 
 
 [armory.png](armory.png) and [armory.json](armory.json) supply carry and action poses. Keep [cover.png](cover.png) and the [directional aim assets](#directional-aim) in sync. The 512×1,280 indexed sheet contains 157 cells of 64×64 pixels. Index zero stays transparent. Keep the actor palette, the 17 original patch bindings and the inspection cover at tile 400. Run `make generate` after editing. Commit inputs and regenerated assets together.
 
-Both builds retain all 994 upper and lower pose parts. Armature packs the indexed source losslessly, keeping frequently used close aiming tiles native for the cartridge. Longplay trades some shading and silhouette detail for space. In two carry views the rifle and shotgun share torso pixels. Keep sight anchors, flashes and weapon behavior distinct. Review rapid shoulder changes, the rails and the backward vault.
+[sprint.png](sprint.png) has 16 columns per view in [ANGLES order](../../tools/runner_poses.py). Each kit has four full-body phases. The wrists can cross the belt, so the pose bank selects both halves on each step. Walking reuses the carry torso. Both targets use all nine sprint and eight crawl views. Reflecting whole poses here would switch the weapon hand.
+
+[motion.png](motion.png) has one row per kit and four columns each for vaulting, stepping left and stepping right. All kits share the legs of each phase. Each lateral cycle also shares a hold. The [bake](../../tools/runner/motion.py) checks silhouettes before sharing either half. The vault plants the left palm and keeps the weapon in the right hand. The vault and blind-fire exporters measure arm lengths against the rest pose and reject locked elbows.
+
+Run `make runner-stride` after a base cover or aim bake. It renders sprint and crouch, then calls `make runner-motion` for the vault, side steps, cover actions and crawl. The full `make runner-bake` includes both passes. Set `PHOTOCRAFT` to the PhotoCraft CLI path if needed. Save manual edits separately because these recipes recreate the Blender scenes and PhotoCraft documents in `build/runner`. To index edited PhotoCraft documents, run `python3 tools/runner/stride.py --edited` and then `python3 tools/runner/motion.py --edited`. Finish with `make generate longplay-assets`.
+
+Armature packs 1,284 upper and lower parts losslessly on cartridge. Longplay packs 1,028 parts, reduces shading and shares the rifle aiming body across all firearms. The [multiboot profile](../../assets/profiles/multiboot.json) selects this body with `runner_aim_kit`. Its eye and grip travel together. The HUD draws each weapon separately. Check shoulder switches, cover, backward vaults and the pistol grip with [the action replays](../../docs/testing.md#compare-the-two-targets).
 
 ### Build and edit the rig
 
@@ -69,12 +75,12 @@ The sight runs from the eye through the top of the gripping hand. As the project
 
 [Barrels.hpp](../../game/render/Barrels.hpp) stores the pistol, rifle and shotgun profiles from the grip to the muzzle. Each column packs seven 4-bit palette indices with the top at bits 0–3. The center row in bits 12–15 follows the same line as the laser. Keep index zero transparent and each center pixel opaque.
 
-To rebuild only the aim poses with the original packed assets in `build/kl2/`, run
+To rebuild the aim sheet and restore its crouched rise with the original packed assets in `build/kl2/`, run
 
 ```sh
 OCIO="$PWD/build/kl2/L01/native.ocio" blender -b --factory-startup -t 8 --python-exit-code 1 -P tools/runner/aim.py
 python3 tools/runner/bake.py --aim
-make generate
+OCIO="$PWD/build/kl2/L01/native.ocio" make runner-stride longplay-assets
 python3 -m unittest tools.test_assets.AssetTests.test_runner_atlas
 ```
 
@@ -90,7 +96,7 @@ The next 17 logical patches describe Lynch’s poses. Spectrum omits the unused 
 
 The shared [pose layout](../../tools/runner_poses.py) enumerates each manifest row as `[angle, kit, index]` in sheet order, eight cells across. Kits 0–3 are unarmed, pistol, rifle and shotgun. The camera uses nine directions including the sprint-only rear view.
 
-- Index 0 supplies each carry torso. Kit 2 supplies the legs from row 32 down. Walk uses 1–4, sprint 5–8. Secondary views reuse sprint passes 6 and 8 when walking. The straight rear view stores only four sprint cells at 0–3.
-- The main view adds actions 9–14 for every kit. Armed kits add the raise at 15, close sight, fire and reload at 16–18 and 22–23, and standing fire and reload at 32–35. [The compiler](../../tools/runner_art.py) derives the three shifted aim crops and validates the pose set, palette, shared seams, flash index and offsets.
+- Index 0 supplies each carry torso. Kit 2 supplies the legs from row 32 down. Walk uses 1–4 in the main view and 1, 6, 3, 8 in secondary views. The legacy armory sprint cells remain in the source layout for compatibility. The gameplay sprint uses the separate sheet.
+- The main view retains actions 9–14 for every kit. The runtime uses 11–12 for cover and rise. The lateral and vault cycles come from `motion.png`. Armed kits add the raise at 15, close sight, fire and reload at 16–18 and 22–23, and standing fire and reload at 32–35. [The compiler](../../tools/runner_art.py) derives the three shifted aim crops and validates the pose set, palette, shared seams, flash index and offsets.
 - [The bake](../../tools/runner/bake.py) box-filters 160-pixel renders with alpha cutoff 110. Tiles can share a previous tile at the same coordinate and framing if silhouettes and accent colors match and total squared RGB error stays within 30,000. Only indices 1–5 and 13 can change.
 - The reference bake used Blender 5.2.4 CPU Cycles, 16 samples and seed zero. This workstation uses `OCIO="$PWD/build/kl2/L01/native.ocio" make runner-bake` to load a compatible Blender configuration with OpenColorIO 2.4. Compare indexed colors and packed size after changing color management or renderer versions.

@@ -6,17 +6,17 @@ from struct import unpack
 from PIL import Image
 
 if __package__:
-    from .runner_poses import (layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
+    from .runner_poses import (ANGLES, layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
                                aim_layout, cover_available, cover_layout)
 else:
-    from runner_poses import (layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
+    from runner_poses import (ANGLES, layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
                                aim_layout, cover_available, cover_layout)
 
 
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
 
 
-def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None):
+def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
@@ -79,22 +79,40 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
     for angle in views:
         for w in range(4):
             half(cells[angle,w,0], unique=True)
-    # Columns are rest, walk and sprint. View 3 is sprint only.
+    # Columns are rest and four steps. View 3 is only selected at a sprint.
     legs = []
     for angle in views:
-        order = (range(9) if angle==22 else (0,1,6,3,8,5,6,7,8))
+        order = range(5) if angle==22 else (0,1,6,3,8)
         if angle==0:
-            order=(0,0,1,2,3,0,1,2,3)
+            order=(0,0,1,2,3)
         row=[half(cells[angle,2,i],True) for i in order]
-        if len(set(row[1:5]))!=4 or len(set(row[5:]))!=4:
+        if len(set(row[1:]))!=4:
             raise ValueError(f"missing gait phase at {angle}")
         legs.extend(row)
 
-    # The original patch numbers 7..18 select the first twelve actions.
-    # Next come two additional close reload beats and four standing beats.
+    # Bank zero also holds the vault and both four-step lateral cycles.
+    # Reuse a single set of legs per phase and one hold per lateral cycle.
     actions = []
+    with Image.open(sheet_path.with_name("motion.png")) as art:
+        if (art.size != (12*64,4*64) or art.mode != "P" or art.getextrema()[1]>15 or
+                art.info.get("transparency") != 0 or art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
+            raise ValueError("expected indexed motion sheet with the armory palette")
+        motion = art.copy()
     for w in range(4):
-        for t in (9,10,11,12,13,14,19,16,17,18,20,21,22,23,32,33,34,35):
+        for i in range(12):
+            cell = motion.crop((64*i,64*w,64*i+64,64*w+64))
+            bounds = cell.getbbox()
+            if not bounds or min(bounds[:2]) == 0 or max(bounds[2:]) == 64:
+                raise ValueError(f"clipped motion pose {w}/{i}")
+            upper, lower = half(cell), half(cell,True)
+            if w and lower != actions[i]>>8:
+                raise ValueError(f"motion leg seam {w}/{i}")
+            if i>=4 and i%4 and upper != actions[-1]&255:
+                raise ValueError(f"moving lateral hold {w}/{i}")
+            actions.append(upper | lower<<8)
+            if i%4==3 and len({a>>8 for a in actions[-4:]}) != 4:
+                raise ValueError(f"missing motion phase {w}/{i}")
+        for t in (11,12,19,16,17,18,20,21,22,23,32,33,34,35):
             if not w and t>=15:
                 actions.append(legs[0]<<8)
                 continue
@@ -176,6 +194,10 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                 measured = degrees(atan2(ey-v, u-ex))
                 if abs(measured-key[3]) > 6:
                     raise ValueError(f'misaligned sight {key}')
+                # The sight renderer supplies the equipped weapon separately.
+                # Keep the chosen body's eye and grip with its silhouette.
+                if aim_kit and key[0] != aim_kit:
+                    continue
                 sockets.append(u | v<<8)
                 eyes.append(ex | ey<<8)
                 if key[0] != weapon:
@@ -186,25 +208,61 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                 aimed.append((half(cell)-first) | (half(cell, True)-first)<<8)
                 if len(ids)//32-first > 256:
                     raise ValueError('aim part ID overflow')
+    if sprint is not None:
+        # Wrists and barrels cross the waist. Intern both halves independently
+        # and allow sparse tile patches across all poses in the same dictionary.
+        with Image.open(sheet_path.with_name('sprint.png')) as art:
+            if (art.size != (16*64, len(ANGLES)*64) or art.mode != 'P' or
+                    art.getextrema()[1] > 15 or art.info.get('transparency') != 0 or
+                    art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
+                raise ValueError('expected indexed sprint sheet with the armory palette')
+            for view, angle in enumerate(views):
+                y = 64*ANGLES.index(angle)
+                parts.clear()
+                first = len(ids)//32
+                sprint.append(first)
+                for kit in range(4):
+                    phases = []
+                    for phase in range(4):
+                        x = 64*(4*kit+phase)
+                        cell = art.crop((x, y, x+64, y+64))
+                        bounds = cell.getbbox()
+                        if not bounds or min(bounds[:2]) == 0 or max(bounds[2:]) == 64:
+                            raise ValueError(f'clipped sprint pose {angle}/{kit}/{phase}')
+                        upper, lower = half(cell)-first, half(cell, True)-first
+                        phases.append(upper | lower<<8)
+                    if len({p & 255 for p in phases}) < 3 or len({p >> 8 for p in phases}) != 4:
+                        raise ValueError(f'incomplete sprint at {angle}/{kit}')
+                    sprint.extend(phases)
     return list(tiles), ids, legs, actions
 
 
 def compile_art(patches, sheet_path, actors, *, spectrum=True):
-    cover, aimed, sockets, eyes = [], [], [], []
-    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets, eyes)
-    data = pack(tiles, ids, aimed, spectrum=spectrum)
-    data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes)
+    cover, aimed, sockets, eyes, sprint = [], [], [], [], []
+    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint)
+    data = pack(tiles, ids, aimed, sprint, cover, spectrum=spectrum)
+    data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
     return data
 
 
-def pack(tiles, ids, aimed, *, spectrum=True):
+def pack(tiles, ids, aimed, sprint=(), cover=(), *, spectrum=True):
     # Intern reflected tiles before comparing across equipment and poses.
     # The high bit records a reflection until the final key is assigned.
     # The cache needs a distinct key for each facing on either OBJ page.
     if any(tiles[0]):
         raise ValueError('Runner tile zero must be blank')
+    # Dropping behind a rail can change both halves on consecutive ticks.
+    # Keep both facings of the kneel and rise available without reflection.
+    transition = set()
+    for first in range(0, len(cover), 71):
+        for pose in (12, 24, 25, 28):
+            pair = cover[first+pose]
+            for part in (pair & 255, pair >> 8):
+                start = 32*(cover[first]+part)
+                transition.update(ids[start:start+32])
+    transition.discard(0)
     words, indices, refs = [], {}, []
-    for tile in tiles:
+    for i, tile in enumerate(tiles):
         if tile not in indices:
             key = len(words)
             if key >= 32768:
@@ -212,7 +270,8 @@ def pack(tiles, ids, aimed, *, spectrum=True):
             words.append(unpack('<16H', tile))
             mirror = bytes((v >> 4) | (v & 15) << 4 for y in range(0,32,4)
                            for v in tile[y:y+4][::-1])
-            indices[mirror] = key | 32768
+            if i not in transition:
+                indices[mirror] = key | 32768
             indices[tile] = key
         refs.append(indices[tile])
     counts = Counter(refs[i] & 32767 for i in ids)
@@ -221,7 +280,7 @@ def pack(tiles, ids, aimed, *, spectrum=True):
     # view after a turn. Keep the nine steady standing elevations available
     # as native tiles. A close shoulder change can also replace the entire
     # sprite. Keep all unreflected shoulder tiles native for the quick aim transition.
-    fast = set()
+    fast = {refs[i] & 32767 for i in transition}
     close = set()
     for first in range(0, len(aimed), 92):
         for j, pair in enumerate(aimed[first+1:first+28]):
@@ -230,6 +289,10 @@ def pack(tiles, ids, aimed, *, spectrum=True):
                 start = 32*(aimed[first]+part)
                 target.update(refs[i] & 32767 for i in ids[start:start+32])
     fast.update(i for i in close if spectrum or words[i].count(0) <= 4)
+    # A sprint can replace both halves while the view is crossing a
+    # crowded aisle. Decode these tiles as native 4bpp on cartridge.
+    if sprint:
+        fast.update(refs[i] & 32767 for i in ids[32*sprint[0]:])
     fast.discard(0)
 
     # Choose bases by frequency. Only a plain tile may become a base, so
@@ -318,16 +381,21 @@ def pack(tiles, ids, aimed, *, spectrum=True):
                 starts=starts, entries=entries)
 
 
-def pack_maps(maps, aimed):
+def near_parts(maps, aimed):
     # A close-aim pose can stay fixed under very high scene load. Copy its
     # map as a single 64-byte block per half, even on an OBJ cache hit.
-    # For the other poses, store either the nonblank tiles of a plain map or the replacements
-    # over one plain map. Changed slots can explicitly restore tile zero.
     near_maps = set()
     for first in range(0, len(aimed), 92):
         for pair in aimed[first+1:first+19]:
             for part in (pair & 255, pair >> 8):
                 near_maps.add(maps[aimed[first]+part])
+    return near_maps
+
+
+def pack_maps(maps, aimed, *, dense=None):
+    # Store nonblank tiles or the replacements over one plain map.
+    # Changed slots can explicitly restore tile zero.
+    near_maps = near_parts(maps, aimed) if dense is None else dense
     entries, bases, aliases = [], [], {}
     blank = (0,) * 32
     for row, _ in Counter(maps).most_common():
@@ -363,7 +431,7 @@ def sizes(data):
     dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks') if k in data)
     dictionary += len(data.get('prefixes', ())) + len(data.get('dense', ())) + len(data['stream'])
     maps = len(data['legs']) + 2*sum(len(data[k]) for k in
-        ('entries','starts','actions','cover','aimed','sockets','eyes'))
+        ('entries','starts','actions','cover','aimed','sockets','eyes','sprint'))
     return dictionary, maps
 
 
@@ -371,7 +439,7 @@ def emit(data, out):
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
         for name, values in data.items():
-            bits = 16 if name in ('groups','direct','masks','entries','starts','actions','cover','aimed','sockets','eyes') else 8
+            bits = 16 if name in ('groups','direct','masks','entries','starts','actions','cover','aimed','sockets','eyes','sprint') else 8
             print(f'inline constexpr uint{bits}_t {name}[] = {{', file=header)
             for i in range(0, len(values), 24):
                 print('    ' + ','.join(map(str, values[i:i+24])) + ',', file=header)

@@ -234,6 +234,8 @@ def audit(args: argparse.Namespace) -> list[str]:
                     "turns::elbow::(anonymous namespace)::stops") and section != (
                         ".reused" if longplay else ".sbss"):
             errors.append(f"shared ray storage must be in its audited EWRAM section: {name}")
+        if name == "turns::elbow::(anonymous namespace)::lowFaces" and section != ".sbss":
+            errors.append("low face planes must stay in zero-filled EWRAM")
         if name == "frames::storage" and section != ".ewram":
             errors.append("startup art must be in initialized external RAM")
         if name.startswith(("generated::assets::packed", "generated::assets::boot")):

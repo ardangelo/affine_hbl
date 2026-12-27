@@ -665,6 +665,10 @@ void directionalGait() {
                     const int delta=((h.body-before+8)&15)-8;
                     assert(__builtin_abs(delta)<=(pace ? 2 : 1));
                     assert(((h.gait-stride)&1023)>=(pace ? 108 : 61));
+                    if (!pace && j<2) {
+                        assert(player().state==play::stateNamed(j ? "left" : "right"));
+                        assert(world->spritePlan.gait==h.gait>>8);
+                    }
                     if (pace) assert(player().state==play::stateNamed("runL") ||
                                      player().state==play::stateNamed("runR"));
                 }
@@ -1328,19 +1332,26 @@ void injuryTests() {
 }
 
 void equipmentTests() {
-    for (int view=0;view<9;++view) for (int base : {1,5}) {
+    for (int view=0;view<9;++view) for (int kit=0;kit<WeaponCount;++kit) {
         SpritePlan plan{};
         plan.runnerView=view;
-        bool seen[256]={};
+        plan.weapon=kit;
+        unsigned steps[4]{}, strides[4]{};
         for (plan.gait=0;plan.gait<4;++plan.gait) {
-            const unsigned legs=runner64::select(base,plan)>>8;
-            assert(legs<256 && !seen[legs]);
-            seen[legs]=true;
-            for (int kit=0;kit<WeaponCount;++kit) {
-                plan.weapon=kit;
-                assert(runner64::select(base,plan)==((legs<<8)|unsigned(4*view+kit)));
+            const unsigned phase=plan.gait;
+            steps[phase]=runner64::select(1,plan);
+            assert((steps[phase]&255)==unsigned(4*view+kit));
+            strides[phase]=runner64::select(5,plan);
+            assert(strides[phase]==runner64::select(6,plan));
+            const auto* bank=runner64::sprint+17*view;
+            assert(strides[phase]==((unsigned(bank[0])<<16)|bank[1+4*kit+phase]));
+            for (unsigned j=0;j<phase;++j) {
+                assert(steps[j]!=steps[phase]);
+                assert((strides[j]>>8)!=(strides[phase]>>8));
             }
         }
+        // Opposing contact poses have different upper bodies.
+        assert((strides[0]&255)!=(strides[2]&255));
     }
     restart();
     status.equip(*world,-1);
@@ -1543,7 +1554,13 @@ void vaultClipping() {
         playFor(0,1,true);
         playFor(Push|Action,1,true);
         assert(status.runner.travel);
-        playFor(0,play::VaultTicks+8,true);
+        for (int t=0;t<play::VaultTicks;++t) {
+            if (t) playFor(0,1,true);
+            assert(world->spritePlan.gait==t/5);
+            const auto& plan=world->spritePlan;
+            assert(runner64::select(11,plan)==runner64::actions[26*plan.weapon+t/5]);
+        }
+        playFor(0,9,true);
         assert(p.z.raw()==(back ? rail-192 : rail+384));
         const int edge=2*turns::elbow::runner[60].bottom;
         assert(edge>80 && edge<130);
