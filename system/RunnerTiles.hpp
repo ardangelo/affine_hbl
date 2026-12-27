@@ -31,7 +31,7 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
     frame.portal.view=PortalFrame::Runner;
 #endif
     constexpr unsigned blank=0;
-#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+#ifdef SYS_GBA
     // A full shoulder change touches much of the sprite in a single tic.
     // Visit contiguous cache entries while the clip mask is empty.
     if (clip.clear) {

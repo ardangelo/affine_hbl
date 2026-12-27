@@ -990,7 +990,7 @@ def generate(map_path, asset_map, art, *, profile='cartridge', out=None):
         runner = runner_longplay.build(patches=world["sprite_patches"])
     elif shop:
         runner = runner_art.compile_art(world["sprite_patches"], art / "armory.png",
-                                        assets["obj_image_path"], spectrum=canonical)
+                                        assets["obj_image_path"])
     if shop:
         runner_art.emit(runner, out / "runner_art.gen.hpp")
     write_header(banks, table, palette, *load_obj_assets(assets), surfaces, world,

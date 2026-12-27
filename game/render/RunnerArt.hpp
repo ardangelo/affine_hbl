@@ -211,7 +211,12 @@ GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
     if (offset>=mirror) return reflect(offset-mirror,dest);
     if (offset>=45056) {
         const auto* native=direct+16*(offset-45056);
-        for (unsigned i=0;i<16;++i) dest[i]=native[i];
+        for (unsigned i=0;i<16;i+=4) {
+            dest[i]=native[i];
+            dest[i+1]=native[i+1];
+            dest[i+2]=native[i+2];
+            dest[i+3]=native[i+3];
+        }
         return;
     }
     const auto* src=stream+2*offset;

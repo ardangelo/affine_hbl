@@ -732,6 +732,13 @@ class AssetTests(unittest.TestCase):
                     lower = incline[32+32*row+8*kit+4+phase]
                     self.assertTrue(starts[first+upper] & 16384)
                     self.assertTrue(starts[first+lower] & 16384)
+        # Keep steady close sights ready to copy. Recoil and standing
+        # sights use ordinary maps across all three weapon banks.
+        for first in range(0, len(aimed), 92):
+            for j, pair in enumerate(aimed[first+1:first+28]):
+                for part in (pair & 255, pair >> 8):
+                    self.assertEqual(bool(starts[aimed[first]+part] & 16384), j < 9)
+        self.assertLessEqual(len(data['direct'])*2, 74*1024)
         # Leave at least three quarters of the sprint bank compact.
         parts = starts[sprint[0]:]
         self.assertLessEqual(sum(bool(k & 16384) for k in parts)*4, len(parts))

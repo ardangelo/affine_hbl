@@ -393,18 +393,18 @@ def footprints(art, *, grades=False):
     return result
 
 
-def compile_art(patches, sheet_path, actors, *, spectrum=True):
+def compile_art(patches, sheet_path, actors):
     cover, aimed, sockets, eyes, sprint = [], [], [], [], []
     incline = []
     tiles, ids, legs, actions = compile_sheet(
         patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint, incline=incline)
-    data = pack(tiles, ids, aimed, sprint, cover, incline=incline, spectrum=spectrum)
+    data = pack(tiles, ids, aimed, sprint, cover, incline=incline)
     data.update(footprints=footprints(sheet_path.parent, grades=True), incline=incline,
                 legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
     return data
 
 
-def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=(), spectrum=True):
+def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=()):
     # Intern reflected tiles before comparing across equipment and poses.
     # The high bit records a reflection until the final key is assigned.
     # The cache needs a distinct key for each facing on either OBJ page.
@@ -435,23 +435,51 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=(), spectrum=True):
         refs.append(indices[tile])
     counts = Counter(refs[i] & 32767 for i in ids)
 
-    # The first standing sight can coincide with several guards entering
-    # view after a turn. Keep the nine steady standing elevations available
-    # as native tiles. A close shoulder change can also replace the entire
-    # sprite. Keep all unreflected shoulder tiles native for the quick aim transition.
+    # The crowded downhill approach can coincide with an expensive
+    # change of both sprint halves. Keep the forward travel views fast
+    # across all phases and weapons. Shared holds benefit on level ground.
+    downhill = set()
+    if incline:
+        for row, angle in enumerate(GRADES):
+            if abs(angle) > 45:
+                continue
+            bank = 17*VIEWS.index(angle)
+            first = sprint[bank]
+            for kit in range(4):
+                for phase in range(4):
+                    upper = sprint[bank+1+4*kit+phase] & 255
+                    # Walk accounts for 32 keys. Each sprint kit then
+                    # has four uphill legs followed by four downhill legs.
+                    lower = incline[32+32*row+8*kit+4+phase]
+                    downhill.add(first+upper)
+                    downhill.add(first+lower)
+
+    def keys(part):
+        return {refs[i] & 32767 for i in ids[32*part:32*part+32]}
+
+    # Protect rail changes and both halves of the crowded descent. Elsewhere
+    # promote tiles by occupied four-pixel groups. A steady close sight
+    # changes much of the silhouette while panning through the gallery.
     fast = {refs[i] & 32767 for i in transition}
+    for part in downhill:
+        fast.update(keys(part))
+    candidates = set()
     close = set()
+    steady = set()
     for first in range(0, len(aimed), 92):
         for j, pair in enumerate(aimed[first+1:first+28]):
-            target = close if j < 18 else fast
             for part in (pair & 255, pair >> 8):
-                start = 32*(aimed[first]+part)
-                target.update(refs[i] & 32767 for i in ids[start:start+32])
-    fast.update(i for i in close if spectrum or words[i].count(0) <= 4)
-    # A sprint can replace both halves while the view is crossing a
-    # crowded aisle. Decode these tiles as native 4bpp on cartridge.
+                index = aimed[first]+part
+                tileset = keys(index)
+                candidates.update(tileset)
+                if j < 18:
+                    close.update(tileset)  # No tile patches on shoulder changes.
+                if j < 9:
+                    steady.add(index)
+                    fast.update(tileset)
     if sprint:
-        fast.update(refs[i] & 32767 for i in ids[32*sprint[0]:])
+        candidates.update(refs[i] & 32767 for i in ids[32*sprint[0]:])
+    fast.update(i for i in candidates if words[i].count(0) <= 2)
     fast.discard(0)
 
     # Choose bases by frequency. Only a plain tile may become a base, so
@@ -491,7 +519,9 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=(), spectrum=True):
 
     # Frequent four-texel groups get one byte. A high byte shared by
     # several groups takes two. Other groups escape to native 4bpp.
-    frequency = Counter(w for _, _, values in records.values() for w in values)
+    # Native tiles never look up a mask or a group code.
+    compressed = [record for i, record in records.items() if i not in fast]
+    frequency = Counter(w for _, _, values in compressed for w in values)
     table = [w for w, _ in frequency.most_common(224)]
     codes = {w:[i] for i,w in enumerate(table)}
     high = Counter()
@@ -506,7 +536,7 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=(), spectrum=True):
             codes[w] = prefix + [w & 255]
 
     # One byte selects a common row mask and signals a base reference.
-    masks = [mask for mask,_ in Counter(mask for _,mask,_ in records.values()).most_common(127)]
+    masks = [mask for mask,_ in Counter(mask for _,mask,_ in compressed).most_common(127)]
     offsets, stream, direct = {}, [], []
     for index,(base,mask,values) in records.items():
         if index in fast:
@@ -532,24 +562,7 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=(), spectrum=True):
             row.append(offsets[ref&32767] + (0xc000 if ref & 32768 else 0))
         maps.append(tuple(row))
 
-    # The crowded downhill approach can coincide with an expensive
-    # change of both sprint halves. Keep the forward travel views fast
-    # across all phases and weapons. Shared holds benefit on level ground.
-    dense = near_parts(maps, aimed)
-    if incline:
-        for row, angle in enumerate(GRADES):
-            if abs(angle) > 45:
-                continue
-            bank = 17*VIEWS.index(angle)
-            first = sprint[bank]
-            for kit in range(4):
-                for phase in range(4):
-                    upper = sprint[bank+1+4*kit+phase] & 255
-                    # Walk accounts for 32 keys. Each sprint kit then
-                    # has four uphill legs followed by four downhill legs.
-                    lower = incline[32+32*row+8*kit+4+phase]
-                    dense.add(maps[first+upper])
-                    dense.add(maps[first+lower])
+    dense = {maps[i] for i in downhill | steady}
     starts, entries = pack_maps(maps, aimed, dense=dense)
     if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
             any(offsets[i] >= 0x3fff for i in flipped)):
