@@ -897,7 +897,19 @@ class AssetTests(unittest.TestCase):
             self.assertGreaterEqual(len(seen),2)
             self.assertTrue(any(banks[1][i]!=banks[2][i] for i in seen))
 
-    def test_near_roof_region(self):
+    def test_cover_profiles_share_silhouettes(self):
+        from tools.side_art import street_cover
+        paint, edge = street_cover(False)
+        small, compact_edge = street_cover(True)
+        self.assertEqual(edge, compact_edge)
+        self.assertEqual(len(paint), 288*64)
+        self.assertEqual(len(small), 72*16)
+        self.assertEqual(len(edge), 288)
+        self.assertGreater(edge[8], edge[48])
+        self.assertEqual(set(edge[192:]), {0})
+        self.assertTrue(all(1<=ink<=15 for ink in paint+small))
+
+    def test_near_floor_regions(self):
         world = compile_map(PRODUCT / "maps/doorway.json")
         faces, specs, palette = read_artwork()
         banks, table = allocate_banks(*compose(faces, specs), world)
@@ -905,13 +917,28 @@ class AssetTests(unittest.TestCase):
         first = max(map(len, banks[:3]))
         shop_planes(banks, table, palette, world, detail=True)
         for y in range(8, 24):
-            for x in range(36, 60):
+            for x in range(36, 64):
                 tile = table[y*64+x]
                 self.assertTrue(0 < tile < first)
                 self.assertNotIn(0, banks[1][tile])
+        # Every 2x2 block must share the same origin as its base tile,
+        # including the half-period offset at the eastbound gallery seam.
+        from tools.shop_planes_art import ORIGINS
+        for area, origin in enumerate(ORIGINS):
+            for y in range(4):
+                for x in range(7):
+                    base_y = y if area==0 else y+8
+                    base = table[(40+base_y)*64+origin+x]
+                    for j in range(8):
+                        for i in range(8):
+                            tx=36+14*(area%2)+2*x+i//4
+                            ty=8+8*(area//2)+2*((y+2)%4)+j//4
+                            tile=table[ty*64+tx]
+                            self.assertEqual(banks[1][tile][16*(j%4)+2*(i%4)+1],
+                                             banks[1][base][8*j+i])
         # One zinc joint and its adjacent fastener at the higher density.
-        self.assertEqual(banks[1][table[8*64+42]][:8], bytes([114]*8))
-        self.assertEqual(banks[1][table[8*64+42]][18], 119)
+        self.assertEqual(banks[1][table[8*64+40]][:8], bytes([114]*8))
+        self.assertEqual(banks[1][table[8*64+40]][18], 119)
 
     def test_roof_panorama(self):
         from tools.shop_sky import panorama

@@ -198,7 +198,7 @@ def raw(kind, variant):
     return bytes(pixel(kind,variant,x,y) for y in range(8) for x in range(8))
 
 
-def tiles(ramp):
+def tiles(ramp, detail=False):
     @lru_cache(None)
     def blend(a,b,c):
         if a==b==c: return b
@@ -214,7 +214,12 @@ def tiles(ramp):
         for y in range(24):
             for x in range(32):
                 key = pattern(x,y,roof)
-                native = raw(*key)
+                if detail and not roof:
+                    region = 0 if y < 5 and x < 16 else 1 if x < 12 else 3 if x >= 25 else 2
+                    pixels = paving(region, (x-ORIGINS[region])%7, y%4)
+                    native = bytes(pixels[32*v+2*u+1] for v in range(8) for u in range(8))
+                else:
+                    native = raw(*key)
                 middle = filtered(native)
                 far = filtered(middle)
                 if key[0]=="nosing":
@@ -223,42 +228,107 @@ def tiles(ramp):
                 yield x,y,roof,group
 
 
-def near_roof(bank, tilemap, limit):
-    """Double the native square density in the unused 24 × 16 map rectangle."""
+# Four 7 × 4 bays. The regular banks sample these same world-space joints.
+ORIGINS = (9, 2, 15, 25)
+
+
+@lru_cache(None)
+def paving(region, x, y):
+    """A square world tile with a 16 x 16 close view and an 8 x 8 base."""
+    v = (x*5+y*3+x*y)%7
+    if region == 0:
+        material = "zinc" if 2 <= x <= 5 else "flashing" if x == 1 else "tar"
+    else:
+        material = ("", "clay", "paving", "road")[region]
+    # Give each district a different window reflection. The water
+    # crosses tile boundaries while broken corner pieces stay local.
+    pools = {(3,0):3, (3,2):1, (1,3):3, (2,1):2}
+    start = pools.get((region,y),-2)
+    pond = start <= x <= start+1
+    crack = (region, x, y) in ((1,2,0),(1,3,2),(2,4,2),(2,3,0),(3,4,3))
+    missing = (region,x,y) in ((1,3,1),(2,4,3),(1,5,2))
+    pixels = bytearray()
+    for j in range(16):
+        for i in range(16):
+            grain = (i*11+j*17+i*j*7)%41
+            if material=="zinc":
+                ink = (116,117,118,117,116,116,115,114)[i%8]
+                if j == 0:
+                    ink = 114
+                elif j == 1:
+                    ink = 116
+                elif j in (2,3) and i in (2,10):
+                    ink = 119 if j == 2 else 114
+                elif v == 1 and j >= 8 and 4 <= i < 7:
+                    ink = 122
+            elif material=="flashing":
+                ink = (114,115,119,118,117,116,116,116,116,116,116,116,115,115,114,114)[i]
+            elif material=="tar":
+                ink = 114+(grain<4)
+            elif material=="road":
+                ink = 115-(grain<4)+(grain==7)
+                if x in (1,6):
+                    ink = 114 if i in (1,5,9,13) else 116 if j in (2,13) else 115
+                if x == 5 and 2 <= i <= 3 and y != 2 and grain>3:
+                    ink = 123
+            else:
+                clay = material=="clay"
+                ink = (122 if clay else 116) + (v<3)
+                if i==0 or j==0:
+                    ink = 114 if clay else 115
+                elif i==1 or j==1:
+                    ink = 123 if clay else 118
+                elif grain==4:
+                    ink = 122 if clay else 115
+            if crack:
+                edge = (13,12,10,10,10,9,9,7,6,6,5,4,4,3,3,1)[j]
+                if i==edge or (j>7 and i==j-2):
+                    ink = 114
+                elif i==edge+1:
+                    ink = 122 if region==1 else 117
+            if missing and 0<i<15 and 0<j<15:
+                # The triangular fragment leaves its darker bedding exposed.
+                edge = (15,15,14,12,10,9,9,8,6,5,5,3,3,2,1,0)[j]
+                if i==edge:
+                    ink=118
+                elif i>edge:
+                    ink=113 if i==edge+1 or i==14 else 114+(grain<5)
+            if pond:
+                u = 16*(x-start)+i
+                # A low-contrast sill and two upright reflections. Keep
+                # specular fragments short so the path remains legible.
+                left = (32,32,13,9,10,6,5,1,3,4,8,6,11,14,32,32)[j]
+                right = (0,0,18,24,22,25,29,28,31,26,27,23,24,19,0,0)[j]
+                if left <= u < right:
+                    ink = 113 if j<=4 or u==left else 114
+                    ripple = u+(j%3)-1
+                    if 9<=ripple<=13 or 19<=ripple<=21:
+                        ink = 126 if j in (6,7,10) else 125
+                    elif j in (8,11) and grain>9:
+                        ink = 125
+                    elif 14<=ripple<=18 and j<9:
+                        ink = 115
+                    if j==12 and 13<=u<=20:
+                        ink=118
+            pixels.append(ink)
+    return bytes(pixels)
+
+
+def near_floor(bank, tilemap, limit):
+    """Pack four seamless 112 × 64 close views into spare bank 1 cells."""
     slots = {}
-    for ty in range(16):
-        for tx in range(24):
-            kind, variant = pattern(8+tx//2, ty//2, False)
-            source = raw(kind, variant)
-            pixels = bytearray()
-            for y in range(8):
-                for x in range(8):
-                    u, v = 8*(tx%2)+x, 8*(ty%2)+y
-                    ink = source[(v//2)*8+u//2]
-                    # Preserve joint anchors. Give each rib a narrow bevel
-                    # and keep the fasteners out of the reduced levels.
-                    if kind == "zinc":
-                        ink = (116,117,118,117,116,116,115,114)[u%8]
-                        if v == 0:
-                            ink = 114
-                        elif v == 1:
-                            ink = 116
-                        elif v == 2 and u in (2, 10):
-                            ink = 119
-                        elif v == 3 and u in (2, 10):
-                            ink = 114
-                        elif variant == 1 and v >= 8 and 4 <= u < 7:
-                            ink = 122
-                    elif kind == "flashing":
-                        ink = (114,115,119,118,117,116,116,116,116,116,116,116,115,115,114,114)[u]
-                    pixels.append(ink)
-            data = bytes(pixels)
-            if data not in slots:
-                if len(bank) >= limit:
-                    raise ValueError("near roof overlaps common filter tiles")
-                slots[data] = len(bank)
-                bank.append(data)
-            dest = (8+ty)*64+36+tx
-            if tilemap[dest]:
-                raise ValueError("near roof overlaps existing map cells")
-            tilemap[dest] = slots[data]
+    for region in range(4):
+        for y in range(8):
+            for x in range(14):
+                src = paving(region, x//2, (y//2+2)%4)
+                start = (y%2)*128+(x%2)*8
+                data = b''.join(src[i:i+8] for i in range(start,start+128,16))
+                if data not in slots:
+                    if len(bank) >= limit:
+                        raise ValueError("near paving overlaps common filter tiles")
+                    slots[data] = len(bank)
+                    bank.append(data)
+                dest = (8+8*(region//2)+y)*64+36+14*(region%2)+x
+                if tilemap[dest]:
+                    raise ValueError("near paving overlaps existing cells")
+                tilemap[dest] = slots[data]

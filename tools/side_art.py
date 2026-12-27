@@ -102,11 +102,13 @@ def elevation(name):
 def cartridge_sides(area):
     """Travel order, then the two shared roof districts. Right bays wind backwards."""
     runs = {
-        "shop": ("roof", "cafe", "cafe", "market", "street", "cafe", "cafe"),
-        "market": ("street", "market", "cafe", "market", "roof", "market", "market"),
-        "street": ("street", "cafe", "street", "roof", "street", "street", "cafe"),
+        "shop": ("glass", "tea", "cafe", "arcade", "street", "glass", "tea"),
+        "market": ("arcade", "canopy", "market", "glass", "canopy", "market", "tea"),
+        "street": ("glass", "arcade", "street", "canopy", "street", "tea", "glass"),
     }
-    return [(elevation(name), elevation(name)[::-1]) for name in runs[area]+("roof", "roof")]
+    bays = runs[area] + ("roof", "roof")
+    return [(elevation(name), elevation(bays[(i+1)%7] if i<7 else name)[::-1])
+            for i,name in enumerate(bays)]
 
 
 @lru_cache(None)
@@ -119,3 +121,33 @@ def _low(columns):
 
 def receding(columns):
     return _low(tuple(columns))
+
+
+def street_cover(compact):
+    """Column-major cover textures. Zero denotes sky around the car."""
+    root = Path(__file__).resolve().parents[1] / "gfx/lava-castle/scenery"
+    scale = 1
+    if compact:
+        from . import reduction
+        scale = reduction.policy()["street_cover_scale"]
+    columns, heights = bytearray(), bytearray()
+    for name, w, h in (("sedan-long",96,40), ("sedan-end",48,40), ("sedan-rear",48,40),
+                       ("kiosk-front",48,56), ("kiosk-side",48,56)):
+        with Image.open(root/(name+".png")) as image:
+            if image.mode != "P" or image.size != (w,h) or image.getextrema()[1]>15:
+                raise ValueError("invalid indexed cover image "+name)
+            if name.startswith("kiosk") and not image.getextrema()[0]:
+                raise ValueError("transparent transformer")
+            # Visibility is gameplay state. Both profiles must clip the
+            # same silhouette, even when the paint uses fewer samples.
+            full = image.resize((w,64), Image.Resampling.NEAREST)
+            for x in range(w):
+                heights.append(next((y for y in range(64) if full.getpixel((x,y))),64))
+            height = 64//scale
+            face = image.resize((w//scale,height), Image.Resampling.NEAREST)
+            for x in range(face.width):
+                stripe = bytes(face.getpixel((x,y)) for y in range(height))
+                # The dark contact strip closes gaps below the chassis.
+                stripe = bytes(ink or 1 for ink in stripe)
+                columns.extend(stripe)
+    return columns, heights

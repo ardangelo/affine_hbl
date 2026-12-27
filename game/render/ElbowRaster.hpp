@@ -17,8 +17,8 @@
 #include "system/RunnerTiles.hpp"
 #include "system/TurnTiles.hpp"
 namespace turns::elbow {
-EWRAM_BSS Span runner[120];
-EWRAM_BSS Sight sight[120];
+EWRAM_SCRATCH Span runner[120];
+EWRAM_SCRATCH Sight sight[120];
 namespace {
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
 static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
@@ -614,7 +614,7 @@ static_assert([] {
         if (partitions[i-1].z1>partitions[i].z0) return false;
     return true;
 }());
-EWRAM_BSS int16_t stops[120];
+EWRAM_SCRATCH int16_t stops[120];
 // Keep the clipper and its callers together in compact Thumb code.
 // The ray loop and straight sweeps retain their fast overlay placement.
 #ifdef SYS_GBA
@@ -760,6 +760,8 @@ PROJECT_CODE void projectPartitions(const View& eye,int inv) {
         for (int j=partitionCount-1;j>i;--j) view.box(j,x,z);
     if (i<partitionCount) view.box(i,x,z);
 }
+
+#include "StreetCover.hpp"
 
 #ifndef SHOP_EXPOSURE
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through,const uint8_t* sideInk) {
@@ -1109,6 +1111,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             start=lintel;
             room=next;
         }
+        if (bank==Street && parked[i]) streetCover(col,parked[i]);
         runner[i]={uint8_t(above),uint8_t(col.visible)};
 #ifndef SHOP_EXPOSURE
         packColumn(col.samples,out+columnOffset(i),lowerOffset(i),pair);
@@ -1361,43 +1364,53 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void drawVendor(const View& eye,ObjFrame
 }
 
 #ifndef SHOP_EXPOSURE
-// A wall mount is two units wide, one deep and 1.5 high. Only the
-// closed front, one return and the underside can face the play camera.
-// The back abuts a solid wall. Mounts stay above the actor corridor.
+// Each mount shares a 24-row front and return. The texel size
+// is a power of two in Q8. The back abuts a solid partition.
 struct Mount {
     Point anchor; // left edge at the wall, facing -Z
     int bottom;
     const uint8_t* ink;
+    int width=32, depth=16, shift=4;
 };
 constexpr auto meterWall=level::cameraPath::street[5];
-constexpr Mount streetUnit{position(2,3*256,meterWall.z0),
-    groundAt(meterWall.z0)+6*256,condenser};
-constexpr Mount cafeSign{position(2,-640,partitions[1].z0),
-    groundAt(partitions[1].z0)+6*256,lightbox};
+constexpr Mount streetUnit{position(2,4*256,meterWall.z0),
+    groundAt(meterWall.z0)+6*256,condenser,32,16,5};
+constexpr Mount cafeSign{position(2,-768,partitions[1].z0),
+    groundAt(partitions[1].z0)+6*256+64,lightbox,32,16,5};
+constexpr auto fishStall=level::cameraPath::market[4];
+constexpr Mount fishSign{position(2,-2*256,fishStall.z0),
+    groundAt(fishStall.z0)+6*256,awning,64,24,4};
+static_assert(sizeof(awning)==(64+24)*24+64*24);
 static_assert(sizeof(condenser)==(32+16)*24+32*16 && sizeof(lightbox)==sizeof(condenser));
 
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
 GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& page,int inv,const Mount& m) {
-    const int left=m.anchor.x-e.x, right=left+512;
-    const int back=m.anchor.z-e.z, front=back-256;
+    const int w=m.width<<m.shift, depth=m.depth<<m.shift;
+    const int left=m.anchor.x-e.x, right=left+w;
+    const int back=m.anchor.z-e.z, front=back-depth;
     if (back<=0 || front>24*256) return;
-    int begin=120,end=0,nearest=48*256;
+    int begin=120,end=0,nearest=48*256,farthest=0;
     for (int j=0;j<4;++j) {
-        const auto p=e.relative({m.anchor.x+(j&1)*512,m.anchor.z-((j>>1)*256)});
+        const auto p=e.relative({m.anchor.x+(j&1)*w,m.anchor.z-((j>>1)*depth)});
         if (p.z<256 || p.z>48*256) return;
         nearest=limit(nearest,p.z);
+        if (farthest<p.z) farthest=p.z;
         const int scale=(e.focal*table.scale[(p.z+4)>>3])>>8;
         const int edge=60+((p.x*scale+4096)>>13);
         begin=limit(begin,edge-1);
         if (end<edge+1) end=edge+1;
     }
+    // When the camera is tucked against the sign, even the most
+    // distant underside corner can be entirely above the display.
+    if (e.y<m.bottom && (m.bottom-e.y)*e.focal>(e.horizon+2)*farthest) return;
     begin=begin<0 ? 0 : begin;
     end=limit(120,end);
     if (begin>=end) return;
-    const int level=bank==Street ? light::aisles[1].levels[meterWall.z0>>8] : light::ambient[2];
+    const int level=light::local(2,m.anchor.x,m.anchor.z);
     for (int i=begin;i<end;++i) {
+        const bool pair=!(i&1) && paired(i,e.doubled) && i+1<end;
         if (int(page.portal.words[i*stride]&65535)+32<nearest) continue;
         const int q=((2*i-119)*inv)>>8;
         const int dx=(e.sine*256+e.cosine*q)>>12;
@@ -1410,32 +1423,39 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& pag
         const int far=limit(rayLength(back,dz),dx ? rayLength(dx>0 ? right : -left,dx) : 65535);
         if (d<256 || d>=far || far>48*256) continue;
         const auto span=opening(page,i,d,0);
-        const int u=side ? (((dz*d)>>8)-front)>>4 : (((dx*d)>>8)-left)>>4;
-        if (span.top>=span.bottom || unsigned(u)>=(side ? 16u : 32u)) continue;
+        const int u=side ? (((dz*d)>>8)-front)>>m.shift : (((dx*d)>>8)-left)>>m.shift;
+        if (span.top>=span.bottom || unsigned(u)>=unsigned(side ? m.depth : m.width)) continue;
         const int scale=(e.focal*table.scale[(d+4)>>3])>>8;
         const int farScale=(e.focal*table.scale[(far+4)>>3])>>8;
         const int dy=e.y-m.bottom;
-        const int top=(e.horizon+(((dy-384)*scale+2048)>>12))>>1;
+        const int top=(e.horizon+(((dy-(24<<m.shift))*scale+2048)>>12))>>1;
         const int seam=(e.horizon+((dy*scale+2048)>>12))>>1;
         const int bottom=(e.horizon+((dy*farScale+2048)>>12))>>1;
         if (seam<=top || (bottom<=span.top && seam<=span.top) || top>=span.bottom) continue;
         const auto* lut=light::ramp(level,light::fade(d));
         auto* column=page.words+columnOffset(i);
         const int lower=lowerOffset(i);
-        const auto* face=m.ink+24*(side ? 32+u : u);
+        const auto* face=m.ink+24*(side ? m.width+u : u);
         const int dv=24*table.inverse(seam-top);
         int y=top<span.top ? span.top : top;
         int v=(y-top)*dv+dv/2;
-        for (;y<limit(seam,span.bottom);++y,v+=dv)
-            reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))[y&7]=lut[face[v>>16]];
+        for (;y<limit(seam,span.bottom);++y,v+=dv) {
+            auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
+            *dst=lut[face[v>>16]];
+            if (pair) dst[8]=*dst;
+        }
+        if (pair) ++i;
         // Interpolate the footprint across the narrow underside strip.
         if (bottom<=seam) continue;
         const int step=(far-d)*table.inverse(bottom-seam);
         for (;y<limit(bottom,span.bottom);++y) {
             const int t=d+(((2*(y-seam)+1)*step)>>17);
-            const int a=(((dx*t)>>8)-left)>>4, b=(((dz*t)>>8)-front)>>4;
-            if (unsigned(a)<32 && unsigned(b)<16)
-                reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))[y&7]=lut[m.ink[48*24+16*a+b]];
+            const int a=(((dx*t)>>8)-left)>>m.shift, b=(((dz*t)>>8)-front)>>m.shift;
+            if (unsigned(a)<unsigned(m.width) && unsigned(b)<unsigned(m.depth)) {
+                auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
+                *dst=lut[m.ink[(m.width+m.depth)*24+m.depth*a+b]];
+                if (pair) dst[8]=*dst;
+            }
         }
     }
 }
@@ -1527,33 +1547,58 @@ PROJECT_CODE static void jambs(const View& e,ObjFrame& page,int inv,int subject,
 }
 
 #ifndef SHOP_LONGPLAY
-// Only bank 1 has the extra roof tiles. Remap a complete straight line
-// or keep it on the original level. Both endpoints must fit the patch.
-PROJECT_CODE static void nearRoof(RenderFrame& frame,const LightingFrame& lights) {
-    for (int y=159;y>=120 && lights.rows[y].front.bank==1;--y) {
+// Bank 1 holds four 112 x 64 patches, centered on the three aisles
+// and the zinc walkway. Keep a whole line on the base level if it
+// crosses a patch boundary during a turn. The other levels share joints.
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("O2") static void nearFloor(RenderFrame& frame,const LightingFrame& lights) {
+    const int region=bank==Street ? 3 : bank==Hall ? 1 :
+        frame.affine[159].bg2Y<360*256 && frame.affine[159].bg2X<128*256 ? 0 : 2;
+    constexpr int origin[]={72,16,120,200};
+    const int base=origin[region]*256;
+    const int left=(288+112*(region&1))*256;
+    const int top=(64+64*(region>>1))*256;
+    for (int y=159;y>=128 && lights.rows[y].front.bank==1;--y) {
         auto& a=frame.affine[y];
-        const int u=a.bg2X-64*256, v=a.bg2Y-320*256;
-        if (unsigned(u)>=96*256 || unsigned(v)>=64*256 ||
-            unsigned(u+239*a.bg2Pa)>=96*256 || unsigned(v+239*a.bg2Pc)>=64*256) continue;
+        const int u=a.bg2X-base, v=(a.bg2Y-16*256)&(32*256-1);
+        if (unsigned(u)>=56*256 || unsigned(u+239*a.bg2Pa)>=56*256 ||
+            unsigned(v+239*a.bg2Pc)>=32*256) continue;
         a.bg2Pa*=2;
         a.bg2Pc*=2;
-        a.bg2X=288*256+2*u;
-        a.bg2Y=64*256+2*v;
+        a.bg2X=left+2*u;
+        a.bg2Y=top+2*v;
     }
 }
 #endif
 
-PROJECT_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
+PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,RenderFrame& frame,
                         LightingFrame& lights,MapDepthFrame& depth,bool vendorHiding) {
     loadTurn();
+    View eye=camera;
     const int inv=fixedRatioQ16(1,eye.focal);
     planes(eye,frame,lights,depth,projectGrades(eye,depth));
 #ifndef SHOP_LONGPLAY
-    // The high-density zinc walkway ends before the first bend.
-    if (!bank && eye.x<wall && eye.z<path.start) nearRoof(frame,lights);
+    if (!eye.doubled && (!eye.sine || !eye.cosine)) nearFloor(frame,lights);
 #endif
     if (trim.count) trimFloor(frame,lights);
-    projectPartitions(eye,inv);
+#ifndef SHOP_EXPOSURE
+    const auto& mount=bank==Street ? streetUnit : bank==Hall ? fishSign : cafeSign;
+    if (unsigned(mount.anchor.z-eye.z)<14*256) eye.doubled=true;
+#endif
+    if (bank==Street) {
+        // A low obstacle needs a second intersection for the visible
+        // background above its roof and through its masked silhouette.
+        const int z=eye.z+shutter.z-north;
+        if (z>=48*256 && z<96*256) eye.doubled=true;
+        auto layer=eye;
+        layer.cutaway|=uint8_t(~streetMask);
+        projectPartitions(layer,inv);
+        __builtin_memcpy(parked,stops,sizeof(stops));
+        layer.cutaway=eye.cutaway|streetMask;
+        projectPartitions(layer,inv);
+    } else projectPartitions(eye,inv);
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
         eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
@@ -1562,8 +1607,8 @@ PROJECT_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFra
     alignas(4) uint8_t sideInk[sizeof(light::sideInk)];
     __builtin_memcpy(sideInk,light::sideInk,sizeof(sideInk));
     rasterElbow(eye,subjectDepth,page,inv,origin,through,sideInk);
-    if (origin==2 && !eye.cutRoom && bank!=Hall)
-        mounted(eye,page,inv,bank==Street ? streetUnit : cafeSign);
+    if (origin==2 && !eye.cutRoom)
+        mounted(eye,page,inv,mount);
 #else
     rasterElbow(eye,subjectDepth,page,inv,origin,through);
 #endif

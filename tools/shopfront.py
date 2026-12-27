@@ -333,10 +333,17 @@ def facades(boxes, district="shop"):
         r = p.rect
         # Align the boards with the edge of each bay.
         name = finishes[district][i]
-        tile = side_art.elevation(name)
-        sheet = Image.frombytes("L", (128, 64), b"".join(tile)).transpose(Image.Transpose.TRANSPOSE)
-        for col in range(x%64-64, 192, 64):
-            p.image.paste(sheet, (col, 0))
+        if name == "timber":
+            spacing = (10, 12, 8)[i % 3]
+            r(0, 0, 192, 128, 3)
+            for y in range(4, 122, spacing):
+                r(0, y, 192, 1, 5)
+                r(0, y+spacing-2, 192, 2, 2)
+        else:
+            tile = side_art.elevation(name)
+            sheet = Image.frombytes("L", (128, 64), b"".join(tile)).transpose(Image.Transpose.TRANSPOSE)
+            for col in range(x%64-64, 192, 64):
+                p.image.paste(sheet, (col, 0))
         r(0, 44, 192, 12, 2)
         r(0, 44, 192, 3, 5)
         r(0, 56, 192, 4, 1)

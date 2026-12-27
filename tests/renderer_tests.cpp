@@ -927,6 +927,26 @@ void coverTrial() {
 void combatGeometry() {
     namespace e=turns::elbow;
     e::Contact impact;
+    // Check both parking bays and the freestanding transformer from
+    // the front. A clear shot above the hood can still hit the cabin.
+    const auto saved=e::bank;
+    e::bank=e::Street;
+    for (int i : {1,2,3}) {
+        const auto& b=e::streetBays[i];
+        const int x=(b.x0+b.x1)/2;
+        assert(!e::inLane(2,x,b.z0,128));
+        auto hit=[&](int lane,int h) {
+            return e::blocked(e::contact(2,lane,e::parkingY+h,b.z0-256),
+                              e::contact(2,lane,e::parkingY+h,b.z1+256),impact);
+        };
+        assert(hit(x,896));
+        assert(!hit(x,1600));
+        if (i!=3) {
+            assert(hit(b.x0+256,512));
+            assert(!hit(b.x0+256,896));
+        } else assert(hit(x,1280));
+    }
+    e::bank=saved;
     // Every authored counter blocks shots at its side and top. The
     // return and both side displays are absent from the unfolded BSP.
     for (const auto& box:e::counters) {
@@ -1052,12 +1072,23 @@ void deepPlanes() {
             }
             // The center sample stays fixed across filter changes. One unit
             // past the eye moves 13/8 texels, independent of bearing.
-            const int u=a.bg2X+120*a.bg2Pa, v=a.bg2Y+120*a.bg2Pc;
+            int u=a.bg2X+120*a.bg2Pa, v=a.bg2Y+120*a.bg2Pc;
             const int x=eye.x+(eye.sine ? d : 0), z=eye.z+(eye.cosine ? d : 0);
             const int base=148*256+(dy<0 ? 65536 : 0);
+            int step=eye.sine ? -a.bg2Pc : a.bg2Pa;
+            if (v<192*256) {
+                assert(row>=128 && lights.rows[row].front.bank==1);
+                assert(u>=288*256 && u<400*256 && v>=64*256);
+                const bool zinc=v<128*256;
+                u=(u-288*256)/2+(zinc ? 72 : 120)*256;
+                v=(v-(zinc ? 64 : 128)*256)/2+336*256;
+                const int expected=320*256+((2*256+z)*13>>3);
+                v+=((expected-v+16*256)>>13)*32*256;
+                assert(!(step&1));
+                step/=2;
+            }
             assert(__builtin_abs(u-base-((x-e::shutterCenter)*13>>3))<20);
             assert(__builtin_abs(v-320*256-((2*256+z)*13>>3))<20);
-            const int step=eye.sine ? -a.bg2Pc : a.bg2Pa;
             assert(__builtin_abs(8*step*eye.focal-13*d)<=4*eye.focal+64);
             assert(eye.sine ? !a.bg2Pa : !a.bg2Pc);
         }

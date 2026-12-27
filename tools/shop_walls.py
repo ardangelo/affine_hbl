@@ -61,6 +61,9 @@ def partition_mip(panel, rgb):
     for x, column in enumerate(distant(panel, rgb)):
         out = bytearray(column)
         for y in range(64):
+            # Preserve the simple two-row dark joints of the wooden slats.
+            if panel[4*x][2*y:2*y+2]==bytes((2,2)):
+                out[y]=2
             # The plate starts at row 77. Its two-pixel strokes map to
             # exact mip samples. Keep the black surround out of the RGB
             # filter too, or the lamp tint bleeds into the arrowhead.

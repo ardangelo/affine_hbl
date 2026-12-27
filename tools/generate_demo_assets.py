@@ -759,7 +759,7 @@ def shop_planes(banks, tilemap, colors, world, *, detail=False):
         raise ValueError("plane ink ramp overlaps a material or animation")
     ramp.update({112+i: rgb for i,rgb in enumerate(shop_planes_art.PALETTE) if 0 < i < 15})
     slots = {}
-    for x, y, col, group in shop_planes_art.tiles(ramp):
+    for x, y, col, group in shop_planes_art.tiles(ramp, detail):
         index = slots.setdefault(group, first + len(slots))
         dest = (40+y)*64+col*32+x
         if tilemap[dest]:
@@ -769,7 +769,7 @@ def shop_planes(banks, tilemap, colors, world, *, detail=False):
         raise ValueError("filtered shop planes exceed common tile slots")
     shop_sky.install(banks, tilemap, first)
     if detail:
-        shop_planes_art.near_roof(banks[1], tilemap, first)
+        shop_planes_art.near_floor(banks[1], tilemap, first)
     for b in range(3):
         banks[b].extend([bytes(64)]*(first-len(banks[b])))
         banks[b].extend(group[b] for group in slots)
@@ -804,15 +804,19 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
         lines += emit_array("skyPalette", "uint16_t", shop_lighting.pack(shop_sky.PALETTE))
         lines.append("namespace walls {")
+        paint, silhouette = side_art.street_cover(bool(longplay))
+        lines += emit_array("coverInk", "uint8_t", paint)
+        lines += emit_array("coverTop", "uint8_t", silhouette)
         if longplay:
             lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
             lines.append("}")
         else:
             if spectrum:
-                for prefix, name in (("", "condenser"), ("sign-", "lightbox")):
+                for prefix, name in (("", "condenser"), ("sign-", "lightbox"), ("canopy-", "awning")):
                     # Front, return and underside in column-major order.
                     faces = []
-                    for face, w, h in (("front", 32, 24), ("side", 16, 24), ("bottom", 32, 16)):
+                    width, depth = (64, 24) if name=="awning" else (32,16)
+                    for face, w, h in (("front",width,24), ("side",depth,24), ("bottom",width,depth)):
                         pixels = side_art.material(prefix+face, (w, h), 15)
                         for x in range(w):
                             faces.extend(pixels[x::w])
