@@ -243,6 +243,8 @@ void partitionTests() {
                 const int at=player().z.raw();
                 assert(at==(back ? g.z1-z+g.z0-movement.walk : z+movement.walk));
                 assert(player().y.raw()==e::groundAt(at));
+                const auto grade=back ? SpritePlan::Uphill : SpritePlan::Downhill;
+                assert(world->spritePlan.incline==(at==g.z0 || at==g.z1 ? SpritePlan::Level : grade));
                 auto top=e::contact(2,x,g.y0+256,at);
                 auto bottom=e::contact(2,x,g.y1-256,at);
                 e::Contact hit;
@@ -267,6 +269,7 @@ void partitionTests() {
     const auto& ramp=level::cameraPath::grades[0];
     startStockroom(4*256,ramp.z0,false);
     playFor(Push|Sprint|HandCam,5);
+    assert(world->spritePlan.incline==SpritePlan::Level);
     assert(status.fallTicks && !status.runner.travel && player().state==play::stateNamed("tuck"));
     assert(player().z.raw()==ramp.z0+5*movement.sprint && player().y.raw()>status.runner.ground);
     assert(world->spritePlan.airborneLiftQ8==player().y.raw()-e::groundAt(player().z.raw()));

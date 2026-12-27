@@ -321,7 +321,7 @@ BLENDER ?= blender
 # The game builds from the checked-in indexed atlas without Blender.
 RUNNER_BLENDER = ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy $(BLENDER) -b --factory-startup -t 8
 RUNNER_EXPORT = --python-exit-code 1 -P tools/runner/rig.py
-.PHONY: runner-rig runner-bake runner-stride runner-motion
+.PHONY: runner-rig runner-bake runner-stride runner-motion runner-incline
 runner-rig:
 	$(RUNNER_BLENDER) $(RUNNER_EXPORT)
 
@@ -335,6 +335,11 @@ runner-stride:
 	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/crouch.py
 	python3 tools/runner/stride.py
 	$(MAKE) runner-motion
+	$(MAKE) runner-incline
+
+runner-incline:
+	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/incline.py
+	python3 tools/runner/incline_bake.py
 
 runner-motion:
 	$(RUNNER_BLENDER) --python-exit-code 1 -P tools/runner/vault.py

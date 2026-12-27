@@ -47,7 +47,7 @@ For a short contact check, run `make preview ROUTE=stride2/shadows` and repeat w
 
 `make test-multiboot` also runs the 96 stress inputs, combat and weapon checks, and the 4,000-cycle holdout. Start + Select enters inspection on cartridge and resets into normal play on Longplay. These stress results check pacing within each target. Use the 24 gameplay routes for cross-target state comparisons.
 
-For stair and camera work, also check the [Kitchen replays](../trials/stairs/README.md) after both suites have built their benchmark ROMs.
+For stair and camera work, also check the [Kitchen replays](../trials/stairs/README.md) after both suites have built their benchmark ROMs. At frames 296 and 356 of `stairs/climb`, cartridge should show a higher uphill knee and a longer downhill reach. Multiboot keeps the ordinary gait. On both builds the contact follows the displayed legs. Check the release intervals around frames 229–231 of `geometry/kiosk`, where a downhill sprint coincides with a busy view.
 
 ```sh
 stairs="stairs/climb stairs/exit stairs/dash stairs/steady stairs/back stairs/change stairs/turn stairs/close stairs/sprint stairs/look stairs/landing stairs/combat"

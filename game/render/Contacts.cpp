@@ -19,10 +19,19 @@ constexpr int larger(int a,int b) { return a>b ? a : b; }
 GBA_OPTIMIZE("Os")
 Footprint footprint(unsigned base,const SpritePlan& plan,int scale) {
     constexpr unsigned crouch=45, sprint=crouch+2, motion=sprint+36, cover=motion+4;
+#ifdef SHOP_LONGPLAY
     static_assert(sizeof(runner64::footprints)==4*(cover+62));
+#else
+    static_assert(sizeof(runner64::footprints)==4*(cover+62+72));
+#endif
     unsigned key=0;
     if (plan.coverPose) key=cover+plan.coverPose-1;
     else if (!plan.raise) {
+#ifndef SHOP_LONGPLAY
+        const int cell=plan.inclineCell(base);
+        if (cell>=0) key=cover+62+cell;
+        else
+#endif
         if (base<5 || base==7 || base==8) key=5*plan.runnerView+(base ? plan.gait+1 : 0);
         else if (base<7) key=sprint+4*plan.runnerView+plan.gait;
         else if (base<11) key=crouch+base-9;

@@ -48,6 +48,19 @@ struct SpritePlan {
         return (coverPose>=13 && coverPose<=24) || (coverPose>=28 && coverPose<=30);
     }
     uint8_t weapon = 1, gait = 0, actionBeat = 0, coverPose = 0;
+#ifndef SHOP_LONGPLAY
+    enum Grade : uint8_t { Level, Uphill, Downhill };
+    Grade incline = Level;
+    // Shared key for the rendered legs and their support on the ground.
+    // Four walk views and five sprint views each have two four-phase cycles.
+    int inclineCell(unsigned base) const {
+        if (!incline || !base || base>6) return -1;
+        constexpr int8_t row[]={0,1,-1,4,-1,2,3,-1,-1};
+        const int view=row[runnerView];
+        if (view<0 || (view==4 && base<5)) return -1;
+        return (base<5 ? 0 : 32)+8*view+4*(incline-1)+gait;
+    }
+#endif
     bool foreground = false; // Opaque turn has already resolved room visibility.
 #endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.

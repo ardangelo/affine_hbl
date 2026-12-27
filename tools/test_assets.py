@@ -686,6 +686,9 @@ class AssetTests(unittest.TestCase):
     def test_runner_footprints(self):
         from tools.runner_art import footprints, VIEWS
         data = footprints(PRODUCT/'gfx/lava-castle')
+        cartridge = footprints(PRODUCT/'gfx/lava-castle', grades=True)
+        self.assertEqual(cartridge[:len(data)], data)
+        self.assertEqual(len(cartridge)-len(data), 4*72)
         cells = [tuple(data[i:i+4]) for i in range(0, len(data), 4)]
         self.assertEqual(len(cells), 45+2+36+4+62)
         for i, angle in enumerate(VIEWS):
@@ -708,13 +711,19 @@ class AssetTests(unittest.TestCase):
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
         from tools.runner_poses import ANGLES, CLOSE, WALK_ANGLES, aim_layout, cover_available, cover_layout
         cover, aimed, sockets, eyes, sprint = [], [], [], [], []
-        tiles, ids, legs, actions = compile_sheet(patches, sheet, art/'actors.png', cover, aimed, sockets, eyes, sprint)
+        incline = []
+        tiles, ids, legs, actions = compile_sheet(
+            patches, sheet, art/'actors.png', cover, aimed, sockets, eyes, sprint, incline=incline)
+        self.assertEqual(len(incline), 32+160)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions), len(sprint)), (45, 72, 153))
         # Read every sparse map and every tile back from the packed data.
         # A base may never reference another base. This bounds decode cost
         # even for an arbitrary jump between poses or equipment.
         data = pack(tiles, ids, aimed, sprint, cover)
+        # The cartridge streams sprint halves directly, including the
+        # downhill poses used while passing the kiosk.
+        self.assertTrue(all(key & 16384 for key in data['starts'][sprint[0]:]))
 
         def read_tile(key, patch=True):
             self.assertLess(key, 65535)  # the OBJ page cache stores key+1
@@ -750,7 +759,7 @@ class AssetTests(unittest.TestCase):
 
         def read_map(start, patch=True):
             if start & 16384:
-                pos = start & 16383
+                pos = 32 * (start & 16383)
                 return data['entries'][pos:pos+32]
             pos = start & 32767
             src = iter(data['entries'][pos:pos+35])
@@ -792,6 +801,18 @@ class AssetTests(unittest.TestCase):
                     u, v = j%8*8, top+j//8*8
                     raw = bytes(n for b in tile for n in (b&15, b>>4))
                     self.assertEqual(raw, source.crop((u,v,u+8,v+8)).tobytes())
+
+            # Compare the actual packed legs to the sheet independently
+            # of the compiler's view order. Sprint bank zero is unarmed.
+            with Image.open(art/'incline.png') as slopes:
+                for index, (view, row) in enumerate(((0,0), (1,1), (5,3), (6,4), (3,2))):
+                    for phase in range(8):
+                        x, y = 64*phase, 64*row
+                        if view!=3:
+                            compare(incline[8*index+phase], slopes.crop((x,y,x+64,y+64)), 32)
+                        x += 8*64
+                        part = sprint[17*view]+incline[32+32*index+phase]
+                        compare(part, slopes.crop((x,y,x+64,y+64)), 32)
 
             for kit in (1, 2, 3):
                 for ready, fire, reloads in ((16, 17, (18, 22, 23)), (15, 32, (33, 34, 35))):

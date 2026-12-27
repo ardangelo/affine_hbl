@@ -1352,6 +1352,24 @@ void equipmentTests() {
         unsigned steps[4]{}, strides[4]{};
         for (plan.gait=0;plan.gait<4;++plan.gait) {
             const unsigned phase=plan.gait;
+            // Only the lower half ID may change on a grade. Both the
+            // equipment bank and the upper eight pixels of the lower
+            // half contain hand and weapon pixels.
+            for (int pose:{0,1,5,7,11,12,13}) {
+                const unsigned flat=runner64::select(pose,plan);
+                const runner64::Pose flatMap(flat);
+                for (auto grade:{SpritePlan::Uphill,SpritePlan::Downhill}) {
+                    auto slope=plan;
+                    slope.incline=grade;
+                    const unsigned key=runner64::select(pose,slope);
+                    const bool quarter=view<2 || view==5 || view==6;
+                    const bool adapts=(pose==1 && quarter) || (pose==5 && (quarter || view==3));
+                    assert((key!=flat)==adapts);
+                    assert((key&~0xff00u)==(flat&~0xff00u));
+                    const runner64::Pose slopeMap(key);
+                    assert(!std::memcmp(flatMap.tile,slopeMap.tile,40*sizeof(uint16_t)));
+                }
+            }
             steps[phase]=runner64::select(1,plan);
             assert((steps[phase]&255)==unsigned(4*view+kit));
             strides[phase]=runner64::select(5,plan);

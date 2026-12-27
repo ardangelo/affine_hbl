@@ -20,6 +20,8 @@ void wallStairs() {
             const int u=at+step-b.x0;
             const int y=base+(u<0 ? 0 : u>=k::run ? k::rise : u/2);
             assert(runner.x.raw()==at+step && runner.z.raw()==z);
+            const auto grade=back ? SpritePlan::Downhill : SpritePlan::Uphill;
+            assert(world->spritePlan.incline==(u>0 && u<k::run ? grade : SpritePlan::Level));
             assert(runner.y.raw()==y && status.runner.ground==y && !status.runner.travel);
             if (u>=0) assert(shadedSamples()>0);
             e::Contact hit;
@@ -32,6 +34,19 @@ void wallStairs() {
             playFor(Push|Sprint,1);
             assert(runner.x.raw()==landing && runner.y.raw()==base+k::rise);
         }
+    }
+
+    // Use the physical travel axis even when the camera is reversed.
+    for (bool downhill:{false,true}) {
+        startStockroom(x,z,downhill,true);
+        playFor(Push|Sprint,3,true);
+        assert(world->spritePlan.incline==(downhill ? SpritePlan::Downhill : SpritePlan::Uphill));
+        playFor(0,1,true);
+        assert(world->spritePlan.incline==SpritePlan::Level);
+        playFor(Left,1,true);
+        assert(world->spritePlan.incline==SpritePlan::Level);
+        playFor(Aim,2,true);
+        assert(world->spritePlan.incline==SpritePlan::Level);
     }
 
     // A short boom must not turn into a cutaway behind the landing.

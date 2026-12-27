@@ -69,6 +69,17 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
 inline
 #endif
 static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
+#ifndef SHOP_LONGPLAY
+    if (const int cell=plan.inclineCell(base); cell>=0) {
+        static_assert(sizeof(incline)==32+5*4*8);
+        if (base<5)
+            return (4*plan.runnerView+plan.weapon) | (incline[cell]<<8);
+        const unsigned row=(cell-32)/8;
+        const auto* bank=sprint+17*plan.runnerView;
+        const unsigned upper=bank[1+4*plan.weapon+plan.gait]&255;
+        return (bank[0]<<16) | upper | (incline[cell+24*row+8*plan.weapon]<<8);
+    }
+#endif
     if (base<5 || base==7 || base==8) {
         const unsigned step=base ? 1+plan.gait : 0;
         return (4*plan.runnerView+plan.weapon) | (legs[5*plan.runnerView+step]<<8);
@@ -141,7 +152,7 @@ struct Pose {
             if (mirrored) start=starts[start&16383];
 #endif
             if (start&16384) {
-                const auto* dense=entries+(start&16383);
+                const auto* dense=entries+32*(start&16383);
                 __builtin_memcpy(tile+32*half,dense,64);
                 continue;
             }

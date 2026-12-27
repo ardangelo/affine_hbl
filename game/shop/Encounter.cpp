@@ -1019,6 +1019,9 @@ void Status::move(World& w,unsigned keys) {
     // Use the swept displacement. Sliding along a wall can turn a diagonal
     // into an axial step. Corners and the full weapon blend own their poses.
     auto& facing=w.heading;
+#ifndef SHOP_LONGPLAY
+    w.spritePlan.incline=SpritePlan::Level;
+#endif
     if (h.orbit) {
         // The local forward axis changes sign under the planted feet.
         // Ease any previous strafe or backstep into the outgoing stance.
@@ -1039,6 +1042,23 @@ void Status::move(World& w,unsigned keys) {
         // Stand keeps the last resolved heading, turn sense and foot phase.
         // Releasing partway through a rotation stops it at that angle too.
         const int dx=screenX, dz=screenZ;
+#ifndef SHOP_LONGPLAY
+        if (h.leg==2 && !fallTicks && !plantTicks) {
+            // Resolve the actual displacement along the authored slope.
+            // Use its whole run, including the flats between risers.
+            const int x=feet.x.raw(), z=feet.z.raw();
+            namespace k=bend::kitchen;
+            if (x!=startX && bend::bank==bend::Stock && k::inside(x,z) &&
+                x>k::host.x0 && x<k::host.x0+k::run)
+                w.spritePlan.incline=x>startX ? SpritePlan::Uphill : SpritePlan::Downhill;
+            else if (z!=startZ)
+                for (const auto& g:level::cameraPath::grades)
+                    if (z>g.z0 && z<g.z1) {
+                        w.spritePlan.incline=z>startZ ? SpritePlan::Downhill : SpritePlan::Uphill;
+                        break;
+                    }
+        }
+#endif
         const int x=__builtin_abs(dx), z=__builtin_abs(dz);
         // Keep the feet stepping forward through reversals. Diagonal
         // components are shorter than the distance actually travelled.

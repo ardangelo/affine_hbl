@@ -25,7 +25,59 @@ def leg_keys(angle):
     return range(5) if angle == 22 else (0, 1, 6, 3, 8)
 
 
-def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None):
+# Four quarter views for walking, plus the straight sprint.
+GRADES = (22, -26, 157, -158, 0)
+
+
+def incline_cells(folder, palette):
+    with Image.open(folder/'incline.png') as art:
+        if (art.size != (16*64, len(GRADES)*64) or art.mode != 'P' or
+                art.getextrema()[1] > 15 or art.info.get('transparency') != 0 or
+                art.getpalette()[:48] != palette[:48]):
+            raise ValueError('expected indexed incline sheet with the armory palette')
+        slopes = {}
+        for row, angle in enumerate((22, -26, 0, 157, -158)):
+            for col in range(16):
+                x, y = 64*col, 64*row
+                cell = art.crop((x,y,x+64,y+64))
+                bounds = cell.getbbox()
+                if not angle and col<8:
+                    if bounds:
+                        raise ValueError('unexpected straight walking view')
+                    continue
+                if not bounds or min(bounds[:2]) == 0 or max(bounds[2:]) == 64:
+                    raise ValueError(f'clipped incline pose {angle}/{col}')
+                slopes[angle,col] = cell
+            for group in range(0 if angle else 8,16,4):
+                if len({slopes[angle,group+j].tobytes()[40*64:] for j in range(4)})!=4:
+                    raise ValueError(f'incomplete incline cycle {angle}/{group}')
+    return slopes
+
+
+def sprint_legs(cell, free, carried):
+    """Keep the equipped wrist and barrel where they cross the leg seam."""
+    if cell.crop((0,0,64,40)).tobytes() != free.crop((0,0,64,40)).tobytes():
+        raise ValueError('incline sprint upper body changed')
+    result = cell.copy()
+    result.paste(carried.crop((0,0,64,40)))
+    # Follow connected differences from the cuff. Ignore isolated changes
+    # in how Cycles lights the denim between two equipment renders.
+    diff = {(x,y) for y in range(40,64) for x in range(64)
+            if carried.getpixel((x,y)) != free.getpixel((x,y))}
+    pending = [xy for xy in diff if xy[1]==40]
+    while pending:
+        x,y = pending.pop()
+        if (x,y) not in diff:
+            continue
+        diff.remove((x,y))
+        color = carried.getpixel((x,y))
+        if color:
+            result.putpixel((x,y),color)
+        pending.extend((x+i,y+j) for i in (-1,0,1) for j in (-1,0,1) if (x+i,y+j) in diff)
+    return result
+
+
+def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None, incline=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
@@ -94,6 +146,21 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
         if len(set(row[1:]))!=4:
             raise ValueError(f"missing gait phase at {angle}")
         legs.extend(row)
+
+    # A grade changes the planted leg, never the equipment or the upper
+    # body. The first eight rows below the waist still belong to the carry.
+    if incline is not None:
+        slopes = incline_cells(sheet_path.parent, cells[22,1,0].getpalette())
+        for angle in GRADES[:4]:
+            for col in range(8):
+                cell = slopes[angle,col]
+                original = cells[angle,2,leg_keys(angle)[1+col%4]]
+                if cell.tobytes()[:40*64] != original.tobytes()[:40*64]:
+                    raise ValueError(f'incline walk upper body changed {angle}/{col}')
+                incline.append(half(cell, True))
+        # Sprint banks follow the camera order. Reserve four weapon
+        # cycles per view in footprint order, including straight ahead.
+        incline.extend([0]*(len(GRADES)*4*8))
 
     # Only the vault uses the motion sheet. Unaimed lateral travel turns
     # through the same directional gait as forward travel.
@@ -237,10 +304,22 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                     if len({p & 255 for p in phases}) < 3 or len({p >> 8 for p in phases}) != 4:
                         raise ValueError(f'incomplete sprint at {angle}/{kit}')
                     sprint.extend(phases)
+                if incline is not None and angle in GRADES:
+                    for kit in range(4):
+                        for col in range(8,16):
+                            x = 64*(4*kit+col%4)
+                            carried = art.crop((x,y,x+64,y+64))
+                            x = 64*(col%4)
+                            free = art.crop((x,y,x+64,y+64))
+                            cell = sprint_legs(slopes[angle,col], free, carried)
+                            slot = 32 + 32*GRADES.index(angle) + 8*kit + col%8
+                            incline[slot] = half(cell, True)-first
+                    if len(ids)//32-first>256:
+                        raise ValueError('sprint part ID overflow')
     return list(tiles), ids, legs, actions
 
 
-def footprints(art):
+def footprints(art, *, grades=False):
     """Fit a contact to the support band of each logical pose, before tile reduction.
 
     Offsets and radii are signed/unsigned source texels at the foot pivot.
@@ -304,14 +383,24 @@ def footprints(art):
             fit(cell(sheet, key, 1), mirror=mirror, prone=5 <= key <= 9 or key >= 15)
     if len(result) != 4*(45+2+36+4+62):
         raise ValueError("incomplete contact table")
+    if grades:
+        with Image.open(art/'armory.png') as sheet:
+            slopes = incline_cells(art, sheet.getpalette())
+        for start, angles in ((0, GRADES[:4]), (8, GRADES)):
+            for angle in angles:
+                for phase in range(8):
+                    fit(slopes[angle,start+phase], stride=(angle,phase%4) if start else None)
     return result
 
 
 def compile_art(patches, sheet_path, actors, *, spectrum=True):
     cover, aimed, sockets, eyes, sprint = [], [], [], [], []
-    tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint)
+    incline = []
+    tiles, ids, legs, actions = compile_sheet(
+        patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint, incline=incline)
     data = pack(tiles, ids, aimed, sprint, cover, spectrum=spectrum)
-    data.update(footprints=footprints(sheet_path.parent), legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
+    data.update(footprints=footprints(sheet_path.parent, grades=True), incline=incline,
+                legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
     return data
 
 
@@ -443,7 +532,13 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, spectrum=True):
             row.append(offsets[ref&32767] + (0xc000 if ref & 32768 else 0))
         maps.append(tuple(row))
 
-    starts, entries = pack_maps(maps, aimed)
+    # A fast downhill stride can change both halves in a crowded view.
+    # Store sprint maps as full tile lists for the cartridge copy path.
+    # Longplay builds its own compact maps and never packs the extra legs.
+    dense = near_parts(maps, aimed)
+    if sprint:
+        dense.update(maps[sprint[0]:])
+    starts, entries = pack_maps(maps, aimed, dense=dense)
     if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
             any(offsets[i] >= 0x3fff for i in flipped)):
         raise ValueError('Runner dictionary exceeds 16-bit offsets')
@@ -468,10 +563,9 @@ def pack_maps(maps, aimed, *, dense=None):
     near_maps = near_parts(maps, aimed) if dense is None else dense
     entries, bases, aliases = [], [], {}
     blank = (0,) * 32
-    for row, _ in Counter(maps).most_common():
+    ordered = Counter(maps).most_common()
+    for row, _ in ordered:
         if row in near_maps:
-            aliases[row] = len(entries) | 16384
-            entries.extend(row)
             continue
         best = 0
         base = blank
@@ -491,16 +585,26 @@ def pack_maps(maps, aimed, *, dense=None):
         aliases[row] = start
         entries.extend((mask&65535,mask>>16))
         entries.extend(x for j,x in diff)
-    starts = [aliases[row] for row in maps]
     if len(entries) >= 16384:
-        raise ValueError('Runner maps exceed 14-bit offsets')
+        raise ValueError('Runner sparse maps exceed 14-bit offsets')
+    # Dense maps have their own tag. Address these in whole parts so
+    # they do not consume the sparse maps' 14-bit halfword address space.
+    if near_maps:
+        entries.extend([0]*(-len(entries)%32))
+        for row, _ in ordered:
+            if row in near_maps:
+                if len(entries)//32 >= 16384:
+                    raise ValueError('Runner dense map index overflow')
+                aliases[row] = len(entries)//32 | 16384
+                entries.extend(row)
+    starts = [aliases[row] for row in maps]
     return starts, entries
 
 
 def sizes(data):
     dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks') if k in data)
     dictionary += len(data.get('prefixes', ())) + len(data.get('dense', ())) + len(data['stream'])
-    maps = len(data['legs']) + len(data['footprints']) + 2*sum(len(data[k]) for k in
+    maps = len(data['legs']) + len(data.get('incline', ())) + len(data['footprints']) + 2*sum(len(data[k]) for k in
         ('entries','starts','actions','cover','aimed','sockets','eyes','sprint'))
     return dictionary, maps
 
