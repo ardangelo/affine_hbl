@@ -30,7 +30,11 @@ The symbol list includes buffers and shared storage. Use the audited totals for 
 
 The [scenery trials](../trials/scenery/README.md) use separate cartridge finishes on the shared partitions. Edit the indexed images in [scenery](../gfx/lava-castle/scenery/) and the assignments in [shopfront.py](../tools/shopfront.py) and [side_art.py](../tools/side_art.py). Each repeating material is 64 × 128 with opaque inks 1–7. Keep contrast low across the repeat boundary. [shop_walls.py](../tools/shop_walls.py) filters the distant elevations and preserves the lit arrows.
 
-The Spectrum lightbox and condenser use front, side and bottom views with opaque inks 1–15. The images measure 32 × 24, 16 × 24 and 32 × 16 respectively. Their mounts in [ElbowRaster.hpp](../game/render/ElbowRaster.hpp) attach to existing solid walls. Verify the mounting position from both directions and run the timing checks before moving a fixture. Both mounts have a limited viewing range and are decorative.
+The Spectrum lightbox and condenser use front, side and bottom views with opaque inks 1–15. The images measure 32 × 24, 16 × 24 and 32 × 16 respectively. Their mounts in [ElbowRaster.hpp](../game/render/ElbowRaster.hpp) attach to existing solid walls. Verify the mounting position from both directions and run the timing checks before moving a fixture. The fish canopy uses 64 × 24, 24 × 24 and 64 × 24 views. All three mounts are decorative. The cartridge slats are drawn directly in `shopfront.facades`.
+
+The [street trial](../trials/streets/README.md) adds shared cover. Edit the indexed sedan side (96 × 40), its two ends (48 × 40) and transformer front and side (48 × 56). Ink zero above each car column cuts out its silhouette. The transformer is opaque. [side_art.py](../tools/side_art.py) emits the same 288 column heights for both profiles. Only the paint shrinks on multiboot. Replay both Avenue and Lean after editing the outline.
+
+[shop_planes_art.py](../tools/shop_planes_art.py) draws the cartridge floor at 16 × 16 per tile and samples the matching regular level from the same origin. Bank 1 holds four 112 × 64 close patches. Keep their origins in sync with `nearFloor` and run `test_near_floor_regions` after moving a joint.
 
 ## Add a painted prop
 

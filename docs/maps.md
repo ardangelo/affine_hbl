@@ -102,6 +102,8 @@ Use a unique, nonempty `id` and two increasing numeric bounds on each axis. The 
 
 Run `make generate` after editing. The renderer, movement and shot traces read the same `level::cameraPath::partitions` array. Profiles without folded turns omit the field.
 
+The street has three [low cover](../trials/streets/README.md) exceptions. The second and third entries (`Ticket office`, `Hotel canopy`) carry the parked cars. The fourth (`Tram`) carries the transformer. Keep these slot names and indices in sync with route data. Body collision and shoulder anchors use the authored rectangles. [Folded.cpp](../game/shop/Folded.cpp) tests separate body and cabin heights for shots. [StreetCover.hpp](../game/render/StreetCover.hpp) projects the paint over the background. Check the Q8 extents, ground height and texture scales if you move or resize a bay.
+
 ### Cover and vaults
 
 Add properties to the increasing-Z **top linedef** of a raised, horizontal tread with a vertical riser down at each end. The compiler emits `level::covers` keyed by the linedef. The collision and visible geometry share the same endpoints and room width. Unmarked steps remain ordinary terrain.
