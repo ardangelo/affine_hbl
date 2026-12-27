@@ -4,9 +4,9 @@ so two-texel sampling preserves the silhouettes at gameplay distance.
 from PIL import Image, ImageDraw
 
 if __package__:
-    from . import street_props
+    from . import street_props, side_art
 else:
-    import street_props
+    import street_props, side_art
 
 if __package__:
     from .stonework import conduit, notice, weather, wires
@@ -318,6 +318,11 @@ def rental():
 
 def facades(boxes, district="shop"):
     """Align a flat shutter and its wayfinding plate with each real opening."""
+    finishes = {
+        "shop": ("metal", "timber", "timber", "metal", "concrete", "metal", "timber"),
+        "market": ("metal", "timber", "metal", "timber", "metal", "concrete", "metal"),
+        "street": ("metal", "timber", "concrete", "metal", "timber", "metal", "concrete"),
+    }
     fronts, backs = [], []
     for i, box in enumerate(boxes):
         # Coordinates are Q8. The elevation spans 24 units at eight pixels/unit.
@@ -326,11 +331,12 @@ def facades(boxes, district="shop"):
             raise ValueError("partition outside the elevation")
         p = Panel()
         r = p.rect
-        spacing = (10, 12, 8)[i % 3]
-        r(0, 0, 192, 128, 3)
-        for y in range(4, 122, spacing):
-            r(0, y, 192, 1, 5)
-            r(0, y+spacing-2, 192, 2, 2)
+        # Align the boards with the edge of each bay.
+        name = finishes[district][i]
+        tile = side_art.elevation(name)
+        sheet = Image.frombytes("L", (128, 64), b"".join(tile)).transpose(Image.Transpose.TRANSPOSE)
+        for col in range(x%64-64, 192, 64):
+            p.image.paste(sheet, (col, 0))
         r(0, 44, 192, 12, 2)
         r(0, 44, 192, 3, 5)
         r(0, 56, 192, 4, 1)

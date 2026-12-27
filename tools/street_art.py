@@ -51,10 +51,15 @@ def washing(p,x,w):
                 p.rect(x+j-3,dy+6,7,2,ink-1)
 
 
-def terminal():
+def terminal(compact=False):
     p=Panel()
-    washing(p,0,192)
-    street_props.place(p, *street_props.placements().special["terminal/exit"])
+    if compact:
+        washing(p,0,192)
+        street_props.place(p, *street_props.placements().special["terminal/exit"])
+    else:
+        for x in range(0,192,32):
+            p.rect(x+1,0,30,124,3)
+            p.rect(x+2,0,2,124,4)
     p.rect(60,52,72,76,2)
     p.rect(66,56,60,72,12)
     p.rect(70,86,52,42,1)

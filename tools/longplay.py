@@ -110,7 +110,7 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
     rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
     panels = shopfront.shopfront(world["openings"])
     panels.update(service=shutter(), dvd=shopfront.rental(), market=market_art.terminal(),
-                  exit=street_art.terminal())
+                  exit=street_art.terminal(compact=True))
     strips = side_art.panels([profile["side_pairs"][zone] for zone in reduction.ZONES])
     edges = []
     for pair in strips:

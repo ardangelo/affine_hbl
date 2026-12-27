@@ -374,12 +374,12 @@ static_assert(sizeof(arch)==480 && sizeof(door)==sizeof(arch) &&
               sizeof(terminal)==sizeof(arch) && sizeof(arcade)==sizeof(arch) &&
               sizeof(gallery)==sizeof(arch) && sizeof(railDetail)==128);
 #endif
-inline int panelIndex(int u,int d,int focal,bool stock=false) {
+inline int panelIndex(int u,int d,int focal,int threshold=32) {
     // The second part of each table holds a 96x64 area-filtered mip.
-    // Use the filtered level below four wall samples per world unit
-    // (3.2 for the Stockroom end wall).
+    // Switch earlier for textured partitions to suppress fine grain.
+    // The stock end wall keeps its existing 3.2 samples per unit.
     const int x=clamp(u>>4,384);
-    return d>focal*(stock ? 40 : 32) ? 384+(x>>2) : x;
+    return d>focal*threshold ? 384+(x>>2) : x;
 }
 #ifndef SHOP_LONGPLAY
 // The bank carries the height and inspection flags. Each byte ID
@@ -1014,7 +1014,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             } else if (!alongX && room==2) {
                 const int u=coord-shutterCenter;
                 if (zEnd==terminal) {
-                    panel=&endPanel[panelIndex(half+u,depth,eye.focal,true)];
+                    panel=&endPanel[panelIndex(half+u,depth,eye.focal,40)];
                 } else {
                     // The back of a partition is a separate, readable
                     // elevation when facing back towards the shutter.
@@ -1025,7 +1025,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
                     const int x=dvd ? u : u+signs.shift[bank][id];
                     panel=facing(dvd ? dvdOffset : serviceOffset)+panelIndex(half+(dz<0 ? -x : x),depth,eye.focal);
 #else
-                    const int index=panelIndex(half+(dz<0 ? -u : u),depth,eye.focal);
+                    const int index=panelIndex(half+(dz<0 ? -u : u),depth,eye.focal,20);
 #ifndef SHOP_EXPOSURE
                     panel=&(dz<0 ? returns : fronts)[district(zEnd)][index];
 #else
@@ -1075,7 +1075,7 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
             if (room==2 && !alongX && zEnd!=north && zEnd!=terminal) {
                 const bool reverse=eye.z>zEnd;
                 const int column=panelIndex(half+(reverse ? shutterCenter-coord : coord-shutterCenter),
-                                            depth,eye.focal);
+                                            depth,eye.focal,20);
                 const int id=zone[clamp((zEnd-north+shutter.z)>>8,128)];
                 audit::wrongPanel |= panel!=&(reverse ? returns : fronts)[id][column];
             } else if ((room!=1 && alongX && xEnd!=wall) ||

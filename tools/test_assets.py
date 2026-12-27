@@ -11,7 +11,7 @@ from PIL import Image
 from tools.camera_path import compile_path, compile_route
 from tools.compile_map import MapError, compile_assets, compile_grades, compile_map, compile_partitions, emit_header
 from tools.portal_views import allocate_portal_tiles
-from tools.shop_walls import column_ids, shop_columns, shopfront, facades, cartridge_sides, receding, distant, counter, filter_side
+from tools.shop_walls import column_ids, shop_columns, shopfront, facades, cartridge_sides, receding, partition_mip, distant, counter, filter_side
 from tools.generate_demo_assets import (
     profile_data, allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
@@ -570,7 +570,7 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(ids["zone"][p["z0"]>>8], i)
             self.assertEqual(ids["zone"][p["z1"]>>8], i)
             for group, source in (("fronts", fronts[i]), ("returns", returns[i])):
-                self.assertEqual([facade(c) for c in panels[group][i]], source + list(distant(source, rgb)))
+                self.assertEqual([facade(c) for c in panels[group][i]], source + list(partition_mip(source, rgb)))
         for i, pair in enumerate(sides):
             for j, source in enumerate(pair):
                 self.assertEqual([facade(c) for c in panels["sides"][i][0][j]], source)
@@ -608,13 +608,28 @@ class AssetTests(unittest.TestCase):
             for z in range(box["z0"] >> 8, (box["z1"] >> 8)+1):
                 self.assertEqual(tables["zone"][z], i)
             for name, source in (("fronts", fronts[i]), ("returns", backs[i])):
-                self.assertEqual(list(map(unpack, panels[name][i])), source + list(distant(source, rgb)))
+                self.assertEqual(list(map(unpack, panels[name][i])), source + list(partition_mip(source, rgb)))
             for j, source in enumerate(sides[i]):
                 self.assertEqual(list(map(unpack, panels["sides"][i][0][j])), source)
                 self.assertEqual(list(map(unpack, panels["sides"][i][1][j])),
                                  receding(source))
         exit_wall = art.terminal()
         self.assertEqual(list(map(unpack, panels["terminal"])), exit_wall + list(distant(exit_wall, rgb)))
+
+    def test_partition_cues(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        palette = read_artwork()[2]
+        for area in ("partitions", "market", "street"):
+            boxes = world[area]
+            fronts, backs = facades(boxes, "shop" if area=="partitions" else area)
+            for panel, back, box in zip(fronts, backs, boxes):
+                self.assertEqual(back, panel[::-1])
+                mip = list(partition_mip(panel, palette))
+                lit = [i for i, col in enumerate(mip) if 11 in col]
+                self.assertEqual(bool(lit), box["x0"] == -3072 or box["x1"] == 3072)
+                if lit:
+                    edge = 48 + (box["x1"] if box["x0"] == -3072 else box["x0"])//64
+                    self.assertLessEqual(max(abs(i-edge) for i in lit), 13)
 
     def test_receding_seam(self):
         stripe = [bytes([2]*128)]*64

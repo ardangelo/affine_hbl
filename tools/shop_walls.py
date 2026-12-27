@@ -56,6 +56,19 @@ def distant(cols, rgb):
         yield bytes(col)
 
 
+def partition_mip(panel, rgb):
+    """Keep the wayfinding glyph bright after neutral surface filtering."""
+    for x, column in enumerate(distant(panel, rgb)):
+        out = bytearray(column)
+        for y in range(64):
+            # The plate starts at row 77. Its two-pixel strokes map to
+            # exact mip samples. Keep the black surround out of the RGB
+            # filter too, or the lamp tint bleeds into the arrowhead.
+            if 38 <= y <= 50 and any(11 in c for c in panel[4*x:4*x+4]):
+                out[y] = panel[4*x][2*y+1]
+        yield bytes(out)
+
+
 def filter_side(col, rgb):
     """Nearest opaque RGB555 match to a three-row mean with clamped edges."""
     def mean(a, b, c):
@@ -151,7 +164,9 @@ def shop_columns(palette, world, market=None, section="market"):
     for height, row in ((128, facing), (128, [p for pair in sides for p in pair])):
         if any(len(c) != height or not 1 <= min(c) <= max(c) <= 15 for p in row for c in p):
             raise ValueError("facades require opaque columns of the declared height")
-    mip = [list(distant(p, rgb)) for p in facing]
+    mip = [list(partition_mip(p, rgb)) for p in fronts + returns]
+    if market:
+        mip.append(list(distant(facing[-1], rgb)))
     filtered = [[receding(panel) for panel in pair] for pair in sides]
     small_panels = [p for pair in filtered for p in pair] + mip
     small = bank("facadeSmall", (c for p in small_panels for c in p), 64)
