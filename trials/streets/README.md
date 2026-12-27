@@ -1,10 +1,12 @@
 # Street scenery and cover
 
-**Current cartridge** · [Car detail transitions](Smooth.md)
+**Current cartridge and multiboot** · [Main face and explicit far LOD](Facing.md)
+
+**Previous cartridge** · [Car detail transitions](Smooth.md)
 
 **Comparison cartridge** · [Stacked cars](Stacked.md)
 
-**Multiboot and previous cartridge** · [Four-car cover trial](Cars.md)
+**Previous multiboot and original cartridge** · [Four-car cover trial](Cars.md)
 
 ## Previous Street build
 
