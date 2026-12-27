@@ -899,15 +899,14 @@ class AssetTests(unittest.TestCase):
 
     def test_cover_profiles_share_silhouettes(self):
         from tools.side_art import street_cover
-        paint, edge = street_cover(False)
-        small, compact_edge = street_cover(True)
-        self.assertEqual(edge, compact_edge)
+        paint = street_cover(False)
+        small = street_cover(True)
         self.assertEqual(len(paint), 384*64)
         self.assertEqual(len(small), 96*32)
         # An unbroken roof and two level decks, shared by both targets.
         side = [40]*10 + [0]*24 + [40]*14
         end = [40]*3 + [0]*18 + [40]*3
-        self.assertEqual(list(edge), side + end + end)
+        edge = side + end + end
         for data, height, scale in ((paint,64,4), (small,32,1)):
             for x in range(96*scale):
                 self.assertEqual(data[x*height], 9 if edge[x//scale] else 10)

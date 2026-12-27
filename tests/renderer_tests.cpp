@@ -1725,9 +1725,8 @@ void carDecks() {
     }
 }
 
-// Follow one ray just beyond the front pillar. The billboard
-// reaches much higher here than the hood. Moving a sixteenth of a unit
-// must not discard the whole pillar at once.
+// Follow one ray just beyond the front pillar. Moving a sixteenth
+// of a unit must not discard the whole pillar at once.
 void carTransition() {
     namespace e=turns::elbow;
     const auto& b=e::streetBays[0];
@@ -1746,6 +1745,35 @@ void carTransition() {
     assert(previous>=first+4);
 }
 
+// Look diagonally at the first bay. Only the long face should be
+// present at distance. The end grows from its corner over four units.
+void carEndPanel() {
+    namespace e=turns::elbow;
+    const auto& b=e::streetBays[0];
+    const auto extent=[&](int distance) {
+        const int d=distance-(b.z1-b.z0)/2;
+        const e::View v{e::shutterCenter-7*256,e::north-e::shutter.z+b.z0-d,
+                        4096,0,e::parkingY+1280,116,42};
+        turns::beginBackdrop(objects);
+        e::draw(v,d+4*256,objects,frame,lights,depth);
+        int end=0, face=0;
+        for (int i=0;i<120;i+=2) {
+            const auto* ray=objects.portal.words+i*e::stride;
+            if (!((ray[0]>>16)&255)) continue;
+            const int hit=ray[1]&65535;
+            if (hit==d) ++face;
+            if (hit>d && hit<=d+b.z1-b.z0) {
+                ++end;
+                assert(e::opening(objects,i,hit+1,0).bottom==int(ray[1]>>16));
+            }
+        }
+        assert(face>0);
+        return end;
+    };
+    const int far=extent(18*256), mid=extent(16*256), near=extent(14*256);
+    assert(far==0 && mid>0 && mid<near);
+}
+
 void streetCombat() {
     namespace e=turns::elbow;
     runToDVD();
@@ -1760,6 +1788,7 @@ void streetCombat() {
     carVisibility();
     carDecks();
     carTransition();
+    carEndPanel();
     playFor(Push|Sprint,16);
     playFor(Left|Sprint,2);
     assert(e::bank==e::Street && status.delivered && !status.arrived);

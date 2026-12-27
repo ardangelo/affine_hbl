@@ -1,11 +1,11 @@
 // Included inside the elbow raster. Both faces meet at the same world
 // corner. The painted span also clips the runner and guards.
 #ifdef SHOP_LONGPLAY
-constexpr int carBits=5, carShift=2;
+constexpr int carBits=5, carShift=2, carLight=124;
 #else
-constexpr int carBits=6, carShift=0;
+constexpr int carBits=6, carShift=0, carLight=112;
 #endif
-static_assert(sizeof(coverInk)==((384>>carShift)<<carBits) && sizeof(coverTop)==96);
+static_assert(sizeof(coverInk)==((384>>carShift)<<carBits));
 inline const uint8_t* carColumn(int u) {
     return coverInk+((u>>carShift)<<carBits);
 }
@@ -30,6 +30,13 @@ static void streetCover(Column& col,int plane) {
     const auto& b=streetBays[id];
     const int x=eye.x+ray.xAt(d)-shutterCenter-b.x0;
     const bool front=ray.dx<0;
+    const int detail=carDetail[id];
+    // Extend the end panel from the visible corner as the car gains
+    // depth. An omitted column contributes neither paint nor an actor hit.
+    if (side && detail<256) {
+        const int along=ray.dz<0 ? b.z1-z : z-b.z0;
+        if (along>=detail*(id ? 4 : 3)) return;
+    }
     const int u=side ? endColumn(z-b.z0,front,id) : clamp((x*(id ? 5461 : 6144))>>16,192);
     const int scale=(eye.focal*table.scale[limit(1536,(d+4)>>3)])>>8;
     const int bottom=(eye.horizon+(((eye.y-parkingY)*scale+2048)>>12))>>1;
@@ -37,18 +44,15 @@ static void streetCover(Column& col,int plane) {
     if (height<=0 || bottom<=0 || height>768) return;
     const int first=bottom-height;
     int top=0;
-    const int detail=carDetail[id];
     if (detail<256) {
-        // The two pictures share a cabin. Lower the grazing face toward
-        // the deck so that a second sliver of glass cannot stand behind it.
-        const int dx=__builtin_abs(ray.dx), dz=__builtin_abs(ray.dz);
-        const int drop=side ? (dz-(dx>>1))>>2 : (dx-dz)>>1;
-        const int edge=coverTop[u>>2]<drop ? limit(48,drop) : coverTop[u>>2];
-        top=bound(first+((edge*height+64)>>7));
+        // The main texture covers the entire long face. Its cabin runs
+        // from 40 to 135, with a narrow painted deck above the body.
+        const bool cabin=!side && unsigned(u-40)<96;
+        top=bound(first+(cabin ? 0 : (5*height+8)>>4));
     }
     const int end=bound(bottom);
     int body=top;
-    const auto* lut=light::ramp(112,light::fade(d));
+    const auto* lut=light::ramp(carLight,light::fade(d));
     if (detail) {
         const auto mix=[detail](int a,int b) { return a+(((b-a)*detail+128)>>8); };
         const int flat=top;

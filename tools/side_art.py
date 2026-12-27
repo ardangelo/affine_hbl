@@ -124,16 +124,17 @@ def receding(columns):
 
 
 def street_cover(compact):
-    """Column-major cover textures. Zero denotes sky around the car."""
+    """Pack the same rectangular window band for flat and inset glass."""
     root = Path(__file__).resolve().parents[1] / "gfx/lava-castle/scenery"
     scale = 1
     if compact:
         from . import reduction
         scale = reduction.policy()["street_cover_scale"]
-    columns, heights = bytearray(), bytearray()
+    columns = bytearray()
     for name, w in (("sedan-long",192), ("sedan-end",96), ("sedan-rear",96)):
         with Image.open(root/(name+".png")) as image:
-            if image.mode != "P" or image.size != (w,80) or image.getextrema()[1]>15:
+            if (image.mode != "P" or image.size != (w,80) or image.getextrema()[1]>15
+                    or image.info.get("transparency") != 0):
                 raise ValueError("invalid indexed cover image "+name)
             # Use the same rectangular window band at every distance.
             # Retain the original lower 50 rows, including the wheels.
@@ -145,7 +146,6 @@ def street_cover(compact):
             for x in range(face.width):
                 u = x - left//scale
                 cabin = 0 <= u < glass.width
-                heights.extend([0 if cabin else 40]*scale)
                 for y in range(height):
                     if y < glass.height:
                         if not cabin:
@@ -157,4 +157,4 @@ def street_cover(compact):
                     else:
                         ink = face.getpixel((x,y))
                     columns.append(ink or 1)
-    return columns, heights[::4]
+    return columns

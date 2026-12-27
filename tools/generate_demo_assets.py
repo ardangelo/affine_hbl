@@ -804,9 +804,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
         lines += emit_array("skyPalette", "uint16_t", shop_lighting.pack(shop_sky.PALETTE))
         lines.append("namespace walls {")
-        paint, silhouette = side_art.street_cover(bool(longplay))
-        lines += emit_array("coverInk", "uint8_t", paint)
-        lines += emit_array("coverTop", "uint8_t", silhouette)
+        lines += emit_array("coverInk", "uint8_t", side_art.street_cover(bool(longplay)))
         if longplay:
             lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
             lines.append("}")

@@ -1631,17 +1631,12 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
         // A low obstacle needs a second intersection for the visible
         // background above its roof and through its masked silhouette.
         const int z=eye.z+shutter.z-north;
-        // One Q8 weight per bay. Four times squared distance gives
-        // a ramp from the 18-unit outline to full depth at 14 units.
-        // Widening the view reduces the radius. Fade over the last
-        // lateral unit too, so peripheral slivers can stay cheap.
+        // All bays run across the street. Far down the street the long
+        // face is dominant. Keep the full end-on view across the road.
         for (int i=0;i<carCount;++i) {
             const auto& b=streetBays[i];
-            const auto mid=eye.relative({shutterCenter+(b.x0+b.x1)/2,north-shutter.z+(b.z0+b.z1)/2});
-            const int distance=(mid.x*mid.x+mid.z*mid.z)>>14;
-            const int range=1296-8*clamp(112-eye.focal,25);
-            const int approach=(range-distance)>>1;
-            carDetail[i]=clamp(limit(approach,2*mid.z-__builtin_abs(mid.x)),257);
+            const int distance=__builtin_abs((b.z0+b.z1)/2-z);
+            carDetail[i]=clamp((18*256-distance)>>2,257);
         }
         if (z>=48*256 && z<96*256) eye.rayEdge=60;
         if (!eye.sine && __builtin_abs(eye.cosine)==4096) {
