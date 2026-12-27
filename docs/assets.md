@@ -26,7 +26,15 @@ When the toolchain container lacks NumPy, run the first two commands on the host
 
 The symbol list includes buffers and shared storage. Use the audited totals for memory decisions. A prop composited into a wall has no independent ROM allocation. Its cost depends on the other columns in the dictionary. Compare two reports across a single edit. Check the final frames even when the source sheets match.
 
-## Add a prop
+## Cartridge scenery
+
+The [scenery trials](../trials/scenery/README.md) use separate cartridge finishes on the shared partitions. Edit the indexed images in [scenery](../gfx/lava-castle/scenery/) and the assignments in [shopfront.py](../tools/shopfront.py) and [side_art.py](../tools/side_art.py). Each repeating material is 64 × 128 with opaque inks 1–7. Keep contrast low across the repeat boundary. [shop_walls.py](../tools/shop_walls.py) filters the distant elevations and preserves the lit arrows.
+
+The Spectrum lightbox and condenser use front, side and bottom views with opaque inks 1–15. The images measure 32 × 24, 16 × 24 and 32 × 16 respectively. Their mounts in [ElbowRaster.hpp](../game/render/ElbowRaster.hpp) attach to existing solid walls. Verify the mounting position from both directions and run the timing checks before moving a fixture. Both mounts have a limited viewing range and are decorative.
+
+## Add a painted prop
+
+The dressing catalog still feeds the multiboot shutter, rental landmark, retained side cells and courtyard exit. The cartridge trials bypass painted props on the replacement elevations. A valid entry alone does not guarantee that either profile will display it.
 
 1. Export a tightly cropped indexed PNG under `gfx/lava-castle/props/`. Reuse the ink indices in [props.png](../gfx/lava-castle/props/props.png). Index zero is transparent, and visible ink uses indices 1–15. The compiler reads the indices directly. Keep art files in the art root or one directory below it so [the dependency rules](../tools/assets.mk) see edits.
 2. Give it a stable ID in the `props` object in [the catalog](../assets/catalog.json). For example, a new 20 × 28 source could use this entry.
@@ -44,7 +52,7 @@ blender --background --factory-startup --python-exit-code 1 --python gfx/lava-ca
 3. Add an entry to [dressing.json](../maps/dressing.json). For example, this places the parcel with its bottom edge at row 126.
 
 ```json
-{"surface": "shop/Service landing", "prop": "parcel", "x": 8, "foot": 126, "width": 20, "height": 28, "flip": true}
+{"surface": "compact/shutter", "prop": "parcel", "x": 8, "foot": 126, "width": 20, "height": 28, "flip": true}
 ```
 
 Coordinates are pixels on the authored elevation, before filtering. The origin is at the upper left. The occupied rectangle starts at `(x, foot - height)`. Later entries paint over earlier ones. Use positive sizes. `flip` is optional and mirrors horizontally. The compiler paints the shadow and prop before producing mip levels.
