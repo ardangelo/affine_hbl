@@ -67,6 +67,8 @@ void Cover::probe(World& w,const Status& s) {
             if (b.z0>z+512) break;
             const int gap=h.backward ? z-b.z1 : b.z0-z;
             if (gap<radius || gap>512) continue;
+            // The open side of the flight offers no shoulder cover.
+            if (!h.backward && &b==e::partitions+e::kitchen::slot) break;
             // A shoulder can lean around either open corner of an island.
             // Keep the anchor in world coordinates on the return trip.
             if (b.x0>-turns::elbow::half && __builtin_abs(x-b.x0)<=512)

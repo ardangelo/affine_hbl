@@ -84,7 +84,9 @@ def audit(args: argparse.Namespace) -> list[str]:
     longplay = getattr(args, "longplay", False)
     if longplay:
         lma = next((addr for addr, _, name in sym if name == "__iwram_lma"), None)
-        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140)):
+        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140),
+                              ("railDetail", 0x0600ad44), ("zones", 0x0600adc4),
+                              ("coverInk", 0x0600edc0), ("counterTop", 0x0600f540)):
             if not any(n == name and a == address for a, _, n in sym):
                 errors.append(f"wrong VRAM slot for {name}")
         reused = sections.get(".reused", 0)
@@ -101,9 +103,10 @@ def audit(args: argparse.Namespace) -> list[str]:
         if cartridge or not turn or not any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
             errors.append("Longplay requires the multiboot shop renderer")
         for name in ("rasterizeView(", "appendWalls(", "textures::storage", "textures::columns",
-                     "generated::assets::walls::facadeInk"):
+                     "generated::assets::walls::facadeInk", "generated::assets::walls::coverInk",
+                     "generated::assets::walls::counterTop"):
             if any(symbol.startswith(name) for _, _, symbol in sym):
-                errors.append(f"unexpected inspector allocation {name}")
+                errors.append(f"unexpected Longplay allocation {name}")
     if turn and ".iwram2" not in overlays:
         errors.append("missing turn overlay")
     addresses = {}

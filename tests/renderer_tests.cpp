@@ -337,6 +337,10 @@ void facingSweep() {
                     __builtin_abs(x)>level::openings[leg-1].right-movement.body.radius) continue;
                 p.x=WorldX::fromRaw(x);
                 p.z=MapCoord::fromRaw(z);
+                if (p.sector==2) {
+                    status.runner.ground=turns::elbow::groundAt(x,z);
+                    p.y=MapCoord::fromRaw(status.runner.ground);
+                }
                 for (bool back : {false,true}) {
                     world->heading.leg=leg;
                     world->heading.backward=back;
@@ -355,7 +359,7 @@ void facingSweep() {
             }
         }
     }
-    assert(views==19626);
+    assert(views==19818);
     std::printf("%u two-way follow views\n",views);
 }
 void operatorMotion() {
@@ -2256,6 +2260,7 @@ void wallHistory() {
     check(1504,-768,211,620,angle90);
 }
 #include "tests/stockroom_geometry.inc"
+#include "tests/wall_stairs.inc"
 
 void designerFrames() {
     World editor;
@@ -2278,6 +2283,7 @@ int main(int argc,char** argv) {
         marketWalk();
         marketCombat();
         panelDefense();
+        wallStairs();
         sharedPost();
         produceVisibility();
         streetCombat();

@@ -652,7 +652,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto& end=incoming[i];
         const bool evaded=__builtin_abs(t.aimX-p.x.raw())>320 || __builtin_abs(t.aimZ-p.z.raw())>512;
         if (evaded) {
-            const int level=h.leg==2 ? bend::groundAt(t.aimZ) : bend::floorY;
+            const int level=h.leg==2 ? bend::groundAt(t.aimX,t.aimZ) : bend::floorY;
             end.point=bend::contact(h.leg,t.aimX,level+832,t.aimZ);
             bend::Contact impact;
             if (bend::blocked(from,end.point,impact)) end.point=impact;
@@ -752,33 +752,28 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     if (!camera.update(world,runner,movement,view,snap)) return false;
     // Slide inward before each jamb and release the shoulder after crossing.
     auto& eye=world.camera;
-#ifdef SHOP_ELBOW
-    if (world.heading.sideways) {
-        if (world.heading.leg==2) {
-            const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},{eye.x.raw(),eye.z.raw()});
-            eye.z=MapCoord::fromRaw(clipped.z);
-            eye.x=WorldX::fromRaw(clipped.x);
-        }
-        return true;
-    }
-#endif
-    const auto& room=spatial::bounds(world.diagnostics.currentSector);
 #ifdef SHOP_FOLDED
-    const int dir = world.heading.backward ? -1 : 1;
-    int low = room.left+256, high = room.right-256;
-    if (world.heading.leg && unsigned(eye.passage)<profile::gates) {
-        const auto& opening=level::openings[eye.passage];
-        const int dz=dir*(eye.z.raw()-opening.z);
-        if (dz<=0 && p.x.raw()>=opening.left && p.x.raw()<=opening.right) {
-            const int inset=320+(dz < -256 ? dz+256 : 0);
-            if (low<opening.left+inset) low=opening.left+inset;
-            if (high>opening.right-inset) high=opening.right-inset;
+#ifdef SHOP_ELBOW
+    if (!world.heading.sideways)
+#endif
+    {
+        const auto& room=spatial::bounds(world.diagnostics.currentSector);
+        const int dir = world.heading.backward ? -1 : 1;
+        int low = room.left+256, high = room.right-256;
+        if (world.heading.leg && unsigned(eye.passage)<profile::gates) {
+            const auto& opening=level::openings[eye.passage];
+            const int dz=dir*(eye.z.raw()-opening.z);
+            if (dz<=0 && p.x.raw()>=opening.left && p.x.raw()<=opening.right) {
+                const int inset=320+(dz < -256 ? dz+256 : 0);
+                if (low<opening.left+inset) low=opening.left+inset;
+                if (high>opening.right-inset) high=opening.right-inset;
+            }
         }
+        int x=eye.x.raw();
+        const int limit=128;
+        if (!snap) x=x<previous-limit ? previous-limit : x>previous+limit ? previous+limit : x;
+        eye.x=WorldX::fromRaw(x<low ? low : x>high ? high : x);
     }
-    int x=eye.x.raw();
-    const int limit=128;
-    if (!snap) x=x<previous-limit ? previous-limit : x>previous+limit ? previous+limit : x;
-    eye.x=WorldX::fromRaw(x<low ? low : x>high ? high : x);
 #ifdef SHOP_ELBOW
     if (world.heading.leg==2) {
         const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},{eye.x.raw(),eye.z.raw()});
@@ -786,11 +781,12 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         eye.z=MapCoord::fromRaw(clipped.z);
         // The eye tracks the runner, but cannot sink into the high side
         // of a descent when the runner falls or crawls downhill.
-        const int low=bend::groundAt(clipped.z)+512;
+        const int low=bend::groundAt(clipped.x,clipped.z)+512;
         if (eye.y.raw()<low) eye.y=MapCoord::fromRaw(low);
     }
 #endif
 #else
+    const auto& room=spatial::bounds(world.diagnostics.currentSector);
     unsigned next = world.diagnostics.currentSector;
     if constexpr (profile::forks) {
         next = level::sectors[world.diagnostics.currentSector].opening;

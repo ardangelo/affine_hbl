@@ -23,6 +23,7 @@ struct View {
     uint8_t cutRoom=0;
     uint16_t endInset=0;
     uint8_t rayEdge=0;
+    bool climbing=false;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
         return {(cosine*dx-sine*dz+2048)>>12,(sine*dx+cosine*dz+2048)>>12};

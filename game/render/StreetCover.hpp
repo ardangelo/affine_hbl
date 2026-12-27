@@ -1,6 +1,23 @@
 // Included inside the elbow raster. One visible low face per ray owns
 // both the painted span and the occlusion edge for the runner and guards.
 #ifdef SHOP_LONGPLAY
+#ifdef SYS_GBA
+// The linker points the samplers at one contiguous sheet. BG3 ends
+// partway through it and the screen base 30 upload supplies the rest.
+namespace coverSource=generated::assets::walls;
+extern "C" const uint8_t coverInk[sizeof(coverSource::coverInk)];
+extern "C" const uint8_t counterTop[sizeof(coverSource::counterTop)];
+static_assert([] {
+    constexpr unsigned offset=60864, split=sizeof(generated::assets::tiles)-offset;
+    for (unsigned i=0;i<sizeof(coverInk);++i) {
+        const auto byte=i<split ? generated::assets::tiles[offset+i] : generated::assets::tilemap[i-split];
+        if (byte!=coverSource::coverInk[i]) return false;
+    }
+    for (unsigned i=0;i<sizeof(counterTop);++i)
+        if (generated::assets::tilemap[sizeof(coverInk)-split+i]!=coverSource::counterTop[i]) return false;
+    return true;
+}());
+#endif
 static_assert(sizeof(coverInk)==(480/4/2)*32);
 // The reduced sheet keeps one of every four source columns. Select
 // the nibble once and sample its 32 rows with a normalized Q32 phase.

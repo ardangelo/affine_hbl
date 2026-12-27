@@ -124,7 +124,9 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
                 if (near>=pz && near>=stop) break;
                 if (far<=pz && far<=stop) continue;
                 if (near<pz && pz<far) {
-                    if (px<b.x0) hi=b.x0-radius;
+                    // Hold the open aisle even if the runner has gone
+                    // up the Kitchen flight inside this row.
+                    if (px<b.x0 || b.x1==room::half) hi=b.x0-radius;
                     else lo=b.x1+radius;
                     stop=clamp(stop,near+1,far-1);
                     break;

@@ -174,7 +174,13 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
     tiles[rail:rail+len(rails)*64] = b''.join(rails)
     ids = []
     header = [f'inline constexpr unsigned railBase = {rail};']
+    # After the scale factors, 894 bytes remain before the first floor
+    # tile. Keep immutable rail and zone lookups there during play.
+    lookup = scale + 3076
+    header += ['#ifdef SYS_GBA', 'extern "C" const uint8_t railDetail[128];',
+               'extern "C" const uint8_t zones[3][128];', '#else']
     header += demo.emit_array("railDetail", "uint8_t", detail)
+    tables = bytearray(detail)
     header += ["inline constexpr uint8_t zones[3][128] = {"]
     for section in (None, 'market', 'street'):
         cuts = [i*256 for i in (58, 71, 83, 91, 102, 108)]
@@ -182,15 +188,30 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
             boxes = world[section]
             cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes, boxes[1:])]
         zones = [sum(z*256 >= edge for edge in cuts) for z in range(128)]
+        tables.extend(zones)
         header.append("    {" + ",".join(map(str, zones)) + "},")
-    header.append("};")
+    header += ["};", "#endif"]
+    if len(tables)!=512 or lookup+len(tables)>32768+first*64:
+        raise ValueError("Longplay wall lookups exceed the BG2 gap")
+    tiles[lookup:lookup+len(tables)] = tables
     for (name, cols), mip in zip(panels.items(), far):
         header.append(f'inline constexpr unsigned {name}Offset = {49152 + 2*len(ids)};')
         ids.extend(tall[c] for c in cols)
         ids.extend(short[c] for c in mip)
     header.append(f'inline constexpr unsigned sideOffset = {49152 + 2*len(ids)};')
     ids.extend(short[c] for row in edges for c in row)
-    if len(ids)*2 > 12288:
-        raise ValueError("wall tables collide with screen base 30")
+    if 49152+2*len(ids) > 60864:
+        raise ValueError("wall tables collide with Longplay cover")
     tiles[49152:49152+2*len(ids)] = pack(f'<{len(ids)}H', *ids)
+    # The two boot streams are decoded into adjacent VRAM. Continue the
+    # cover sheet past the end of BG3 into the retired inspector rows.
+    cover, top = side_art.cover_ink(True), side_art.counter_top(True)
+    if len(cover) != 1920 or len(top) != 128 or len(tiles) != 61440:
+        raise ValueError("Longplay cover layout changed")
+    split = len(tiles)-60864
+    tail = cover[split:] + top
+    if len(tail) > 24*64 or any(tilemap[:len(tail)]):
+        raise ValueError("Longplay cover overlaps the sky")
+    tiles[60864:] = cover[:split]
+    tilemap[:len(tail)] = tail
     return header

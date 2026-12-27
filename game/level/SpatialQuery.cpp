@@ -1,6 +1,7 @@
 #include "SpatialQuery.hpp"
 #include "game/level/Level.hpp"
 #include "game/shop/Grade.hpp"
+#include "game/shop/Folded.hpp"
 #include <initializer_list>
 #include "math/division.hpp"
 
@@ -100,6 +101,9 @@ bool resolve(Point& p, Body body, bool grounded) {
         if (id == finalAisle) lo = hi = max(r.start, min(r.end,p.z));
 #endif
         auto h = sample(id, lo, hi);
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        if (id == finalAisle) h.floor += turns::elbow::kitchen::lift(p.x,p.z);
+#endif
         support = max(support,h.floor);
         high = min(high,h.ceiling - body.height);
         return max(low,support) <= high;

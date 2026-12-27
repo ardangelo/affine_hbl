@@ -6,7 +6,7 @@ namespace turns {
 // with the next square. All offsets are in 32-bit words.
 constexpr int columnOffset(int x) { return (x>>3)*64+(x&7)*2; }
 constexpr int lowerOffset(int x) { return 1920-((x>>5)&1)*224-(x>>6)*256; }
-constexpr int bandOffset(int y,int lower) {
+__attribute__((always_inline)) constexpr int bandOffset(int y,int lower) {
     return (y>=64 ? lower : (y>>5)*960)+((y>>3)&3)*16;
 }
 __attribute__((always_inline)) inline void packColumn(const uint32_t* src,uint32_t* dst,int lower,bool pair) {

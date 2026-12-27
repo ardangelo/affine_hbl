@@ -158,6 +158,9 @@ void prepareCorner() {
 
 // Signed travel is sampled directly. A hold, reversal or missed refresh
 // needs no special timeline state. Both rails include their two anchors.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
+#endif
 bool curveView(const Camera& eye, int z, turns::CurveView& out, unsigned branch, int floor) {
     const auto& walk = route::routes[profile::forks ? branch : 0];
     auto id = [&](unsigned i) { return profile::forks ? unsigned(walk.indices[i]) : i; };
@@ -233,6 +236,9 @@ bool curveView(const Camera& eye, int z, turns::CurveView& out, unsigned branch,
     return true;
 }
 
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
+#endif
 bool curveView(World& w, turns::CurveView& out) {
 #ifdef SHOP_FOLDED
     const auto& h = w.heading;
@@ -282,6 +288,9 @@ GBA_COLD_CODE void threatDirection(World& w,turns::elbow::Point source,int16_t& 
     forward=sdiv((x*displayed.sine+z*displayed.cosine)>>4,range);
 }
 // Keep guard markers and impact feedback on one copy of the projection.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
+#endif
 __attribute__((noinline)) bool projectContact(turns::elbow::Contact point,int& x,int& y) {
     const auto p=displayed.relative({point.x,point.z});
     if (p.z<=ObjNearDepthQ8) return false;
@@ -324,8 +333,12 @@ bool guardPoint(World& w, int slot, int& x, int& y) {
 #ifdef SHOP_ELBOW
 namespace {
 namespace bend = turns::elbow;
+static_assert(bend::panelInset+ObjNearDepthQ8<movement.body.radius);
 // Start from the constrained follow view on the nearer end of the arc.
 // At broadside both constructions reduce to the same shoulder and boom.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb")))
+#endif
 GBA_OPTIMIZE("Os") __attribute__((noinline))
 void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane,int ground) {
     struct Key { int16_t c,s,blend; };
@@ -537,9 +550,22 @@ bend::View localEye(World& w, bool turning) {
         const int inset=clamp(feet.z+768-bend::stockEnd,0,640);
         view.endInset=(inset*__builtin_abs(view.sine))>>12;
     }
-    const auto offset=view.relative(feet);
     const bool panels=h.leg==2 && p.z.raw()>=bend::panels()[0].z0-6*256;
-    const bool extend=offset.z<viewConfig.minimum;
+    // A stair recess has two solid walls in view at once. Keep the
+    // constrained eye for scenery and sights, even on a short boom.
+    view.climbing=panels && !bend::bank && bend::kitchen::inside(p.x.raw(),p.z.raw());
+    // Looking downhill, move the shoulder toward the open edge. Ease
+    // in with the turn and release as the eye clears the foot. The
+    // runner can already be out in the aisle while the eye is inside.
+    if (!bend::bank && view.sine<0 && bend::kitchen::inside(
+            view.x-bend::shutterCenter,view.z+bend::shutter.z-bend::north)) {
+        constexpr auto corner=bend::kitchen::corner;
+        const int reach=clamp(view.x-corner.x,0,bend::kitchen::width*3/4);
+        const int stop=corner.z+bend::kitchen::width+((view.sine*reach)>>12);
+        if (view.z>stop) view.z=stop;
+    }
+    const auto offset=view.relative(feet);
+    const bool extend=!view.climbing && offset.z<viewConfig.minimum;
     if (extend) cutaway(view,feet,offset.z,panels);
     if (extend || (h.sideways && !h.orbit)) {
         // A cutaway eye looks back into the subject's room. Keep
@@ -567,12 +593,17 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         m=w.actor(i);
         if (!m.active) continue;
         const auto pt=bend::position(i==playerSlot ? w.heading.leg : m.sector,m.x.raw(),m.z.raw());
-        const auto a=v.relative(pt);
+        auto a=v.relative(pt);
         if (i!=playerSlot) {
             // Only clip the camera copy. Leave the live body in the simulation.
             if (a.z<2*256) { m.active=false; continue; }
             m.y-=MapCoord::fromRaw(w.spritePlan.guardDrop[i]);
             if (w.heading.backward) m.facing=Angle{uint16_t(m.facing.raw()+32768)};
+        } else if (v.climbing && a.z<viewConfig.minimum) {
+            // Frame just the foreground pose at the normal near limit.
+            // Occlusion still uses the runner's actual distance.
+            a.z=viewConfig.minimum;
+            a.x=clamp(a.x,-512,512);
         }
         banks[i]=bend::light::actor(pt.x,pt.z,a.z);
         m.x=WorldX::fromRaw(a.x);
@@ -616,7 +647,16 @@ unsigned runnerView(World& w) {
     const int fx=h.leg==1 ? dz : dx, fz=h.leg==1 ? -dx : dz;
     const auto& p=w.actor(playerSlot);
     const auto feet=bend::position(h.leg,p.x.raw(),p.z.raw());
-    const int x=displayed.x-feet.x,z=displayed.z-feet.z;
+    int x=displayed.x-feet.x,z=displayed.z-feet.z;
+    if (displayed.climbing) {
+        // Choose the pose from the same depth as its foreground image.
+        // At the landing the true boom can be shorter than the shoulder.
+        const int extra=viewConfig.minimum-displayed.relative(feet).z;
+        if (extra>0) {
+            x-=(extra*displayed.sine+2048)>>12;
+            z-=(extra*displayed.cosine+2048)>>12;
+        }
+    }
     const int right=x*fz-z*fx, rear=-x*fx-z*fz;
     if (!h.elapsed) {
         // Rear quarters use the original and turn sheets. The remaining

@@ -26,11 +26,15 @@ struct Segment {
         return !exit.before(entry);
     }
 
-    GBA_OPTIMIZE("Os") void test(const Box& box) {
+    GBA_OPTIMIZE("Os") void test(const Box& box,bool ramp=false) {
         if ((a.x<box.x0 && b.x<box.x0) || (a.x>box.x1 && b.x>box.x1) ||
             (a.z<box.z0 && b.z<box.z0) || (a.z>box.z1 && b.z>box.z1) ||
             (a.y>box.y1 && b.y>box.y1)) return;
         Fraction enter{0,1}, leave{1,1};
+        // Below the Kitchen incline, x - corner.x >= 2 * (y - base).
+        // The ordinary box top caps the slope at the flat landing.
+        if (ramp && !clip(a.x-2*a.y,b.x-2*b.y,kitchen::corner.x-2*kitchen::base,
+                          east-2*stockBase,enter,leave)) return;
         if (clip(a.x,b.x,box.x0,box.x1,enter,leave) &&
             clip(a.z,b.z,box.z0,box.z1,enter,leave) &&
             clip(a.y,b.y,box.y0,box.y1,enter,leave) && enter.before(first))
@@ -45,6 +49,20 @@ struct Segment {
             if (a.z>z1 && b.z>z1) continue;
             Box solid{int16_t(shutterCenter+panel.x0),int16_t(shutterCenter+panel.x1),
                       int16_t(z0),int16_t(z1),stockBase,ceilingY};
+            if (&panel==&elbow::partitions[kitchen::slot]) {
+                using namespace kitchen;
+                if (a.x<corner.x && b.x<corner.x) continue;
+                // Leave the back wall and the landing door full height.
+                solid.z0+=width;
+                test(solid);
+                solid.z0-=width;
+                solid.x0+=end;
+                test(solid);
+                solid.x0-=end;
+                solid.y1=base+rise;
+                test(solid,true);
+                continue;
+            }
             if (lowMask()&(1u<<(&panel-panels()))) {
                 solid.y1=counterY+counterHeight;
                 if (bank==Street) {
@@ -112,12 +130,22 @@ struct Segment {
 }
 
 GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye) {
-    constexpr int margin=48;
+    constexpr int margin=panelInset;
     for (const auto& b:panels()) {
         const int near=b.z0-margin, far=b.z1+margin;
         if (p.z<=near && eye.z<=near) break;
         if (p.z>=far && eye.z>=far) continue;
         const int left=b.x0-margin, right=b.x1+margin;
+        // Keep the shoulder in the flight while climbing or looking
+        // downhill. A northbound runner can still pass along the aisle.
+        if (&b==partitions+kitchen::slot && p.z>=b.z0+margin &&
+            p.z<=b.z0+kitchen::width-margin &&
+            (p.x>left || (eye.x>left && eye.x-p.x>__builtin_abs(eye.z-p.z)))) {
+            if (eye.z<b.z0+margin) eye.z=b.z0+margin;
+            if (eye.z>b.z0+kitchen::width-margin) eye.z=b.z0+kitchen::width-margin;
+            if (eye.x>b.x0+kitchen::end-margin) eye.x=b.x0+kitchen::end-margin;
+            continue;
+        }
         const int spare=p.x<=left ? left-p.x : p.x>=right ? p.x-right : 0;
         if (p.z<=near || p.z>=far) {
             // Ease the depth out around each corner as the shoulder

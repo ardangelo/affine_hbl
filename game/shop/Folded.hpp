@@ -98,6 +98,37 @@ inline constexpr int marketEntry=49*256;
 // that no actor center can enter. These coordinates are in route space.
 inline constexpr Point fishSeller{level::cameraPath::market[6].x1-704,
                                   level::cameraPath::market[6].z0-96};
+constexpr Point position(int leg,int x,int z) {
+    if (!leg) return {x,z};
+    if (leg==1) return {z-pivot,center-x};
+    return {shutterCenter+x,north+z-shutter.z};
+}
+
+// The Kitchen flight rises along +X from the aisle. Its recess is cut
+// into the Stock partition only. The other two banks keep their own rows.
+namespace kitchen {
+constexpr int slot=2;
+constexpr auto host=partitions[slot];
+constexpr auto corner=position(2,host.x0,host.z0);
+constexpr int base=groundAt(host.z0);
+constexpr int pitch=192, run=8*pitch, end=run+384, width=3*256, rise=run/2;
+static_assert(host.x0+end<=host.x1 && host.z0+width<=host.z1 &&
+              base==groundAt(host.z0+width));
+constexpr bool inside(int x,int z) {
+    return unsigned(x-host.x0)<end && unsigned(z-host.z0)<width;
+}
+// Local X follows the painted slope continuously onto the flat landing.
+constexpr int height(int x) {
+    return x<0 ? 0 : x>=run ? rise : x/2;
+}
+inline int lift(int x,int z) {
+    return bank==Stock && inside(x,z) ? height(x-host.x0) : 0;
+}
+}
+inline int groundAt(int x,int z) {
+    return groundAt(z)+kitchen::lift(x,z);
+}
+
 inline constexpr int doorClearance=shutter.right-play::Movement{}.body.radius;
 inline bool inLane(int leg,int x,int z,int radius) {
     if (!leg) return x<=wall-radius && z<=arcadeLimit-radius &&
@@ -123,19 +154,18 @@ inline bool inLane(int leg,int x,int z,int radius) {
     if (leg==2 && z+radius>panels()[0].z0) {
         for (const auto& b:panels()) {
             if (z+radius<=b.z0) break;
-            if (z-radius<b.z1) return x+radius<=b.x0 || x-radius>=b.x1;
+            if (z-radius<b.z1)
+                return x+radius<=b.x0 || x-radius>=b.x1 ||
+                    (&b==partitions+kitchen::slot && x+radius<=b.x0+kitchen::end &&
+                     z-radius>=b.z0 && z+radius<=b.z0+kitchen::width);
         }
     }
     return true;
 }
 // In route coordinates. Keep both the shoulder and boom clear of
 // solid partitions, including the rotating eye during an about-face.
+constexpr int panelInset=48;
 Point constrainBoom(Point runner,Point eye);
-constexpr Point position(int leg,int x,int z) {
-    if (!leg) return {x,z};
-    if (leg==1) return {z-pivot,center-x};
-    return {shutterCenter+x,north+z-shutter.z};
-}
 
 // Shared bounds in the physical XZ chart. The raster walks rooms, the
 // editor intersects individual panels and combat clips a finite segment.

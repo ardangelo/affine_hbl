@@ -1,34 +1,41 @@
+void startStockroom(int x,int z,bool back,bool sideways=false,
+                    turns::elbow::Bank bank=turns::elbow::Stock) {
+    restart();
+    turns::elbow::bank=bank;
+    for (int i=0;i<3;++i) {
+        status.enemies[i].health=0;
+        world->actor(i).active=false;
+    }
+    for (auto& r:status.reserve) {
+        r.actor.active=false;
+        r.guard.health=0;
+    }
+    auto& p=player();
+    p.sector=world->heading.leg=2;
+    world->heading.backward=back;
+    world->heading.sideways=sideways;
+    p.x=WorldX::fromRaw(x);
+    p.z=MapCoord::fromRaw(z);
+    status.runner.ground=turns::elbow::groundAt(x,z);
+    p.y=MapCoord::fromRaw(status.runner.ground);
+    status.controls(*world,0);
+    assert(status.follow(*world,0,true));
+}
+
 // Exercise the shared map bounds from both faces, including the tucked,
 // exposed and reversed views at each corner.
 void partitionTests() {
     namespace e=turns::elbow;
     constexpr int radius=movement.body.radius;
-    auto start=[](int x,int z,bool back) {
-        restart();
-        for (int i=0;i<3;++i) {
-            status.enemies[i].health=0;
-            world->actor(i).active=false;
-        }
-        for (auto& r:status.reserve) {
-            r.actor.active=false;
-            r.guard.health=0;
-        }
-        auto& p=player();
-        p.sector=world->heading.leg=2;
-        world->heading.backward=back;
-        p.x=WorldX::fromRaw(x);
-        p.z=MapCoord::fromRaw(z);
-        status.runner.ground=e::groundAt(z);
-        p.y=MapCoord::fromRaw(status.runner.ground);
-        status.controls(*world,0);
-        assert(status.follow(*world,0,true));
-    };
     for (const auto& b:e::partitions) for (bool back:{false,true}) {
         const int side=back ? -1 : 1;
         const int face=back ? b.z1 : b.z0;
         const int stop=face-side*radius;
-        const int x=(b.x0+b.x1)/2;
-        start(x,stop-side*64,back);
+        // The Kitchen front is full height only beyond the landing.
+        const bool kitchen=!back && &b==e::partitions+e::kitchen::slot;
+        const int left=kitchen ? b.x0+e::kitchen::end : b.x0;
+        const int x=(left+b.x1)/2;
+        startStockroom(x,stop-side*64,back);
         playFor(Push|Sprint,3);
         assert(player().z.raw()==stop && player().y.raw()==e::groundAt(stop));
         const auto from=e::contact(2,x,e::groundAt(stop)+768,stop);
@@ -49,8 +56,14 @@ void partitionTests() {
         for (int edge:{b.x0,b.x1}) {
             if (__builtin_abs(edge)==e::half) continue;
             const int open=edge==b.x0 ? -1 : 1;
-            start(edge,stop-side*64,back);
+            startStockroom(edge,stop-side*64,back);
             playFor(0,1);
+            if (kitchen && edge==b.x0) {
+                assert(!status.cover.near);
+                playFor(Action,1);
+                assert(status.cover.attached==Open);
+                continue;
+            }
             playFor(Action,1);
             playFor(0,8);
             assert(status.cover.inward()==open && !status.cover.crossing);
@@ -69,9 +82,8 @@ void partitionTests() {
         const int face=end ? (back ? b.x1 : b.x0) : (back ? b.z1 : b.z0);
         if (end && __builtin_abs(face)==e::half) continue;
         const int stop=face+(back ? radius : -radius);
-        start(end ? stop : (b.x0+b.x1)/2,end ? (b.z0+b.z1)/2 : stop,back);
-        e::bank=slot<0 ? e::Hall : e::Street;
-        world->heading.sideways=end;
+        startStockroom(end ? stop : (b.x0+b.x1)/2,end ? (b.z0+b.z1)/2 : stop,
+                       back,end,slot<0 ? e::Hall : e::Street);
         playFor(0,2);
         assert(status.cover.near && status.cover.nearbyPanel==i+1);
         playFor(Action,1);
@@ -94,7 +106,7 @@ void partitionTests() {
         while (x<e::half && (!e::inLane(2,x,g.z0,radius) || !e::inLane(2,x,g.z1,radius))) x+=128;
         assert(x<e::half);
         for (bool back:{false,true}) {
-            start(x,back ? g.z1 : g.z0,back);
+            startStockroom(x,back ? g.z1 : g.z0,back);
             for (int z=g.z0;z<g.z1;z+=movement.walk) {
                 playFor(Push,1);
                 const int at=player().z.raw();
@@ -122,7 +134,7 @@ void partitionTests() {
     // A sprint clears the first lip without borrowing the rail's scripted
     // movement. The feet and muzzle return to the grade on a braked run.
     const auto& ramp=level::cameraPath::grades[0];
-    start(4*256,ramp.z0,false);
+    startStockroom(4*256,ramp.z0,false);
     playFor(Push|Sprint|HandCam,5);
     assert(status.fallTicks && !status.runner.travel && player().state==play::stateNamed("tuck"));
     assert(player().z.raw()==ramp.z0+5*movement.sprint && player().y.raw()>status.runner.ground);
@@ -142,7 +154,7 @@ void partitionTests() {
     playFor(Aim|Action,6);
     assert(!status.fallTicks && player().z.raw()==z && player().y.raw()==e::groundAt(z));
     assert(status.shots==1 && status.laser);
-    start(4*256,ramp.z0,false);
+    startStockroom(4*256,ramp.z0,false);
     playFor(Push|Right|Sprint,2);
     assert(status.fallTicks && player().x.raw()>4*256);
     restart();
@@ -150,7 +162,7 @@ void partitionTests() {
 
     // The Chief must cross every row and return through the same lanes.
     // The Mechanic holds the landing. Neither may enter a panel.
-    start(0,stockContact,false);
+    startStockroom(0,stockContact,false);
     status.alerted=true;
     for (int i:{1,2}) {
         auto& a=world->actor(i);

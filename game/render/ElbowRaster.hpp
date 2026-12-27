@@ -629,7 +629,7 @@ static_assert([] {
     constexpr auto b=level::cameraPath::market[counterSlot];
     return !((shutterCenter|north|shutter.z|b.x0|b.x1|b.z0|b.z1)&slotMask);
 }());
-EWRAM_BSS int16_t lowFaces[120];
+EWRAM_SCRATCH int16_t lowFaces[120];
 // Keep the clipper and its callers together in compact Thumb code.
 // The ray loop and straight sweeps retain their fast overlay placement.
 #ifdef SYS_GBA
@@ -681,6 +681,13 @@ struct Projector {
         if (eye.cutaway&(1u<<i)) return;
         const auto& p=panels()[i];
         const int a=p.x0-x,b=p.x1-x,c=p.z0-z,d=p.z1-z;
+        // On an east/west view the two outer rays bound the entire
+        // visible interval along the aisle at the far end of this box.
+        if (!eye.cosine) {
+            const int dist=eye.sine>0 ? b : -a;
+            if (dist<=0 || (c*256>first.dz*dist && c*256>last.dz*dist) ||
+                (d*256<first.dz*dist && d*256<last.dz*dist)) return;
+        }
         const bool low=lowMask()&(1u<<i);
         auto* output=low ? lowFaces : stops;
         const int tag=low ? i : 0;
@@ -784,6 +791,7 @@ PROJECT_CODE void projectPartitions(const View& eye,int inv) {
     if (i<partitionCount) view.box(i,x,z);
 }
 
+#include "WallStairs.hpp"
 #include "StreetCover.hpp"
 
 // The compact wall loop leaves space in the turn overlay for both
@@ -1133,8 +1141,10 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
             const unsigned offset=*panel;
 #endif
             if (next<0) {
-                if (depth<subjectDepth) col.visible=0;
                 col.hits[0]=depth|(col.count<<16)|(arches<<24);
+                if (!bank && lowFaces[i] && flight::draw(col,lowFaces[i],offset))
+                    break;
+                if (depth<subjectDepth) col.visible=0;
                 col.face(offset,depth,first,limit(bottom,gap));
                 break;
             }
@@ -1430,26 +1440,28 @@ struct MountStripe {
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
-TURN_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) static void paintMount(
-        const Mount& m,const MountStripe& strip,int y,int dv,Ray ray,Point origin,int d,int far,int top) {
+TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) static void paintMount(
+        const Mount& m,const MountStripe& strip,int y,int dv,Ray ray,Point origin,int d,int step,int top) {
     const auto& [column,lower,face,lut,seam,bottom,cut,pair]=strip;
     int v=(y-top)*dv+dv/2;
     for (;y<limit(seam,cut);++y,v+=dv) {
         auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
-        *dst=lut[face[v>>16]];
-        if (pair) dst[8]=*dst;
+        const auto ink=lut[face[v>>16]];
+        *dst=ink;
+        if (pair) dst[8]=ink;
     }
 
     // Interpolate the footprint across the narrow underside strip.
     if (bottom<=seam) return;
-    const int step=(far-d)*table.inverse(bottom-seam);
+
     for (;y<limit(bottom,cut);++y) {
         const int t=d+(((2*(y-seam)+1)*step)>>17);
         const int a=(ray.xAt(t)-origin.x)>>m.shift, b=(ray.zAt(t)-origin.z)>>m.shift;
         if (unsigned(a)<unsigned(m.width) && unsigned(b)<unsigned(m.depth)) {
             auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
-            *dst=lut[m.ink[(m.width+m.depth)*24+m.depth*a+b]];
-            if (pair) dst[8]=*dst;
+            const auto ink=lut[m.ink[(m.width+m.depth)*24+m.depth*a+b]];
+            *dst=ink;
+            if (pair) dst[8]=ink;
         }
     }
 }
@@ -1480,18 +1492,26 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& pag
     end=limit(120,end);
     if (begin>=end) return;
     const int level=light::local(2,m.anchor.x,m.anchor.z);
+    // Looking squarely at a fixture from within its width, all rays
+    // enter at the front plane. Only their exit can hit a short end.
+    const bool square=!e.sine && e.cosine==4096 && left<=0 && right>=0;
     for (int i=begin;i<end;++i) {
         const bool pair=!(i&1) && paired(i,e.rayEdge) && i+1<end;
         if (int(page.portal.words[i*stride]&65535)+32<nearest) continue;
         const int q=((2*i-119)*inv)>>8;
-        const int dx=(e.sine*256+e.cosine*q)>>12;
-        const int dz=(e.cosine*256-e.sine*q)>>12;
-        if (dz<=0 || (left>0 && dx<=0) || (right<0 && dx>=0)) continue;
-        const int zIn=front>0 ? rayLength(front,dz) : 0;
-        const int xIn=left>0 ? rayLength(left,dx) : right<0 ? rayLength(-right,dx) : 0;
-        const bool side=xIn>zIn;
-        const int d=side ? xIn : zIn;
-        const int far=limit(rayLength(back,dz),dx ? rayLength(dx>0 ? right : -left,dx) : 65535);
+        int dx=q,dz=256,d=front,far=back;
+        bool side=false;
+        if (!square) {
+            dx=(e.sine*256+e.cosine*q)>>12;
+            dz=(e.cosine*256-e.sine*q)>>12;
+            if (dz<=0 || (left>0 && dx<=0) || (right<0 && dx>=0)) continue;
+            const int zIn=front>0 ? rayLength(front,dz) : 0;
+            const int xIn=left>0 ? rayLength(left,dx) : right<0 ? rayLength(-right,dx) : 0;
+            side=xIn>zIn;
+            d=side ? xIn : zIn;
+            far=rayLength(back,dz);
+        }
+        far=limit(far,rayLength(dx>0 ? right : -left,dx));
         if (d<256 || d>=far || far>48*256) continue;
         const auto span=opening(page,i,d,0);
         const int u=side ? (((dz*d)>>8)-front)>>m.shift : (((dx*d)>>8)-left)>>m.shift;
@@ -1509,7 +1529,8 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& pag
         const auto* face=m.ink+24*(side ? m.width+u : u);
         const int dv=24*table.inverse(seam-top);
         const MountStripe strip{column,lower,face,lut,seam,bottom,span.bottom,pair};
-        paintMount(m,strip,top<span.top ? span.top : top,dv,{dx,dz},{left,front},d,far,top);
+        const int step=bottom>seam ? (far-d)*table.inverse(bottom-seam) : 0;
+        paintMount(m,strip,top<span.top ? span.top : top,dv,{dx,dz},{left,front},d,step,top);
         if (pair) ++i;
     }
 }
@@ -1632,9 +1653,13 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
     loadTurn();
     View eye=camera;
     const int inv=fixedRatioQ16(1,eye.focal);
+    // Share the turn mosaic on the floor and pair the wall rays.
+    const int dx=eye.x-kitchen::corner.x, dz=eye.z-kitchen::corner.z;
+    const bool nearFlight=!bank && unsigned(dz+20*256)<kitchen::width+26*256 &&
+        (eye.climbing || (dx<kitchen::end && dz<kitchen::width &&
+        ((dx>=0 || eye.sine>=0) && (dz>=0 || eye.cosine>=0))));
+    if (nearFlight) eye.doubled=true;
 #ifndef SHOP_LONGPLAY
-    // Use the existing turn mosaic for the floor when the textured
-    // counter fills the near view. Leave the actor and wall grids alone.
     const int aisleZ=eye.z+shutter.z-north;
     if (bank==Hall && !(eye.cutaway&(1u<<counterSlot)) &&
         aisleZ>=produce.z0-8*256 && aisleZ<produce.z1+8*256 &&
@@ -1652,6 +1677,11 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
 #endif
     eye.rayEdge=eye.doubled ? 54 : outerRays;
     const int z=eye.z+shutter.z-north;
+    if (nearFlight) eye.rayEdge=60;
+#ifdef SHOP_LONGPLAY
+    // Keep 24 central columns independent on straight Stockroom views.
+    else if (!bank && !eye.doubled) eye.rayEdge=48;
+#endif
     unsigned low=lowMask()&~eye.cutaway;
     if (bank==Street) {
         // All bays run across the street. Far down the street the long
@@ -1679,7 +1709,14 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
             eye.cutaway|=low;
         } else __builtin_memset(lowFaces,0,sizeof(lowFaces));
     }
+    // A ray can enter the foot and leave through the open side or vice
+    // versa. Project the aisle behind those rays before clipping the slope.
+    if (nearFlight && !eye.cutRoom && !(eye.cutaway&(1u<<kitchen::slot)) &&
+        (dz>=0 || (dx>=0 && dz>=partitions[kitchen::slot-1].z1-kitchen::host.z0)))
+        eye.climbing=true;
+    if (eye.climbing) eye.cutaway|=1u<<kitchen::slot;
     projectPartitions(eye,inv);
+    if (!bank) flight::prepare(eye);
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
         eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);
