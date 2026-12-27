@@ -62,15 +62,15 @@ void partitionTests() {
         }
     }
 
-    // A car must accept A at the centre of the doors as well as at an
-    // exposed bumper. Check the actual input path in all four headings.
-    for (int i=0;i<e::carCount;++i) for (bool end:{false,true}) for (bool back:{false,true}) {
-        const auto& b=e::streetBays[i];
+    // Approach the center of every open face of the counter and cars.
+    for (int slot=-1;slot<e::carCount;++slot) for (bool end:{false,true}) for (bool back:{false,true}) {
+        const int i=slot<0 ? e::counterSlot : slot;
+        const auto& b=slot<0 ? e::produce : e::streetBays[i];
         const int face=end ? (back ? b.x1 : b.x0) : (back ? b.z1 : b.z0);
         if (end && __builtin_abs(face)==e::half) continue;
         const int stop=face+(back ? radius : -radius);
         start(end ? stop : (b.x0+b.x1)/2,end ? (b.z0+b.z1)/2 : stop,back);
-        e::bank=e::Street;
+        e::bank=slot<0 ? e::Hall : e::Street;
         world->heading.sideways=end;
         playFor(0,2);
         assert(status.cover.near && status.cover.nearbyPanel==i+1);

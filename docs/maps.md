@@ -102,7 +102,12 @@ Use a unique, nonempty `id` and two increasing numeric bounds on each axis. The 
 
 Run `make generate` after editing. The renderer, movement and shot traces read the same `level::cameraPath::partitions` array. Profiles without folded turns omit the field.
 
-The street uses the first four partitions for [parked cars](../trials/streets/Cars.md). Keep the slot IDs `Glazier`, `Ticket office`, `Hotel canopy` and `Tram` in that order. Each car faces positive X. Glazier is 8 × 3 units and the others are 9 × 4. The rectangles define movement, camera clearance and cover anchors. [Folded.cpp](../game/shop/Folded.cpp) tests shots against a 2.5-unit body and a 4-unit cabin inset by two units at the rear and three at the front. [StreetCover.hpp](../game/render/StreetCover.hpp) projects the nearest car over the background. The cartridge uses [two stacked boxes](../trials/streets/Stacked.md) for nearby cars. When moving a bay, check the Z thresholds, ground height, shoulder clearance, guard sight lines and the scale assertions in [Folded.hpp](../game/shop/Folded.hpp).
+Use the optional `cover` field on a market or street rectangle to give it a low silhouette. Omit it for a full-height solid. Low solids need level ground and endpoints on the 1/32-unit grid. The low three bits of each projected Q8 plane hold its partition index. [StreetCover.hpp](../game/render/StreetCover.hpp) draws the nearest low face over the first solid wall and uses its visible top for actor clipping. Keep a full-height sight break before placing a taller low object behind another.
+
+- The market has one `"cover": "produce"` rectangle, the [Submarket fruit stand](../trials/produce/README.md) at X −6…0, Z 64…69. Keep its 6 × 5 footprint and slot 1 for the first guard's post. The top stands 2.5 units above the floor.
+- The first four street rectangles use `"cover": "sedan"`. Keep the slot IDs `Glazier`, `Ticket office`, `Hotel canopy` and `Tram` in that order. Each [car](../trials/streets/Cars.md) faces positive X. Glazier is 8 × 3 units and the others are 9 × 4. Both builds use [two stacked boxes](../trials/streets/Stacked.md) up close. The cabin reaches 4 units and sits two units in from the rear and three from the front of the 2.5-unit body.
+
+The rectangles define movement, camera clearance and cover anchors. [Folded.cpp](../game/shop/Folded.cpp) traces fire against the same solids. Check ground height, shoulder clearance, guard sight lines and the scale assertions in [Folded.hpp](../game/shop/Folded.hpp) after a move.
 
 ### Cover and vaults
 

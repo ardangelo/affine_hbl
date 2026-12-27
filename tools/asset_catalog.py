@@ -9,6 +9,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "gfx/lava-castle"
 POSES = {"vendor": [22, 44], "hiding": [22, 28]}
+COVER = {"sedan-long": (192, 80), "sedan-end": (96, 80), "sedan-rear": (96, 80),
+         "counter-front": (64, 64), "counter-end": (32, 64), "counter-top": (32, 32)}
 
 
 def unique(pairs):
@@ -38,8 +40,8 @@ def numbers(seq, count):
 @lru_cache(None)
 def catalog():
     data = read(ROOT / "assets/catalog.json")
-    if set(data) != {"sheets", "props", "sides"}:
-        raise ValueError("expected sheets, props and sides in catalog")
+    if set(data) != {"sheets", "props", "sides", "cover"}:
+        raise ValueError("expected sheets, props, sides and cover in catalog")
     sides = data["sides"]
     if (set(sides) != {"image", "cells"} or len(sides["cells"]) != 24
             or len(set(sides["cells"])) != 24):
@@ -54,6 +56,30 @@ def indexed(path):
                 or image.getextrema()[1] > 15):
             raise ValueError(f"{path} requires indexed ink 0–15 with transparent zero")
         return Image.frombytes("L", image.size, image.tobytes())
+
+
+def opaque(path, size, limit):
+    with Image.open(art_path(path)) as image:
+        if (image.mode != "P" or image.size != size or image.getextrema()[0] < 1
+                or image.getextrema()[1] > limit or "transparency" in image.info):
+            raise ValueError(f"{path}: expected opaque {size} material with inks 1–{limit}")
+        return Image.frombytes("L", image.size, image.tobytes())
+
+
+def read_cover(data):
+    sources = data["cover"]
+    if not isinstance(sources, dict) or sources.keys() != COVER.keys():
+        raise ValueError("expected all sedan and counter cover faces")
+    faces = {}
+    for name, size in COVER.items():
+        path = sources[name]
+        if not isinstance(path, str):
+            raise ValueError(f"invalid cover image path for {name}")
+        image = indexed(path) if name.startswith("sedan-") else opaque(path, size, 15)
+        if image.size != size:
+            raise ValueError(f"{name}: expected {size} cover image")
+        faces[name] = image
+    return faces
 
 
 def read_props(data):

@@ -227,6 +227,7 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
         auto& t=tactics[i];
         auto& g=enemies[i];
         t.moving=t.underCover=false;
+        bool reloading=false;
         a.velocityX=WorldX{};
         if (leg==2 && (room::bank || (i<2 && reserve[i].deployed))) {
             // The defender slides along the rear face of the kiosk or
@@ -243,6 +244,10 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
             }
             t.moving=goal!=x;
             a.x=WorldX::fromRaw(x+clamp(goal-x,-pace,pace));
+            // On the way back from a shot, tuck only once both shoulders
+            // fit behind the lip. Rise again before stepping out to aim.
+            if (room::bank==room::Hall && &b==&room::produce && g.untilShot>ready)
+                reloading=a.x.raw()>=b.x0+radius && a.x.raw()<=b.x1-radius;
         } else if (t.vault) {
             vault(a,t);
         } else if (leg!=a.sector) {
@@ -271,7 +276,7 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
             const bool covering=i==2 && !t.bursts && g.untilShot>68 && leg==1 && p.z.raw()<secondExit;
             if (!covering && g.untilShot>windup && (!t.bursts || g.untilShot<=ready)) step(a,t,goal);
         }
-        const bool low=t.underCover && g.untilShot>windup+rise && g.untilShot<=ready;
+        const bool low=reloading || (t.underCover && g.untilShot>windup+rise && g.untilShot<=ready);
         if (low && t.duck<rise) ++t.duck;
         if (!low && t.duck) --t.duck;
         w.spritePlan.guardDrop[i]=t.duck*84;

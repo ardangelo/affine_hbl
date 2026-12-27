@@ -148,12 +148,15 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
             if (from.z>z1 && to.z>z1) continue;
             Box solid{int16_t(shutterCenter+b.x0),int16_t(shutterCenter+b.x1),
                       int16_t(z0),int16_t(z1),stockBase,ceilingY};
-            if (bank==Street && &b-streetBays<carCount) {
-                solid.y1=parkingY+hoodHeight;
-                ray.test(solid);
-                solid.x0+=trunk;
-                solid.x1-=hood;
-                solid.y1=parkingY+sedanHeight;
+            if (lowMask()&(1u<<(&b-panels()))) {
+                solid.y1=counterY+counterHeight;
+                if (bank==Street) {
+                    solid.y1=parkingY+hoodHeight;
+                    ray.test(solid);
+                    solid.x0+=trunk;
+                    solid.x1-=hood;
+                    solid.y1=parkingY+sedanHeight;
+                }
             }
             ray.test(solid);
         }

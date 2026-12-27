@@ -466,8 +466,8 @@ def compile_grades(world: dict) -> list[dict]:
     return grades
 
 
-def compile_partitions(source: Any, world: dict) -> list[dict]:
-    """Full-height XZ solids in the final leg of a folded route."""
+def compile_partitions(source: Any, world: dict, bank: str = "partitions") -> list[dict]:
+    """Ordered XZ solids. Low cover retains the host partition's footprint."""
     route = world.get("camera_paths", [])
     if len(route) != 2 or "side_opening" not in route[1]:
         raise MapError("partitions require a folded route")
@@ -480,7 +480,7 @@ def compile_partitions(source: Any, world: dict) -> list[dict]:
     result = []
     previous = room["start"]
     for box in source:
-        if not isinstance(box, dict) or set(box) != {"id", "x", "z"}:
+        if not isinstance(box, dict) or set(box) - {"cover"} != {"id", "x", "z"}:
             raise MapError("invalid partition fields")
         name = require_string(box, "id")
         if any(p["id"] == name for p in result):
@@ -509,7 +509,24 @@ def compile_partitions(source: Any, world: dict) -> list[dict]:
             if x0 <= actor["x_q8"] <= x1 and z0 <= actor["z_q8"] <= z1:
                 raise MapError(f"map thing {actor['id']} inside partition {name}")
         result.append(dict(id=name, x0=x0, x1=x1, z0=z0, z1=z1))
+        if "cover" in box:
+            kind = box["cover"]
+            if (bank, kind) not in (("market", "produce"), ("street", "sedan")):
+                raise MapError(f"unsupported cover on {bank}/{name}")
+            if (x0 | x1 | z0 | z1) & 7:
+                raise MapError(f"cover {name} needs 1/32-unit alignment for the slot index")
+            if any(z0 < g["z1"] and z1 > g["z0"] for g in world["grades"]):
+                raise MapError(f"cover {name} requires level ground")
+            size = (6, 5) if kind == "produce" else (8, 3) if len(result) == 1 else (9, 4)
+            if (x1-x0, z1-z0) != (size[0]*Q, size[1]*Q):
+                raise MapError(f"invalid {kind} footprint on {name}")
+            result[-1]["cover"] = kind
         previous = z1
+    low = [i for i, b in enumerate(result) if "cover" in b]
+    if bank == "market" and len(low) != 1:
+        raise MapError("market requires one produce counter")
+    if bank == "street" and low != [0, 1, 2, 3]:
+        raise MapError("street requires four initial sedan bays")
     return result
 
 
@@ -945,7 +962,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                 world["grades"] = compile_grades(world)
                 for name in ("market", "street"):
                     if name in doc:
-                        boxes = compile_partitions(doc[name], world)
+                        boxes = compile_partitions(doc[name], world, name)
                         if len(boxes) != 7 or boxes[0]["z0"] < 54*Q:
                             raise MapError(f"{name} needs seven panels beyond the entry landing")
                         world[name] = boxes
@@ -1037,6 +1054,11 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
             if name in data:
                 p.append(cpp_array(name, "Partition", [
                     f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data[name]]))
+                slots = [i for i, b in enumerate(data[name]) if "cover" in b]
+                if name == "market":
+                    p.append(f"inline constexpr int counterSlot = {slots[0]};\n")
+                else:
+                    p.append(f"inline constexpr int carCount = {len(slots)};\n")
         p.append("struct Grade { int16_t z0, z1, y0, y1; uint16_t dropQ16; uint8_t steps; };\n")
         p.append(cpp_array("grades", "Grade", [
             f"{{{g['z0']}, {g['z1']}, {g['y0']}, {g['y1']}, {g['drop_q16']}, {g['steps']}}}"

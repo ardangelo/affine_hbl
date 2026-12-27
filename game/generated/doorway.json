@@ -1469,6 +1469,7 @@
       "z1": 14848
     },
     {
+      "cover": "produce",
       "id": "Submarket fruit stand",
       "x0": -1536,
       "x1": 0,
@@ -1988,7 +1989,7 @@
       "z": 11008
     }
   ],
-  "profile_hash": 4001826853,
+  "profile_hash": 72740809,
   "render_plan": {
     "bandHigh": 1792,
     "bandLow": -256,
@@ -5223,6 +5224,7 @@
   ],
   "street": [
     {
+      "cover": "sedan",
       "id": "Glazier",
       "x0": 1024,
       "x1": 3072,
@@ -5230,6 +5232,7 @@
       "z1": 16128
     },
     {
+      "cover": "sedan",
       "id": "Ticket office",
       "x0": -3072,
       "x1": -768,
@@ -5237,6 +5240,7 @@
       "z1": 17664
     },
     {
+      "cover": "sedan",
       "id": "Hotel canopy",
       "x0": 256,
       "x1": 2560,
@@ -5244,6 +5248,7 @@
       "z1": 20480
     },
     {
+      "cover": "sedan",
       "id": "Tram",
       "x0": -1984,
       "x1": 320,

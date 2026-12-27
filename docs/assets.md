@@ -32,9 +32,17 @@ The [scenery trials](../trials/scenery/README.md) use separate cartridge finishe
 
 The Spectrum lightbox and condenser use front, side and bottom views with opaque inks 1–15. The images measure 32 × 24, 16 × 24 and 32 × 16 respectively. Their mounts in [ElbowRaster.hpp](../game/render/ElbowRaster.hpp) attach to existing solid walls. Verify the mounting position from both directions and run the timing checks before moving a fixture. The fish canopy uses 64 × 24, 24 × 24 and 64 × 24 views. All three mounts are decorative. The cartridge slats are drawn directly in `shopfront.facades`.
 
-The [car trial](../trials/streets/Cars.md) uses three indexed views of one sedan. Edit `sedan-long.png` (192 × 80), `sedan-end.png` and `sedan-rear.png` (96 × 80 each) in [scenery](../gfx/lava-castle/scenery/). Keep index zero above the roof. [side_art.py](../tools/side_art.py) derives 384 shared column heights in 128ths of the car height. The deck caps the cutout at 48. The packer extends paint into the bumper corners and closes the underside with dark ink. Cartridge stores 192 × 64 and 96 × 64 paint. Multiboot stores 24 × 16 and 12 × 16. Check the East, Front, Park and Row replays after editing either outline or paint.
-
 [shop_planes_art.py](../tools/shop_planes_art.py) draws the cartridge floor at 16 × 16 per tile and samples the matching regular level from the same origin. Bank 1 holds four 112 × 64 close patches. Keep their origins in sync with `nearFloor` and run `test_near_floor_regions` after moving a joint.
+
+## Paint shared cover
+
+The `cover` entries in [the catalog](../assets/catalog.json) select indexed faces in [scenery](../gfx/lava-castle/scenery/). The sedan uses a 192 × 80 long view and two 96 × 80 ends. Keep transparent index zero above the roof. [side_art.py](../tools/side_art.py) fits the window band to the inset cabin and closes any holes below the deck with dark ink. Check the East, Front, Park, Row and Approach replays after editing the paint.
+
+The [produce counter](../trials/produce/Art.md) uses a 64 × 64 front, a 32 × 64 end and a 32 × 32 top. All three require opaque inks 1–15 with no transparency metadata. Each vertical face also supplies its opposite side. Keep the rolled lip and the two bays aligned with the top drawn by [StreetCover.hpp](../game/render/StreetCover.hpp).
+
+Cartridge stores all five upright faces in column order at full width and 64 rows. [Multiboot](../assets/profiles/multiboot.json) uses quarter widths and 32 rows. In `coverInk`, each pair of adjacent Longplay columns shares 32 bytes, one per row. Even columns use the low nibble and odd columns the high nibble. This preserves every reduced sample in 1,536 bytes for the sedan and 384 bytes for the counter. The separate row-major `counterTop` keeps 32 × 32 bytes on cartridge. Longplay pairs adjacent X samples of the 16 × 16 top in the same nibble order for 128 bytes. Both paths read directly from the pack.
+
+Use the same lighting as the surrounding architecture. The hit position selects the aisle light and the ray depth selects distance fade. Spectrum uses the side palette banks for end faces. Exposure uses the wall and partition light tables. The top and car decks retain overhead illumination during a turn. Each doubled row of the countertop uses the floor distance curve at the height of the lip. See the [trial measurements](../trials/produce/README.md).
 
 ## Add a painted prop
 

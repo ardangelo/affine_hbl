@@ -6,7 +6,7 @@ namespace {
 constexpr int radius=shop::movement.body.radius;
 constexpr int inset=256;
 using turns::elbow::panels;
-// In the side view rotate the parking bay into the same forward/right
+// In the side view rotate the solid into the same forward/right
 // frame as a doorway. Its end then has two open shoulders.
 int lateral(World& w) {
     const auto& p=w.actor(playerSlot);
@@ -38,13 +38,14 @@ void Cover::probe(World& w,const Status& s) {
     near=Open;
     nearbyPanel=0;
     namespace e=turns::elbow;
-    const bool parking=h.leg==2 && e::bank==e::Street;
-    if ((h.sideways && !parking) || h.elapsed || h.orbit || s.runner.motion==Vault) return;
+    const unsigned low=h.leg==2 ? e::lowMask() : 0;
+    if ((h.sideways && !low) || h.elapsed || h.orbit || s.runner.motion==Vault) return;
     const auto& feet=w.actor(playerSlot);
-    if (parking) {
+    if (low) {
         const int x=lateral(w);
-        for (int i=0;i<e::carCount;++i) {
-            const auto& b=e::streetBays[i];
+        for (unsigned bits=low,i=0;bits;bits>>=1,++i) {
+            if (!(bits&1)) continue;
+            const auto& b=panels()[i];
             const int lo=h.sideways ? -b.z1 : b.x0;
             const int hi=h.sideways ? -b.z0 : b.x1;
             if (x<lo-512 || x>hi+512) continue;
@@ -201,8 +202,7 @@ void Cover::settle(World& w,Status& s,int dz) {
                 const int middle=w.heading.sideways ? -b.z0-b.z1 : b.x0+b.x1;
                 attached=2*lateral(w)<middle ? RightJamb : LeftJamb;
             }
-            // A tucked standing shoulder would still be above a hood.
-            if (turns::elbow::bank==turns::elbow::Street && panel<=turns::elbow::carCount && !p.aiming)
+            if (!p.aiming && (turns::elbow::lowMask()&(1u<<(panel-1))))
                 p.crouch=shop::movement.riseTicks;
         }
         left=(attached==RightJamb)!=w.heading.backward;

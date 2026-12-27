@@ -53,8 +53,9 @@ inline void mark(int x,int lo,int hi,int id,int depth) {
 struct Span { uint8_t top,bottom; };
 extern Span runner[120];
 // The GBA can share ray storage when there is no portal tile upload.
-// Each ray records its solid stop and up to five counter intersections
-// (two rails, west return, two gallery displays). A lintel only limits
+// Each ray records its solid stop and up to five low intersections.
+// The Hall and Street shutters close off the earlier rails and displays,
+// so their nearest low solid reuses the same hit space. A lintel only limits
 // the top if the billboard is on its far side.
 struct Sight {
     uint32_t lintel[2];

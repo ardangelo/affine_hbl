@@ -15,10 +15,12 @@ def policy():
 
 
 def validate(spec, catalog):
-    if set(spec) != {"side_pairs", "props", "runner_error_limit", "wall_columns", "street_cover_scale"}:
+    if set(spec) != {"side_pairs", "props", "runner_error_limit", "wall_columns", "cover"}:
         raise ValueError("invalid multiboot profile fields")
-    if type(spec["street_cover_scale"]) is not int or spec["street_cover_scale"] != 4:
-        raise ValueError("street cover requires quarter-width paint")
+    cover = spec["cover"]
+    if (cover != {"width_divisor": 4, "rows": 32, "top_size": 16}
+            or any(type(value) is not int for value in cover.values())):
+        raise ValueError("cover requires quarter-width paint with 32 rows")
     pairs = spec["side_pairs"]
     if set(pairs) != set(ZONES) or any(
             not isinstance(pair, list) or len(pair) != 2 or
@@ -51,6 +53,14 @@ def validate(spec, catalog):
             raise ValueError("expected 0 < scale <= 1")
         if type(colors) is not int or not 1 <= colors <= 15:
             raise ValueError("expected 1 to 15 opaque colors")
+
+
+def pack_columns(columns, height):
+    """One byte per row of a pair, with the even column in the low nibble."""
+    if len(columns) % 2 or any(len(c) != height or min(c) < 1 or max(c) > 15 for c in columns):
+        raise ValueError("expected pairs of opaque 4-bit columns of the same height")
+    return bytes(a | b << 4 for left, right in zip(columns[::2], columns[1::2])
+                 for a, b in zip(left, right))
 
 
 def reduce_props(images, rules):

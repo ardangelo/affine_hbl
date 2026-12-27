@@ -41,9 +41,9 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 See the [asset workflow](assets.md) for input files and target packs. Check that generating Longplay leaves the canonical headers, `main.gba`, `main.elf` and `main.map` intact. Run `python3 -m unittest tools.test_runner_longplay` for the reduced bank and its pose and OBJ decoder.
 
-Use `make panorama-test` and `make longplay-test` for the matching 18 routes. Each suite covers 8,661 recorded frames and 8,643 adjacent intervals. The [route driver](../tools/check_routes.py) expects two refreshes per publication on the release ROM. It measures preparation in a **separate instrumented ROM**. Inspect captures and `timing.json` under `build/replays/cart/` and `build/replays/longplay/`.
+Use `make panorama-test` and `make longplay-test` for the matching 24 routes. Each suite covers 12,589 recorded frames and 12,565 adjacent intervals. The [produce routes](../trials/produce/README.md) include the long face, a manual turn to the short end, aiming and blind fire. The [route driver](../tools/check_routes.py) expects two refreshes per publication on the release ROM. It measures preparation in a **separate instrumented ROM**. Inspect captures and `timing.json` under `build/replays/cart/` and `build/replays/longplay/`.
 
-`make test-multiboot` also runs the 96 stress inputs, combat and weapon checks, and the 4,000-cycle holdout. Start + Select enters inspection on cartridge and resets into normal play on Longplay. These stress results check pacing within each target. Use the 18 gameplay routes for cross-target state comparisons.
+`make test-multiboot` also runs the 96 stress inputs, combat and weapon checks, and the 4,000-cycle holdout. Start + Select enters inspection on cartridge and resets into normal play on Longplay. These stress results check pacing within each target. Use the 24 gameplay routes for cross-target state comparisons.
 
 For a visual comparison, capture the same release route twice with headless mGBA.
 

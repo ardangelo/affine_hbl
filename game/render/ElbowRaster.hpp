@@ -294,8 +294,8 @@ template<int Shift, int Nibble=-1>
 __attribute__((always_inline)) inline void sampleRows(uint8_t* dst, const uint8_t* src,
                                                      unsigned v,unsigned dv,int count,const uint8_t* lut) {
 #ifdef SYS_GBA
-    // Mipmapped walls have shorter spans and need fewer unrolled rows.
-    constexpr int group=Shift==26 && Nibble>=0 ? 4 : 8;
+    // Keep four rows per group so the textured cap fits the turn overlay.
+    constexpr int group=4;
     // Enter the unrolled group at its remainder. All samples, even a
     // single lintel texel, use the same phase lookup as the host loop.
     asm volatile(
@@ -433,20 +433,23 @@ struct StockLight {
 constexpr StockLight stockLight{};
 #endif /* ! SHOP_EXPOSURE */
 #endif
-// Both tread colors depend on the same distance sample. Store them
-// together so the hot preparation loop only needs one ROM read.
+// One distance sample holds two 6-bit rail colors and the 4-bit
+// countertop light grade. Neither bank needs an extra lighting table.
 struct TreadShades {
     uint16_t pair[65]{};
     constexpr TreadShades() {
-        for (unsigned i=0;i<65;++i)
+        constexpr int level=light::aisles[0].levels[(produce.z0+produce.z1)>>9];
+        for (unsigned i=0;i<65;++i) {
+            pair[i]=light::grade[(level*light::gain[i]+64)>>7]<<8;
             for (int k=0;k<2;++k) {
                 const int ink=((light::ambient[k]+4)*light::gain[i]+128)>>11;
 #ifndef SHOP_EXPOSURE
-                pair[i]|=(32+3*(ink ? ink-1 : 0))<<(8*k);
+                pair[i]|=(32+3*(ink ? ink-1 : 0))<<(6*k);
 #else
-                pair[i]|=(ink ? ink : 1)<<(8*k);
+                pair[i]|=(ink ? ink : 1)<<(6*k);
 #endif
             }
+        }
     }
 };
 constexpr TreadShades shades{};
@@ -477,26 +480,26 @@ struct Column {
     const uint8_t* sides=nullptr;
 #endif /* ! SHOP_EXPOSURE */
     uint8_t* tread(int k) { return reinterpret_cast<uint8_t*>(cap[k]); }
-    // A room beyond the last shutter may never draw a rail. Prepare
-    // its lighting rows only on the first exposed tread of the frame.
+    // The Hall shutter hides the vault rails. Reuse their scanline cache
+    // for the textured counter, once per frame on the first visible span.
 #ifdef SYS_GBA
     __attribute__((target("thumb")))
 #endif
-    GBA_OPTIMIZE("Os") __attribute__((noinline)) void prepare() {
+    GBA_OPTIMIZE("Os") __attribute__((noinline)) void prepare(int plane,int shift) {
         prepared=true;
-        const int h=(eye.y-railY)*eye.focal>>8;
+        const int h=(eye.y-plane)*eye.focal>>8;
         for (int i=0;i<80;++i) {
             const int dy=2*i+1-eye.horizon;
-            const unsigned depth=dy>0 ? ((h*table.inverse(dy)>>8)+64)>>7 : 64;
-            const auto ink=shades.pair[depth<64 ? depth : 64];
-            tread(0)[i]=ink;
-            tread(1)[i]=ink>>8;
+            const unsigned depth=dy>0 ? (h*table.inverse(dy)+16384)>>15 : 64;
+            const int ink=shades.pair[depth<64 ? depth : 64]>>shift;
+            tread(0)[i]=ink&63;
+            tread(1)[i]=(ink>>6)&63;
         }
     }
     // A close counter can cover most of the frame. Copy the aligned
     // interior four pixels at a time, preserving both partial words.
     TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void copyCap(int k,int from,int end) {
-        if (!prepared) prepare();
+        if (!prepared) prepare(railY,0);
         const auto* src=tread(k);
         while ((from&3) && from<end) { data()[from]=src[from]; ++from; }
         while (from+4<=end) {
@@ -617,7 +620,16 @@ static_assert([] {
     return true;
 }());
 EWRAM_SCRATCH int16_t stops[120];
-EWRAM_BSS int16_t parked[120];
+// Low faces keep the signed plane and carry the slot in its three
+// aligned low bits. A clear ray is zero even for Street slot zero.
+constexpr int slotMask=7;
+static_assert([] {
+    for (const auto& b:streetBays)
+        if ((b.x0|b.x1|b.z0|b.z1)&slotMask) return false;
+    constexpr auto b=level::cameraPath::market[counterSlot];
+    return !((shutterCenter|north|shutter.z|b.x0|b.x1|b.z0|b.z1)&slotMask);
+}());
+EWRAM_BSS int16_t lowFaces[120];
 // Keep the clipper and its callers together in compact Thumb code.
 // The ray loop and straight sweeps retain their fast overlay placement.
 #ifdef SYS_GBA
@@ -669,11 +681,13 @@ struct Projector {
         if (eye.cutaway&(1u<<i)) return;
         const auto& p=panels()[i];
         const int a=p.x0-x,b=p.x1-x,c=p.z0-z,d=p.z1-z;
-        auto* output=bank==Street && i<carCount ? parked : stops;
-        if (a>0) span({a,d},{a,c},-eye.x-a,output);
-        if (b<0) span({b,c},{b,d},-eye.x-b,output);
-        if (c>0) span({a,c},{b,c},eye.z+c,output);
-        if (d<0) span({b,d},{a,d},eye.z+d,output);
+        const bool low=lowMask()&(1u<<i);
+        auto* output=low ? lowFaces : stops;
+        const int tag=low ? i : 0;
+        if (a>0) span({a,d},{a,c},(-eye.x-a)|tag,output);
+        if (b<0) span({b,c},{b,d},(-eye.x-b)|tag,output);
+        if (c>0) span({a,c},{b,c},(eye.z+c)|tag,output);
+        if (d<0) span({b,d},{a,d},(eye.z+d)|tag,output);
     }
 };
 // On the long straights orient X and Z towards the eye's heading.
@@ -735,9 +749,10 @@ GBA_COLD_CODE void straightPartitions(const View& eye,int x,int z,int inv) {
         const int left=back ? x-box.x1 : box.x0-x;
         const int right=back ? x-box.x0 : box.x1-x;
         const int lo=p.edge(left,near,0),hi=p.edge(right,near,1);
-        if (near>0) p.span(lo,hi,eye.z+step*near);
-        if (left>0) p.span(p.edge(left,far,0),lo,-eye.x-step*left);
-        if (right<0) p.span(hi,p.edge(right,far,1),-eye.x-step*right);
+        const int tag=lowMask()&(1u<<i) ? i : 0;
+        if (near>0) p.span(lo,hi,(eye.z+step*near)|tag);
+        if (left>0) p.span(p.edge(left,far,0),lo,(-eye.x-step*left)|tag);
+        if (right<0) p.span(hi,p.edge(right,far,1),(-eye.x-step*right)|tag);
     }
 }
 PROJECT_CODE void projectPartitions(const View& eye,int inv) {
@@ -1130,7 +1145,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
             start=lintel;
             room=next;
         }
-        if (bank==Street && parked[i]) streetCover(col,parked[i]);
+        if (bank && lowFaces[i]) streetCover(col,lowFaces[i]);
         runner[i]={uint8_t(above),uint8_t(col.visible)};
 #ifndef SHOP_EXPOSURE
         packColumn(col.samples,out+columnOffset(i),lowerOffset(i),pair);
@@ -1617,6 +1632,15 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
     loadTurn();
     View eye=camera;
     const int inv=fixedRatioQ16(1,eye.focal);
+#ifndef SHOP_LONGPLAY
+    // Use the existing turn mosaic for the floor when the textured
+    // counter fills the near view. Leave the actor and wall grids alone.
+    const int aisleZ=eye.z+shutter.z-north;
+    if (bank==Hall && !(eye.cutaway&(1u<<counterSlot)) &&
+        aisleZ>=produce.z0-8*256 && aisleZ<produce.z1+8*256 &&
+        (eye.sine || (eye.cosine>0 ? aisleZ<produce.z1 : aisleZ>produce.z0)))
+        eye.doubled=true;
+#endif
     planes(eye,frame,lights,depth,projectGrades(eye,depth));
 #ifndef SHOP_LONGPLAY
     if (!eye.doubled && (!eye.sine || !eye.cosine)) nearFloor(frame,lights);
@@ -1627,10 +1651,9 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
     if (unsigned(mount.anchor.z-eye.z)<14*256) eye.doubled=true;
 #endif
     eye.rayEdge=eye.doubled ? 54 : outerRays;
+    const int z=eye.z+shutter.z-north;
+    unsigned low=lowMask()&~eye.cutaway;
     if (bank==Street) {
-        // A low obstacle needs a second intersection for the visible
-        // background above its roof and through its masked silhouette.
-        const int z=eye.z+shutter.z-north;
         // All bays run across the street. Far down the street the long
         // face is dominant. Keep the full end-on view across the road.
         for (int i=0;i<carCount;++i) {
@@ -1639,13 +1662,22 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
             carDetail[i]=clamp((18*256-distance)>>2,257);
         }
         if (z>=48*256 && z<96*256) eye.rayEdge=60;
-        if (!eye.sine && __builtin_abs(eye.cosine)==4096) {
+    } else if (low) {
+        // Both approaches can fill the view with cap and facing. On
+        // straight runs skip the low sweep once the box is behind us.
+        if (!eye.sine && (eye.cosine>0 ? z>=produce.z1 : z<=produce.z0)) low=0;
+        else if (z>=produce.z0-14*256 && z<produce.z1+14*256) eye.rayEdge=60;
+    }
+    if (bank) {
+        // Straight sweeps stop at the first occupied slot. Turning
+        // sweeps already replace farther faces per layer, back to front.
+        if (low && !eye.sine && __builtin_abs(eye.cosine)==4096) {
             auto layer=eye;
-            layer.cutaway|=uint8_t(~streetMask);
+            layer.cutaway|=uint8_t(~low);
             projectPartitions(layer,inv);
-            __builtin_memcpy(parked,stops,sizeof(stops));
-            eye.cutaway|=streetMask;
-        } else __builtin_memset(parked,0,sizeof(parked));
+            __builtin_memcpy(lowFaces,stops,sizeof(stops));
+            eye.cutaway|=low;
+        } else __builtin_memset(lowFaces,0,sizeof(lowFaces));
     }
     projectPartitions(eye,inv);
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;

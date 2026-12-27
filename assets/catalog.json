@@ -1,4 +1,12 @@
 {
+  "cover": {
+    "sedan-long": "scenery/sedan-long.png",
+    "sedan-end": "scenery/sedan-end.png",
+    "sedan-rear": "scenery/sedan-rear.png",
+    "counter-front": "scenery/counter-front.png",
+    "counter-end": "scenery/counter-end.png",
+    "counter-top": "scenery/counter-top.png"
+  },
   "sheets": {
     "street": {
       "image": "props/props.png",

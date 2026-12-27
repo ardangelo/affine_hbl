@@ -587,7 +587,8 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         }
         m.sector=w.actor(playerSlot).sector;
         if (i!=playerSlot && a.z>0) {
-            edges[i]=bend::bank==bend::Street ? 0 : bend::counterEdge(v,a.z);
+            // Only Stock can look back through the shutter at a vault rail.
+            edges[i]=bend::bank==bend::Stock ? bend::counterEdge(v,a.z) : 0;
         }
     }
 }

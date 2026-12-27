@@ -121,9 +121,8 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
         cols, ids = dictionary((c for p in source for c in p), rgb, limit)
         if len(cols) & 1:
             cols.append(cols[-1])
-        for n in range(0, len(cols), 2):
-            base = start + (n//2)*height
-            tiles[base:base+height] = [a | b << 4 for a,b in zip(cols[n],cols[n+1])]
+        packed = reduction.pack_columns(cols, height)
+        tiles[start:start+len(packed)] = packed
         return {c: (start + (i//2)*height) | (i%2)*2 | int(height==128)
                 for c,i in ids.items()}
 

@@ -72,8 +72,16 @@ inline const auto& panels() {
 // The four parking bays are on the flat between the ramp and stairs.
 // The rear faces west. Shots use a low deck and a taller inset cabin.
 inline constexpr auto& streetBays=level::cameraPath::street;
-constexpr int carCount=4;
+using level::cameraPath::carCount;
+using level::cameraPath::counterSlot;
 constexpr unsigned streetMask=(1u<<carCount)-1;
+inline unsigned lowMask() {
+    return bank==Street ? streetMask : bank==Hall ? 1u<<counterSlot : 0;
+}
+inline constexpr auto& produce=level::cameraPath::market[counterSlot];
+constexpr int counterY=groundAt(produce.z0), counterHeight=640;
+static_assert(produce.x1-produce.x0==6*256 && produce.z1-produce.z0==5*256 &&
+              groundAt(produce.z1)==counterY);
 constexpr int parkingY=groundAt(streetBays[0].z0);
 constexpr int sedanHeight=1024, hoodHeight=640, trunk=2*256, hood=3*256;
 constexpr int carLength=9*256, carWidth=4*256;

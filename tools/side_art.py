@@ -7,9 +7,9 @@ from functools import lru_cache
 from PIL import Image
 
 if __package__:
-    from . import street_props
+    from . import asset_catalog, street_props
 else:
-    import street_props
+    import asset_catalog, street_props
 
 if __package__:
     from .stonework import crt, notice, weather, wires
@@ -85,12 +85,7 @@ def panels(pairs, path=None):
 
 def material(name, size=(64, 128), limit=7):
     """Read cartridge ink indices without RGB conversion or transparent holes."""
-    path = Path(__file__).resolve().parents[1] / "gfx/lava-castle/scenery" / (name+".png")
-    with Image.open(path) as image:
-        if (image.mode != "P" or image.size != size or image.getextrema()[0] < 1
-                or image.getextrema()[1] > limit or "transparency" in image.info):
-            raise ValueError(f"{name}: expected opaque {size} material with inks 1–{limit}")
-        return image.tobytes()
+    return asset_catalog.opaque(f"scenery/{name}.png", size, limit).tobytes()
 
 
 @lru_cache(None)
@@ -123,38 +118,59 @@ def receding(columns):
     return _low(tuple(columns))
 
 
-def street_cover(compact):
-    """Pack the same rectangular window band for flat and inset glass."""
-    root = Path(__file__).resolve().parents[1] / "gfx/lava-castle/scenery"
-    scale = 1
+def cover_columns(scale, height):
+    """Fixed face order shared with StreetCover.hpp, before nibble packing."""
+    faces = asset_catalog.read_cover(asset_catalog.catalog())
+    columns = []
+    for name in ("sedan-long", "sedan-end", "sedan-rear"):
+        image = faces[name]
+        w = image.width
+        # Use the same rectangular window band at every distance.
+        # Retain the original lower 50 rows, including the wheels.
+        left, right, start, stop = (40,136,62,118) if w==192 else (12,84,23,74)
+        glass = image.crop((start,0,stop,30)).resize(
+            ((right-left)//scale, height*3//8), Image.Resampling.NEAREST)
+        face = image.resize((w//scale,height), Image.Resampling.NEAREST)
+        for x in range(face.width):
+            column = bytearray()
+            u = x - left//scale
+            cabin = 0 <= u < glass.width
+            for y in range(height):
+                if y < glass.height:
+                    if not cabin:
+                        ink = 9
+                    elif y < height//16 or u==0 or u==glass.width-1:
+                        ink = 10
+                    else:
+                        ink = glass.getpixel((u,y))
+                else:
+                    ink = face.getpixel((x,y))
+                column.append(ink or 1)
+            columns.append(bytes(column))
+
+    for name in ("counter-front", "counter-end"):
+        image = faces[name]
+        face = image.resize((image.width//scale, height), Image.Resampling.NEAREST)
+        pixels = face.tobytes()
+        columns.extend(pixels[x::face.width] for x in range(face.width))
+    return columns
+
+
+def cover_ink(compact):
     if compact:
         from . import reduction
-        scale = reduction.policy()["street_cover_scale"]
-    columns = bytearray()
-    for name, w in (("sedan-long",192), ("sedan-end",96), ("sedan-rear",96)):
-        with Image.open(root/(name+".png")) as image:
-            if (image.mode != "P" or image.size != (w,80) or image.getextrema()[1]>15
-                    or image.info.get("transparency") != 0):
-                raise ValueError("invalid indexed cover image "+name)
-            # Use the same rectangular window band at every distance.
-            # Retain the original lower 50 rows, including the wheels.
-            left, right, start, stop = (40,136,62,118) if w==192 else (12,84,23,74)
-            height = 32 if compact else 64
-            glass = image.crop((start,0,stop,30)).resize(
-                ((right-left)//scale, height*3//8), Image.Resampling.NEAREST)
-            face = image.resize((w//scale,height), Image.Resampling.NEAREST)
-            for x in range(face.width):
-                u = x - left//scale
-                cabin = 0 <= u < glass.width
-                for y in range(height):
-                    if y < glass.height:
-                        if not cabin:
-                            ink = 9
-                        elif y < height//16 or u==0 or u==glass.width-1:
-                            ink = 10
-                        else:
-                            ink = glass.getpixel((u,y))
-                    else:
-                        ink = face.getpixel((x,y))
-                    columns.append(ink or 1)
-    return columns
+        spec = reduction.policy()["cover"]
+        columns = cover_columns(spec["width_divisor"], spec["rows"])
+        return reduction.pack_columns(columns, spec["rows"])
+    return b"".join(cover_columns(1, 64))
+
+
+def counter_top(compact):
+    top = asset_catalog.read_cover(asset_catalog.catalog())["counter-top"]
+    if compact:
+        from . import reduction
+        size = reduction.policy()["cover"]["top_size"]
+        pixels = top.resize((size, size), Image.Resampling.NEAREST).tobytes()
+        # Row-major XY lookup. Pack horizontal neighbors together.
+        return reduction.pack_columns((pixels[::2], pixels[1::2]), len(pixels)//2)
+    return top.tobytes()

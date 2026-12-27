@@ -36,6 +36,27 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 assets.dressing(assets.catalog(), [row | bad])
 
+    def test_cover_faces(self):
+        data = deepcopy(assets.catalog())
+        front = data["cover"].pop("counter-front")
+        with self.assertRaisesRegex(ValueError, "cover faces"):
+            assets.read_cover(data)
+        data["cover"]["counter-front"] = front
+        original = assets.art_path
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"front.png"
+            with patch.object(assets, "art_path", lambda p: path if p == front else original(p)):
+                for mode, size, ink, meta in (("P", (64, 64), 0, {}), ("P", (64, 64), 16, {}),
+                                              ("P", (64, 64), 2, {"transparency": 0}),
+                                              ("L", (64, 64), 2, {}), ("P", (32, 64), 2, {})):
+                    image = Image.new(mode, size, ink)
+                    if mode == "P":
+                        image.putpalette(bytes(range(96)))
+                    image.save(path, **meta)
+                    with self.subTest(mode=mode, size=size, ink=ink, meta=meta), \
+                            self.assertRaisesRegex(ValueError, "opaque"):
+                        assets.read_cover(data)
+
     def test_required_and_invalid_sources(self):
         data = deepcopy(assets.catalog())
         del data["props"]["vendor"]
@@ -48,6 +69,13 @@ class CatalogTests(unittest.TestCase):
 
 
 class ReductionTests(unittest.TestCase):
+    def test_packed_columns(self):
+        from . import reduction
+        self.assertEqual(reduction.pack_columns([b"\x01\x02", b"\x03\x0f"], 2), b"\x31\xf2")
+        for columns in (([1],), ([1], [1, 2]), ([0], [1]), ([1], [16])):
+            with self.subTest(columns=columns), self.assertRaises(ValueError):
+                reduction.pack_columns(columns, 1)
+
     def test_profile_changes_are_local(self):
         from . import reduction, street_props
         full = street_props.load()
@@ -64,6 +92,11 @@ class ReductionTests(unittest.TestCase):
 
     def test_protected_inputs(self):
         from . import reduction
+        for change in ({"width_divisor": 4.0}, {"rows": 16}, {"top_size": 8},
+                       {"width_divisor": 8}, {"extra": 0}):
+            cover = reduction.policy()["cover"] | change
+            with self.subTest(cover=cover), self.assertRaisesRegex(ValueError, "cover"):
+                reduction.validate(reduction.policy() | {"cover": cover}, assets.catalog())
         for rules in ({"vendor": {"omit": True}}, {"van": {"substitute": "hiding"}},
                       {"ac": {"scale": 0}}, {"boxes": {"omit": False}},
                       {"ac": {"max_colors": 16}}, {"typo": {"omit": True}}):

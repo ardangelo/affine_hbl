@@ -436,6 +436,22 @@ class AssetTests(unittest.TestCase):
             actor = dict(id="Guard", x_q8=0, z_q8=52*256)
             compile_partitions([first], dict(world, map_things=[actor]))
 
+    def test_low_cover_slots(self):
+        source = PRODUCT / "maps/doorway.json"
+        doc = json.loads(source.read_text())
+        world = compile_map(source)
+        self.assertEqual(world["market"][1]["cover"], "produce")
+        self.assertEqual([b.get("cover") for b in world["street"][:4]], ["sedan"]*4)
+        for fields in ({"cover": "sedan"}, {"cover": None}, {"x": [-6, 1]},
+                       {"x": [-5.99, 0.01]}, {"z": [89, 94]}):
+            box = doc["market"][1] | fields
+            with self.subTest(fields=fields), self.assertRaises(MapError):
+                compile_partitions([box], world, "market")
+        with self.assertRaisesRegex(MapError, "one produce"):
+            compile_partitions(doc["market"][2:], world, "market")
+        with self.assertRaisesRegex(MapError, "four initial"):
+            compile_partitions(doc["street"][:3], world, "street")
+
     def test_shop_camera_path(self):
         source = PRODUCT / "maps/doorway.json"
         world = compile_map(source)
@@ -898,11 +914,28 @@ class AssetTests(unittest.TestCase):
             self.assertTrue(any(banks[1][i]!=banks[2][i] for i in seen))
 
     def test_cover_profiles_share_silhouettes(self):
-        from tools.side_art import street_cover
-        paint = street_cover(False)
-        small = street_cover(True)
-        self.assertEqual(len(paint), 384*64)
-        self.assertEqual(len(small), 96*32)
+        from tools.side_art import cover_columns, cover_ink, counter_top
+        for compact, size in ((False, 32), (True, 16)):
+            top = counter_top(compact)
+            if compact:
+                self.assertEqual(len(top), size*size//2)
+                top = bytes(ink for pair in top for ink in (pair & 15, pair >> 4))
+                original = counter_top(False)
+                self.assertEqual(top, bytes(original[y*32+x] for y in range(1,32,2)
+                                            for x in range(1,32,2)))
+            self.assertEqual(len(top), size*size)
+            self.assertTrue(all(1 <= ink <= 15 for ink in top))
+            for lo, ramp in ((0, range(12, 16)), (size//2, range(8, 12))):
+                count = sum(top[y*size+x] in ramp for y in range(size)
+                            for x in range(lo, lo+size//2))
+                self.assertGreater(count, size*size//4)
+        paint = cover_ink(False)
+        packed = cover_ink(True)
+        self.assertEqual(len(paint), (384+64+32)*64)
+        self.assertEqual(len(packed), (96+16+8)*32//2)
+        small = bytes((packed[(x//2)*32+y] >> (4*(x%2))) & 15
+                      for x in range(120) for y in range(32))
+        self.assertEqual(small, b"".join(cover_columns(4, 32)))
         # An unbroken roof and two level decks, shared by both targets.
         side = [40]*10 + [0]*24 + [40]*14
         end = [40]*3 + [0]*18 + [40]*3
@@ -911,6 +944,18 @@ class AssetTests(unittest.TestCase):
             for x in range(96*scale):
                 self.assertEqual(data[x*height], 9 if edge[x//scale] else 10)
         self.assertTrue(all(1<=ink<=15 for ink in paint+small))
+        # Both opaque counter faces follow the sedan. Check the center samples
+        # independently of the packer's resize and column traversal.
+        expected = bytes(paint[x*64+y] for x in range(384+2, 480, 4) for y in range(1, 64, 2))
+        self.assertEqual(small[96*32:], expected)
+        # The lip, kick plate and two broad produce ramps survive the reduction.
+        for data, width, height in ((paint[384*64:], 64, 64), (small[96*32:], 16, 32)):
+            self.assertTrue(all(ink in (6, 7) for ink in data[::height]))
+            self.assertTrue(all(ink <= 3 for ink in data[height-1::height]))
+            for start, ramp in ((0, range(12, 16)), (width//2, range(8, 12))):
+                bay = [data[x*height+y] for x in range(start, start+width//2)
+                       for y in range(height//8, height//3)]
+                self.assertGreater(sum(ink in ramp for ink in bay), len(bay)//2)
 
     def test_near_floor_regions(self):
         world = compile_map(PRODUCT / "maps/doorway.json")

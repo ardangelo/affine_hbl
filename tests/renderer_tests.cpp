@@ -947,6 +947,16 @@ void combatGeometry() {
             assert(!hit(end,896));
         }
     }
+    e::bank=e::Hall;
+    const auto& stand=e::produce;
+    const int lip=e::counterY+e::counterHeight;
+    for (bool alongX:{false,true}) for (int dy:{-1,0,1}) {
+        const int x=(stand.x0+stand.x1)/2, z=(stand.z0+stand.z1)/2;
+        const auto a=e::contact(2,alongX ? stand.x0-256 : x,lip+dy,alongX ? z : stand.z0-256);
+        const auto b=e::contact(2,alongX ? stand.x1+256 : x,lip+dy,alongX ? z : stand.z1+256);
+        assert(e::blocked(a,b,impact)==(dy<=0));
+        assert(e::blocked(b,a,impact)==(dy<=0));
+    }
     e::bank=saved;
     // Every authored counter blocks shots at its side and top. The
     // return and both side displays are absent from the unfolded BSP.
@@ -1665,6 +1675,84 @@ void marketCombat() {
     assert(!e::bank && !status.defeated() && status.ammo==magazine);
 }
 
+void produceReload() {
+    namespace e=turns::elbow;
+    restart();
+    e::bank=e::Hall;
+    constexpr auto b=e::produce;
+    constexpr int x=(b.x0+b.x1)/2, z=b.z0-3*256;
+    player().sector=world->heading.leg=2;
+    player().x=WorldX::fromRaw(x);
+    player().z=MapCoord::fromRaw(z);
+    auto& guard=world->actor(0);
+    guard=status.relief[0][0].actor;
+    assert(guard.x.raw()==x && guard.z.raw()==b.z1+movement.body.radius);
+    auto shot=[&](int height) {
+        e::Contact hit,targets[3]{};
+        targets[0]=e::contact(2,x,guard.y.raw()-world->spritePlan.guardDrop[0],guard.z.raw());
+        return e::trace(e::contact(2,x,e::counterY+800,z),
+                        e::contact(2,x,e::counterY+height,guard.z.raw()),hit,targets);
+    };
+    assert(shot(768)==0);
+    status.enemies[0].untilShot=cycle;
+    for (int i=0;i<rise;++i) status.maneuver(*world);
+    assert(status.tactics[0].duck==rise && shot(768)!=0 && shot(432)==-1);
+    status.enemies[0].untilShot=cycle-28;
+    for (int i=0;i<rise;++i) status.maneuver(*world);
+    assert(!status.tactics[0].duck && guard.x.raw()!=x);
+    restart();
+}
+
+// Straight and quarter-turn views use different partition sweeps.
+// Both must clip the runner and guards to the far edge of the solid top.
+void produceVisibility() {
+    namespace e=turns::elbow;
+    const auto saved=e::bank;
+    e::bank=e::Hall;
+    constexpr auto b=e::produce;
+    constexpr int d=4*256;
+    for (bool end:{false,true}) for (bool back:{false,true}) {
+        const int x=end ? (back ? b.x1+d : b.x0-d) : (b.x0+b.x1)/2;
+        const int z=end ? (b.z0+b.z1)/2 : (back ? b.z1+d : b.z0-d);
+        const int axis=back ? -4096 : 4096;
+        e::View v{e::shutterCenter+x,e::north-e::shutter.z+z,end ? 0 : axis,end ? axis : 0,
+                  e::counterY+1024,112,24};
+        const int far=d+(end ? b.x1-b.x0 : b.z1-b.z0);
+        const int top=(v.horizon+((1024-e::counterHeight)*v.focal+far/2)/far)/2;
+        turns::beginBackdrop(objects);
+        e::draw(v,far+1,objects,frame,lights,depth);
+        const int hitZ=end ? z : back ? b.z1 : b.z0;
+        const int level=e::light::local(2,v.x,e::north-e::shutter.z+hitZ);
+        const int seam=(v.horizon+(1024-e::counterHeight)*v.focal/d)/2;
+        const int overhead=e::light::local(2,v.x,e::north-e::shutter.z+(b.z0+b.z1)/2);
+        for (int i:{59,60}) {
+            assert(e::opening(objects,i,d-1,0).bottom==80);
+            assert(e::opening(objects,i,d+1,0).bottom==top);
+            assert(e::runner[i].bottom==top);
+            bool darker=false;
+            for (int y=top;y<68;++y) {
+                const int word=turns::columnOffset(i)+turns::bandOffset(y,turns::lowerOffset(i));
+                // End panels use the same two directional palette banks as
+                // the walls. Looking along an end must leave the cap neutral.
+                const int ink=reinterpret_cast<const uint8_t*>(objects.words+word)[y&7];
+                const int tint=end && y>=seam ? (back ? 48 : 96) : 0;
+                const int depthQ8=y<seam ? (1024-e::counterHeight)*v.focal/(2*y+1-v.horizon) : d;
+                const auto* ramp=e::light::ramp(y<seam ? overhead : level,e::light::fade(depthQ8));
+                bool matched=false;
+                for (int k=1;k<16;++k) matched|=ink==ramp[k]+tint;
+                assert(matched);
+                if (y<seam && ramp<e::light::ramp(overhead,e::light::fade(d))) darker=true;
+            }
+            assert(darker);
+        }
+        v.cutaway=1u<<e::counterSlot;
+        turns::beginBackdrop(objects);
+        e::draw(v,d+1,objects,frame,lights,depth);
+        assert(e::opening(objects,60,d+1,0).bottom==80);
+    }
+    e::bank=saved;
+}
+
 // Count actual occupied stripes at each authored car depth, before
 // actor composition reuses the shared buffer. A guard behind the roof
 // must clip exactly where the paint starts, even on paired columns.
@@ -1709,7 +1797,9 @@ void carDecks() {
         const int glass=row(e::sedanHeight,d+inset);
         const int seam=row(e::hoodHeight,d+inset);
         const int deck=row(e::hoodHeight,d);
-        const auto* paint=e::light::ramp(112,e::light::fade(d));
+        // Columns 60 and 61 share a ray two pixels right of center.
+        const int hitZ=v.z+(front ? 1 : -1)*2*d/v.focal;
+        const auto* paint=e::light::ramp(e::light::local(2,v.x,hitZ),e::light::fade(d));
         for (int i:{60,61}) {
             const auto ink=[&](int y) {
                 const int word=turns::columnOffset(i)+turns::bandOffset(y,turns::lowerOffset(i));
@@ -1720,6 +1810,11 @@ void carDecks() {
             for (int y=top;y<glass;++y) assert(ink(y)==paint[10]);
             assert(ink(seam)==paint[8]);
             for (int y=seam+1;y<deck;++y) assert(ink(y)==paint[9]);
+            for (int y=deck;y<row(0,d);++y) {
+                bool matched=false;
+                for (int k=1;k<16;++k) matched|=ink(y)==paint[k]+(front ? 48 : 96);
+                assert(matched);
+            }
             for (int y=top;y<row(0,d);++y) assert(ink(y));
         }
     }
@@ -2082,6 +2177,8 @@ int main(int argc,char** argv) {
     if (argc==1 || !std::strcmp(argv[1],"market")) {
         marketWalk();
         marketCombat();
+        produceReload();
+        produceVisibility();
         streetCombat();
         if (argc==2) return 0;
     }

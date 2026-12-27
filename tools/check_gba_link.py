@@ -171,7 +171,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                         errors.append(f"expected hud::{fn} in resident IWRAM")
                 kernels = ["elbow::counterEdge", "elbow::planes", "elbow::(anonymous namespace)::stripe",
                            "elbow::(anonymous namespace)::rasterElbow",
-                           "elbow::(anonymous namespace)::streetCover"]
+                           "elbow::(anonymous namespace)::streetCover",
+                           "elbow::(anonymous namespace)::paintProduce"]
+                if longplay:
+                    kernels.append("elbow::(anonymous namespace)::coverStripe")
                 if not longplay and any(name.startswith("turns::elbow::mounted(") for _, _, name in sym):
                     kernels.append("elbow::paintMount")
                 for fn, target in (("hud::banners(", ".ewram.slow"),
