@@ -114,7 +114,7 @@ static_assert([] {
 }());
 constexpr int limit(int a,int b) { return a<b ? a : b; }
 inline int bound(int x) { return x<0 ? 0 : limit(x,80); }
-inline int rayLength(int delta,int ray) {
+__attribute__((always_inline)) inline int rayLength(int delta,int ray) {
     return ray ? (delta*table.inverse(__builtin_abs(ray))+128)>>8 : 65535;
 }
 struct Ray {
@@ -615,11 +615,24 @@ static_assert([] {
     return true;
 }());
 EWRAM_BSS int16_t stops[120];
+// Keep the clipper and its callers together in compact Thumb code.
+// The ray loop and straight sweeps retain their fast overlay placement.
+#ifdef SYS_GBA
+#define PROJECT_CODE GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
+#else
+#define PROJECT_CODE
+#endif
 struct Projector {
     const View& eye;
     int inv;
     Ray first,last;
-    Ray ray(int i) const {
+    // Compute the two boundary rays once using the same ARM helper
+    // for partitions and exposed opening edges.
+    GBA_COLD_CODE GBA_OPTIMIZE("Os") void init() {
+        first=ray(0);
+        last=ray(119);
+    }
+    __attribute__((always_inline)) Ray ray(int i) const {
         const int sample=paired(i,eye.doubled) ? 2*(i&~1)+1 : 2*i;
         const int q=((sample-119)*inv)>>8;
         return {(eye.sine*256+eye.cosine*q)>>12,(eye.cosine*256-eye.sine*q)>>12};
@@ -627,7 +640,7 @@ struct Projector {
     // Test the actual quantized raster rays. Each edge defines a half
     // space with at most one transition over this field of view.
     static int cross(Ray ray,Point p) { return ray.dx*p.z-ray.dz*p.x; }
-    GBA_COLD_CODE bool clip(Point p,int& lo,int& hi) const {
+    PROJECT_CODE bool clip(Point p,int& lo,int& hi) const {
         const bool left=cross(first,p)>=0;
         if (left==(cross(last,p)>=0)) return left;
         int a=0,b=119;
@@ -640,12 +653,12 @@ struct Projector {
         else if (lo<b) lo=b;
         return lo<hi;
     }
-    GBA_COLD_CODE void span(Point left,Point right,int plane) const {
+    PROJECT_CODE void span(Point left,Point right,int plane) const {
         int lo=0,hi=120;
         if (!clip(left,lo,hi) || !clip({-right.x,-right.z},lo,hi)) return;
         for (int i=lo;i<hi;++i) stops[i]=plane;
     }
-    GBA_COLD_CODE void box(int i,int x,int z) const {
+    PROJECT_CODE void box(int i,int x,int z) const {
         if (eye.cutaway&(1u<<i)) return;
         const auto& p=panels()[i];
         const int a=p.x0-x,b=p.x1-x,c=p.z0-z,d=p.z1-z;
@@ -719,8 +732,9 @@ GBA_COLD_CODE void straightPartitions(const View& eye,int x,int z,int inv) {
         if (right<0) p.span(hi,p.edge(right,far,1),-eye.x-step*right);
     }
 }
-GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
-    for (auto& plane:stops) plane=0;
+PROJECT_CODE void projectPartitions(const View& eye,int inv) {
+    // Keep the word fill even when compiling for size.
+    __builtin_memset(stops,0,sizeof(stops));
     const int x=eye.x-shutterCenter, z=eye.z-north+shutter.z;
     // From the Arcade and the west end of the Gallery, the left
     // shutter jamb can hide every partition. Allow for reciprocal
@@ -737,8 +751,7 @@ GBA_COLD_CODE void projectPartitions(const View& eye,int inv) {
     if (!eye.sine && __builtin_abs(eye.cosine)==4096)
         return straightPartitions(eye,x,z,inv);
     Projector view{eye,inv,{},{}};
-    view.first=view.ray(0);
-    view.last=view.ray(119);
+    view.init();
     int i=0;
     while (i<partitionCount && panels()[i].z1<=z) ++i;
     if (view.first.dz<0 || view.last.dz<0)
@@ -1347,7 +1360,92 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void drawVendor(const View& eye,ObjFrame
     }
 }
 
-GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
+PROJECT_CODE static void jambs(const View& e,ObjFrame& page,int inv,int subject,bool rear) {
+    // Local u increases to the right when approaching each aperture.
+    // Expose the inside of the frame only, without narrowing the opening.
+    const int u=rear ? e.x-shutterCenter : center-e.z;
+    const int v=rear ? north-e.z : wall-e.x;
+    static_assert(shutter.right==gate.right && shutter.left==gate.left);
+    constexpr int lip=64;
+    if (__builtin_abs(u)>5*256) return;
+    const int facing=rear ? e.cosine : e.sine;
+    if (!facing || (v>0)!=(facing>0)) return;
+    Projector p{e,inv,{},{}};
+    p.init();
+    for (int side=-1;side<=1;side+=2) {
+        int across=side*gate.right-u;
+        if (side*across<=0) continue;
+        // Only the half behind the visible facade can be seen. Limit the
+        // reveal at grazing angles so it stays inside the actor clearance.
+        const int sign=v>0 ? 1 : -1;
+        const int run=limit(lip,__builtin_abs(v)>>3);
+        const int near=side==sign ? v : v+sign*run;
+        const int far=side==sign ? v+sign*run : v;
+        Point a=rear ? Point{across,far} : Point{far,-across};
+        Point b=rear ? Point{across,near} : Point{near,-across};
+        int lo=0,hi=120;
+        if (!p.clip(a,lo,hi) || !p.clip({-b.x,-b.z},lo,hi)) continue;
+        for (int next=lo;next<hi;) {
+            const int i=next;
+            const bool pair=paired(i,e.doubled);
+            next+=1+pair;
+            const Ray r=p.ray(i);
+            const int tangent=rear ? r.dx : -r.dz;
+            if (side*tangent<=0) continue;
+            int d=rayLength(__builtin_abs(across),tangent);
+            if (d<24 || d>22*256) continue;
+            const auto span=opening(page,i,d,0);
+            if (!span.bottom) continue;
+            int scale=(e.focal*table.scale[(d+4)>>3])>>8;
+            int top=(e.horizon+(((e.y-gate.top)*scale+2048)>>12))>>1;
+            int bottom=(e.horizon+(((e.y-floorY)*scale+2048)>>12))>>1;
+            int y=top<span.top ? span.top : top;
+            int end=limit(bottom,span.bottom);
+            if (end<=y) continue;
+            const auto* lut=light::ramp(side>0 ? 98 : 79,light::fade(d));
+            int edge=__builtin_abs((rear ? r.zAt(d) : r.xAt(d))-v);
+            int shade=edge>=lip-14 ? 7 : edge<24 ? 3 : 5;
+            auto& stop=page.portal.words[i*stride];
+            stop=(stop&0xffff0000)|d;
+            if (d<subject) runner[i].bottom=0;
+            if (pair) {
+                page.portal.words[(i+1)*stride]=stop;
+                runner[i+1]=runner[i];
+            }
+            const unsigned ink=lut[shade];
+#ifndef SHOP_EXPOSURE
+            auto* column=page.words+columnOffset(i);
+            int lower=lowerOffset(i);
+#else
+            auto* column=page.words+(i>>3)*32+(i&7);
+#endif
+            while (y<end) {
+                int n=limit(end-y,8-(y&7));
+
+#ifndef SHOP_EXPOSURE
+                auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower));
+                if(n==8) {
+                    uint32_t fill=ink*0x01010101u;
+                    reinterpret_cast<uint32_t*>(dst)[0]=fill;
+                    reinterpret_cast<uint32_t*>(dst)[1]=fill;
+                    if (pair) {
+                        reinterpret_cast<uint32_t*>(dst)[2]=fill;
+                        reinterpret_cast<uint32_t*>(dst)[3]=fill;
+                    }
+                } else for (int k=0;k<n;++k) { dst[(y&7)+k]=ink; if (pair) dst[(y&7)+k+8]=ink; }
+#else
+                auto& word=column[(y>>5)*512+((y>>3)&3)*8];
+                const unsigned mask=(~0u>>(32-n*4))<<((y&7)*4);
+                word=(word&~mask)|((ink*0x11111111u)&mask);
+                if (pair) *(&word+1)=word;
+#endif
+                y+=n;
+            }
+        }
+    }
+}
+
+PROJECT_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
                         LightingFrame& lights,MapDepthFrame& depth,bool vendorHiding) {
     loadTurn();
     const int inv=fixedRatioQ16(1,eye.focal);
@@ -1365,7 +1463,14 @@ GBA_COLD_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFr
 #else
     rasterElbow(eye,subjectDepth,page,inv,origin,through);
 #endif
+    // The special eastbound arch view and cutaways use their own clipping.
+    // Only project the near side faces of the two stock openings.
+    if (!bank && !eye.cutRoom && !through) {
+        if (origin!=2 && __builtin_abs(eye.x-wall)<4*256) jambs(eye,page,inv,subjectDepth,false);
+        if (origin!=0 && __builtin_abs(eye.z-north)<4*256) jambs(eye,page,inv,subjectDepth,true);
+    }
     if (bank==Hall) drawVendor(eye,page,vendorHiding);
 }
+#undef PROJECT_CODE
 }
 #endif
