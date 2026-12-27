@@ -1526,11 +1526,31 @@ PROJECT_CODE static void jambs(const View& e,ObjFrame& page,int inv,int subject,
     }
 }
 
+#ifndef SHOP_LONGPLAY
+// Only bank 1 has the extra roof tiles. Remap a complete straight line
+// or keep it on the original level. Both endpoints must fit the patch.
+PROJECT_CODE static void nearRoof(RenderFrame& frame,const LightingFrame& lights) {
+    for (int y=159;y>=120 && lights.rows[y].front.bank==1;--y) {
+        auto& a=frame.affine[y];
+        const int u=a.bg2X-64*256, v=a.bg2Y-320*256;
+        if (unsigned(u)>=96*256 || unsigned(v)>=64*256 ||
+            unsigned(u+239*a.bg2Pa)>=96*256 || unsigned(v+239*a.bg2Pc)>=64*256) continue;
+        a.bg2Pa*=2;
+        a.bg2Pc*=2;
+        a.bg2X=288*256+2*u;
+        a.bg2Y=64*256+2*v;
+    }
+}
+#endif
+
 PROJECT_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFrame& frame,
                         LightingFrame& lights,MapDepthFrame& depth,bool vendorHiding) {
     loadTurn();
     const int inv=fixedRatioQ16(1,eye.focal);
     planes(eye,frame,lights,depth,projectGrades(eye,depth));
+#ifndef SHOP_LONGPLAY
+    if (!bank && eye.x<wall && eye.z<endWall) nearRoof(frame,lights);
+#endif
     if (trim.count) trimFloor(frame,lights);
     projectPartitions(eye,inv);
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;

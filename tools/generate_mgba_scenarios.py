@@ -105,11 +105,11 @@ def main():
         })
 
     hashes = {
-        "shop": "086d5ff10eae64a6769073d0de0c7d25ef2b552e6c773def10b59dea0baf193f",
-        "aim": "9d8ec149a840432b8892b2daa081bbd26cebf26f4d67b9405a39a03416591f45",
-        "turn": "464dcf3e00f9ce42cf1dd3bd4e0d927d8c1b2c9d173b17522d50735adde38cb7",
-        "gate": "cf970f201fe7011e45c21dcca33ad77e3c4ee520798e54062a2246fad5a6722e",
-        "clear": "66c6c90c8d09ff89726a652fe18907ab0ebb2518056dede5131d10249d4a0342"
+        "shop": "c2de2fd13ca81a34bcabbe1dc02fd30951f796d84b82d91afe38300c87f9f2ce",
+        "aim": "b900ad5b759be23aac1d0ce020b0d9229d551fdd10f88742bd226773ec7d4193",
+        "turn": "63066dcf634913a4e433a77080cc5833a2c24185baba30c40f745e60afc73700",
+        "gate": "cf3b173a4df714546fa4263f7076cce27ffd8d67edafab0f4cdcf002ac14e972",
+        "clear": "a5d3d6fde3caa17f25f6facf08fad0cdf8dfa4056943ddd9b8d290f0116cad28"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.
     approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), hold(1, 2), idle(86), hold(256, 16)]

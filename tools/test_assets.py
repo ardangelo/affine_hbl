@@ -897,6 +897,22 @@ class AssetTests(unittest.TestCase):
             self.assertGreaterEqual(len(seen),2)
             self.assertTrue(any(banks[1][i]!=banks[2][i] for i in seen))
 
+    def test_near_roof_region(self):
+        world = compile_map(PRODUCT / "maps/doorway.json")
+        faces, specs, palette = read_artwork()
+        banks, table = allocate_banks(*compose(faces, specs), world)
+        _, table = compact_affine_map(table)
+        first = max(map(len, banks[:3]))
+        shop_planes(banks, table, palette, world, detail=True)
+        for y in range(8, 24):
+            for x in range(36, 60):
+                tile = table[y*64+x]
+                self.assertTrue(0 < tile < first)
+                self.assertNotIn(0, banks[1][tile])
+        # One zinc joint and its adjacent fastener at the higher density.
+        self.assertEqual(banks[1][table[8*64+42]][:8], bytes([114]*8))
+        self.assertEqual(banks[1][table[8*64+42]][18], 119)
+
     def test_roof_panorama(self):
         from tools.shop_sky import panorama
         world = compile_map(PRODUCT / "maps/doorway.json")

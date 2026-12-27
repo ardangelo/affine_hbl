@@ -221,3 +221,44 @@ def tiles(ramp):
                     far = bytes([74]) + far[1:]
                 group = (far, middle, native) if roof else (far, native, middle)
                 yield x,y,roof,group
+
+
+def near_roof(bank, tilemap, limit):
+    """Double the native square density in the unused 24 × 16 map rectangle."""
+    slots = {}
+    for ty in range(16):
+        for tx in range(24):
+            kind, variant = pattern(8+tx//2, ty//2, False)
+            source = raw(kind, variant)
+            pixels = bytearray()
+            for y in range(8):
+                for x in range(8):
+                    u, v = 8*(tx%2)+x, 8*(ty%2)+y
+                    ink = source[(v//2)*8+u//2]
+                    # Preserve joint anchors. Give each rib a narrow bevel
+                    # and keep the fasteners out of the reduced levels.
+                    if kind == "zinc":
+                        ink = (116,117,118,117,116,116,115,114)[u%8]
+                        if v == 0:
+                            ink = 114
+                        elif v == 1:
+                            ink = 116
+                        elif v == 2 and u in (2, 10):
+                            ink = 119
+                        elif v == 3 and u in (2, 10):
+                            ink = 114
+                        elif variant == 1 and v >= 8 and 4 <= u < 7:
+                            ink = 122
+                    elif kind == "flashing":
+                        ink = (114,115,119,118,117,116,116,116,116,116,116,116,115,115,114,114)[u]
+                    pixels.append(ink)
+            data = bytes(pixels)
+            if data not in slots:
+                if len(bank) >= limit:
+                    raise ValueError("near roof overlaps common filter tiles")
+                slots[data] = len(bank)
+                bank.append(data)
+            dest = (8+ty)*64+36+tx
+            if tilemap[dest]:
+                raise ValueError("near roof overlaps existing map cells")
+            tilemap[dest] = slots[data]

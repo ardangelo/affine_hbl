@@ -740,7 +740,7 @@ def route_header(world):
     return lines + ["};"]
 
 
-def shop_planes(banks, tilemap, colors, world):
+def shop_planes(banks, tilemap, colors, world, *, detail=False):
     """One tile ID selects all three distances through BG2's character block."""
     # All three blocks already occupy their full 16 KiB in VRAM. Keep
     # authored tiles in place and only allocate unused slots in common.
@@ -768,6 +768,8 @@ def shop_planes(banks, tilemap, colors, world):
     if first+len(slots)>MAX_TILES:
         raise ValueError("filtered shop planes exceed common tile slots")
     shop_sky.install(banks, tilemap, first)
+    if detail:
+        shop_planes_art.near_roof(banks[1], tilemap, first)
     for b in range(3):
         banks[b].extend([bytes(64)]*(first-len(banks[b])))
         banks[b].extend(group[b] for group in slots)
@@ -784,7 +786,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     shop = world.get("camera_paths") and "side_opening" in world["camera_paths"][0]
     if shop:
         first_plane = max(map(len, banks[:3]))
-        shop_planes(banks, tilemap, colors, world)
+        shop_planes(banks, tilemap, colors, world, detail=not longplay)
     tiles = [t for bank in banks[:3] for t in bank + [bytes(64)] * (256 - len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
     palette = [gba_color(rgb) for rgb in colors]
