@@ -102,7 +102,7 @@ Use a unique, nonempty `id` and two increasing numeric bounds on each axis. The 
 
 Run `make generate` after editing. The renderer, movement and shot traces read the same `level::cameraPath::partitions` array. Profiles without folded turns omit the field.
 
-The street has three [low cover](../trials/streets/README.md) exceptions. The second and third entries (`Ticket office`, `Hotel canopy`) carry the parked cars. The fourth (`Tram`) carries the transformer. Keep these slot names and indices in sync with route data. Body collision and shoulder anchors use the authored rectangles. [Folded.cpp](../game/shop/Folded.cpp) tests separate body and cabin heights for shots. [StreetCover.hpp](../game/render/StreetCover.hpp) projects the paint over the background. Check the Q8 extents, ground height and texture scales if you move or resize a bay.
+The street uses the first four partitions for [parked cars](../trials/streets/Cars.md). Keep the slot IDs `Glazier`, `Ticket office`, `Hotel canopy` and `Tram` in that order. Each car faces positive X. Glazier is 8 × 3 units and the others are 9 × 4. The rectangles define movement, camera clearance and cover anchors. [Folded.cpp](../game/shop/Folded.cpp) tests shots against a 2.5-unit body and a 4-unit cabin inset by two units at the rear and three at the front. [StreetCover.hpp](../game/render/StreetCover.hpp) projects the nearest car over the background. When moving a bay, check the Z thresholds, ground height, shoulder clearance, guard sight lines and the scale assertions in [Folded.hpp](../game/shop/Folded.hpp).
 
 ### Cover and vaults
 
