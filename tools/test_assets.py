@@ -11,7 +11,7 @@ from PIL import Image
 from tools.camera_path import compile_path, compile_route
 from tools.compile_map import MapError, compile_assets, compile_grades, compile_map, compile_partitions, emit_header
 from tools.portal_views import allocate_portal_tiles
-from tools.shop_walls import column_ids, shop_columns, shopfront, facades, distant, counter, filter_side
+from tools.shop_walls import column_ids, shop_columns, shopfront, facades, shop_sides, distant, counter, filter_side
 from tools.generate_demo_assets import (
     profile_data, allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
@@ -564,7 +564,8 @@ class AssetTests(unittest.TestCase):
             self.assertLessEqual(base + height, len(ink))
             return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[base:base+height])
 
-        fronts, returns, sides = facades()
+        fronts, returns = facades(world["partitions"])
+        sides = shop_sides()
         for i, p in enumerate(world["partitions"]):
             self.assertEqual(ids["zone"][p["z0"]>>8], i)
             self.assertEqual(ids["zone"][p["z1"]>>8], i)
@@ -576,7 +577,7 @@ class AssetTests(unittest.TestCase):
                 self.assertEqual([facade(c) for c in panels["sides"][i][1][j]],
                                  [filter_side(c, rgb) for c in source])
         fronts[0][0] = bytes(128)
-        with patch("tools.shop_walls.facades", return_value=(fronts, returns, sides)):
+        with patch("tools.shop_walls.facades", return_value=(fronts, returns)):
             with self.assertRaisesRegex(ValueError, "opaque"):
                 shop_columns(palette, world)
 
@@ -599,7 +600,8 @@ class AssetTests(unittest.TestCase):
             self.assertLessEqual(start+height, len(ink))
             return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[start:start+height])
 
-        fronts, backs, sides = art.facades()
+        fronts, backs = facades(world[section], section)
+        sides = art.sides()
         self.assertEqual(len(world[section]), 7)
         self.assertNotEqual(world[section], world["partitions"])
         for i, box in enumerate(world[section]):

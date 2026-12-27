@@ -109,8 +109,7 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
         tiles[bank*16384+64*low:bank*16384+64*high] = bytes(64*(high-low))
     rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
     panels = shopfront.shopfront(world["openings"])
-    fronts, _, _ = shopfront.facades()
-    panels.update(service=shutter(), dvd=fronts[5], market=market_art.terminal(),
+    panels.update(service=shutter(), dvd=shopfront.rental(), market=market_art.terminal(),
                   exit=street_art.terminal())
     strips = side_art.panels([profile["side_pairs"][zone] for zone in reduction.ZONES])
     edges = []

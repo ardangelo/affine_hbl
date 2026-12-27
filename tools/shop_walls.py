@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 if __package__:
-    from .shopfront import shopfront, facades
+    from .shopfront import shopfront, facades, sides as shop_sides
 else:
-    from shopfront import shopfront, facades
+    from shopfront import shopfront, facades, sides as shop_sides
 
 
 def counter(x):
@@ -138,11 +138,8 @@ def shop_columns(palette, world, market=None, section="market"):
         raise ValueError("doorway IDs overlap the radio shelf")
     resident = pool
     pool = bytearray()
-    if market:
-        fronts, returns, sides = market.facades()
-        sides = sides + facades()[2][-2:]
-    else:
-        fronts, returns, sides = facades()
+    fronts, returns = facades(world[section if market else "partitions"], section if market else "shop")
+    sides = market.sides() + shop_sides()[-2:] if market else shop_sides()
     if len(fronts) != 7 or len(returns) != 7 or len(sides) != 9:
         raise ValueError("expected seven partitions and nine pairs of sides")
     facing = fronts + returns + ([market.terminal()] if market else [])
