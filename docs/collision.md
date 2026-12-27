@@ -35,6 +35,14 @@ The [folded layout](../game/shop/Folded.hpp) puts the Arcade, Gallery and Stockr
 * **Timing.** The runner plants both feet during a manual quarter-turn. Player fire is suppressed through the turn, which has seven intermediate frames. After the turn, a living guard on the current leg can be targeted immediately if forward, aligned and reachable. Crossing the Gallery exposure line or firing on that leg alerts the guards. Their existing reaction timers start counting down. Backing up does not reset awareness. A new run does.
 * **Feedback.** The final camera projects the selected aim point and the saved endpoints of incoming shots. Camera shake and sprite masking have no effect on damage. A shoulder camera can see past a jamb that blocks the muzzle. A guard behind the camera can still hit the runner, and a rail behind both actors provides no protection.
 
+### How guards use cover
+
+Each posted defender has an assigned row. During reload the [guard](../game/shop/Tactics.cpp) checks that both shoulders fit behind the row and the runner is on the opposite side. Two rays from standing muzzle height test the guard’s standing and lowered head positions. The guard ducks only if lowering the head breaks the sightline. This works at a counter or car hood. Behind the same car’s cabin the guard can usually stay upright. A pursuer arriving at an occupied row holds a separate firing position on the approach side.
+
+During windup, guards in the partitioned rooms test the runner’s chest, head and shoulders against the same solid volumes used by shots. Crouching and leaning move the samples. With twelve tics left the guard commits to the runner’s position. Ducking then can make the round strike the cover, and moving away can evade it. The full impact trace also checks walls, rails and terrain.
+
+To see the difference on the street, play [the parking route](../trials/streets/park.json) through its 32-tic sprint, then hold Left + L for ten tics and release all buttons for 105 tics. With Start at frame zero, compare frames 672, 680 and 698. The defender returns behind the hood, drops out of sight along with the health marker, then rises.
+
 ### Reproducing the threshold
 
 Follow the `early` route in the [combat replay](../tools/shop_replay.lua). After the vault, wait through tic 137, walk forward through 141 and sprint through 155. Turn right with B + Right, sprint one more tic, strafe right through 171 and take cover on 172. Wait through 176, then hold R.

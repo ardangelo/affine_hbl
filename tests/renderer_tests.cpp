@@ -1675,31 +1675,131 @@ void marketCombat() {
     assert(!e::bank && !status.defeated() && status.ammo==magazine);
 }
 
-void produceReload() {
+// Use the same assigned post at different positions along its rear face.
+// Nothing in tactics should assume one height per panel (or per bank).
+void panelDefense() {
+    namespace e=turns::elbow;
+    auto check=[](e::Bank bank,int slot,bool end,bool low) {
+        restart();
+        e::bank=bank;
+        const auto& b=e::panels()[1+2*slot];
+        const int x=end ? b.x1-192 : (b.x0+b.x1)/2, z=b.z0-3*256;
+        player().sector=world->heading.leg=2;
+        player().x=WorldX::fromRaw(x);
+        player().z=MapCoord::fromRaw(z);
+        player().y=MapCoord::fromRaw(e::groundAt(z));
+        status.alerted=true;
+        for (auto& g:status.enemies) g.health=0;
+        auto& g=status.enemies[slot];
+        auto& guard=world->actor(slot);
+        const auto& post=status.relief[bank-1][slot];
+        guard=post.actor;
+        g=post.guard;
+        guard.x=player().x;
+        assert(guard.z.raw()==b.z1+movement.body.radius);
+        const int ground=guard.y.raw();
+        auto shot=[&](int height) {
+            e::Contact hit,targets[3]{};
+            const int gx=guard.x.raw(), gz=guard.z.raw();
+            targets[slot]=e::contact(2,gx,ground-world->spritePlan.guardDrop[slot],gz);
+            return e::trace(e::contact(2,x,player().y.raw()+muzzleHeight,z),
+                            e::contact(2,gx,ground+height,gz),hit,targets);
+        };
+        assert(shot(768)==(low ? slot : -1));
+        g.untilShot=27;
+        status.counterattack(*world);
+        assert(g.untilShot==(low ? 26 : 27));
+
+        g.untilShot=cycle;
+        auto move=[&] {
+            for (int i=0;i<rise;++i) {
+                status.maneuver(*world);
+                assert(e::inLane(2,guard.x.raw(),guard.z.raw(),movement.body.radius));
+                assert(world->spritePlan.guardDrop[slot]==status.tactics[slot].duck*duckStep);
+            }
+        };
+        move();
+        assert(status.tactics[slot].duck==(low ? rise : 0));
+        assert(shot(768)!=slot && shot(432)==-1);
+        const int tucked=guard.x.raw();
+        g.untilShot=cycle-28;
+        move();
+        assert(!status.tactics[slot].duck && guard.x.raw()!=tucked);
+        if (!low) {
+            if (bank==e::Hall) {
+                // Only the runner's right shoulder clears the corner.
+                guard.x=WorldX::fromRaw(b.x1+256);
+                player().x=WorldX::fromRaw(b.x1-208);
+                const auto from=e::contact(2,guard.x.raw(),ground+targetHeight,guard.z.raw());
+                auto hidden=[&](int side) {
+                    return e::screened(from,e::contact(2,player().x.raw()+side,ground+832,z));
+                };
+                assert(hidden(0) && !hidden(movement.body.radius));
+                g.untilShot=27;
+                status.counterattack(*world);
+                assert(g.untilShot==26);
+            }
+            return;
+        }
+
+        // A hidden runner prevents windup. Once committed, dropping
+        // behind the same surface must catch the round on its top.
+        guard.x=player().x;
+        status.runner.crouch=rise;
+        g.untilShot=27;
+        status.counterattack(*world);
+        assert(g.untilShot==27);
+        for (bool dip:{true,false}) {
+            status.ceaseFire=0;
+            status.runner.crouch=0;
+            g.untilShot=13;
+            status.counterattack(*world);
+            assert(g.untilShot==12);
+            if (dip) status.runner.crouch=rise;
+            for (int k=0;k<12;++k) status.counterattack(*world);
+            const auto& impact=status.incoming[slot];
+            assert(g.untilShot==cycle && impact.blocked==dip);
+            assert(status.health==(dip ? 3 : 2));
+            const int top=bank==e::Hall ? e::counterHeight : e::hoodHeight;
+            if (dip) assert(status.block==9 && impact.point.y==ground+top);
+        }
+        player().z=MapCoord::fromRaw(guard.z.raw()+7*256);
+        move();
+        assert(!status.tactics[slot].duck);
+    };
+    check(e::Hall,0,false,true);    // metal lip
+    check(e::Hall,1,false,false);   // full wall
+    for (int slot:{0,1}) {
+        check(e::Street,slot,false,false); // cabin
+        check(e::Street,slot,true,true);   // hood
+    }
+    restart();
+}
+
+// A pursuer rounding a row shares its approach with a posted defender.
+// Hold a separate firing position until the defender goes down.
+void sharedPost() {
     namespace e=turns::elbow;
     restart();
-    e::bank=e::Hall;
-    constexpr auto b=e::produce;
-    constexpr int x=(b.x0+b.x1)/2, z=b.z0-3*256;
-    player().sector=world->heading.leg=2;
-    player().x=WorldX::fromRaw(x);
-    player().z=MapCoord::fromRaw(z);
-    auto& guard=world->actor(0);
-    guard=status.relief[0][0].actor;
-    assert(guard.x.raw()==x && guard.z.raw()==b.z1+movement.body.radius);
-    auto shot=[&](int height) {
-        e::Contact hit,targets[3]{};
-        targets[0]=e::contact(2,x,guard.y.raw()-world->spritePlan.guardDrop[0],guard.z.raw());
-        return e::trace(e::contact(2,x,e::counterY+800,z),
-                        e::contact(2,x,e::counterY+height,guard.z.raw()),hit,targets);
-    };
-    assert(shot(768)==0);
-    status.enemies[0].untilShot=cycle;
-    for (int i=0;i<rise;++i) status.maneuver(*world);
-    assert(status.tactics[0].duck==rise && shot(768)!=0 && shot(432)==-1);
-    status.enemies[0].untilShot=cycle-28;
-    for (int i=0;i<rise;++i) status.maneuver(*world);
-    assert(!status.tactics[0].duck && guard.x.raw()!=x);
+    const auto& b=e::partitions[1];
+    status.alerted=true;
+    status.enemies[1].health=0;
+    status.swapPost(*world,0,status.reserve[0],true);
+    const auto& post=world->actor(0);
+    auto& pursuer=world->actor(2);
+    pursuer.sector=player().sector=world->heading.leg=2;
+    player().x=post.x-WorldX::fromRaw(4*256);
+    player().z=MapCoord::fromRaw(b.z1+5*256);
+    pursuer.z=post.z;
+    pursuer.x=WorldX::fromRaw(b.x1+movement.body.radius);
+    for (int i=0;i<16;++i) {
+        status.maneuver(*world);
+        assert(pursuer.x.raw()-post.x.raw()>=2*movement.body.radius);
+        assert(e::inLane(2,pursuer.x.raw(),pursuer.z.raw(),movement.body.radius));
+    }
+    status.enemies[0].health=0;
+    for (int i=0;i<24;++i) status.maneuver(*world);
+    assert(pursuer.x<post.x);
     restart();
 }
 
@@ -2177,7 +2277,8 @@ int main(int argc,char** argv) {
     if (argc==1 || !std::strcmp(argv[1],"market")) {
         marketWalk();
         marketCombat();
-        produceReload();
+        panelDefense();
+        sharedPost();
         produceVisibility();
         streetCombat();
         if (argc==2) return 0;

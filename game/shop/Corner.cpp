@@ -281,7 +281,8 @@ GBA_COLD_CODE void threatDirection(World& w,turns::elbow::Point source,int16_t& 
     lateral=sdiv((x*displayed.cosine-z*displayed.sine)>>4,range);
     forward=sdiv((x*displayed.sine+z*displayed.cosine)>>4,range);
 }
-bool projectContact(turns::elbow::Contact point,int& x,int& y) {
+// Keep guard markers and impact feedback on one copy of the projection.
+__attribute__((noinline)) bool projectContact(turns::elbow::Contact point,int& x,int& y) {
     const auto p=displayed.relative({point.x,point.z});
     if (p.z<=ObjNearDepthQ8) return false;
     x=120+sdiv(p.x*displayed.focal,p.z);

@@ -173,6 +173,10 @@ constexpr Contact contact(int leg,int x,int y,int z) {
     const auto pt=position(leg,x,z);
     return {pt.x,y,pt.z};
 }
+constexpr int guardHead=970;
+// Tactical line of sight within an aisle. Test the same panel volumes
+// as a shot, without tracing the enclosure or computing an impact point.
+bool screened(Contact from,Contact to);
 // Return the nearest obstruction, including a muzzle starting in cover.
 bool blocked(Contact from,Contact to,Contact& impact);
 // As for blocked(), with live actors competing for the same first contact.

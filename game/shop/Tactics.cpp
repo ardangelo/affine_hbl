@@ -9,6 +9,7 @@ namespace {
 namespace room = turns::elbow;
 constexpr int radius=movement.body.radius;
 constexpr int pace=64;
+constexpr int spacing=4*256;
 constexpr int windup=26;
 constexpr int ready=cycle-28;
 
@@ -130,7 +131,7 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
                 }
                 stop=front<0 ? far : near;
             }
-            return {clamp(px+(i==1 ? 4*256 : -4*256),lo,hi),stop};
+            return {clamp(px+(i==1 ? spacing : -spacing),lo,hi),stop};
         }
         return {outer,stop};
     }
@@ -171,6 +172,16 @@ int Status::defeated() const {
     return count;
 }
 
+GBA_OPTIMIZE("Os") void Status::swapPost(World& w,int i,Reserve& r,bool deployed) {
+    const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],deployed};
+    w.actor(i)=r.actor;
+    enemies[i]=r.guard;
+    tactics[i]=r.tactic;
+    incoming[i]=r.impact;
+    r=old;
+    w.spritePlan.guardDrop[i]=tactics[i].duck*duckStep;
+}
+
 // The door hides the local-origin change. Keep both sets of guard
 // states intact, including casualties, between any number of crossings.
 GBA_OPTIMIZE("Os") void Status::changeBank(World& w,bool forward) {
@@ -189,13 +200,7 @@ GBA_OPTIMIZE("Os") void Status::changeBank(World& w,bool forward) {
     phase=Gallery;
     for (int i=0;i<3;++i) {
         auto& r=relief[edge][i];
-        const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],false};
-        w.actor(i)=r.actor;
-        enemies[i]=r.guard;
-        tactics[i]=r.tactic;
-        incoming[i]=r.impact;
-        r=old;
-        w.spritePlan.guardDrop[i]=tactics[i].duck*84;
+        swapPost(w,i,r,false);
     }
 }
 GBA_OPTIMIZE("Os") void Status::deploy(World& w) {
@@ -206,13 +211,7 @@ GBA_OPTIMIZE("Os") void Status::deploy(World& w) {
         // landing. On retreat wait until the far post is hidden again.
         const auto& wall=room::panels()[i ? 2 : 0];
         if (r.deployed ? z>wall.z0-6*256 : z<wall.z1-radius) continue;
-        const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],!r.deployed};
-        w.actor(i)=r.actor;
-        enemies[i]=r.guard;
-        tactics[i]=r.tactic;
-        incoming[i]=r.impact;
-        r=old;
-        w.spritePlan.guardDrop[i]=tactics[i].duck*84;
+        swapPost(w,i,r,!r.deployed);
         if (lock==i) lock=-1;
         if (enemies[i].health && phase==Won) phase=Gallery;
     }
@@ -238,16 +237,23 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
             int goal=(b.x0+b.x1)/2;
             if (__builtin_abs(dz)<6*256) {
                 const int side=x<px ? -1 : 1;
-                goal=clamp(px+side*4*256,radius-room::half,room::half-radius);
+                goal=clamp(px+side*spacing,radius-room::half,room::half-radius);
             } else if (dz<=13*256 && dz>=-10*256 && g.untilShot<=ready) {
                 goal=(px<b.x0 || b.x1==room::half) ? b.x0-2*256 : b.x1+2*256;
             }
             t.moving=goal!=x;
             a.x=WorldX::fromRaw(x+clamp(goal-x,-pace,pace));
-            // On the way back from a shot, tuck only once both shoulders
-            // fit behind the lip. Rise again before stepping out to aim.
-            if (room::bank==room::Hall && &b==&room::produce && g.untilShot>ready)
-                reloading=a.x.raw()>=b.x0+radius && a.x.raw()<=b.x1-radius;
+            // Duck on reload only when lowering the head buys protection
+            // from a standing shot. A high section can already hide it.
+            if (g.untilShot>ready && dz<=13*256 && p.z.raw()<b.z0 &&
+                a.x.raw()>=b.x0+radius && a.x.raw()<=b.x1-radius) {
+                const auto muzzle=room::contact(2,px,p.y.raw()+muzzleHeight,p.z.raw());
+                auto head=room::contact(2,a.x.raw(),a.y.raw()+room::guardHead,a.z.raw());
+                if (!room::screened(muzzle,head)) {
+                    head.y-=rise*duckStep;
+                    reloading=room::screened(muzzle,head);
+                }
+            }
         } else if (t.vault) {
             vault(a,t);
         } else if (leg!=a.sector) {
@@ -271,15 +277,26 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
             }
         } else {
             const bool watch=leg==2 && i==1 && p.z.raw()>=room::panels()[0].z0-radius;
-            const auto goal=watch ? Goal{-6*256,room::panels()[0].z0-radius} :
+            auto goal=watch ? Goal{-6*256,room::panels()[0].z0-radius} :
                                     station(i,leg,a,p,t,alerted);
+            // At a shared row, hold the approach side of the defender
+            // instead of walking through him to reach the firing lane.
+            if (leg==2) for (int j=0;j<i;++j) {
+                const auto& other=w.actor(j);
+                if (!enemies[j].health || other.sector!=leg || other.z.raw()!=goal.z) continue;
+                const int ox=other.x.raw();
+                if (a.x.raw()<ox) {
+                    if (goal.x>ox-spacing) goal.x=ox-spacing;
+                } else if (goal.x<ox+spacing) goal.x=ox+spacing;
+                goal.x=clamp(goal.x,radius-room::half,room::half-radius);
+            }
             const bool covering=i==2 && !t.bursts && g.untilShot>68 && leg==1 && p.z.raw()<secondExit;
             if (!covering && g.untilShot>windup && (!t.bursts || g.untilShot<=ready)) step(a,t,goal);
         }
         const bool low=reloading || (t.underCover && g.untilShot>windup+rise && g.untilShot<=ready);
         if (low && t.duck<rise) ++t.duck;
         if (!low && t.duck) --t.duck;
-        w.spritePlan.guardDrop[i]=t.duck*84;
+        w.spritePlan.guardDrop[i]=t.duck*duckStep;
         a.facing=Angle{uint16_t(a.z<p.z ? 0 : 32768)};
     }
 }

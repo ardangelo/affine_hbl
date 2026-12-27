@@ -37,6 +37,28 @@ struct Segment {
             first=enter;
     }
 
+    GBA_OPTIMIZE("Os") void partitions() {
+        for (const auto& panel:panels()) {
+            const int z0=north-shutter.z+panel.z0;
+            if (a.z<z0 && b.z<z0) break;
+            const int z1=north-shutter.z+panel.z1;
+            if (a.z>z1 && b.z>z1) continue;
+            Box solid{int16_t(shutterCenter+panel.x0),int16_t(shutterCenter+panel.x1),
+                      int16_t(z0),int16_t(z1),stockBase,ceilingY};
+            if (lowMask()&(1u<<(&panel-panels()))) {
+                solid.y1=counterY+counterHeight;
+                if (bank==Street) {
+                    solid.y1=parkingY+hoodHeight;
+                    test(solid);
+                    solid.x0+=trunk;
+                    solid.x1-=hood;
+                    solid.y1=parkingY+sedanHeight;
+                }
+            }
+            test(solid);
+        }
+    }
+
     // Intersect the finite YZ edges of the same descending profile used
     // for foot placement. A tread's leading vertical face catches shots
     // from the lower side, including rays parallel to the floor.
@@ -112,6 +134,12 @@ GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye) {
     return eye;
 }
 
+bool screened(Contact from,Contact to) {
+    Segment ray{from,to};
+    ray.partitions();
+    return ray.first.n<=ray.first.d;
+}
+
 GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets) {
     Segment ray{from,to};
     const bool arcade=from.x<wall;
@@ -139,28 +167,7 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
             if (floorHit.before(ray.first)) ray.first=floorHit;
         }
     }
-    const int first=north-shutter.z+panels()[0].z0;
-    if (!local && (from.z>=first || to.z>=first)) {
-        for (const auto& b:panels()) {
-            const int z0=north-shutter.z+b.z0;
-            if (from.z<z0 && to.z<z0) break;
-            const int z1=north-shutter.z+b.z1;
-            if (from.z>z1 && to.z>z1) continue;
-            Box solid{int16_t(shutterCenter+b.x0),int16_t(shutterCenter+b.x1),
-                      int16_t(z0),int16_t(z1),stockBase,ceilingY};
-            if (lowMask()&(1u<<(&b-panels()))) {
-                solid.y1=counterY+counterHeight;
-                if (bank==Street) {
-                    solid.y1=parkingY+hoodHeight;
-                    ray.test(solid);
-                    solid.x0+=trunk;
-                    solid.x1-=hood;
-                    solid.y1=parkingY+sedanHeight;
-                }
-            }
-            ray.test(solid);
-        }
-    }
+    if (!local) ray.partitions();
     if (from.y<=railY || to.y<=railY)
         for (unsigned i=0;i<(local ? 2u : sizeof(counters)/sizeof(*counters));++i) ray.test(counters[i]);
     int hit=-1;
@@ -177,7 +184,7 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
         };
         body(94,0,442);
         body(123,442,816);
-        body(72,816,970);
+        body(72,816,guardHead);
         if (ray.first.before(previous)) hit=i;
     }
     const auto t=ray.first;

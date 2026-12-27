@@ -28,19 +28,21 @@ constexpr int muzzleOffset=56;
 // Test the chest first, then the head and both shoulders. Use the
 // target's local lateral axis even when firing on the return trip.
 GBA_OPTIMIZE("Os") bool exposed(bend::Contact from,const Mobj& target,int leg,int height,
-                                int lift,bend::Contact& point,int lean=0,bool end=false) {
+                                int lift,bend::Contact* point,int lean=0,bool end=false) {
     constexpr int shoulder=movement.body.radius;
     const int offsets[]={0,0,-shoulder,shoulder};
+    // Windup checks the same body samples against the scenery. Actual
+    // shots also need the room trace and a contact for hit feedback.
     for (int sample=0;sample<4;++sample) {
         const int side=lean+offsets[sample];
         const auto to=bend::contact(leg,target.x.raw()+(end ? 0 : side),
                         target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw()-(end ? side : 0));
         bend::Contact obstruction;
-        if (!bend::blocked(from,to,obstruction)) {
-            point=to;
+        if (point ? !bend::blocked(from,to,obstruction) : !bend::screened(from,to)) {
+            if (point) *point=to;
             return true;
         }
-        if (!sample) point=obstruction;
+        if (point && !sample) *point=obstruction;
     }
     return false;
 }
@@ -311,7 +313,7 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     const int across=cover.inward() ? cover.lean() : side*muzzleOffset;
     const int x=p.x.raw()+(h.sideways ? sign*32 : across);
     const int z=p.z.raw()+(h.sideways ? -across : sign*32);
-    const int height=cover.down ? 336 : 800-runner.crouch*84;
+    const int height=cover.down ? 336 : muzzleHeight-runner.crouch*duckStep;
     const int y=p.y.raw()+height+(lift[raise]>>3);
     if (entering) {
         aimLeft=startLeft;
@@ -505,7 +507,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
             const int range=h.ahead(a.x.raw()-x,a.z.raw()-z);
             const int offset=__builtin_abs(h.right(a.x.raw()-x,a.z.raw()-z));
             if (range<=0 || offset>=score || offset>(cover.inward() ? 256+range/3 : 224+range/20)) continue;
-            if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,aim)) continue;
+            if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,&aim)) continue;
             lock=i;
             score=offset;
         }
@@ -533,7 +535,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         const int offset=__builtin_abs(a.x.raw()-p.x.raw()-sign*muzzleOffset);
         const int error=offset-(i==last ? 64 : 0);
         if (range<=0 || error>224+range/20 || error>=score) continue;
-        if (!clearPath(p,sign*muzzleOffset,800-runner.crouch*84,a)) { obstructed=1; continue; }
+        if (!clearPath(p,sign*muzzleOffset,muzzleHeight-runner.crouch*duckStep,a)) { obstructed=1; continue; }
         if (!targetVisible(world,i)) continue;
         lock=i;
         score=error;
@@ -599,22 +601,6 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 }
 
 #ifdef SHOP_ELBOW
-// Reject an obscured windup before prompting an about-face. The
-// committed shot still uses the full, height-aware contact trace.
-static bool behindPanel(const Mobj& a,const Mobj& p) {
-    const int z=a.z.raw(), dz=p.z.raw()-z;
-    const int x=a.x.raw(), dx=p.x.raw()-x;
-    for (const auto& b:bend::panels()) {
-        if (z<b.z0 && p.z.raw()<b.z0) break;
-        if (z>b.z1 && p.z.raw()>b.z1) continue;
-        const int face=dz>0 ? b.z0 : b.z1;
-        if (dz>0 ? z>face : z<face) continue;
-        const int cross=x*__builtin_abs(dz)+dx*__builtin_abs(face-z);
-        if (cross>b.x0*__builtin_abs(dz) && cross<b.x1*__builtin_abs(dz)) return true;
-    }
-    return false;
-}
-
 GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
     const auto& h=w.heading;
     const auto& p=w.actor(playerSlot);
@@ -633,13 +619,21 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         }
         if (t.rush) --t.rush;
         if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
+        // Keep posture and lean consistent between windup and impact.
+        const auto from=bend::contact(a.sector,a.x.raw(),a.y.raw()+targetHeight,a.z.raw());
+        auto visible=[&](bend::Contact* point) {
+            const int height=cover.down ? 224 : 832-runner.crouch*92;
+            const int lift=cover.down ? 64 : 128-runner.crouch*12;
+            const int lean=runner.aiming ? cover.lean() : 0;
+            return exposed(from,p,h.leg,height,lift,point,lean,h.sideways && cover.inward());
+        };
         if (g.untilShot<=27) {
             const bool deploying=(h.leg==2 && i && a.z.raw()<bend::panels()[0].z0-movement.body.radius &&
                                   __builtin_abs(a.x.raw())<4*256) ||
                 (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
             if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
                 deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256 ||
-                (h.leg==2 && g.untilShot>12 && behindPanel(a,p))) {
+                (h.leg==2 && g.untilShot>12 && !visible(nullptr))) {
                 g.untilShot=27;
                 continue;
             }
@@ -655,7 +649,6 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
 
         // The last twelve tics commit the shooter to a point. A sidestep
         // can beat the shot, ducking can catch it on the actual counter.
-        const auto from=bend::contact(a.sector,a.x.raw(),a.y.raw()+targetHeight,a.z.raw());
         auto& end=incoming[i];
         const bool evaded=__builtin_abs(t.aimX-p.x.raw())>320 || __builtin_abs(t.aimZ-p.z.raw())>512;
         if (evaded) {
@@ -664,12 +657,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
             bend::Contact impact;
             if (bend::blocked(from,end.point,impact)) end.point=impact;
             end.blocked=true;
-        } else {
-            const int height=cover.down ? 224 : 832-runner.crouch*92;
-            const int lift=cover.down ? 64 : 128-runner.crouch*12;
-            const int lean=runner.aiming ? cover.lean() : 0;
-            end.blocked=!exposed(from,p,h.leg,height,lift,end.point,lean,h.sideways && cover.inward());
-        }
+        } else end.blocked=!visible(&end.point);
         g.untilShot=cycle;
         ++t.bursts;
         ceaseFire=42;

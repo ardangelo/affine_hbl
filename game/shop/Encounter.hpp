@@ -21,6 +21,7 @@ using play::Vault;
 using play::Run;
 constexpr int zoomTicks = movement.zoomTicks;
 constexpr int rise = movement.riseTicks, magazine = 3, cycle = 108, reloadTime = 36;
+constexpr int muzzleHeight=800, duckStep=84;
 constexpr int playerSlot = play::findNamed(level::runtime.mapThings,"Runner"), hudEntries = 64, hudCycles = 128;
 // The zero-tic ready state holds until a shot selects its reload frame.
 constexpr bsp::SpriteStateId guardPose(const Mobj& actor, bool reloading) {
@@ -122,6 +123,7 @@ struct Status {
     static constexpr int rosterSize=11;
     void changeBank(World&,bool forward);
     int defeated() const;
+    void swapPost(World&,int,Reserve&,bool);
     void deploy(World&);
     uint8_t district{}, locationTicks{}, routeHint{}, lamps{1};
     bool delivered{}, arrived{};
