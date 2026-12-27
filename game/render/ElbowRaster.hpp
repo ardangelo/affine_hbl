@@ -459,9 +459,15 @@ struct Column {
     int count;
     uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
     // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
+#ifndef SHOP_LONGPLAY
+    __attribute__((always_inline))
+#endif
     int projectY(int y,int scale) const {
         return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
     }
+#ifndef SHOP_LONGPLAY
+    __attribute__((always_inline))
+#endif
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
 #ifdef SHOP_EXPOSURE
     int exposure=0;
@@ -769,11 +775,19 @@ PROJECT_CODE void projectPartitions(const View& eye,int inv) {
 
 #include "StreetCover.hpp"
 
-#ifndef SHOP_EXPOSURE
-GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through,const uint8_t* sideInk) {
+// The compact wall loop leaves space in the turn overlay for both
+// stacked car spans and the per-pixel part of the overhead fixtures.
+#ifdef SHOP_LONGPLAY
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
 #else
-GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,ObjFrame& page,int inv,int origin,bool through) {
+GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns")
 #endif
+TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,
+        ObjFrame& page,int inv,int origin,bool through
+#ifndef SHOP_EXPOSURE
+        ,const uint8_t* sideInk
+#endif
+        ) {
     const int terminal=stockEnd+eye.endInset;
 #ifdef SHOP_LONGPLAY
     const auto* endPanel=facing(!bank ? terminalOffset : bank==Street ? exitOffset : marketOffset);
@@ -818,8 +832,20 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
         const Ray ray{dx,dz};
         col.ray=ray;
         col.room=origin;
+#ifdef SHOP_LONGPLAY
         const auto tx=[&](int x) TURN_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
         const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
+#else
+        // The same ray can cross two rooms, a rail and a low return.
+        // Fetch each reciprocal once for all of those intersections.
+        const int ix=table.inverse(__builtin_abs(dx)), iz=table.inverse(__builtin_abs(dz));
+        const auto tx=[&](int x) TURN_CODE __attribute__((always_inline)) {
+            return dx ? (__builtin_abs(x-eye.x)*ix+128)>>8 : 65535;
+        };
+        const auto tz=[&](int z) TURN_CODE __attribute__((always_inline)) {
+            return dz ? (__builtin_abs(z-eye.z)*iz+128)>>8 : 65535;
+        };
+#endif
 #pragma GCC unroll 20
         for (int j=0;j<20;++j) col.samples[j]=0;
 #ifdef STAGE_CAMERA
@@ -1389,6 +1415,43 @@ constexpr Mount fishSign{position(2,-2*256,fishStall.z0),
 static_assert(sizeof(awning)==(64+24)*24+64*24);
 static_assert(sizeof(condenser)==(32+16)*24+32*16 && sizeof(lightbox)==sizeof(condenser));
 
+// Project a fixture in EWRAM. Only the loops touching every visible
+// texel need to run in the turn overlay.
+struct MountStripe {
+    uint32_t* column;
+    int lower;
+    const uint8_t* face;
+    const uint8_t* lut;
+    int seam,bottom,cut;
+    bool pair;
+};
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+TURN_CODE GBA_OPTIMIZE("O2") __attribute__((noinline)) static void paintMount(
+        const Mount& m,const MountStripe& strip,int y,int dv,Ray ray,Point origin,int d,int far,int top) {
+    const auto& [column,lower,face,lut,seam,bottom,cut,pair]=strip;
+    int v=(y-top)*dv+dv/2;
+    for (;y<limit(seam,cut);++y,v+=dv) {
+        auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
+        *dst=lut[face[v>>16]];
+        if (pair) dst[8]=*dst;
+    }
+
+    // Interpolate the footprint across the narrow underside strip.
+    if (bottom<=seam) return;
+    const int step=(far-d)*table.inverse(bottom-seam);
+    for (;y<limit(bottom,cut);++y) {
+        const int t=d+(((2*(y-seam)+1)*step)>>17);
+        const int a=(ray.xAt(t)-origin.x)>>m.shift, b=(ray.zAt(t)-origin.z)>>m.shift;
+        if (unsigned(a)<unsigned(m.width) && unsigned(b)<unsigned(m.depth)) {
+            auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
+            *dst=lut[m.ink[(m.width+m.depth)*24+m.depth*a+b]];
+            if (pair) dst[8]=*dst;
+        }
+    }
+}
+
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
@@ -1443,26 +1506,9 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& pag
         const int lower=lowerOffset(i);
         const auto* face=m.ink+24*(side ? m.width+u : u);
         const int dv=24*table.inverse(seam-top);
-        int y=top<span.top ? span.top : top;
-        int v=(y-top)*dv+dv/2;
-        for (;y<limit(seam,span.bottom);++y,v+=dv) {
-            auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
-            *dst=lut[face[v>>16]];
-            if (pair) dst[8]=*dst;
-        }
+        const MountStripe strip{column,lower,face,lut,seam,bottom,span.bottom,pair};
+        paintMount(m,strip,top<span.top ? span.top : top,dv,{dx,dz},{left,front},d,far,top);
         if (pair) ++i;
-        // Interpolate the footprint across the narrow underside strip.
-        if (bottom<=seam) continue;
-        const int step=(far-d)*table.inverse(bottom-seam);
-        for (;y<limit(bottom,span.bottom);++y) {
-            const int t=d+(((2*(y-seam)+1)*step)>>17);
-            const int a=(((dx*t)>>8)-left)>>m.shift, b=(((dz*t)>>8)-front)>>m.shift;
-            if (unsigned(a)<unsigned(m.width) && unsigned(b)<unsigned(m.depth)) {
-                auto* dst=reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))+(y&7);
-                *dst=lut[m.ink[(m.width+m.depth)*24+m.depth*a+b]];
-                if (pair) dst[8]=*dst;
-            }
-        }
     }
 }
 #endif
@@ -1598,6 +1644,15 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
         // A low obstacle needs a second intersection for the visible
         // background above its roof and through its masked silhouette.
         const int z=eye.z+shutter.z-north;
+#ifndef SHOP_LONGPLAY
+        // Choose a single LOD per bay so the cabin and body never switch
+        // at different places on the screen.
+        for (int i=0;i<carCount;++i) {
+            const auto& b=streetBays[i];
+            const auto mid=eye.relative({shutterCenter+(b.x0+b.x1)/2,north-shutter.z+(b.z0+b.z1)/2});
+            nearCar[i]=mid.x*mid.x+mid.z*mid.z<(12*256)*(12*256) && __builtin_abs(mid.x)<2*mid.z;
+        }
+#endif
         if (z>=48*256 && z<96*256) eye.rayEdge=60;
         if (!eye.sine && __builtin_abs(eye.cosine)==4096) {
             auto layer=eye;

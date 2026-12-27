@@ -2,6 +2,7 @@
 #include "game/shop/Itinerary.hpp"
 #include "game/shop/Layout.hpp"
 #include "game/render/Elbow.hpp"
+#include "game/render/RoomLighting.hpp"
 #include "game/play/PlayerAnimation.hpp"
 #include "game/render/RunnerArt.hpp"
 #include "game/render/VistaPalette.hpp"
@@ -1687,6 +1688,43 @@ void carVisibility() {
     for (int n:visible) assert(n>=2);
 }
 
+// Look down the length of a car from either bumper. Check the filled
+// surfaces in the packed wall tiles, independently of the actor mask.
+void carDecks() {
+    namespace e=turns::elbow;
+    for (bool front:{false,true}) {
+        const auto& b=e::streetBays[front ? 1 : 2];
+        const int d=6*256;
+        const int inset=front ? e::hood : e::trunk;
+        const int far=d+b.x1-b.x0-(front ? e::trunk : e::hood);
+        const e::View v{e::shutterCenter+(front ? b.x1+d : b.x0-d),
+                        e::north-e::shutter.z+(b.z0+b.z1)/2,0,front ? -4096 : 4096,
+                        e::parkingY+1280,112,42};
+        turns::beginBackdrop(objects);
+        e::draw(v,d+256,objects,frame,lights,depth);
+        const auto row=[&](int height,int distance) {
+            return (v.horizon+((1280-height)*v.focal+distance/2)/distance)/2;
+        };
+        const int top=row(e::sedanHeight,far);
+        const int glass=row(e::sedanHeight,d+inset);
+        const int seam=row(e::hoodHeight,d+inset);
+        const int deck=row(e::hoodHeight,d);
+        const auto* paint=e::light::ramp(112,e::light::fade(d));
+        for (int i:{60,61}) {
+            const auto ink=[&](int y) {
+                const int word=turns::columnOffset(i)+turns::bandOffset(y,turns::lowerOffset(i));
+                return reinterpret_cast<const uint8_t*>(objects.words+word)[y&7];
+            };
+            assert(e::opening(objects,i,d+256,0).bottom==top);
+            assert(e::runner[i].bottom==top);
+            for (int y=top;y<glass;++y) assert(ink(y)==paint[10]);
+            assert(ink(seam)==paint[8]);
+            for (int y=seam+1;y<deck;++y) assert(ink(y)==paint[9]);
+            for (int y=top;y<row(0,d);++y) assert(ink(y));
+        }
+    }
+}
+
 void streetCombat() {
     namespace e=turns::elbow;
     runToDVD();
@@ -1699,6 +1737,7 @@ void streetCombat() {
     for (const auto& m:moves) playFor(m[0]|Sprint,m[1]);
     assert(status.enemies[0].x!=-256 && status.enemies[1].x!=-256);
     carVisibility();
+    carDecks();
     playFor(Push|Sprint,16);
     playFor(Left|Sprint,2);
     assert(e::bank==e::Street && status.delivered && !status.arrived);
