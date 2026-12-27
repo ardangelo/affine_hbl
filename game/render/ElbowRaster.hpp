@@ -1645,12 +1645,17 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
         // background above its roof and through its masked silhouette.
         const int z=eye.z+shutter.z-north;
 #ifndef SHOP_LONGPLAY
-        // Choose a single LOD per bay so the cabin and body never switch
-        // at different places on the screen.
+        // One Q8 weight per bay. In quarter square units, 900 is a
+        // 15-unit radius. The ramp reaches full depth at about 11.8.
+        // Widening the view reduces the radius. Fade over the last
+        // lateral unit too, so peripheral slivers can stay cheap.
         for (int i=0;i<carCount;++i) {
             const auto& b=streetBays[i];
             const auto mid=eye.relative({shutterCenter+(b.x0+b.x1)/2,north-shutter.z+(b.z0+b.z1)/2});
-            nearCar[i]=mid.x*mid.x+mid.z*mid.z<(12*256)*(12*256) && __builtin_abs(mid.x)<2*mid.z;
+            const int distance=(mid.x*mid.x+mid.z*mid.z)>>14;
+            const int range=900-8*clamp(112-eye.focal,25);
+            const int approach=((range-distance)*3)>>2;
+            carDetail[i]=clamp(limit(approach,2*mid.z-__builtin_abs(mid.x)),257);
         }
 #endif
         if (z>=48*256 && z<96*256) eye.rayEdge=60;

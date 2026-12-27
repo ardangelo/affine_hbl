@@ -14,7 +14,7 @@ inline int endColumn(int z,bool front,int id) {
     return (front ? 192 : 288)+6+clamp((front ? z : (id ? carWidth : 768)-z)*(id ? 21 : 28)>>8,84);
 }
 #ifndef SHOP_LONGPLAY
-EWRAM_BSS bool nearCar[carCount];
+EWRAM_BSS uint16_t carDetail[carCount];
 #endif
 #ifdef SHOP_LONGPLAY
 PROJECT_CODE
@@ -39,22 +39,32 @@ static void streetCover(Column& col,int plane) {
     const int bottom=(eye.horizon+(((eye.y-parkingY)*scale+2048)>>12))>>1;
     const int height=(sedanHeight*scale+4096)>>13;
     if (height<=0 || bottom<=0 || height>768) return;
-#ifdef SHOP_LONGPLAY
-    // Keep the compact path's bottom clamp next to its stripe loop.
-    int top,end;
-#else
+    const int first=bottom-height;
+    int top=0;
+#ifndef SHOP_LONGPLAY
+    const int detail=carDetail[id];
+    if (detail<256)
+#endif
+    {
+        // The two pictures share a cabin. Lower the grazing face toward
+        // the deck so that a second sliver of glass cannot stand behind it.
+        const int dx=__builtin_abs(ray.dx), dz=__builtin_abs(ray.dz);
+        const int drop=side ? (dz-(dx>>1))>>2 : (dx-dz)>>1;
+        const int edge=coverTop[u]<drop ? limit(48,drop) : coverTop[u];
+        top=bound(first+((edge*height+64)>>7));
+    }
     const int end=bound(bottom);
-    int top;
-    const auto* lut=light::ramp(nearCar[id] ? 112 : 124,light::fade(d));
-    if (nearCar[id]) {
+    int body=top;
+#ifdef SHOP_LONGPLAY
+    const auto* lut=light::ramp(124,light::fade(d));
+#else
+    const auto* lut=light::ramp(124-((detail*12)>>8),light::fade(d));
+    if (detail) {
+        const auto mix=[detail](int a,int b) { return a+(((b-a)*detail+128)>>8); };
+        const int flat=top;
         const int y=eye.y-parkingY;
         const int deck=col.projectY(parkingY+hoodHeight,scale);
-        if (deck<end) {
-            const unsigned step=table.inverse(height);
-            const unsigned phase=(deck-bottom+height)*step+step/2;
-            stripe(col.data()+deck,carColumn(u),phase<<16,step<<16,end-deck,lut);
-        }
-
+        body=deck;
         // Measure from the body hit to the near and far X planes of the
         // cabin. The ray can leave through a door before reaching the glass.
         const int right=b.x1-b.x0-hood;
@@ -66,15 +76,29 @@ static void streetCover(Column& col,int plane) {
         int back=d;
         if (gap>0) back+=rayLength(gap,ray.dx);
         int join=deck;
+        int painted=deck;
         top=deck;
         if (toExit>0 && back<zExit && back<int(col.hits[0]&65535)) {
             const int exit=limit(zExit,d+rayLength(toExit,ray.dx));
             const int gs=gap>0 ? col.scale(back) : scale;
             const int gh=(gs+4)>>3;
             const int roof=(eye.horizon+(((y-sedanHeight)*gs+2048)>>12))>>1;
-            top=bound(roof);
+            const int glass=bound(roof);
+            top=y>sedanHeight ? col.projectY(parkingY+sedanHeight,col.scale(exit)) : glass;
             join=limit(deck,col.projectY(parkingY+hoodHeight,gs));
-            if (top<join && gh>0) {
+            int window=glass;
+            int sill=join;
+            // Move both edges of the roof and the glass/deck seam.
+            // Reveal the inset glass from the roof down, keeping the
+            // original pillar paint below it until the sill catches up.
+            if (detail<256) {
+                top=mix(flat,top);
+                join=mix(deck,join);
+                window=mix(flat,glass);
+                sill=limit(join,mix(flat,join));
+                painted=sill;
+            }
+            if (window<sill) {
                 // Crop to the glazed part of the existing views. The body
                 // sheet includes sloped pillars outside the rectangular cabin.
                 int face;
@@ -85,17 +109,29 @@ static void streetCover(Column& col,int plane) {
                     face=62+clamp(((x-trunk)*(id ? 14 : 19))>>8,56);
                 }
                 const unsigned step=table.inverse(gh);
-                const unsigned phase=(top-roof)*step+step/2;
-                stripe(col.data()+top,carColumn(face),phase<<16,step<<16,join-top,lut);
+                const unsigned phase=(glass-roof)*step+step/2;
+                stripe(col.data()+window,carColumn(face),phase<<16,step<<16,sill-window,lut);
             }
-            if (y>sedanHeight) {
-                const int far=col.projectY(parkingY+sedanHeight,col.scale(exit));
-                while (top>far) col.data()[--top]=lut[10];
+            while (window>top) col.data()[--window]=lut[10];
+        } else {
+            if (y>hoodHeight) {
+                // With no cabin on this ray the deck runs to the far edge.
+                back=limit(zExit,d+rayLength(front ? x : b.x1-b.x0-x,ray.dx));
+                top=col.projectY(parkingY+hoodHeight,col.scale(back));
             }
-        } else if (y>hoodHeight) {
-            // With no cabin on this ray the deck runs to the far edge.
-            back=limit(zExit,d+rayLength(front ? x : b.x1-b.x0-x,ray.dx));
-            top=join=col.projectY(parkingY+hoodHeight,col.scale(back));
+            if (detail<256) {
+                const int edge=top;
+                top=mix(flat,edge);
+                painted=top;
+                join=top>edge ? top : edge;
+            } else join=top;
+        }
+        // A ray missing the cabin may still cross the sloped pillar
+        // on the flat view. Its remaining paint ends at the deck too.
+        if (painted<join) {
+            const unsigned step=table.inverse(height);
+            const unsigned phase=(painted-first)*step+step/2;
+            stripe(col.data()+painted,carColumn(u),phase<<16,step<<16,join-painted,lut);
         }
         if (join<deck) {
             // Carry the stamped fender ridges along the car, across both decks.
@@ -107,25 +143,12 @@ static void streetCover(Column& col,int plane) {
             }
             if (deck-join>2 && join!=top) col.data()[join]=lut[8];
         }
-    } else
+    }
 #endif
-    {
-        const int first=bottom-height;
-        // The two pictures share a cabin. Lower the grazing face toward
-        // the deck so that a second sliver of glass cannot stand behind it.
-        const int dx=__builtin_abs(ray.dx), dz=__builtin_abs(ray.dz);
-        const int drop=side ? (dz-(dx>>1))>>2 : (dx-dz)>>1;
-        const int edge=coverTop[u]<drop ? limit(48,drop) : coverTop[u];
-        top=bound(first+((edge*height+64)>>7));
-#ifdef SHOP_LONGPLAY
-        end=bound(bottom);
-        const auto* lut=light::ramp(124,light::fade(d));
-#endif
-        if (top<end) {
-            const unsigned step=table.inverse(height);
-            const unsigned phase=(top-first)*step+step/2;
-            stripe(col.data()+top,carColumn(u),phase<<(10+carBits),step<<(10+carBits),end-top,lut);
-        }
+    if (body<end) {
+        const unsigned step=table.inverse(height);
+        const unsigned phase=(body-first)*step+step/2;
+        stripe(col.data()+body,carColumn(u),phase<<(10+carBits),step<<(10+carBits),end-body,lut);
     }
     if (top>=end) return;
     if (d<col.subjectDepth) col.visible=limit(top,col.visible);

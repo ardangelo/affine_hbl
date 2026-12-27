@@ -1725,6 +1725,27 @@ void carDecks() {
     }
 }
 
+// Follow one ray just beyond the front pillar. The billboard
+// reaches much higher here than the hood. Moving a sixteenth of a unit
+// must not discard the whole pillar at once.
+void carTransition() {
+    namespace e=turns::elbow;
+    const auto& b=e::streetBays[0];
+    int previous=0, first=0;
+    for (int d=14*256;d>=9*256;d-=16) {
+        const e::View v{e::shutterCenter+b.x1-e::hood,e::north-e::shutter.z+b.z0-d,
+                        4096,0,e::parkingY+1280,116,42};
+        turns::beginBackdrop(objects);
+        e::draw(v,d+256,objects,frame,lights,depth);
+        const int top=e::opening(objects,60,d+256,0).bottom;
+        assert(top==e::runner[60].bottom && top<80);
+        if (previous) assert(__builtin_abs(top-previous)<=1);
+        else first=top;
+        previous=top;
+    }
+    assert(previous>=first+4);
+}
+
 void streetCombat() {
     namespace e=turns::elbow;
     runToDVD();
@@ -1738,6 +1759,7 @@ void streetCombat() {
     assert(status.enemies[0].x!=-256 && status.enemies[1].x!=-256);
     carVisibility();
     carDecks();
+    carTransition();
     playFor(Push|Sprint,16);
     playFor(Left|Sprint,2);
     assert(e::bank==e::Street && status.delivered && !status.arrived);

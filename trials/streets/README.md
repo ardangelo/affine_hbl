@@ -1,6 +1,8 @@
 # Street scenery and cover
 
-**Current cartridge** · [Stacked cars](Stacked.md)
+**Current cartridge** · [Car detail transitions](Smooth.md)
+
+**Comparison cartridge** · [Stacked cars](Stacked.md)
 
 **Multiboot and previous cartridge** · [Four-car cover trial](Cars.md)
 
