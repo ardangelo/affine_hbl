@@ -1,6 +1,8 @@
 # Street scenery and cover
 
-**Current build** · [Four-car cover trial](Cars.md)
+**Current cartridge** · [Stacked cars](Stacked.md)
+
+**Multiboot and previous cartridge** · [Four-car cover trial](Cars.md)
 
 ## Previous Street build
 
