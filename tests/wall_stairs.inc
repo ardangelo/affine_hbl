@@ -21,6 +21,7 @@ void wallStairs() {
             const int y=base+(u<0 ? 0 : u>=k::run ? k::rise : u/2);
             assert(runner.x.raw()==at+step && runner.z.raw()==z);
             assert(runner.y.raw()==y && status.runner.ground==y && !status.runner.travel);
+            if (u>=0) assert(shadedSamples()>0);
             e::Contact hit;
             const auto above=e::contact(2,runner.x.raw(),y+256,z);
             const auto below=e::contact(2,runner.x.raw(),y-256,z);

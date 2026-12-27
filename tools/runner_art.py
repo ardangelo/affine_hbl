@@ -1,6 +1,6 @@
 """Build the shop's 4bpp tile dictionary from the indexed Runner atlas."""
 import json
-from math import atan2, degrees
+from math import atan2, degrees, radians, sin
 from collections import Counter
 from struct import unpack
 from PIL import Image
@@ -16,13 +16,21 @@ else:
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
 
 
+VIEWS = (22, -26, 62, 0, 112, 157, -158, -113, -68)
+
+
+def leg_keys(angle):
+    if not angle:
+        return (0, 0, 1, 2, 3)
+    return range(5) if angle == 22 else (0, 1, 6, 3, 8)
+
+
 def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
         raise ValueError('Runner requires the original shop patches and pivots')
     layout = json.loads(sheet_path.with_suffix(".json").read_text())
-    views = (22, -26, 62, 0, 112, 157, -158, -113, -68)
     required = set(pose_layout())
     if (not isinstance(layout, list) or len(layout) != len(required) or
             not all(isinstance(r, list) and len(r) == 3 and all(type(v) is int for v in r)
@@ -40,7 +48,7 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
             if not cell.getbbox():
                 raise ValueError(f"empty armory pose {key}")
             cells[tuple(key)] = cell
-    for angle in views:
+    for angle in VIEWS:
         holds = [cells[angle,w,0].tobytes() for w in range(4)]
         if len({h[:2048] for h in holds}) != 4 or len({h[2048:] for h in holds}) != 1:
             raise ValueError(f"invalid weapon holds or carry seam at {angle}")
@@ -76,16 +84,13 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                 ids.append(tiles.setdefault(tile,len(tiles)))
         return index
 
-    for angle in views:
+    for angle in VIEWS:
         for w in range(4):
             half(cells[angle,w,0], unique=True)
     # Columns are rest and four steps. View 3 is only selected at a sprint.
     legs = []
-    for angle in views:
-        order = range(5) if angle==22 else (0,1,6,3,8)
-        if angle==0:
-            order=(0,0,1,2,3)
-        row=[half(cells[angle,2,i],True) for i in order]
+    for angle in VIEWS:
+        row=[half(cells[angle,2,i],True) for i in leg_keys(angle)]
         if len(set(row[1:]))!=4:
             raise ValueError(f"missing gait phase at {angle}")
         legs.extend(row)
@@ -216,7 +221,7 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                     art.getextrema()[1] > 15 or art.info.get('transparency') != 0 or
                     art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
                 raise ValueError('expected indexed sprint sheet with the armory palette')
-            for view, angle in enumerate(views):
+            for view, angle in enumerate(VIEWS):
                 y = 64*ANGLES.index(angle)
                 parts.clear()
                 first = len(ids)//32
@@ -237,11 +242,78 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
     return list(tiles), ids, legs, actions
 
 
+def footprints(art):
+    """Fit a contact to the support band of each logical pose, before tile reduction.
+
+    Offsets and radii are signed/unsigned source texels at the foot pivot.
+    Use the shared walk legs and unarmed sprint and motion cells.
+    """
+    result = []
+
+    def fit(cell, *, stride=None, prone=False, mirror=False):
+        if not cell.getbbox():
+            raise ValueError("empty support pose")
+        bottom = cell.getbbox()[3]
+        def band(rows):
+            return cell.crop((0, bottom-rows, 64, bottom)).getbbox()[::2]
+        left, right = band(5)
+        # Keep a broad base under the pelvis even on a one-boot plant.
+        # Trailing limbs contribute to length, not the full contact offset.
+        a, b = band(20 if stride or prone else 10)
+        center = (left+right-64)//2
+        x = (2*center+a+b-64)//4
+        y = min(5, max(1, 63-bottom))
+        rx = min(17, max(8, (right-left+3)//2, (b-a+4)//2))
+        ry = 3
+        if stride:
+            # Bound the measured spread by projected stride. Arms and
+            # bent knees can otherwise double the width on a rear view.
+            angle, phase = stride
+            side = abs(sin(radians(angle)))
+            reach = round(6 + (12 if phase % 2 == 0 else 7)*side)
+            rx = min(17, reach+1, max(reach-1, (b-a+1)//2))
+            ry = round(7-4*side)
+            x = (center+a+b-64)//3
+        if prone:
+            rx = min(17, max(10, (b-a+2)//2))
+            ry = max(3, 9-rx//3)
+        if not (-24 <= x <= 24 and 0 < rx <= 17 and 0 < ry <= 8):
+            raise ValueError("support outside pose bounds")
+        result.extend(((-x if mirror else x) & 255, y, rx, ry))
+
+    def cell(sheet, x, y):
+        return sheet.crop((64*x, 64*y, 64*(x+1), 64*(y+1)))
+
+    layout = json.loads((art/'armory.json').read_text())
+    with Image.open(art/'armory.png') as sheet:
+        def pose(angle, kit, key):
+            i = layout.index([angle,kit,key])
+            return cell(sheet, i%8, i//8)
+        for angle in VIEWS:
+            for key in leg_keys(angle):
+                fit(pose(angle,2,key))
+        for key in (11,12):
+            fit(pose(22,0,key))
+    with Image.open(art/'sprint.png') as sheet:
+        for angle in VIEWS:
+            for phase in range(4):
+                fit(cell(sheet, phase, ANGLES.index(angle)), stride=(angle, phase))
+    with Image.open(art/'motion.png') as sheet:
+        for key in range(12):
+            fit(cell(sheet,key,0))
+    with Image.open(art/'cover.png') as sheet:
+        for key, mirror in cover_layout():
+            fit(cell(sheet, key, 1), mirror=mirror, prone=5 <= key <= 9 or key >= 15)
+    if len(result) != 4*(45+2+36+12+62):
+        raise ValueError("incomplete contact table")
+    return result
+
+
 def compile_art(patches, sheet_path, actors, *, spectrum=True):
     cover, aimed, sockets, eyes, sprint = [], [], [], [], []
     tiles, ids, legs, actions = compile_sheet(patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint)
     data = pack(tiles, ids, aimed, sprint, cover, spectrum=spectrum)
-    data.update(legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
+    data.update(footprints=footprints(sheet_path.parent), legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
     return data
 
 
@@ -430,7 +502,7 @@ def pack_maps(maps, aimed, *, dense=None):
 def sizes(data):
     dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks') if k in data)
     dictionary += len(data.get('prefixes', ())) + len(data.get('dense', ())) + len(data['stream'])
-    maps = len(data['legs']) + 2*sum(len(data[k]) for k in
+    maps = len(data['legs']) + len(data['footprints']) + 2*sum(len(data[k]) for k in
         ('entries','starts','actions','cover','aimed','sockets','eyes','sprint'))
     return dictionary, maps
 

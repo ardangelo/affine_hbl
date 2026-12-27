@@ -17,7 +17,7 @@
 #include "system/RunnerTiles.hpp"
 #include "system/TurnTiles.hpp"
 namespace turns::elbow {
-EWRAM_SCRATCH Span runner[120];
+EWRAM_BSS RaySpan runner[120];
 EWRAM_SCRATCH Sight sight[120];
 namespace {
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
@@ -474,8 +474,12 @@ struct Column {
     int room=0;
     int base=floorY;
     Ray ray{};
+#ifdef SHOP_LONGPLAY
+    int inverseX=0, inverseZ=0;
+#endif
     uint32_t cap[2][20]{};
     bool prepared=false;
+    alignas(2) Span surface{}, cachedSurface{};
 #ifndef SHOP_EXPOSURE
     const uint8_t* sides=nullptr;
 #endif /* ! SHOP_EXPOSURE */
@@ -544,7 +548,7 @@ struct Column {
 #endif
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,lut);
     }
-    TURN_CODE __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
+    TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
         const int edge=projectY(railY,scale(back));
         if (edge==80) return cut;
         const int frontScale=scale(d);
@@ -555,7 +559,11 @@ struct Column {
         int a=limit(cut,edge);
         const auto* texture=textures::column(railBase+64*railDetail[(u>>4)&127]);
         constexpr int shift=16;
-        if (a<top) copyCap(room,a,top);
+        if (a<top) {
+            copyCap(room,a,top);
+            // A return or display behind the rail must not replace its top.
+            if (top>surface.bottom) surface={uint8_t(a),uint8_t(top)};
+        }
         const unsigned step=(d*recip*5)>>10;
         if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top,
             light::ramp(light::ambient[room],light::fade(d)));
@@ -852,6 +860,10 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
         // The same ray can cross two rooms, a rail and a low return.
         // Fetch each reciprocal once for all of those intersections.
         const int ix=table.inverse(__builtin_abs(dx)), iz=table.inverse(__builtin_abs(dz));
+#ifdef SHOP_LONGPLAY
+        col.inverseX=ix;
+        col.inverseZ=iz;
+#endif
         const auto tx=[&](int x) TURN_CODE __attribute__((always_inline)) {
             return dx ? (__builtin_abs(x-eye.x)*ix+128)>>8 : 65535;
         };
@@ -865,6 +877,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
 #endif
         col.hits=page.portal.words+i*stride;
         col.count=0;
+        col.surface={};
         col.visible=80;
         int above=0;
         unsigned arches=0;
@@ -878,6 +891,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
                 col.hits[++col.count]=unsigned(gap)<<16;
                 col.visible=gap<col.subjectEdge ? col.subjectEdge : gap;
                 col.copyCap(0,gap,80);
+                col.surface={uint8_t(gap),80};
 #ifdef STAGE_CAMERA
                 audit::mark(i,gap,80,audit::LowRail,0);
 #endif
@@ -1158,7 +1172,9 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
             room=next;
         }
         if (bank && lowFaces[i]) streetCover(col,lowFaces[i]);
-        runner[i]={uint8_t(above),uint8_t(col.visible)};
+        const RaySpan span={uint8_t(above),uint8_t(col.visible),col.surface};
+        runner[i]=span;
+        if (pair) runner[i+1]=span;
 #ifndef SHOP_EXPOSURE
         packColumn(col.samples,out+columnOffset(i),lowerOffset(i),pair);
 #else
@@ -1179,9 +1195,10 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
 #endif
 #endif
         if (pair) {
-            runner[i+1]=runner[i];
-            sight[i+1]=sight[i];
-            for (int k=0;k<=col.count;++k) col.hits[stride+k]=col.hits[k];
+            // Copy only the intersections present on this ray. The
+            // stop carries both counts, including the common empty case.
+            if (arches) sight[i+1]=sight[i];
+            for (int k=col.count;k>=0;--k) col.hits[stride+k]=col.hits[k];
 #ifdef STAGE_CAMERA
             for (int y=0;y<80;++y) {
                 audit::owner[y][i+1]=audit::owner[y][i];

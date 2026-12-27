@@ -52,7 +52,10 @@ inline void mark(int x,int lo,int hi,int id,int depth) {
 
 // Visible, half-open range of doubled rows at the billboard plane.
 struct Span { uint8_t top,bottom; };
-extern Span runner[120];
+// Visible top surfaces in the packed scenery, in the same half-resolution
+// grid as the ray. An empty span never receives ink.
+struct alignas(4) RaySpan { uint8_t top,bottom; Span surface; };
+extern RaySpan runner[120];
 // The GBA can share ray storage when there is no portal tile upload.
 // Each ray records its solid stop and up to five low intersections.
 // The Hall and Street shutters close off the earlier rails and displays,
@@ -85,6 +88,8 @@ __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,in
 }
 int counterEdge(const View&, int depth);
 void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
+void finishActors(ObjFrame&, SpriteDiagnostics&, const SpritePlan&, const View&,
+                  const Mobj* foreground, const Mobj& player);
 void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&,
           bool vendorHiding=false);
 }

@@ -653,6 +653,7 @@ void directionalGait() {
         assert(h.backward==reverse);
         for (int pace : {0,int(Sprint)}) {
             const int start=h.body;
+            int longSteps=0;
             playFor(0,1);
             assert(h.body==start);
             // Equal displacement in opposing directions returns to center.
@@ -662,6 +663,15 @@ void directionalGait() {
                 for (int k=0;k<8;++k) {
                     const int before=h.body, stride=h.spin ? h.gait : status.runner.stride;
                     playFor(signs[j]|pace,1,true);
+                    if (pace && j<2 && world->spriteDiagnostics.shadows) {
+                        const auto& o=objects.oam[objects.entryCount-world->spriteDiagnostics.shadows];
+                        if ((o.attr0&0x300)==0x300) {
+                            const int id=(o.attr1>>9)&31;
+                            assert(id<objects.matrixCount);
+                            const auto* m=objects.oam+4*id;
+                            if (m[0].affine<200 && m[3].affine>300) ++longSteps;
+                        }
+                    }
                     const int delta=((h.body-before+8)&15)-8;
                     assert(__builtin_abs(delta)<=(pace ? 2 : 1));
                     assert(((h.gait-stride)&1023)>=(pace ? 108 : 61));
@@ -686,6 +696,7 @@ void directionalGait() {
                 plan.runnerView=rest;
                 assert((runner64::select(0,plan)&255)==unsigned(4*rest+status.weapon));
             }
+            if (pace) assert(longSteps);
             // Stop partway through the turn and resume in the same sense.
             playFor(Push|pace,1,true);
             const int midway=h.body;
@@ -1534,6 +1545,29 @@ void sessionTests() {
     assert(session.status.recovery==Status::recoveryDelay);
 }
 
+// Render both settings at the same tic. Scenery ink may change only
+// on an exposed top, never on a riser, cheek, wall or transparent hole.
+int shadedSamples() {
+    world->Render(frame,lights,depth,&objects,nullptr,false);
+    assert(!world->spriteDiagnostics.shadows);
+    static uint32_t before[WallWordCapacity];
+    std::memcpy(before,objects.words,sizeof before);
+    const auto actors=objects.actorCount;
+    paint();
+    assert(objects.actorCount==actors);
+    int changes=0;
+    for (int i=0;i<120;++i) for (int y=0;y<80;++y) {
+        const int at=turns::columnOffset(i)+turns::bandOffset(y,turns::lowerOffset(i));
+        const int old=reinterpret_cast<const uint8_t*>(before+at)[y&7];
+        const int ink=reinterpret_cast<const uint8_t*>(objects.words+at)[y&7];
+        if (old==ink) continue;
+        const auto span=turns::elbow::runner[i].surface;
+        assert(y>=span.top && y<span.bottom && ink>=32 && ink<old);
+        ++changes;
+    }
+    return changes;
+}
+
 void vaultClipping() {
     // Compare the composited runner with the rail actually rasterized
     // down the centre ray. Neither pose bounds nor world Z alone suffice.
@@ -1554,13 +1588,24 @@ void vaultClipping() {
         playFor(0,1,true);
         playFor(Push|Action,1,true);
         assert(status.runner.travel);
+        int caps=0,launch=0;
         for (int t=0;t<play::VaultTicks;++t) {
             if (t) playFor(0,1,true);
             assert(world->spritePlan.gait==t/5);
             const auto& plan=world->spritePlan;
             assert(runner64::select(11,plan)==runner64::actions[26*plan.weapon+t/5]);
+            const int shaded=shadedSamples();
+            if (shaded) {
+                assert(p.y.raw()>=turns::elbow::railY);
+                ++caps;
+            }
+            const int first=objects.entryCount-world->spriteDiagnostics.shadows;
+            if (t<6 && first<objects.entryCount && (objects.oam[first].attr0&0x100)) ++launch;
+            if (t==play::VaultTicks/2-1) assert(shaded>=64); // Full tread even with a second counter behind it.
         }
+        assert(caps>=3 && launch==6);
         playFor(0,9,true);
+        assert(!shadedSamples());
         assert(p.z.raw()==(back ? rail-192 : rail+384));
         const int edge=2*turns::elbow::runner[60].bottom;
         assert(edge>80 && edge<130);

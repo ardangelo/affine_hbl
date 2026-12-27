@@ -22,6 +22,7 @@ class LongplayRunnerTests(unittest.TestCase):
             patches, art/'armory.png', art/'actors.png', cover, aimed, sockets, eyes, sprint,
             aim_kit=runner_longplay.reduction.policy()['runner_aim_kit'])
         bank = runner_longplay.build()
+        self.assertEqual(bank["footprints"], runner_art.footprints(art))
         for key, expected in dict(cover=cover, aimed=aimed, eyes=eyes, sockets=sockets,
                                   legs=legs, actions=actions, sprint=sprint).items():
             self.assertEqual(bank[key], expected, key)

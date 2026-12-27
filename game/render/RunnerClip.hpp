@@ -11,6 +11,9 @@ struct RunnerClip {
     uint8_t top[64], bottom[64];
     bool clear;
 };
+#if defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+__attribute__((target("thumb")))
+#endif
 TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
 static void projectClip(RunnerClip& clip,int x,int y,int a,int d) {
     auto& clear=clip.clear;

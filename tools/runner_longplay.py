@@ -163,5 +163,5 @@ def build(limit=None, *, patches=None):
     maps = [tuple(codes[k] for k in ids[pos:pos+32]) for pos in range(0,len(ids),32)]
     starts, entries = compact_maps(maps, aimed)
     words = groups.dot([1,16,256,4096]).tolist()
-    return dict(groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
+    return dict(footprints=runner_art.footprints(ART), groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
                 legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)

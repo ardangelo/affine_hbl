@@ -105,10 +105,10 @@ def main():
         })
 
     hashes = {
-        "shop": "bfd12a93ce1bb0b40282b887f826f66077b0c192597397ff0fdc98c1274a5285",
+        "shop": "20c1b47ece8216b90fd16495f0ba2500bc403b2da26480f888e200e9b0828d33",
         "aim": "ae60d71bc714410700f47acddac4e912a1f21079b8b576bf6e50d4c029a48504",
-        "turn": "9e81fde27b127075f949799236e05135bed1a073c07ccb4abee18e523015d060",
-        "gate": "d879eac49b56d49c723f98764a991b55137f3f589de19b2b7ebb9e6f02b98069",
+        "turn": "af7adf409d79df7e6ba01c39f392aaf825ff0806700ed3a2eaf09545c60de0f9",
+        "gate": "d393a7cf86a14259df617941adaf2f69aa6d7ea5cbd2c2524cbef33a0a3e5e44",
         "clear": "399058270073638b6793502ce89b96123150536b79535ea1438140284c62348f"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.

@@ -129,8 +129,14 @@ static bool paintRay(Column& col,int token,unsigned offset) {
         z=cheek ? 0 : oz+r.zAt(d);
     }
     if (d>24*256 || unsigned(x)>=end || unsigned(z)>=width) return false;
+#ifdef SHOP_LONGPLAY
+    // Reuse both reciprocals from the wall pass for the recess exit.
+    const int tx=r.dx ? ((r.dx<0 ? x : end-x)*col.inverseX+128)>>8 : 65535;
+    const int tz=r.dz ? ((r.dz<0 ? z : width-z)*col.inverseZ+128)>>8 : 65535;
+#else
     const int tx=rayLength(r.dx<0 ? x : end-x,r.dx);
     const int tz=rayLength(r.dz<0 ? z : width-z,r.dz);
+#endif
     const int far=d+limit(tx,tz);
     const int u=clamp(ox+r.xAt(far),end);
     const int v=clamp(oz+r.zAt(far),width);
@@ -198,6 +204,7 @@ static bool paintRay(Column& col,int token,unsigned offset) {
 #endif
     }
     if (y>=last) return true;
+    col.surface={uint8_t(y),uint8_t(last)};
     // The ramp meets the aisle at floor level. Traverse fixed world-space
     // bands back to front, reversing their order on the way down.
     const bool uphill=e.sine>0;
@@ -246,6 +253,7 @@ PROJECT_CODE static bool draw(Column& col,int token,unsigned offset) {
         __builtin_memcpy(col.data(),col.tread(1),80);
         col.hits[0]=col.cap[0][0];
         col.visible=col.cap[0][1];
+        col.surface=col.cachedSurface;
         col.prepared=false;
         return true;
     }
@@ -253,6 +261,7 @@ PROJECT_CODE static bool draw(Column& col,int token,unsigned offset) {
     __builtin_memcpy(col.tread(1),col.data(),80);
     col.cap[0][0]=col.hits[0];
     col.cap[0][1]=col.visible;
+    col.cachedSurface=col.surface;
     col.prepared=true;
     return true;
 }

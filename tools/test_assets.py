@@ -683,6 +683,24 @@ class AssetTests(unittest.TestCase):
                 self.assertEqual([patches[i]['id'] for i in frame['patches']], expected)
                 self.assertEqual(frame['mirror_mask'], 0xe0)
 
+    def test_runner_footprints(self):
+        from tools.runner_art import footprints, VIEWS
+        data = footprints(PRODUCT/'gfx/lava-castle')
+        cells = [tuple(data[i:i+4]) for i in range(0, len(data), 4)]
+        self.assertEqual(len(cells), 45+2+36+12+62)
+        for i, angle in enumerate(VIEWS):
+            for _, _, rx, ry in cells[47+4*i:51+4*i]:
+                if 60 <= abs(angle) <= 115:
+                    self.assertGreaterEqual(rx, 11)
+                    self.assertEqual(ry, 3)
+                if not angle:
+                    self.assertLessEqual(rx, ry)
+        cover = cells[-62:]
+        for start, count in ((0, 12), (24, 3)):
+            for i in range(start, start+count):
+                x, y, rx, ry = cover[i]
+                self.assertEqual(cover[i+count], (-x & 255, y, rx, ry))
+
     def test_runner_atlas(self):
         from tools.runner_art import compile_sheet, pack
         art = PRODUCT / 'gfx/lava-castle'

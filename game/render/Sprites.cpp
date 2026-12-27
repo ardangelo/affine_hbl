@@ -1132,46 +1132,6 @@ Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool lo
     return masked && scratch.repair ? boundary(w, c, false) : Result::Ok;
 }
 
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-// Grounded contacts run after restoring the opaque scenery, before HUD insertion.
-// Never touch the interleaved matrix halfwords or include contacts in Runner's prefix.
-GBA_COLD_CODE GBA_OPTIMIZE("Os")
-void floorContacts(ObjFrame& out, const Geometry& g, const Mobj* actors, const SpritePlan& plan,
-                   SpriteDiagnostics& diag, int reserved) {
-    const auto& lens = g.eye.projection;
-    const int focal = (lens.focalDistance+128)>>8;
-    for (unsigned i=0; i<diag.admittedObjects; ++i) {
-        const unsigned slot = scratch.admitted[i].id;
-        const auto& actor = actors[slot];
-        // The shadow stays on the grade as the sprint carries the body
-        // above it. A raised sight or ducked guard has a separate offset.
-        const int floor=actor.y.raw()-(slot==plan.subject ? plan.airborneLiftQ8 : 0);
-        if (floor>level::openings[0].bottom || out.entryCount>=MaxObjEntries ||
-            (slot==plan.subject ? plan.raise!=0 : plan.guardDrop[slot]!=0)) continue;
-        const int depth = actor.z.raw();
-        const int cy = lens.horizon+sdiv((g.eye.y.raw()-floor)*focal+depth/2,depth);
-        if (unsigned(cy)>=160) continue;
-        int cx = 120+sdiv(actor.x.raw()*focal,depth);
-        if (unsigned(cx)>=240) continue;
-        if (slot!=plan.subject) {
-            const auto span=turns::elbow::opening(out,cx/2,depth,plan.counterEdges[slot]);
-            if (cy/2<span.top || cy/2>=span.bottom) continue;
-        }
-        const bool large = depth<8*256;
-        const int width = large ? 32 : 16;
-        int top = cy-width/4;
-        // The charged rows must match the aligned mosaic bounding box.
-        if (plan.doubleContacts) { cx&=~1; top&=~1; }
-        if (!charge(top,width/2,width)) continue;
-        auto& o=out.oam[out.entryCount++ - reserved];
-        o.attr0=0x4400 | (plan.doubleContacts ? 0x1000 : 0) | (top&255);
-        o.attr1=(large ? 0x8000 : 0) | ((cx-width/2)&511);
-        o.attr2=0x400 | (1<<12) | (generated::assets::shadowTile+(large ? 2 : 0));
-        ++diag.shadows;
-    }
-}
-#endif
-
 // Find the supporting edge under the pivot, including for hovering
 // enemies. A shadow is optional and must fit entirely on a visible flat.
 GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer& w) {
@@ -1589,22 +1549,25 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         a.attr1 = src.b;
         a.attr2 = src.c;
     }
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-    if (plan.contacts && plan.counterEdges) floorContacts(out,g,mobjs,plan,diag,reserved);
-#endif
     out.entryCount -= reserved;
     diag.visiblePrimitives = out.actorCount;
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-    if (plan.counterEdges) diag.visiblePrimitives += diag.shadows;
-#endif
     diag.matrices = out.matrixCount;
     diag.entries = out.entryCount;
     diag.fragmentBytes = out.fragmentWords * 4;
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    if (plan.counterEdges) return; // Report the final row peak after repairs and contacts.
+#endif
     for (int i = 0; i < scratch.count; ++i)
         diag.peakCycles = max(diag.peakCycles, scratch.runs[i].cost);
 }
 
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+// Called after the actor overlay has been replaced. Charge the complete
+// hardware box, including transparent samples on clipped rows.
+GBA_COLD_CODE bool chargeContact(int top,int height,int cycles) {
+    return charge(top,height,cycles);
+}
+
 GBA_COLD_CODE uint32_t admittedActors(const SpriteDiagnostics& diag) {
     static_assert(MaxMobjs<=32);
     uint32_t mask=0;
@@ -1662,7 +1625,5 @@ GBA_COLD_CODE void publishRunnerEdges(ObjFrame& page, SpriteDiagnostics& diag, u
     diag.visiblePrimitives = page.actorCount + diag.shadows;
     diag.entries = page.entryCount;
     diag.fragmentBytes = page.fragmentWords * 4;
-    for (int i = 0; i < scratch.count; ++i)
-        diag.peakCycles = max(diag.peakCycles, scratch.runs[i].cost);
 }
 #endif
