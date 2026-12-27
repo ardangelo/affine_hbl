@@ -1549,7 +1549,8 @@ PROJECT_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFra
     const int inv=fixedRatioQ16(1,eye.focal);
     planes(eye,frame,lights,depth,projectGrades(eye,depth));
 #ifndef SHOP_LONGPLAY
-    if (!bank && eye.x<wall && eye.z<endWall) nearRoof(frame,lights);
+    // The high-density zinc walkway ends before the first bend.
+    if (!bank && eye.x<wall && eye.z<path.start) nearRoof(frame,lights);
 #endif
     if (trim.count) trimFloor(frame,lights);
     projectPartitions(eye,inv);

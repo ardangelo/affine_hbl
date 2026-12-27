@@ -108,7 +108,7 @@ def main():
         "shop": "c2de2fd13ca81a34bcabbe1dc02fd30951f796d84b82d91afe38300c87f9f2ce",
         "aim": "b900ad5b759be23aac1d0ce020b0d9229d551fdd10f88742bd226773ec7d4193",
         "turn": "63066dcf634913a4e433a77080cc5833a2c24185baba30c40f745e60afc73700",
-        "gate": "cf3b173a4df714546fa4263f7076cce27ffd8d67edafab0f4cdcf002ac14e972",
+        "gate": "92d19789071a7fcaa48e07e9fe0b317c4c47e62154e6411e74b75a5b6e849144",
         "clear": "a5d3d6fde3caa17f25f6facf08fad0cdf8dfa4056943ddd9b8d290f0116cad28"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.
