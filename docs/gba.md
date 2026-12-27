@@ -71,7 +71,11 @@ The [column compiler](../tools/shop_walls.py) shares repeated vertical strips ac
 
 ### Gameplay player
 
-The [64×64 runner](../gfx/lava-castle/README.md#gameplay-runner) uses 1,284 pose parts on cartridge and 1,028 on Longplay. Cartridge retains all 273 directional aim cells. Longplay shares one 91-cell body bank and its grip and eye anchors. [RunnerArt.hpp](../game/render/RunnerArt.hpp) resolves upper and lower maps independently. Armature references below `0xb000` select compressed halfword offsets, `0xb000` through `0xbfff` select native 4bpp tiles for shoulder changes, sprinting and rail transitions, and higher values mirror plain tiles in scratch. Maps and tiles can each apply at most one patch. Longplay has a separate reduced dictionary. Preserve the eye, grip and muzzle data in both.
+The [64×64 runner](../gfx/lava-castle/README.md#gameplay-runner) uses 1,446 pose parts on cartridge and 1,012 on Longplay. Cartridge retains all 273 directional aim cells. Longplay shares one 91-cell body bank and its grip and eye anchors. [RunnerArt.hpp](../game/render/RunnerArt.hpp) resolves upper and lower maps independently. Armature references below `0xb000` select compressed halfword offsets, `0xb000` through `0xbfff` select native 4bpp tiles for shoulder changes, sprinting and rail transitions, and higher values mirror plain tiles in scratch. Maps and tiles can each apply at most one patch. Longplay has a separate reduced dictionary. Preserve the eye, grip and muzzle data in both.
+
+The cartridge compiler stores full 32-tile maps for close aim and for downhill sprints viewed from behind, including both rear quarters. Those sprints use 88 distinct halves across all four equipment kits. Other sprints can reuse the same upper maps. Tile encoding is independent of this choice.
+
+After `make cartridge`, run [the kiosk approach sweep](../trials/sprint-pack/approaches.py) with `python3 trials/sprint-pack/approaches.py`. It checks 120 combinations of camera mode, equipment and lateral travel on the release ROM. Shortening the rightward sprint from seven tics to six exposed late frames when only one half of the pose used a full map.
 
 Two 64-tile banks occupy OBJ slots 256–383. Keep the inspection spawn and all other actors outside these slots. The current projection uses one doubled OBJ costing 266 row cycles. The builder writes changed tiles to the inactive bank, then publishes that bank through OAM. One render per publication is required. On desktop and Wasm the folded view reuses the idle portal storage on each page.
 

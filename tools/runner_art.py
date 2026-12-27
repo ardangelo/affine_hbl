@@ -398,13 +398,13 @@ def compile_art(patches, sheet_path, actors, *, spectrum=True):
     incline = []
     tiles, ids, legs, actions = compile_sheet(
         patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint, incline=incline)
-    data = pack(tiles, ids, aimed, sprint, cover, spectrum=spectrum)
+    data = pack(tiles, ids, aimed, sprint, cover, incline=incline, spectrum=spectrum)
     data.update(footprints=footprints(sheet_path.parent, grades=True), incline=incline,
                 legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
     return data
 
 
-def pack(tiles, ids, aimed, sprint=(), cover=(), *, spectrum=True):
+def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=(), spectrum=True):
     # Intern reflected tiles before comparing across equipment and poses.
     # The high bit records a reflection until the final key is assigned.
     # The cache needs a distinct key for each facing on either OBJ page.
@@ -532,12 +532,24 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, spectrum=True):
             row.append(offsets[ref&32767] + (0xc000 if ref & 32768 else 0))
         maps.append(tuple(row))
 
-    # A fast downhill stride can change both halves in a crowded view.
-    # Store sprint maps as full tile lists for the cartridge copy path.
-    # Longplay builds its own compact maps and never packs the extra legs.
+    # The crowded downhill approach can coincide with an expensive
+    # change of both sprint halves. Keep the forward travel views fast
+    # across all phases and weapons. Shared holds benefit on level ground.
     dense = near_parts(maps, aimed)
-    if sprint:
-        dense.update(maps[sprint[0]:])
+    if incline:
+        for row, angle in enumerate(GRADES):
+            if abs(angle) > 45:
+                continue
+            bank = 17*VIEWS.index(angle)
+            first = sprint[bank]
+            for kit in range(4):
+                for phase in range(4):
+                    upper = sprint[bank+1+4*kit+phase] & 255
+                    # Walk accounts for 32 keys. Each sprint kit then
+                    # has four uphill legs followed by four downhill legs.
+                    lower = incline[32+32*row+8*kit+4+phase]
+                    dense.add(maps[first+upper])
+                    dense.add(maps[first+lower])
     starts, entries = pack_maps(maps, aimed, dense=dense)
     if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
             any(offsets[i] >= 0x3fff for i in flipped)):

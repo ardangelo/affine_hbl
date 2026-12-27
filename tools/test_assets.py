@@ -720,10 +720,21 @@ class AssetTests(unittest.TestCase):
         # Read every sparse map and every tile back from the packed data.
         # A base may never reference another base. This bounds decode cost
         # even for an arbitrary jump between poses or equipment.
-        data = pack(tiles, ids, aimed, sprint, cover)
-        # The cartridge streams sprint halves directly, including the
-        # downhill poses used while passing the kiosk.
-        self.assertTrue(all(key & 16384 for key in data['starts'][sprint[0]:]))
+        data = pack(tiles, ids, aimed, sprint, cover, incline=incline)
+        # Kiosk approach, both rear quarters and straight ahead. The
+        # dense tag must cover the actual pair for every kit and phase.
+        starts = data['starts']
+        for view, row in ((0,0), (1,1), (3,4)):
+            first = sprint[17*view]
+            for kit in range(4):
+                for phase in range(4):
+                    upper = sprint[17*view+1+4*kit+phase] & 255
+                    lower = incline[32+32*row+8*kit+4+phase]
+                    self.assertTrue(starts[first+upper] & 16384)
+                    self.assertTrue(starts[first+lower] & 16384)
+        # Leave at least three quarters of the sprint bank compact.
+        parts = starts[sprint[0]:]
+        self.assertLessEqual(sum(bool(k & 16384) for k in parts)*4, len(parts))
 
         def read_tile(key, patch=True):
             self.assertLess(key, 65535)  # the OBJ page cache stores key+1
