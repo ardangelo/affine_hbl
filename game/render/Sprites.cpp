@@ -393,7 +393,9 @@ uint32_t mask(int lo, int hi) {
                ? 0
                : (0xffffffffu << max(lo, 0)) & (0xffffffffu >> (32 - min(hi, 32)));
 }
-#ifdef TURN_CROWD
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+IWRAM_CODE __attribute__((target("thumb"),noinline))
+#elif defined(TURN_CROWD)
 __attribute__((noinline))
 #else
 __attribute__((always_inline)) inline
@@ -411,45 +413,40 @@ uint32_t range(const Candidate& c, int y, int l, int r) {
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
-#ifdef SHOP_LONGPLAY
-__attribute__((section(".iwram"), noinline))
-#else
-GBA_COLD_CODE
-#endif
+IWRAM_CODE __attribute__((noinline))
 GBA_OPTIMIZE("Os")
 bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     const auto& art=*c.patch;
     int l=c.right,r=c.left,t=c.bottom,b=c.top;
-    int first=c.left;
-    while (first<c.right) {
-        auto span=turns::elbow::opening(page,first/2,c.z,edge);
-        // A sloping rail below the guard is still a single uncut span.
-        const int lo=max(c.top,2*span.top), hi=min(c.bottom,2*span.bottom);
-        int end=(first|1)+1;
-        while (end<c.right) {
-            auto next=turns::elbow::opening(page,end/2,c.z,edge);
-            if (max(c.top,2*next.top)!=lo || min(c.bottom,2*next.bottom)!=hi) break;
-            // The outer pairs always share a scenery ray, including
-            // its complete guard intersection list in either pan mode.
-            end+=!(end&2) && turns::elbow::paired(end/2) ? 4 : 2;
+    int first=c.left, end=first, lo=0, hi=0;
+    unsigned hidden=0, visible=0;
+    bool partial=false;
+    for (;;) {
+        int top=0,bottom=0,next=end;
+        if (end<c.right) {
+            const auto span=turns::elbow::opening(page,end/2,c.z,edge);
+            top=max(c.top,2*span.top);
+            bottom=min(c.bottom,2*span.bottom);
+            next=min(c.right,!(end&3) && turns::elbow::paired(end/2) ? end+4 : (end|1)+1);
+            // Keep a single run through sloped rails below the guard.
+            if (end==first || (top==lo && bottom==hi)) {
+                lo=top; hi=bottom; end=next;
+                continue;
+            }
         }
-        end=min(end,c.right);
         if (first==c.left && end==c.right) {
             if (lo>=hi) return false;
             if (lo==c.top && hi==c.bottom) return true;
-        }
-        if (first==c.left) {
-            for (int v=0;v<art.size;++v) scratch.hidden[v]=scratch.visible[v]=0;
-            if (end!=c.right)
-                for (int y=c.top;y<c.bottom;++y) scratch.rows[y]={240,0};
         }
         const unsigned columns=range(c,0,first,end);
         if (lo<hi) {
             l=min(l,first); r=end;
             t=min(t,lo); b=max(b,hi);
-            if (first==c.left && end==c.right) {
-                // A single opening overwrites the entire visible
-                // interval. The clipped rows are never sampled.
+            if (first==l) {
+                // At a vertical edge the first visible span covers every
+                // row, even when the first rays were entirely occluded.
+                if (end!=c.right && (lo>c.top || hi<c.bottom))
+                    for (int y=c.top;y<c.bottom;++y) scratch.rows[y]={240,0};
                 const workspace::Actors::Row row{uint8_t(first),uint8_t(end)};
 #pragma GCC unroll 8
                 for (int j=lo;j<hi;++j) scratch.rows[j]=row;
@@ -460,22 +457,36 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
                     row.right=end;
                 }
             }
-            for (int v=c.v(lo);v<=c.v(hi-1);++v)
-                scratch.visible[v]|=columns&art.rows[v];
         }
-        if (lo>=hi || lo>c.top) {
-            const int last=lo>=hi ? c.v(c.bottom-1) : c.v(lo-1);
-            for (int v=c.v(c.top);v<=last;++v) scratch.hidden[v]|=columns;
+        // A vertical edge hides or reveals the same columns on every
+        // source row. Only low cover and lintels need per-row masks.
+        if (lo>=hi) hidden|=columns;
+        else if (lo==c.top && hi==c.bottom) visible|=columns;
+        else {
+            if (!partial) {
+                for (int v=0;v<art.size;++v) scratch.hidden[v]=scratch.visible[v]=0;
+                partial=true;
+            }
+            for (int v=c.v(lo);v<=c.v(hi-1);++v) scratch.visible[v]|=columns;
+            if (lo>c.top)
+                for (int v=c.v(c.top);v<=c.v(lo-1);++v) scratch.hidden[v]|=columns;
+            if (hi<c.bottom)
+                for (int v=c.v(hi);v<=c.v(c.bottom-1);++v) scratch.hidden[v]|=columns;
         }
-        if (hi>lo && hi<c.bottom)
-            for (int v=c.v(hi);v<=c.v(c.bottom-1);++v) scratch.hidden[v]|=columns;
+        if (end==c.right) break;
         first=end;
+        lo=top; hi=bottom;
+        end=next;
     }
     if (l>=r) return false;
     unsigned any=0, mixed=0;
-    for (int v=art.top;v<art.bottom;++v) {
-        any|=scratch.visible[v];
-        mixed|=scratch.visible[v]&scratch.hidden[v];
+    const int firstRow=c.v(c.top),lastRow=c.v(c.bottom-1);
+    for (int v=firstRow;v<=lastRow;++v) {
+        const auto show=(visible|(partial ? scratch.visible[v] : 0))&art.rows[v];
+        scratch.visible[v]=show;
+        scratch.hidden[v]=hidden|(partial ? scratch.hidden[v] : 0);
+        any|=show;
+        mixed|=show&scratch.hidden[v];
     }
     masked=true;
     scratch.repair=mixed!=0;
@@ -484,11 +495,24 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
 }
 #endif
 
+// Thumb lacks the signed long multiply used by pitched aperture tests.
+// Keep those products on ARM and share the rest of the resident space
+// between the geometry and foreground clippers.
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+IWRAM_CODE __attribute__((target("arm"), noinline))
+#else
+inline
+#endif
+int64_t clipProduct(int a, int b) { return int64_t(a) * b; }
+
 // Only texels visible everywhere they are sampled may survive on an
 // affine object. Outside crowd mode, repair mixed texels in screen space.
 // The crowd pass can share the actor overlay once its infrequent
 // portal and screen-tile paths no longer occupy that space.
 #ifndef TURN_CROWD
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+__attribute__((target("thumb")))
+#endif
 IWRAM_CODE
 #endif
 __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& masked) {
@@ -536,7 +560,7 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
     }
     const auto& p = g.eye.projection;
     const int step = p.forwardY;
-    const int base = int(int64_t(p.forwardZ) * p.focalDistance >> 8) - 80 * step;
+    const int base = int(clipProduct(p.forwardZ, p.focalDistance) >> 8) - 80 * step;
     const int lambda = level ? fixedRatioQ16(c.z, p.focalDistance) : 0;
     if (uniformX) {
         uniform = g.clip(c, t, false);
@@ -577,7 +601,7 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
         const auto& d = g.depth.rows[j];
         const int hit = m.front.room == c.room ? d.frontQ16 : m.back.room == c.room ? d.backQ16 : 0;
         return hit > 0 &&
-               (level ? hit <= lambda : int64_t(hit) * (base + j * step) <= (int64_t(c.z) << 26));
+               (level ? hit <= lambda : clipProduct(hit, base + j * step) <= (int64_t(c.z) << 26));
     };
     if (uniformX && t == c.top && b == c.bottom && uniform.lo == c.left && uniform.hi == c.right) {
         int j = t;
@@ -732,6 +756,9 @@ struct Writer {
         a.attr2 = tile | (palette << 12) | 0x400;
         return Result::Ok;
     }
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+    __attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
+#endif
     GBA_COLD_CODE void rollback(int first) {
         while (out.actorCount > first) {
             const auto& a = out.oam[--out.actorCount];
@@ -940,6 +967,9 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
 // Keep vertical boxes an integral source displacement from the mask
 // origin. Starting at the clipped top changes the affine phase. Retain
 // the original horizontal pivot whenever the silhouette fits one box.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
+#endif
 GBA_COLD_CODE Result centeredPieces(Writer& w,const Candidate& c,bool masked) {
     const int cols=(c.right-c.left+63)>>6;
     const int first=c.left>=c.cx-32 && c.right<=c.cx+32 ? c.cx : (c.right+c.left)/2-(cols-1)*32;

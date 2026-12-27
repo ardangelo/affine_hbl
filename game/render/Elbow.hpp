@@ -21,7 +21,6 @@ struct View {
     bool doubled=false;
     uint8_t cutaway=0;
     uint8_t cutRoom=0;
-    bool shareFlight=false;
     uint16_t endInset=0;
     uint8_t rayEdge=0;
     bool climbing=false;

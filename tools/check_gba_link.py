@@ -97,7 +97,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                 errors.append(f"reused object outside resident load range: {name}")
         if any(0x08000000 <= addr < 0x0a000000 and section != "*ABS*" for addr, section, _ in sym):
             errors.append("Longplay has cartridge dependencies")
-        for fn in ("::finishRunner(", "::cutGuard(", "hud::fragment(", "hud::barrel("):
+        for fn in ("::finishRunner(", "hud::fragment(", "hud::barrel("):
             if not any(section == ".iwram" and fn in name for _, section, name in sym):
                 errors.append(f"expected {fn} in resident IWRAM")
         if cartridge or not turn or not any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
@@ -185,6 +185,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                                    ("::floorContacts(", ".ewram.slow"),
                                    ("::repairOverhang(", ".ewram.slow"),
                                    ("::classify(", ".iwram"),
+                                   ("::cutGuard(", ".iwram"),
                                    ("elbow::(anonymous namespace)::Column::prepare(", ".iwram"),
                                    ("elbow::(anonymous namespace)::Straight::span(", ".iwram2"),
                                    ("generated::assets::rooms::ink", ".iwram")):

@@ -97,6 +97,25 @@ void wallStairs() {
         const int word=turns::columnOffset(i)+turns::bandOffset(y,turns::lowerOffset(i));
         return reinterpret_cast<const uint8_t*>(page.words+word)[y&7];
     };
+    // Looking down from the landing, each pair on the right sees a
+    // nearer part of the backing wall. Repeated stripes would also
+    // give guards the wrong depth at the edge of the opening.
+    {
+        e::View eye{k::corner.x+k::end-e::panelInset,k::corner.z+k::pitch,
+                    0,-4096,base+k::rise+1152,81,29};
+        eye.climbing=true;
+        turns::beginBackdrop(objects);
+        e::draw(eye,4*256,objects,frame,lights,depth);
+        int changes=0;
+        for (int i=86;i<118;i+=2) {
+            const int stop=objects.portal.words[i*e::stride]&65535;
+            const int next=objects.portal.words[(i+2)*e::stride]&65535;
+            assert(next>0 && next<stop);
+            for (int y=0;y<80;++y)
+                changes+=ink(objects,i,y)!=ink(objects,i+2,y);
+        }
+        assert(changes>0);
+    }
     constexpr int d=5*256;
     auto check=[&](int u,int v,int cosine,int sine,bool doubled) {
         const auto p=e::position(2,u,v);

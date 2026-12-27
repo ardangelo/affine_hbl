@@ -476,8 +476,6 @@ struct Column {
     Ray ray{};
     uint32_t cap[2][20]{};
     bool prepared=false;
-    bool repeatFlight=false;
-    uint32_t flightHit{}, flightVisible{};
 #ifndef SHOP_EXPOSURE
     const uint8_t* sides=nullptr;
 #endif /* ! SHOP_EXPOSURE */
@@ -1657,10 +1655,7 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
     const int inv=fixedRatioQ16(1,eye.focal);
     // Share the turn mosaic on the floor and pair the wall rays.
     const int dx=eye.x-kitchen::corner.x, dz=eye.z-kitchen::corner.z;
-    // The full shoulder can see the sign, ramp and guards together
-    // from the first kiosk. Pair the approach from that face onward.
-    constexpr int approachDepth=kitchen::host.z0-partitions[0].z0;
-    const bool nearFlight=!bank && unsigned(dz+approachDepth)<kitchen::width+approachDepth+6*256 &&
+    const bool nearFlight=!bank && unsigned(dz+20*256)<kitchen::width+26*256 &&
         (eye.climbing || (dx<kitchen::end && dz<kitchen::width &&
         ((dx>=0 || eye.sine>=0) && (dz>=0 || eye.cosine>=0))));
     if (nearFlight) eye.doubled=true;

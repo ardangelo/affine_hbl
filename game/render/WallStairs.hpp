@@ -56,10 +56,7 @@ static_assert([] {
 // Stock has no low cover, so its spare stripe tokens identify the entry
 // plane. From inside the opening we intersect the recess in both directions.
 constexpr int interior=0x101;
-PROJECT_CODE static void prepare(View& e) {
-    // Turns and the high downhill view can expose two masked guards
-    // alongside the stairs. Share a painted stripe on adjacent pairs.
-    e.shareFlight=e.cosine || (e.sine<0 && e.x>=corner.x+run);
+PROJECT_CODE static void prepare(const View& e) {
     if (e.cutRoom || unsigned(e.z-corner.z+24*256)>width+48*256 ||
         ((e.cutaway&(1u<<slot)) && !e.climbing)) {
         __builtin_memset(lowFaces,0,sizeof(lowFaces));
@@ -92,7 +89,11 @@ static bool paintRay(Column& col,int token,unsigned offset) {
     const int wallDepth=col.hits[0]&65535;
     int d=wallDepth;
     int x,z;
-    if (inner) {
+    if (inner && unsigned(ox)<end && unsigned(oz)<width) {
+        d=0;
+        x=ox;
+        z=oz;
+    } else if (inner) {
         // The eye can also be outside the recess on the approach.
         // Intersect both axes before sampling the interior walls.
         d=0;
@@ -136,6 +137,10 @@ static bool paintRay(Column& col,int token,unsigned offset) {
     const int farScale=col.scale(far);
     const bool door=tx<tz && r.dx>0;
     const bool open=tx<tz ? r.dx<0 : r.dz<0;
+    const int slope=col.projectY(base+height(u),farScale);
+    // The aisle is already projected. Through either open edge an
+    // axial ray with the incline below the screen needs no second pass.
+    if (open && inner && !e.cosine && !d && slope==80) return false;
     const int nearScale=col.scale(d);
     const int bottom=col.projectY(base,nearScale);
     const auto shade=[&](int depth,[[maybe_unused]] bool side,[[maybe_unused]] int coord) __attribute__((always_inline)) {
@@ -158,7 +163,7 @@ static bool paintRay(Column& col,int token,unsigned offset) {
         stripe(col.data()+lo,art,phase,0u-2*step,hi-lo,lut);
     };
 #endif
-    int y=limit(bottom,col.projectY(base+height(u),farScale));
+    int y=limit(bottom,slope);
     if (open && inner) {
         // The view downhill continues into the original aisle.
         if (wallDepth<col.subjectDepth) col.visible=0;
@@ -198,7 +203,7 @@ static bool paintRay(Column& col,int token,unsigned offset) {
     const bool uphill=e.sine>0;
     const bool axial=!e.cosine && (uphill || inner);
     if (axial && col.prepared) {
-        __builtin_memcpy(col.data()+y,col.tread(0)+y,last-y);
+        col.copyCap(0,y,last);
         return true;
     }
     auto* dst=axial ? col.tread(0) : col.data();
@@ -227,26 +232,28 @@ static bool paintRay(Column& col,int token,unsigned offset) {
         }
         next+=dir;
     }
-    if (axial) __builtin_memcpy(col.data()+start,dst+start,last-start);
+    if (axial) col.copyCap(0,start,last);
     return true;
 }
 
-// The first rail buffer holds exact axial tread rows. The second
-// can independently cache a painted stripe, with its depth and mask.
+// During a turn on the stairs, the incline can span all 60 wall rays.
+// Reuse a completed stripe on the adjacent pair, including its depth.
+// The two rail buffers otherwise sit idle in this room. Axial views
+// instead reuse the precise row pattern across the entire width.
 PROJECT_CODE static bool draw(Column& col,int token,unsigned offset) {
-    if (token!=interior || !col.eye.shareFlight) return paintRay(col,token,offset);
-    if (col.repeatFlight) {
+    if (token!=interior || !col.eye.cosine) return paintRay(col,token,offset);
+    if (col.prepared) {
         __builtin_memcpy(col.data(),col.tread(1),80);
-        col.hits[0]=col.flightHit;
-        col.visible=col.flightVisible;
-        col.repeatFlight=false;
+        col.hits[0]=col.cap[0][0];
+        col.visible=col.cap[0][1];
+        col.prepared=false;
         return true;
     }
     if (!paintRay(col,token,offset)) return false;
     __builtin_memcpy(col.tread(1),col.data(),80);
-    col.flightHit=col.hits[0];
-    col.flightVisible=col.visible;
-    col.repeatFlight=true;
+    col.cap[0][0]=col.hits[0];
+    col.cap[0][1]=col.visible;
+    col.prepared=true;
     return true;
 }
 } // namespace flight
