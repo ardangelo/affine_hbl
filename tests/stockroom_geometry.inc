@@ -51,6 +51,9 @@ void cameraEnvelope() {
                 assert(displayed.sine==-4096 && player().z.raw()==lane);
                 if (t<moving) assert(player().x.raw()==landing-(t+1)*speed);
                 if (player().x.raw()>k::host.x0) {
+                    // The constrained eye puts the runner on the right.
+                    // Both gaits should face left toward the vanishing point.
+                    if (world->heading.body==0) assert(runnerView(*world)==1);
                     // The wall must not erase the operator's lateral gait.
                     if (!mode) steady[t]=displayed.z;
                     else {
@@ -61,6 +64,8 @@ void cameraEnvelope() {
                     continue;
                 }
                 const int x=center();
+                if (sprint && t<moving && x<120*256 && x>116*256)
+                    assert(runnerView(*world)==3);
                 if (previous) assert(__builtin_abs(x-previous)<=8*256);
                 previous=x;
                 if (displayed.x>=k::corner.x) {
@@ -73,10 +78,24 @@ void cameraEnvelope() {
                 }
             }
             assert(released && (!mode || high-low>=16));
+            assert(runnerView(*world)==0); // Back on the usual shoulder.
             const auto feet=e::position(2,player().x.raw(),lane);
             assert(__builtin_abs(displayed.relative(feet).x+viewConfig.normal.shoulder)<=8);
         }
     }
+
+    // Walk a line where the handheld sway alone repeatedly crosses
+    // the shoulder threshold. A descent may switch quarters only once.
+    startStockroom(landing,k::host.z0+272,true,true);
+    int switches=0;
+    unsigned previousView=0;
+    for (int t=0;t<64;++t) {
+        playFor(HandCam|Push,1);
+        const unsigned view=runnerView(*world);
+        if (t && previousView!=view) ++switches;
+        previousView=view;
+    }
+    assert(switches<=1);
 
     // Stop on either side of the foot. When the eye finally clears the
     // same corner, raise the weapon and back up before the swing settles.
