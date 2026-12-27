@@ -191,8 +191,8 @@ TURN_CODE __attribute__((noinline,target("thumb")))
 GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
 #ifdef SHOP_LONGPLAY
     if (offset&32768) return reflect(offset&32767,dest);
-    if (offset>=0x6000) {
-        const auto* src=dense+16*(offset-0x6000);
+    if (offset>=0x5000) {
+        const auto* src=dense+2*(offset-0x5000);
         for (unsigned i=0;i<16;i+=4) {
             dest[i]=groups[src[i]];
             dest[i+1]=groups[src[i+1]];
@@ -201,7 +201,7 @@ GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
         }
         return;
     }
-    const auto* src=stream+2*offset;
+    const auto* src=stream+offset;
     unsigned mask=src[0] | (src[1]<<8);
     src+=2;
     for (unsigned i=0;i<16;++i,mask>>=1)

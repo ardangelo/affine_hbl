@@ -563,7 +563,7 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=()):
         maps.append(tuple(row))
 
     dense = {maps[i] for i in downhill | steady}
-    starts, entries = pack_maps(maps, aimed, dense=dense)
+    starts, entries = pack_maps(maps, dense=dense)
     if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
             any(offsets[i] >= 0x3fff for i in flipped)):
         raise ValueError('Runner dictionary exceeds 16-bit offsets')
@@ -571,26 +571,14 @@ def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=()):
                 starts=starts, entries=entries)
 
 
-def near_parts(maps, aimed):
-    # A close-aim pose can stay fixed under very high scene load. Copy its
-    # map as a single 64-byte block per half, even on an OBJ cache hit.
-    near_maps = set()
-    for first in range(0, len(aimed), 92):
-        for pair in aimed[first+1:first+19]:
-            for part in (pair & 255, pair >> 8):
-                near_maps.add(maps[aimed[first]+part])
-    return near_maps
-
-
-def pack_maps(maps, aimed, *, dense=None):
+def pack_maps(maps, *, dense=()):
     # Store nonblank tiles or the replacements over one plain map.
     # Changed slots can explicitly restore tile zero.
-    near_maps = near_parts(maps, aimed) if dense is None else dense
     entries, bases, aliases = [], [], {}
     blank = (0,) * 32
     ordered = Counter(maps).most_common()
     for row, _ in ordered:
-        if row in near_maps:
+        if row in dense:
             continue
         best = 0
         base = blank
@@ -614,10 +602,10 @@ def pack_maps(maps, aimed, *, dense=None):
         raise ValueError('Runner sparse maps exceed 14-bit offsets')
     # Dense maps have their own tag. Address these in whole parts so
     # they do not consume the sparse maps' 14-bit halfword address space.
-    if near_maps:
+    if dense:
         entries.extend([0]*(-len(entries)%32))
         for row, _ in ordered:
-            if row in near_maps:
+            if row in dense:
                 if len(entries)//32 >= 16384:
                     raise ValueError('Runner dense map index overflow')
                 aliases[row] = len(entries)//32 | 16384

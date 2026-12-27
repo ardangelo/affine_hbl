@@ -79,21 +79,53 @@ def classify(bank, keys, locks, counts, distance):
     return groups[table],packed
 
 
-def compact_maps(maps, aimed):
+def pack_dense(tiles):
+    # Dense tiles are 16 consecutive group codes. Join matching tails
+    # and heads, longest first, keeping every start halfword-aligned.
+    paths = [[i] for i in range(len(tiles))]
+    shared = [0]*len(tiles)
+    for overlap in range(14, 0, -2):
+        starts = {}
+        for i, path in enumerate(paths):
+            if path:
+                prefix = bytes(tiles[path[0]][:overlap])
+                starts.setdefault(prefix, set()).add(i)
+        for i, path in enumerate(paths):
+            while path:
+                choices = starts.get(bytes(tiles[path[-1]][-overlap:]))
+                if not choices:
+                    break
+                # Only join different live paths. Prefer the first tile
+                # in source order on ties, regardless of set iteration.
+                j = min((k for k in choices if k != i), default=None)
+                if j is None:
+                    break
+                choices.remove(j)
+                shared[paths[j][0]] = overlap
+                path.extend(paths[j])
+                paths[j] = []
+    offsets, data = [0]*len(tiles), []
+    for path in paths:
+        for i in path:
+            offsets[i] = (len(data)-shared[i])//2
+            data.extend(tiles[i][shared[i]:])
+    return offsets, data
+
+
+def compact_maps(maps):
     # Both orientations use one sparse map. 11xx names a direct part
     # index, never another alias. Decode first, then swap tile keys.
-    near = runner_art.near_parts(maps, aimed)
     rows, first, aliases = [], {}, {}
     for i, row in enumerate(maps):
         reverse = tuple(row[j^7]^0x8000 if row[j^7] else 0 for j in range(32))
-        if reverse in first and reverse not in near and row not in near and any(row):
+        if reverse in first and any(row):
             aliases[i] = first[reverse]
         else:
             first.setdefault(row, i)
             rows.append(row)
     if len(maps) >= 16384:
         raise ValueError('Longplay part index overflow')
-    starts, entries = runner_art.pack_maps(rows, [], dense=near)
+    starts, entries = runner_art.pack_maps(rows)
     offsets = iter(starts)
     return [0xc000 | aliases[i] if i in aliases else next(offsets)
             for i in range(len(maps))], entries
@@ -142,26 +174,29 @@ def build(limit=None, *, patches=None):
     counts = np.bincount([keys[refs[k]&32767]&32767 for k in ids])
     distance[0,1:] = distance[1:,0] = 50000
     groups, packed = classify(bank, keys, locks, counts, distance)
-    stream, dense, offsets = [], [], []
+    stream, raw, offsets = [], [], []
     for tile in packed.tolist():
         if tile.count(0) <= 3:
-            offsets.append(0x6000 + len(dense)//16)
-            dense.extend(tile)
+            offsets.append(None)
+            raw.append(tile)
         else:
-            offsets.append(len(stream)//2)
+            offsets.append(len(stream))
             mask = sum(1<<j for j,code in enumerate(tile) if code)
             stream.extend((mask & 255, mask >> 8))
             stream.extend(code for code in tile if code)
-            if len(stream) & 1:
-                stream.append(0)
-    if len(stream) > 0x6000*2 or len(dense)//16 >= 8191:
+    # Low keys address byte-packed sparse records. Dense keys index
+    # halfwords. Bit 15 mirrors, and 0xffff cannot be cached as key+1.
+    starts, dense = pack_dense(raw)
+    if len(stream) > 0x5000 or max(starts, default=0) >= 0x2fff:
         raise ValueError('Longplay runner dictionary exceeds 15-bit offsets')
+    positions = iter(starts)
+    offsets = [0x5000+next(positions) if v is None else v for v in offsets]
     codes = [keys[ref&32767] ^ (ref&32768) for ref in refs]
     if offsets[0] or any(packed[0]):
         raise ValueError('Longplay Runner tile zero must be blank')
     codes = [offsets[k&32767] | (k&32768) for k in codes]
     maps = [tuple(codes[k] for k in ids[pos:pos+32]) for pos in range(0,len(ids),32)]
-    starts, entries = compact_maps(maps, aimed)
+    starts, entries = compact_maps(maps)
     words = groups.dot([1,16,256,4096]).tolist()
     return dict(footprints=runner_art.footprints(ART), groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
                 legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)

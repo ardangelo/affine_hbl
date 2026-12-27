@@ -14,6 +14,15 @@ from .compile_map import compile_map
 
 
 class LongplayRunnerTests(unittest.TestCase):
+    def test_dense_overlap(self):
+        # Two chains can share a prefix. A cycle must leave a head intact.
+        tiles = [list(range(i, i+16)) for i in (4, 0, 2, 16)]
+        tiles += [tiles[0][:4] + [9]*12, [9]*12 + tiles[1][:4]]
+        starts, data = runner_longplay.pack_dense(tiles)
+        self.assertLess(len(data), 16*len(tiles))
+        for start, tile in zip(starts, tiles):
+            self.assertEqual(data[2*start:2*start+16], tile)
+
     def test_poses(self):
         art = runner_longplay.ART
         patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
@@ -23,6 +32,7 @@ class LongplayRunnerTests(unittest.TestCase):
             aim_kit=runner_longplay.reduction.policy()['runner_aim_kit'])
         bank = runner_longplay.build()
         self.assertNotIn("incline", bank)
+        self.assertFalse(any(k >> 14 == 1 for k in bank['starts']))
         self.assertEqual(bank["footprints"], runner_art.footprints(art))
         for key, expected in dict(cover=cover, aimed=aimed, eyes=eyes, sockets=sockets,
                                   legs=legs, actions=actions, sprint=sprint).items():
