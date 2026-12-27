@@ -2,9 +2,11 @@
 from functools import lru_cache
 
 if __package__:
-    from .shopfront import shopfront, facades, sides as shop_sides
+    from .side_art import cartridge_sides, receding
+    from .shopfront import shopfront, facades
 else:
-    from shopfront import shopfront, facades, sides as shop_sides
+    from side_art import cartridge_sides, receding
+    from shopfront import shopfront, facades
 
 
 def counter(x):
@@ -139,22 +141,23 @@ def shop_columns(palette, world, market=None, section="market"):
     resident = pool
     pool = bytearray()
     fronts, returns = facades(world[section if market else "partitions"], section if market else "shop")
-    sides = market.sides() + shop_sides()[-2:] if market else shop_sides()
+    sides = cartridge_sides(section if market else "shop")
     if len(fronts) != 7 or len(returns) != 7 or len(sides) != 9:
         raise ValueError("expected seven partitions and nine pairs of sides")
     facing = fronts + returns + ([market.terminal()] if market else [])
     if any(len(p) != 384 for p in facing) or any(
             len(pair) != 2 or any(len(p) != 64 for p in pair) for pair in sides):
         raise ValueError("unexpected facade width")
-    for height, row in ((128, facing), (64, [p for pair in sides for p in pair])):
+    for height, row in ((128, facing), (128, [p for pair in sides for p in pair])):
         if any(len(c) != height or not 1 <= min(c) <= max(c) <= 15 for p in row for c in p):
             raise ValueError("facades require opaque columns of the declared height")
     mip = [list(distant(p, rgb)) for p in facing]
-    filtered = [[[filter_side(c, rgb) for c in panel] for panel in pair] for pair in sides]
-    small_panels = [p for pair in sides + filtered for p in pair] + mip
+    filtered = [[receding(panel) for panel in pair] for pair in sides]
+    small_panels = [p for pair in filtered for p in pair] + mip
     small = bank("facadeSmall", (c for p in small_panels for c in p), 64)
     small_bytes = len(pool)
-    near = bank("facadeNear", (c for p in facing for c in p), 128)
+    tall = facing + [p for pair in sides for p in pair]
+    near = bank("facadeNear", (c for p in tall for c in p), 128)
     if len(pool) > 256*1024:
         raise ValueError("facade exceeds 16-bit tagged column addresses")
     if not market and len(pool) > 110*1024:
@@ -167,8 +170,8 @@ def shop_columns(palette, world, market=None, section="market"):
 
     faces = [[encode(near[c]) for c in panel] + [encode(small[c]) for c in low]
              for panel, low in zip(facing, mip)]
-    side_ids = [[[[encode(small[c]) for c in panel] for panel in level]
-                 for level in pair] for pair in zip(sides, filtered)]
+    side_ids = [[[[encode(bank_ids[c]) for c in panel] for panel in level]
+                 for bank_ids, level in zip((near, small), pair)] for pair in zip(sides, filtered)]
     zones = [sum(z >= boundary for boundary in (58, 71, 83, 91, 102, 108)) for z in range(128)]
     tables["zone"] = zones
     baked = dict(fronts=faces[:7], returns=faces[7:14], sides=side_ids)

@@ -82,3 +82,40 @@ def panels(pairs, path=None):
             return finish(tile, name, i)
 
         return [(columns(left), columns(right)) for left, right in pairs]
+
+def material(name, size=(64, 128), limit=7):
+    """Read cartridge ink indices without RGB conversion or transparent holes."""
+    path = Path(__file__).resolve().parents[1] / "gfx/lava-castle/scenery" / (name+".png")
+    with Image.open(path) as image:
+        if (image.mode != "P" or image.size != size or image.getextrema()[0] < 1
+                or image.getextrema()[1] > limit or "transparency" in image.info):
+            raise ValueError(f"{name}: expected opaque {size} material with inks 1–{limit}")
+        return image.tobytes()
+
+
+@lru_cache(None)
+def elevation(name):
+    pixels = material(name)
+    return [pixels[x::64] for x in range(64)]
+
+
+def cartridge_sides(area):
+    """Travel order, then the two shared roof districts. Right bays wind backwards."""
+    runs = {
+        "shop": ("roof", "cafe", "cafe", "market", "street", "cafe", "cafe"),
+        "market": ("street", "market", "cafe", "market", "roof", "market", "market"),
+        "street": ("street", "cafe", "street", "roof", "street", "street", "cafe"),
+    }
+    return [(elevation(name), elevation(name)[::-1]) for name in runs[area]+("roof", "roof")]
+
+
+@lru_cache(None)
+def _low(columns):
+    # Periodic 1:2:1 across the wall and a two-row box vertically.
+    # These bakes have a neutral, monotonically increasing steel ramp.
+    return [bytes((sum(c[y]+c[y+1] for c in (columns[x-1], col, col, columns[(x+1)%64]))+4)//8
+                  for y in range(0, 128, 2)) for x, col in enumerate(columns)]
+
+
+def receding(columns):
+    return _low(tuple(columns))

@@ -74,9 +74,9 @@ static_assert([] {
             if (!validFacade(fronts[i][u],u<384) ||
                 !validFacade(returns[i][u],u<384)) return false;
     for (const auto& district:sides)
-        for (const auto& mip:district)
-            for (const auto& wall:mip)
-                for (auto offset:wall) if (!validFacade(offset,false)) return false;
+        for (unsigned mip=0;mip<2;++mip)
+            for (const auto& wall:district[mip])
+                for (auto offset:wall) if (!validFacade(offset,mip==0)) return false;
     return true;
 }(), "invalid facade tag, mip or column address");
 

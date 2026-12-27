@@ -10,10 +10,8 @@ else:
 
 if __package__:
     from .stonework import conduit, notice, weather, wires
-    from .side_art import panels as side_panels
 else:
     from stonework import conduit, notice, weather, wires
-    from side_art import panels as side_panels
 
 
 class Panel:
@@ -308,15 +306,6 @@ def marquee(p, reverse=False):
     p.stamp(x+1, 36, DVD, 4, 5, 8)
     p.stamp(x, 34, DVD, 4, 5, 11)
     sign(p, 8 if reverse else 81, 35, reverse, 15)
-
-
-def sides():
-    # Service landing to rentals, then the roof and laundry.
-    return side_panels([
-        ('vent','laundry'), ('cafe','diner'), ('diner','cafe'),
-        ('stall','diner'), ('stall','stall'), ('dvd','discs'),
-        ('discs','dvd'), ('plant','rail'), ('laundry','plant'),
-    ])
 
 
 def rental():

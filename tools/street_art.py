@@ -7,12 +7,10 @@ else:
 
 if __package__:
     from .stonework import conduit, weather, wires
-    from .side_art import panels as side_panels
     from .market_art import light, EXIT
     from .shopfront import Panel, plaster
 else:
     from stonework import conduit, weather, wires
-    from side_art import panels as side_panels
     from market_art import light, EXIT
     from shopfront import Panel, plaster
 
@@ -51,13 +49,6 @@ def washing(p,x,w):
                 p.rect(x+j-5,dy,11,9,ink)
                 p.rect(x+j-3,dy,7,17,ink)
                 p.rect(x+j-3,dy+6,7,2,ink-1)
-
-
-def sides():
-    return side_panels([
-        ('glass','glass'), ('ticket','glass'), ('flats','hotel'), ('tram','hotel'),
-        ('drying','flats'), ('meters','drying'), ('flats','meters'),
-    ])
 
 
 def terminal():

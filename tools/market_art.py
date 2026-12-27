@@ -1,11 +1,9 @@
 """Market elevations in half-width ink. Sight level is around rows 76–94."""
 if __package__:
     from .stonework import conduit, notice, weather, wires
-    from .side_art import panels as side_panels
     from .shopfront import Panel
 else:
     from stonework import conduit, notice, weather, wires
-    from side_art import panels as side_panels
     from shopfront import Panel
 
 FISH = "####.....##/..##########/....###########/..#########.####/....############/..###########/####.....##"
@@ -75,13 +73,6 @@ def fish_sign(p,x):
 
 
 # These spans follow the two ends of each solid, in route order.
-def sides():
-    return side_panels([
-        ('screen','shutter'), ('lockup','produce'), ('lanterns','shutter'),
-        ('lockup','lanterns'), ('shutter','ice'), ('crate','ice'), ('ice','cold'),
-    ])
-
-
 def terminal():
     p=Panel()
     for i in (0,128):

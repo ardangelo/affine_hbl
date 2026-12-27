@@ -11,7 +11,7 @@ from PIL import Image
 from tools.camera_path import compile_path, compile_route
 from tools.compile_map import MapError, compile_assets, compile_grades, compile_map, compile_partitions, emit_header
 from tools.portal_views import allocate_portal_tiles
-from tools.shop_walls import column_ids, shop_columns, shopfront, facades, shop_sides, distant, counter, filter_side
+from tools.shop_walls import column_ids, shop_columns, shopfront, facades, cartridge_sides, receding, distant, counter, filter_side
 from tools.generate_demo_assets import (
     profile_data, allocate_banks, artwork as read_artwork, compact_affine_map, compose, load_obj_assets,
     gba_color, joined_palette, material_cells, obj_budget, shop_page_layout, shop_planes, software_textures,
@@ -565,7 +565,7 @@ class AssetTests(unittest.TestCase):
             return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[base:base+height])
 
         fronts, returns = facades(world["partitions"])
-        sides = shop_sides()
+        sides = cartridge_sides("shop")
         for i, p in enumerate(world["partitions"]):
             self.assertEqual(ids["zone"][p["z0"]>>8], i)
             self.assertEqual(ids["zone"][p["z1"]>>8], i)
@@ -575,7 +575,7 @@ class AssetTests(unittest.TestCase):
             for j, source in enumerate(pair):
                 self.assertEqual([facade(c) for c in panels["sides"][i][0][j]], source)
                 self.assertEqual([facade(c) for c in panels["sides"][i][1][j]],
-                                 [filter_side(c, rgb) for c in source])
+                                 receding(source))
         fronts[0][0] = bytes(128)
         with patch("tools.shop_walls.facades", return_value=(fronts, returns)):
             with self.assertRaisesRegex(ValueError, "opaque"):
@@ -601,7 +601,7 @@ class AssetTests(unittest.TestCase):
             return bytes((v >> (4 if code & 2 else 0)) & 15 for v in ink[start:start+height])
 
         fronts, backs = facades(world[section], section)
-        sides = art.sides()
+        sides = cartridge_sides(section)
         self.assertEqual(len(world[section]), 7)
         self.assertNotEqual(world[section], world["partitions"])
         for i, box in enumerate(world[section]):
@@ -612,9 +612,17 @@ class AssetTests(unittest.TestCase):
             for j, source in enumerate(sides[i]):
                 self.assertEqual(list(map(unpack, panels["sides"][i][0][j])), source)
                 self.assertEqual(list(map(unpack, panels["sides"][i][1][j])),
-                                 [filter_side(c, rgb) for c in source])
+                                 receding(source))
         exit_wall = art.terminal()
         self.assertEqual(list(map(unpack, panels["terminal"])), exit_wall + list(distant(exit_wall, rgb)))
+
+    def test_receding_seam(self):
+        stripe = [bytes([2]*128)]*64
+        stripe[0] = bytes([6]*128)
+        low = receding(stripe)
+        self.assertEqual([c[0] for c in low[:3]], [4, 3, 2])
+        self.assertEqual(low[-1], bytes([3]*64))
+        self.assertEqual(low[::-1], receding(stripe[::-1]))
 
     def test_shop_filters(self):
         rgb = [(r, 0, 0) for r in range(16)]
