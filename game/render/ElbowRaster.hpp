@@ -1360,6 +1360,87 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void drawVendor(const View& eye,ObjFrame
     }
 }
 
+#ifndef SHOP_EXPOSURE
+// A wall mount is two units wide, one deep and 1.5 high. Only the
+// closed front, one return and the underside can face the play camera.
+// The back abuts a solid wall. Mounts stay above the actor corridor.
+struct Mount {
+    Point anchor; // left edge at the wall, facing -Z
+    int bottom;
+    const uint8_t* ink;
+};
+constexpr auto meterWall=level::cameraPath::street[5];
+constexpr Mount streetUnit{position(2,3*256,meterWall.z0),
+    groundAt(meterWall.z0)+6*256,condenser};
+constexpr Mount cafeSign{position(2,-640,partitions[1].z0),
+    groundAt(partitions[1].z0)+6*256,lightbox};
+static_assert(sizeof(condenser)==(32+16)*24+32*16 && sizeof(lightbox)==sizeof(condenser));
+
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& page,int inv,const Mount& m) {
+    const int left=m.anchor.x-e.x, right=left+512;
+    const int back=m.anchor.z-e.z, front=back-256;
+    if (back<=0 || front>24*256) return;
+    int begin=120,end=0,nearest=48*256;
+    for (int j=0;j<4;++j) {
+        const auto p=e.relative({m.anchor.x+(j&1)*512,m.anchor.z-((j>>1)*256)});
+        if (p.z<256 || p.z>48*256) return;
+        nearest=limit(nearest,p.z);
+        const int scale=(e.focal*table.scale[(p.z+4)>>3])>>8;
+        const int edge=60+((p.x*scale+4096)>>13);
+        begin=limit(begin,edge-1);
+        if (end<edge+1) end=edge+1;
+    }
+    begin=begin<0 ? 0 : begin;
+    end=limit(120,end);
+    if (begin>=end) return;
+    const int level=bank==Street ? light::aisles[1].levels[meterWall.z0>>8] : light::ambient[2];
+    for (int i=begin;i<end;++i) {
+        if (int(page.portal.words[i*stride]&65535)+32<nearest) continue;
+        const int q=((2*i-119)*inv)>>8;
+        const int dx=(e.sine*256+e.cosine*q)>>12;
+        const int dz=(e.cosine*256-e.sine*q)>>12;
+        if (dz<=0 || (left>0 && dx<=0) || (right<0 && dx>=0)) continue;
+        const int zIn=front>0 ? rayLength(front,dz) : 0;
+        const int xIn=left>0 ? rayLength(left,dx) : right<0 ? rayLength(-right,dx) : 0;
+        const bool side=xIn>zIn;
+        const int d=side ? xIn : zIn;
+        const int far=limit(rayLength(back,dz),dx ? rayLength(dx>0 ? right : -left,dx) : 65535);
+        if (d<256 || d>=far || far>48*256) continue;
+        const auto span=opening(page,i,d,0);
+        const int u=side ? (((dz*d)>>8)-front)>>4 : (((dx*d)>>8)-left)>>4;
+        if (span.top>=span.bottom || unsigned(u)>=(side ? 16u : 32u)) continue;
+        const int scale=(e.focal*table.scale[(d+4)>>3])>>8;
+        const int farScale=(e.focal*table.scale[(far+4)>>3])>>8;
+        const int dy=e.y-m.bottom;
+        const int top=(e.horizon+(((dy-384)*scale+2048)>>12))>>1;
+        const int seam=(e.horizon+((dy*scale+2048)>>12))>>1;
+        const int bottom=(e.horizon+((dy*farScale+2048)>>12))>>1;
+        if (seam<=top || (bottom<=span.top && seam<=span.top) || top>=span.bottom) continue;
+        const auto* lut=light::ramp(level,light::fade(d));
+        auto* column=page.words+columnOffset(i);
+        const int lower=lowerOffset(i);
+        const auto* face=m.ink+24*(side ? 32+u : u);
+        const int dv=24*table.inverse(seam-top);
+        int y=top<span.top ? span.top : top;
+        int v=(y-top)*dv+dv/2;
+        for (;y<limit(seam,span.bottom);++y,v+=dv)
+            reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))[y&7]=lut[face[v>>16]];
+        // Interpolate the footprint across the narrow underside strip.
+        if (bottom<=seam) continue;
+        const int step=(far-d)*table.inverse(bottom-seam);
+        for (;y<limit(bottom,span.bottom);++y) {
+            const int t=d+(((2*(y-seam)+1)*step)>>17);
+            const int a=(((dx*t)>>8)-left)>>4, b=(((dz*t)>>8)-front)>>4;
+            if (unsigned(a)<32 && unsigned(b)<16)
+                reinterpret_cast<uint8_t*>(column+bandOffset(y,lower))[y&7]=lut[m.ink[48*24+16*a+b]];
+        }
+    }
+}
+#endif
+
 PROJECT_CODE static void jambs(const View& e,ObjFrame& page,int inv,int subject,bool rear) {
     // Local u increases to the right when approaching each aperture.
     // Expose the inside of the frame only, without narrowing the opening.
@@ -1460,6 +1541,8 @@ PROJECT_CODE void draw(const View& eye,int subjectDepth,ObjFrame& page,RenderFra
     alignas(4) uint8_t sideInk[sizeof(light::sideInk)];
     __builtin_memcpy(sideInk,light::sideInk,sizeof(sideInk));
     rasterElbow(eye,subjectDepth,page,inv,origin,through,sideInk);
+    if (origin==2 && !eye.cutRoom && bank!=Hall)
+        mounted(eye,page,inv,bank==Street ? streetUnit : cafeSign);
 #else
     rasterElbow(eye,subjectDepth,page,inv,origin,through);
 #endif

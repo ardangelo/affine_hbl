@@ -10,14 +10,14 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
-    from . import shop_lighting, shop_planes_art, shop_sky
+    from . import shop_lighting, shop_planes_art, shop_sky, side_art
     from .shop_walls import shop_columns, emit_panels
     from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
-    import shop_lighting, shop_planes_art, shop_sky
+    import shop_lighting, shop_planes_art, shop_sky, side_art
     from shop_walls import shop_columns, emit_panels
     import runner_art
     from compile_map import compile_level, write_outputs
@@ -806,6 +806,15 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
             lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
             lines.append("}")
         else:
+            if spectrum:
+                for prefix, name in (("", "condenser"), ("sign-", "lightbox")):
+                    # Front, return and underside in column-major order.
+                    faces = []
+                    for face, w, h in (("front", 32, 24), ("side", 16, 24), ("bottom", 32, 16)):
+                        pixels = side_art.material(prefix+face, (w, h), 15)
+                        for x in range(w):
+                            faces.extend(pixels[x::w])
+                    lines += emit_array(name, "uint8_t", faces)
             ids, columns, bases, panels, ink = shop_columns(palette, world)
             lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
             for name, base in bases.items():
