@@ -41,7 +41,7 @@ VBlank installs the selected indices and programs row zero. The handler can rear
 | DMA2 | BLDCNT, BLDALPHA, BLDY | 3 |
 | DMA3 | WIN0H through WININ | 5 |
 
-Longplay keeps WIN1 full-width and constant. It programs row zero and skips the DMA3 HBlank window stream. VBlank still uses DMA3 for uploads. For every active stream on visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminates the last transfer. Preserve 16-bit stores to VRAM. Use the [typed register facade](../register.hpp).
+Longplay keeps WIN1 full-width and constant. It programs row zero and skips the DMA3 HBlank window stream. VBlank still uses DMA3 for uploads. Both targets copy IWRAM code overlays with ARM block transfers. Long DMA3 copies during active display caused alternating affine rows in NO$GBA. For every active stream on visible row `vcount`, HBlank transfers slot `vcount + 1`. Slot 160 terminates the last transfer. Preserve 16-bit stores to VRAM. Use the [typed register facade](../register.hpp).
 
 ## OBJ budgets
 
