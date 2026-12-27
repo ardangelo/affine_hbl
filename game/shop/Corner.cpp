@@ -631,7 +631,24 @@ __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
 unsigned runnerView(World& w) {
     const auto& h=w.heading;
-    if (h.elapsed ? h.duration!=10 : !h.body && !h.orbit) return 0;
+    if (h.elapsed && h.duration!=10) return 0;
+    if (!h.elapsed && !h.body && !h.orbit) {
+        if (w.spritePlan.raise) return 0;
+        // Forward travel converges on screen centre. Use the already
+        // framed feet, including a constrained or shortened camera boom.
+        const auto& actor=foreground[playerSlot];
+        const int lateral=actor.x.raw()*8, depth=actor.z.raw();
+        if (lateral>depth) return 1;
+        if (lateral<-depth) return 0;
+        // Hold the displayed quarter against Handicam sway. A sprint
+        // can go straight through centre before taking the other side.
+        const unsigned last=w.spritePlan.runnerView;
+        if (actor.state==play::stateNamed("runL") || actor.state==play::stateNamed("runR")) {
+            if ((last==1 && lateral>0) || (last==0 && lateral<0)) return last;
+            return 3;
+        }
+        return last==1;
+    }
     // Sine and cosine of body yaw in Q8, including the early shoulder lead.
     constexpr int16_t side[]={0,83,168,228,250,255,256,256,256,256};
     constexpr int16_t ahead[]={256,242,193,116,53,18,0,0,0,0};
@@ -745,6 +762,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     uint8_t banks[playerSlot+1]{};
     transformActors(w,view,eye,edges,banks);
     plan.runnerView=runnerView(w);
+    w.spritePlan.runnerView=plan.runnerView; // Per-world presentation history.
     plan.roomBanks=banks;
     plan.contacts=contacts;
     plan.doubleContacts=view.doubled;
