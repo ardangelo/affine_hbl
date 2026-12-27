@@ -675,9 +675,11 @@ void directionalGait() {
                     const int delta=((h.body-before+8)&15)-8;
                     assert(__builtin_abs(delta)<=(pace ? 2 : 1));
                     assert(((h.gait-stride)&1023)>=(pace ? 108 : 61));
-                    if (!pace && j<2) {
-                        assert(player().state==play::stateNamed(j ? "left" : "right"));
-                        assert(world->spritePlan.gait==h.gait>>8);
+                    if (!pace) {
+                        constexpr bsp::SpriteStateId steps[]={play::stateNamed("stepL"),play::stateNamed("passL"),
+                                                        play::stateNamed("stepR"),play::stateNamed("passR")};
+                        assert(player().state==steps[world->spritePlan.gait]);
+                        if (j<2) assert(world->spritePlan.gait==h.gait>>8);
                     }
                     if (pace) assert(player().state==play::stateNamed("runL") ||
                                      player().state==play::stateNamed("runR"));
@@ -1593,7 +1595,7 @@ void vaultClipping() {
             if (t) playFor(0,1,true);
             assert(world->spritePlan.gait==t/5);
             const auto& plan=world->spritePlan;
-            assert(runner64::select(11,plan)==runner64::actions[26*plan.weapon+t/5]);
+            assert(runner64::select(11,plan)==runner64::actions[18*plan.weapon+t/5]);
             const int shaded=shadedSamples();
             if (shaded) {
                 assert(p.y.raw()>=turns::elbow::railY);

@@ -69,21 +69,20 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
 inline
 #endif
 static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
-    if (base<5) {
+    if (base<5 || base==7 || base==8) {
         const unsigned step=base ? 1+plan.gait : 0;
         return (4*plan.runnerView+plan.weapon) | (legs[5*plan.runnerView+step]<<8);
     }
-    if (base>=7) {
-        static_assert(sizeof(actions)/sizeof(*actions)==4*26);
+    if (base>=9) {
+        static_assert(sizeof(actions)/sizeof(*actions)==4*18);
         const unsigned beat=plan.actionBeat;
         unsigned offset;
-        if (base<9) offset=4*(base-6)+plan.gait;
-        else if (base==11 || base==12) offset=plan.gait;
-        else if (base<11) offset=base+3;
-        else if (base==16 && beat>=3) offset=17+beat;
-        else if (base==13 && beat) offset=21+beat;
-        else offset=base+1;
-        return actions[26*plan.weapon+offset];
+        if (base==11 || base==12) offset=plan.gait;
+        else if (base<11) offset=base-5;
+        else if (base==16 && beat>=3) offset=9+beat;
+        else if (base==13 && beat) offset=13+beat;
+        else offset=base-7;
+        return actions[18*plan.weapon+offset];
     }
     static_assert(sizeof(sprint)/sizeof(*sprint)==9*17);
     const auto* bank=sprint+17*plan.runnerView;

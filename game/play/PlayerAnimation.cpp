@@ -27,12 +27,12 @@ void animate(World& world, Player& p, const Movement& cfg, const Character& art,
 #ifdef SHOP_GAME
         if (world.heading.spin) stride=world.heading.gait;
         world.spritePlan.gait=stride>>8;
-        const int side=world.spritePlan.lateral;
+        // The resolved body heading turns the walk and run through every view.
 #else
-        const int side=(stride & 256) ? p.side : 0;
+        if ((stride & 256) && p.side) pose = art.strafe[p.side > 0];
+        else
 #endif
-        if (side) pose = art.strafe[side > 0];
-        else if (p.motion == Run) pose = art.run[!(stride & 512)];
+        if (p.motion == Run) pose = art.run[!(stride & 512)];
         else pose = art.walk[stride >> 8];
     }
     actor.type = p.close ? art.shoulder : art.full;

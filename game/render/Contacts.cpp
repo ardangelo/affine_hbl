@@ -18,14 +18,13 @@ constexpr int larger(int a,int b) { return a>b ? a : b; }
 // entry. Hardware reflection applies only to the free aim stance.
 GBA_OPTIMIZE("Os")
 Footprint footprint(unsigned base,const SpritePlan& plan,int scale) {
-    constexpr unsigned crouch=45, sprint=crouch+2, motion=sprint+36, cover=motion+12;
+    constexpr unsigned crouch=45, sprint=crouch+2, motion=sprint+36, cover=motion+4;
     static_assert(sizeof(runner64::footprints)==4*(cover+62));
     unsigned key=0;
     if (plan.coverPose) key=cover+plan.coverPose-1;
     else if (!plan.raise) {
-        if (base<5) key=5*plan.runnerView+(base ? plan.gait+1 : 0);
+        if (base<5 || base==7 || base==8) key=5*plan.runnerView+(base ? plan.gait+1 : 0);
         else if (base<7) key=sprint+4*plan.runnerView+plan.gait;
-        else if (base<9) key=motion+4*(base-6)+plan.gait;
         else if (base<11) key=crouch+base-9;
         else if (base<13) key=motion+plan.gait;
     }

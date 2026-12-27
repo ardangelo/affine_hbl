@@ -1019,7 +1019,6 @@ void Status::move(World& w,unsigned keys) {
     // Use the swept displacement. Sliding along a wall can turn a diagonal
     // into an axial step. Corners and the full weapon blend own their poses.
     auto& facing=w.heading;
-    w.spritePlan.lateral=0;
     if (h.orbit) {
         // The local forward axis changes sign under the planted feet.
         // Ease any previous strafe or backstep into the outgoing stance.
@@ -1040,7 +1039,6 @@ void Status::move(World& w,unsigned keys) {
         // Stand keeps the last resolved heading, turn sense and foot phase.
         // Releasing partway through a rotation stops it at that angle too.
         const int dx=screenX, dz=screenZ;
-        if (!dz && runner.motion==play::Walk) w.spritePlan.lateral=(dx>0)-(dx<0);
         const int x=__builtin_abs(dx), z=__builtin_abs(dz);
         // Keep the feet stepping forward through reversals. Diagonal
         // components are shorter than the distance actually travelled.

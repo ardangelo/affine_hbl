@@ -22,6 +22,7 @@ class LongplayRunnerTests(unittest.TestCase):
             patches, art/'armory.png', art/'actors.png', cover, aimed, sockets, eyes, sprint,
             aim_kit=runner_longplay.reduction.policy()['runner_aim_kit'])
         bank = runner_longplay.build()
+        self.assertNotIn("incline", bank)
         self.assertEqual(bank["footprints"], runner_art.footprints(art))
         for key, expected in dict(cover=cover, aimed=aimed, eyes=eyes, sockets=sockets,
                                   legs=legs, actions=actions, sprint=sprint).items():
@@ -84,8 +85,8 @@ int main() {
         with Image.open(art/'motion.png') as image:
             motion = np.array(image)
         for k in range(4):
-            for i in range(12):
-                check_view(motion, 0, actions[26*k+i], 64*i, 64*k)
+            for i in range(4):
+                check_view(motion, 0, actions[18*k+i], 64*i, 64*k)
         for view, angle in enumerate((22,-26,62,0,112,157,-158,-113,-68)):
             for k in range(4):
                 for phase in range(4):

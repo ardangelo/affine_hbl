@@ -95,8 +95,8 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
             raise ValueError(f"missing gait phase at {angle}")
         legs.extend(row)
 
-    # Bank zero also holds the vault and both four-step lateral cycles.
-    # Reuse a single set of legs per phase and one hold per lateral cycle.
+    # Only the vault uses the motion sheet. Unaimed lateral travel turns
+    # through the same directional gait as forward travel.
     actions = []
     with Image.open(sheet_path.with_name("motion.png")) as art:
         if (art.size != (12*64,4*64) or art.mode != "P" or art.getextrema()[1]>15 or
@@ -104,7 +104,7 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
             raise ValueError("expected indexed motion sheet with the armory palette")
         motion = art.copy()
     for w in range(4):
-        for i in range(12):
+        for i in range(4):
             cell = motion.crop((64*i,64*w,64*i+64,64*w+64))
             bounds = cell.getbbox()
             if not bounds or min(bounds[:2]) == 0 or max(bounds[2:]) == 64:
@@ -112,8 +112,6 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
             upper, lower = half(cell), half(cell,True)
             if w and lower != actions[i]>>8:
                 raise ValueError(f"motion leg seam {w}/{i}")
-            if i>=4 and i%4 and upper != actions[-1]&255:
-                raise ValueError(f"moving lateral hold {w}/{i}")
             actions.append(upper | lower<<8)
             if i%4==3 and len({a>>8 for a in actions[-4:]}) != 4:
                 raise ValueError(f"missing motion phase {w}/{i}")
@@ -299,12 +297,12 @@ def footprints(art):
             for phase in range(4):
                 fit(cell(sheet, phase, ANGLES.index(angle)), stride=(angle, phase))
     with Image.open(art/'motion.png') as sheet:
-        for key in range(12):
+        for key in range(4):
             fit(cell(sheet,key,0))
     with Image.open(art/'cover.png') as sheet:
         for key, mirror in cover_layout():
             fit(cell(sheet, key, 1), mirror=mirror, prone=5 <= key <= 9 or key >= 15)
-    if len(result) != 4*(45+2+36+12+62):
+    if len(result) != 4*(45+2+36+4+62):
         raise ValueError("incomplete contact table")
     return result
 
