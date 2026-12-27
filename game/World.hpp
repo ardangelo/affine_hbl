@@ -63,6 +63,15 @@ public:
     static constexpr bool turnActorsOnly = false;
 #endif
 
+#ifdef SHOP_GAME
+    // Only wall displacement carries over. The live operator pose
+    // and follow anchor are sampled afresh on every tic.
+    struct Recovery {
+        int16_t offset{}, velocity{};
+        int advance();
+        void contact(int displacement);
+    } recoverX, recoverZ;
+#endif
     World();
     void Tick(TicCommand cmd = {});
     void Tick(play::Player&, const play::Movement&, play::PlayerCommand);

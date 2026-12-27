@@ -278,6 +278,9 @@ bool targetVisible(World& w, int slot) {
 #ifdef SHOP_ELBOW
 // The hit originates at a fixed floor point, even after a patrol moves.
 // Rotate the runner-to-source vector with the final published eye basis.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
+#endif
 GBA_COLD_CODE void threatDirection(World& w,turns::elbow::Point source,int16_t& lateral,int16_t& forward) {
     const auto& p=w.actor(playerSlot);
     const auto feet=turns::elbow::position(w.heading.leg,p.x.raw(),p.z.raw());
@@ -394,7 +397,11 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane,in
     }
     if (h.leg==2) {
         const int offset=bend::shutter.z-bend::north;
-        const auto eye=bend::constrainBoom({lane,feet.z+offset},{v.x-bend::shutterCenter,v.z+offset});
+        // Orbit samples are render-only. Project them without advancing
+        // the operator's recovery a second time.
+        const int clearance=clamp((-s*bend::sideClearance)>>12,bend::panelInset,bend::sideClearance);
+        const auto eye=bend::constrainBoom({lane,feet.z+offset},{v.x-bend::shutterCenter,v.z+offset},
+                                           clearance,ground+targetHeight);
         v.x=bend::shutterCenter+eye.x;
         v.z=eye.z-offset;
     }
@@ -554,16 +561,6 @@ bend::View localEye(World& w, bool turning) {
     // A stair recess has two solid walls in view at once. Keep the
     // constrained eye for scenery and sights, even on a short boom.
     view.climbing=panels && !bend::bank && bend::kitchen::inside(p.x.raw(),p.z.raw());
-    // Looking downhill, move the shoulder toward the open edge. Ease
-    // in with the turn and release as the eye clears the foot. The
-    // runner can already be out in the aisle while the eye is inside.
-    if (!bend::bank && view.sine<0 && bend::kitchen::inside(
-            view.x-bend::shutterCenter,view.z+bend::shutter.z-bend::north)) {
-        constexpr auto corner=bend::kitchen::corner;
-        const int reach=clamp(view.x-corner.x,0,bend::kitchen::width*3/4);
-        const int stop=corner.z+bend::kitchen::width+((view.sine*reach)>>12);
-        if (view.z>stop) view.z=stop;
-    }
     const auto offset=view.relative(feet);
     const bool extend=!view.climbing && offset.z<viewConfig.minimum;
     if (extend) cutaway(view,feet,offset.z,panels);

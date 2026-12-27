@@ -733,6 +733,9 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     const int past=p.z.raw()-gate.z;
     if (past>0) view.normal.distance-=past<1024 ? past/4 : 256;
 #endif
+#ifdef SHOP_ELBOW
+    const int shoulderBase=view.normal.shoulder;
+#endif
     if (keys&HandCam) {
         static_assert(zoomTicks==8 && reloadTime==36);
         int roomBehind=p.z.raw()-profile::firstZ;
@@ -749,6 +752,12 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         handicam={};
     }
     int previous=world.camera.x.raw();
+#ifdef SHOP_ELBOW
+    // Limit the jamb motion against the previous unconstrained request.
+    // The panel correction is applied separately below.
+    if (snap) world.recoverX=world.recoverZ={};
+    previous-=world.recoverX.offset;
+#endif
     if (!camera.update(world,runner,movement,view,snap)) return false;
     // Slide inward before each jamb and release the shoulder after crossing.
     auto& eye=world.camera;
@@ -776,7 +785,33 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     }
 #ifdef SHOP_ELBOW
     if (world.heading.leg==2) {
-        const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},{eye.x.raw(),eye.z.raw()});
+        const auto& h=world.heading;
+        const int x=eye.x.raw(), z=eye.z.raw();
+        // Leave room to swing beside a parallel wall. Apply the real
+        // gait even while the neutral shoulder is held off the wall.
+        const int sway=view.normal.shoulder-shoulderBase;
+        const int clearance=!h.sideways ? 0 : h.backward ? bend::sideClearance-sway : bend::panelInset;
+        const int target=p.y.raw()+view.targetHeight;
+        // Yield the remaining drift to the aiming shoulder as the lens
+        // closes. A fully raised weapon has no stored positional error.
+        const int weight=zoomTicks-runner.zoom*runner.zoom/zoomTicks;
+        bend::Point request{x+world.recoverX.advance()*weight/zoomTicks,
+                            z+world.recoverZ.advance()*weight/zoomTicks};
+        // Never carry a shortened boom through the subject on a reversal
+        // or when zooming. Only fresh geometry can force a tighter crop.
+        const int sign=h.backward ? -1 : 1;
+        int& rear=h.sideways ? request.x : request.z;
+        const int origin=h.sideways ? p.x.raw() : p.z.raw();
+        const int distance=sign*(origin-(h.sideways ? x : z));
+        const int minimum=distance<view.minimum ? distance : view.minimum;
+        if (sign*(origin-rear)<minimum) rear=origin-sign*minimum;
+        // Sweep ahead as the operator backs toward a side wall. Use
+        // the eye's travel, including the return from a close aim.
+        const int approach=!snap && clearance>bend::panelInset && x>previous ? (x-previous)*10 : 0;
+        const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},request,clearance,
+            eye.y.raw()<target ? eye.y.raw() : target,approach);
+        world.recoverX.contact(clipped.x-x);
+        world.recoverZ.contact(clipped.z-z);
         eye.x=WorldX::fromRaw(clipped.x);
         eye.z=MapCoord::fromRaw(clipped.z);
         // The eye tracks the runner, but cannot sink into the high side

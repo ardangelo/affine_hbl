@@ -2284,6 +2284,7 @@ int main(int argc,char** argv) {
         marketCombat();
         panelDefense();
         wallStairs();
+        cameraEnvelope();
         sharedPost();
         produceVisibility();
         streetCombat();

@@ -15,6 +15,7 @@ void World::reset() {
 #ifdef SHOP_GAME
     cameraRoute = 0;
     heading = {};
+    recoverX = recoverZ = {};
 #endif
     const auto& map = level::runtime;
     const auto& spawn = map.spawns[0];
@@ -44,12 +45,30 @@ void World::SetView(WorldX x, MapCoord y, MapCoord z, SignedAngle pitch, Angle f
     baselineStackHash_ = stackHash(level::runtime, currentSector_);
 }
 
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+int World::Recovery::advance() {
+    int v=(24*velocity-offset)/32;
+    if (!v && offset) v=offset>0 ? -1 : 1;
+    velocity=v<-40 ? -40 : v>40 ? 40 : v;
+    offset+=velocity;
+    if (__builtin_abs(offset)<=6 && __builtin_abs(velocity)<=2) offset=velocity=0;
+    return offset;
+}
+
+void World::Recovery::contact(int displacement) {
+    if (offset!=displacement) velocity=0;
+    offset=displacement;
+}
+#endif
+
 void World::Tick(TicCommand cmd) {
     if (cmd.reset) {
         reset();
         return;
     }
     animatePalette();
+#ifndef SHOP_LONGPLAY
+    // Longplay has no free inspection controls.
     if (cmd.cycleFov) {
         const uint16_t fov = camera.projection.verticalFov.raw();
         camera.projection.setVerticalFov(fov == angle30.raw()   ? angle60
@@ -57,6 +76,7 @@ void World::Tick(TicCommand cmd) {
                                                                 : angle30);
     }
     moveCamera(cmd);
+#endif
     for (auto& mobj : mobjs_)
         if (mobj.active) play::TickMobj(level::runtime, mobj);
 }

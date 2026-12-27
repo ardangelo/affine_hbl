@@ -129,35 +129,75 @@ struct Segment {
 };
 }
 
-GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye) {
+GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye,int clearance,int sightY,int approach) {
     constexpr int margin=panelInset;
     for (const auto& b:panels()) {
         const int near=b.z0-margin, far=b.z1+margin;
-        if (p.z<=near && eye.z<=near) break;
-        if (p.z>=far && eye.z>=far) continue;
+        if (p.z+768<=near && eye.z<=near) break;
+        if (p.z-768>=far && eye.z>=far) continue;
         const int left=b.x0-margin, right=b.x1+margin;
         // Keep the shoulder in the flight while climbing or looking
         // downhill. A northbound runner can still pass along the aisle.
         if (&b==partitions+kitchen::slot && p.z>=b.z0+margin &&
             p.z<=b.z0+kitchen::width-margin &&
-            (p.x>left || (eye.x>left && eye.x-p.x>__builtin_abs(eye.z-p.z)))) {
+            (p.x>left || (eye.x+approach>left && eye.x-p.x>__builtin_abs(eye.z-p.z)))) {
+            // Seek the preferred shoulder over several tics on entry.
+            // Only the physical inset has to be satisfied immediately.
+            const int wall=b.z0+kitchen::width;
+            const int stop=wall-(clearance ? clearance : margin);
+            if (eye.z>stop) eye.z=approach && p.x<=left && eye.z-stop>104 ? eye.z-104 : stop;
+            if (eye.x<=left && p.x<=left) continue;
+            if (eye.z>wall-margin) eye.z=wall-margin;
             if (eye.z<b.z0+margin) eye.z=b.z0+margin;
-            if (eye.z>b.z0+kitchen::width-margin) eye.z=b.z0+kitchen::width-margin;
             if (eye.x>b.x0+kitchen::end-margin) eye.x=b.x0+kitchen::end-margin;
             continue;
         }
-        const int spare=p.x<=left ? left-p.x : p.x>=right ? p.x-right : 0;
+        // Do not shorten the boom when both endpoints clear the same side.
+        if ((p.x<=left && eye.x<=left) || (p.x>=right && eye.x>=right)) continue;
+        if ((lowMask()&(1u<<(&b-panels()))) &&
+            sightY>(bank==Street ? parkingY+sedanHeight : counterY+counterHeight)+margin)
+            continue;
         if (p.z<=near || p.z>=far) {
-            // Ease the depth out around each corner as the shoulder
-            // slides clear, instead of jumping from contact to full boom.
-            if (p.z<=near && eye.z>near+2*spare) eye.z=near+2*spare;
-            if (p.z>=far && eye.z<far-2*spare) eye.z=far-2*spare;
-            const int side=__builtin_abs(eye.z-p.z)/2;
-            if (eye.x>p.x+side) eye.x=p.x+side;
-            if (eye.x<p.x-side) eye.x=p.x-side;
+            const int dz=p.z<=near ? near-p.z : p.z-far;
+            const bool clear=p.z<=near ? eye.z<=near : eye.z>=far;
+            // Approach a parallel face before crossing its end. When
+            // backing out, prefer a free shoulder over a very short boom.
+            if (p.x<=left || p.x>=right) {
+                if (clear && !clearance) {
+                    const int shift=p.x<=left ? eye.x-left : right-eye.x;
+                    const int step=shift-dz/2;
+                    if (step>0) {
+                        const int move=step<80 ? step : 80;
+                        eye.x+=p.x<=left ? -move : move;
+                    }
+                }
+                if (clear) continue;
+                if (dz<256) {
+                    eye.x=p.x<=left ? left : right;
+                    continue;
+                }
+            }
+            if (clear) continue;
+            // An eye around the end can stay farther back if the
+            // whole segment clears a 45° bevel.
+            const int reach=eye.x<left ? left-eye.x : eye.x-right;
+            const int across=eye.x<left ? left-p.x : p.x-right;
+            const int spare=reach<dz+across ? reach : dz+across;
+            int depth=spare>0 ? spare : 0;
+            if (!clearance) {
+                // Match the cutaway shoulder continuously at three units.
+                const int limit=dz+depth>768 ? dz+depth-256 : 512;
+                if (eye.x>p.x+limit) eye.x=p.x+limit;
+                if (eye.x<p.x-limit) eye.x=p.x-limit;
+                const int room=eye.x<left ? left-eye.x : eye.x-right;
+                if (depth>room) depth=room>0 ? room : 0;
+            }
+            if (p.z<=near && eye.z>near+depth) eye.z=near+depth;
+            if (p.z>=far && eye.z<far-depth) eye.z=far-depth;
+        } else {
+            if (p.x<=left && eye.x>left) eye.x=left;
+            if (p.x>=right && eye.x<right) eye.x=right;
         }
-        if (p.x<=left && eye.x>left) eye.x=left;
-        if (p.x>=right && eye.x<right) eye.x=right;
     }
     return eye;
 }

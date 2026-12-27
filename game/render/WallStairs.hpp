@@ -56,7 +56,10 @@ static_assert([] {
 // Stock has no low cover, so its spare stripe tokens identify the entry
 // plane. From inside the opening we intersect the recess in both directions.
 constexpr int interior=0x101;
-PROJECT_CODE static void prepare(const View& e) {
+PROJECT_CODE static void prepare(View& e) {
+    // Turns and the high downhill view can expose two masked guards
+    // alongside the stairs. Share a painted stripe on adjacent pairs.
+    e.shareFlight=e.cosine || (e.sine<0 && e.x>=corner.x+run);
     if (e.cutRoom || unsigned(e.z-corner.z+24*256)>width+48*256 ||
         ((e.cutaway&(1u<<slot)) && !e.climbing)) {
         __builtin_memset(lowFaces,0,sizeof(lowFaces));
@@ -228,24 +231,22 @@ static bool paintRay(Column& col,int token,unsigned offset) {
     return true;
 }
 
-// During a turn on the stairs, the incline can span all 60 wall rays.
-// Reuse a completed stripe on the adjacent pair, including its depth.
-// The two rail buffers otherwise sit idle in this room. Axial views
-// instead reuse the precise row pattern across the entire width.
+// The first rail buffer holds exact axial tread rows. The second
+// can independently cache a painted stripe, with its depth and mask.
 PROJECT_CODE static bool draw(Column& col,int token,unsigned offset) {
-    if (token!=interior || !col.eye.cosine) return paintRay(col,token,offset);
-    if (col.prepared) {
+    if (token!=interior || !col.eye.shareFlight) return paintRay(col,token,offset);
+    if (col.repeatFlight) {
         __builtin_memcpy(col.data(),col.tread(1),80);
-        col.hits[0]=col.cap[0][0];
-        col.visible=col.cap[0][1];
-        col.prepared=false;
+        col.hits[0]=col.flightHit;
+        col.visible=col.flightVisible;
+        col.repeatFlight=false;
         return true;
     }
     if (!paintRay(col,token,offset)) return false;
     __builtin_memcpy(col.tread(1),col.data(),80);
-    col.cap[0][0]=col.hits[0];
-    col.cap[0][1]=col.visible;
-    col.prepared=true;
+    col.flightHit=col.hits[0];
+    col.flightVisible=col.visible;
+    col.repeatFlight=true;
     return true;
 }
 } // namespace flight

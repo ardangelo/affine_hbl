@@ -22,6 +22,118 @@ void startStockroom(int x,int z,bool back,bool sideways=false,
     assert(status.follow(*world,0,true));
 }
 
+void cameraEnvelope() {
+    namespace e=turns::elbow;
+    namespace k=e::kitchen;
+    const auto saved=e::bank;
+    // Measure the projected center before sprite rounding. A change of
+    // lens or boom matters even when the eye barely moves sideways.
+    auto center=[]() {
+        const auto feet=e::position(2,player().x.raw(),player().z.raw());
+        const auto p=displayed.relative(feet);
+        assert(p.z>0 && (!displayed.climbing || p.z>=viewConfig.minimum));
+        return 120*256+p.x*displayed.focal*256/p.z;
+    };
+    constexpr int landing=k::host.x0+k::end-movement.body.radius;
+    constexpr int lane=k::host.z0+k::width/2;
+    for (bool sprint:{false,true}) {
+        const int moving=sprint ? 35 : 64;
+        const int speed=sprint ? movement.sprint : movement.walk;
+        constexpr int descent=(landing-k::host.x0)/movement.walk;
+        int steady[descent]{};
+        for (int mode:{0,int(HandCam)}) {
+            startStockroom(landing,lane,true,true);
+            int previous=0, low=0, high=0;
+            bool released=false;
+            for (int t=0;t<moving+36;++t) {
+                const int keys=sprint ? Push|Sprint : Push;
+                playFor(mode|(t<moving ? keys : 0),1);
+                assert(displayed.sine==-4096 && player().z.raw()==lane);
+                if (t<moving) assert(player().x.raw()==landing-(t+1)*speed);
+                if (player().x.raw()>k::host.x0) {
+                    // The wall must not erase the operator's lateral gait.
+                    if (!mode) steady[t]=displayed.z;
+                    else {
+                        const int delta=displayed.z-steady[t];
+                        if (!t || delta<low) low=delta;
+                        if (!t || delta>high) high=delta;
+                    }
+                    continue;
+                }
+                const int x=center();
+                if (previous) assert(__builtin_abs(x-previous)<=8*256);
+                previous=x;
+                if (displayed.x>=k::corner.x) {
+                    assert(displayed.z<=k::corner.z+k::width-e::panelInset);
+                } else if (!released) {
+                    released=true;
+                    const auto eye=displayed;
+                    paint();
+                    assert(displayed.x==eye.x && displayed.z==eye.z && center()==x);
+                }
+            }
+            assert(released && (!mode || high-low>=16));
+            const auto feet=e::position(2,player().x.raw(),lane);
+            assert(__builtin_abs(displayed.relative(feet).x+viewConfig.normal.shoulder)<=8);
+        }
+    }
+
+    // Stop on either side of the foot. When the eye finally clears the
+    // same corner, raise the weapon and back up before the swing settles.
+    startStockroom(landing,lane,true,true);
+    auto retrace=[&](int keys,int ticks) {
+        for (int t=0;t<ticks;++t) {
+            const int last=keys==Back ? center() : 0;
+            playFor(HandCam|keys,1);
+            // Allow the deliberate lens change on aim release, but
+            // never jump across the screen when re-entering the lane.
+            if (keys==Back) assert(__builtin_abs(center()-last)<24*256);
+            assert(objects.portal.view==PortalFrame::Runner && displayed.sine==-4096);
+            auto clear=[](int x,int z) {
+                if (x<=-e::panelInset) return;
+                assert(x<=k::end-e::panelInset);
+                assert(z>=e::panelInset && z<=k::width-e::panelInset);
+            };
+            clear(world->camera.x.raw()-k::host.x0,world->camera.z.raw()-k::host.z0);
+            clear(displayed.x-k::corner.x,displayed.z-k::corner.z);
+            if (keys&Aim) assert(status.runner.aiming && status.runner.zoom==t+1);
+        }
+    };
+    retrace(Push,(landing-k::host.x0)/movement.walk-1);
+    retrace(0,6);
+    assert(player().x.raw()==k::host.x0+movement.walk);
+    retrace(Push,2);
+    retrace(0,6);
+    assert(player().x.raw()==k::host.x0-movement.walk);
+    retrace(Push,17);
+    retrace(0,6);
+    assert(displayed.x>k::corner.x);
+    retrace(Push,6);
+    assert(displayed.x<k::corner.x-e::panelInset);
+    retrace(Aim,zoomTicks);
+    retrace(Back,25);
+    assert(player().x.raw()==k::host.x0+movement.walk && !status.runner.zoom);
+    assert(displayed.climbing && displayed.x>k::corner.x);
+
+    // Straight sprints across the market and street transitions from
+    // Avenue (tics 402–403 and 739–740). Exclude the preceding turns.
+    auto crossing=[&](e::Bank bank,int x,int z) {
+        startStockroom(x,z-8*movement.sprint,false,false,bank);
+        playFor(Push|Sprint|HandCam,6);
+        int previous=center();
+        for (int t=-1;t<=5;++t) {
+            playFor(Push|Sprint|HandCam,1);
+            assert(player().z.raw()==z+t*movement.sprint && displayed.cosine==4096);
+            const int next=center();
+            assert(__builtin_abs(next-previous)<=8*256);
+            previous=next;
+        }
+    };
+    crossing(e::Hall,933,14816);
+    crossing(e::Street,1269,25568);
+    e::bank=saved;
+}
+
 // Exercise the shared map bounds from both faces, including the tucked,
 // exposed and reversed views at each corner.
 void partitionTests() {

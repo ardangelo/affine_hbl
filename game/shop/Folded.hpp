@@ -165,7 +165,10 @@ inline bool inLane(int leg,int x,int z,int radius) {
 // In route coordinates. Keep both the shoulder and boom clear of
 // solid partitions, including the rotating eye during an about-face.
 constexpr int panelInset=48;
-Point constrainBoom(Point runner,Point eye);
+constexpr int sideClearance=576;
+// Axial follow uses zero clearance for the forward framing cone.
+// Side and orbit views supply the inset on the long face of a recess.
+Point constrainBoom(Point runner,Point eye,int clearance,int sightY,int approach=0);
 
 // Shared bounds in the physical XZ chart. The raster walks rooms, the
 // editor intersects individual panels and combat clips a finite segment.
