@@ -1196,10 +1196,13 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
     const unsigned mosaic=v.doubled ? FrontMosaic : 0;
     const bool streetView=bank==Street;
     const int planeTop=streetView ? 512 : ceilingY;
-    const int left=streetView ? 232*512-4*shutterCenter : bank ? -38*256 : 16*1024;
-    const int margin=streetView ? 0 : 16*256;
-    // The two regions each span 256 by 192 texels. A fixed 3/2
-    // texels per unit in Z fits the entire folded route in both mips.
+    // Keep the same world anchors in every filter bank. The second
+    // hall and street use the west and east edges of the same atlas.
+    // 192 rows cover the route, the two-unit apron and the exit cutaway with oblique rays.
+    constexpr auto texel=[](int q) { return (13*q)>>3; };
+    static_assert(texel(stockEnd+512+12*256)<192*256);
+    const int left=streetView ? 232*256-texel(shutterCenter) :
+                   bank ? 44*256-texel(shutterCenter) : 148*256-texel(shutterCenter);
     for(int y=skyline(v,frame,lights,depth,gradeStart);y<160;++y) {
         const int dy=y-v.horizon;
         const bool ground=y>=gradeStart;
@@ -1212,26 +1215,19 @@ TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void planes(const View& v
         const int stride=ground ? depth.rows[y].frontQ16 :
             r ? limit(maxStride,(height*table.inverse(r)+128)>>8) : maxStride;
         const int d=(stride*v.focal)>>8;
-        const int u=4*(v.x+((v.sine*d)>>12));
-        const int w=4*(v.z+((v.cosine*d)>>12));
-        // Keep true depth when switching to the half-resolution plane.
+        // Use square texels in every direction, including mid-turn.
+        const int x=left+texel(v.x+((v.sine*d)>>12));
+        const int w=v.z+((v.cosine*d)>>12);
         const bool far=stride>=32*256;
-        const int shift=far|streetView;
-        const int pitch=stride>>shift;
-        const int pa=(pitch*v.cosine+131072)>>18;
-        const int pc=(((-stride*v.sine)>>3)*3+131072)>>18;
+        const int pitch=texel(stride);
+        const int pa=(pitch*v.cosine+524288)>>20;
+        const int pc=(524288-pitch*v.sine)>>20;
         auto& a=frame.affine[y];
         a.bg2Pa=pa;
         a.bg2Pc=pc;
-        // Leave an extra texture period of overscan in the distant bank.
-        // A doubled wall edge can expose the floor just beyond a jamb.
-        const int pad=far ? margin : 0;
-        // Six columns of the atlas at the far east edge hold the
-        // glass roof and road. Use half width at all distances.
-        const int x=pad+((left+u)>>shift);
         // Looking back up the long descents can expose a horizon
         // sample behind the first atlas row. Extend its edge texel.
-        const int z=w < -2*1024 ? 320*256 : 320*256+(((2*1024+w)*3)>>3);
+        const int z=320*256+texel(w < -512 ? 0 : 512+w);
         a.bg2X=roof*65536+x-120*a.bg2Pa;
         a.bg2Y=z-120*pc;
         const int bank=far ? 0 : stride>=23*256 ? 2-roof : 1+roof;

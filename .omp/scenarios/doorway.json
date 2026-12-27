@@ -248,11 +248,11 @@
     },
     {
       "artifact": "screenshots/shop.png",
-      "sha256": "dbdcf4827b6cfadaccd25a49f39fbcb6b409f47c89869dc5dd1b08e200745a28"
+      "sha256": "086d5ff10eae64a6769073d0de0c7d25ef2b552e6c773def10b59dea0baf193f"
     },
     {
       "artifact": "screenshots/aim.png",
-      "sha256": "5133cfd7461981a4386cfcdbdb3a4d0285f5b5e56ba931914441bccd49cc215c"
+      "sha256": "9d8ec149a840432b8892b2daa081bbd26cebf26f4d67b9405a39a03416591f45"
     }
   ]
 }

@@ -11,7 +11,7 @@ PALETTE = [
 
 
 def pattern(tx, ty, roof):
-    """The last aisle's center falls at tile X 18.9 in the near bank."""
+    """Aisle centers are at tiles 18.5, 5.5 and 29 in every filter bank."""
     # The second hall samples the unused west edge of the same map,
     # with the same three filtered footprints and longitudinal scale.
     if not roof and ((ty>=6 and 3<=tx<9) or (ty>=12 and 16<=tx<=20)):
@@ -57,13 +57,15 @@ def pattern(tx, ty, roof):
         return "lightbox", (tx-16)%4
     # Reserve three common IDs for reflections by sharing grain variants
     # across the zinc, tar and landing. Keep their seams and highlights.
-    if ty < 4:
-        if tx in (1,4,8,10,16,22):
+    # The rooftop runs up the middle of tiles 11–14 and turns
+    # east across row 3. Metal strips flank a patched zinc walkway.
+    if ty < 5:
+        if tx in (10,15,20):
             return "flashing", ty%2
-        if tx < 11:
+        if 11<=tx<=14:
             return "zinc", (0,1,0,3)[(tx+ty*2)%4]
         return "tar", ty%2
-    if ty < 7:
+    if ty < 8:
         if ty == 6 and tx%4 == 1:
             return "drain", 0
         return "landing", 2 if (tx+ty)%3==2 else 0
@@ -127,7 +129,10 @@ def pixel(kind, k, x, y):
         if y==0 and k==3: return 114
         if y==1 and x in (1,5) and k==3: return 120
         if y>3 and x in (2,3) and k==1: return 122
-        return (116,118,116,115)[x%4]-(grain<5)
+        # Cross seams and worn ribs give scale in both directions.
+        if y==0: return 114 if x%4==3 else 115
+        if y==1 and x in (0,6): return 118
+        return (116,117,116,115)[x%4]-(grain<5)
     if kind == "flashing":
         if x in (0,7): return 114
         if x==1: return 119
@@ -146,7 +151,7 @@ def pixel(kind, k, x, y):
         return (114,118,119,123,124,123,122,117)[x]
     if kind=="paver":
         # Concrete repairs and stains break up the long affine runs.
-        if k==0 and y==0: return 115
+        if y==0: return 115 if k==0 else 116
         if k==1 and x==7 and y>2: return 116
         if k==4 and 4<x+y<11 and 1<x<6: return 123 if grain<25 else 122
         if k==2 and y>=x+2: return 116+(grain>24)

@@ -1050,17 +1050,16 @@ void deepPlanes() {
                 assert(boundary);
                 continue;
             }
-            const int factor=lights.rows[row].front.bank ? 1 : 2;
-            const int u=(a.bg2X+120*a.bg2Pa)*factor, v=a.bg2Y+120*a.bg2Pc;
+            // The center sample stays fixed across filter changes. One unit
+            // past the eye moves 13/8 texels, independent of bearing.
+            const int u=a.bg2X+120*a.bg2Pa, v=a.bg2Y+120*a.bg2Pc;
             const int x=eye.x+(eye.sine ? d : 0), z=eye.z+(eye.cosine ? d : 0);
-            const int pad=factor==2 ? 32*256 : 0;
-            assert(__builtin_abs(u-pad-(dy<0 ? 65536*factor : 0)-16*1024-x*4)<32);
-            // All three bands address a continuous 3/2 texel per unit
-            // strip along the route. A mip switch cannot move the roof seam.
-            assert(__builtin_abs(v-320*256-((2*256+z)*3>>1))<16);
-            if (eye.sine)
-                assert(__builtin_abs(2*a.bg2Pc*eye.focal+3*d)<=eye.focal+16);
-            else assert(!a.bg2Pc);
+            const int base=148*256+(dy<0 ? 65536 : 0);
+            assert(__builtin_abs(u-base-((x-e::shutterCenter)*13>>3))<20);
+            assert(__builtin_abs(v-320*256-((2*256+z)*13>>3))<20);
+            const int step=eye.sine ? -a.bg2Pc : a.bg2Pa;
+            assert(__builtin_abs(8*step*eye.focal-13*d)<=4*eye.focal+64);
+            assert(eye.sine ? !a.bg2Pa : !a.bg2Pc);
         }
     }
 }
