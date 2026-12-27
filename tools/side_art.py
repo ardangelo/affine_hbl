@@ -131,28 +131,30 @@ def street_cover(compact):
         from . import reduction
         scale = reduction.policy()["street_cover_scale"]
     columns, heights = bytearray(), bytearray()
-    # The full-width outline is shared. Remove the alpha padding on the
-    # bumpers by replicating the first opaque paint into the corner.
     for name, w in (("sedan-long",192), ("sedan-end",96), ("sedan-rear",96)):
         with Image.open(root/(name+".png")) as image:
             if image.mode != "P" or image.size != (w,80) or image.getextrema()[1]>15:
                 raise ValueError("invalid indexed cover image "+name)
-            full = image.resize((w,128), Image.Resampling.NEAREST)
-            for x in range(w):
-                edge = next((y for y in range(128) if full.getpixel((x,y))),128)
-                heights.append(min(48,edge))
-            height = 16 if compact else 64
+            # Use the same rectangular window band at every distance.
+            # Retain the original lower 50 rows, including the wheels.
+            left, right, start, stop = (40,136,62,118) if w==192 else (12,84,23,74)
+            height = 32 if compact else 64
+            glass = image.crop((start,0,stop,30)).resize(
+                ((right-left)//scale, height*3//8), Image.Resampling.NEAREST)
             face = image.resize((w//scale,height), Image.Resampling.NEAREST)
             for x in range(face.width):
-                stripe = [face.getpixel((x,y)) for y in range(height)]
-                for y in range(height//2):
-                    if not stripe[y]:
-                        for i in range(1,face.width):
-                            ix = x+i if x<face.width//2 else x-i
-                            if not 0<=ix<face.width:
-                                break
-                            if face.getpixel((ix,y)):
-                                stripe[y] = face.getpixel((ix,y))
-                                break
-                columns.extend(ink or 1 for ink in stripe)
-    return columns, heights
+                u = x - left//scale
+                cabin = 0 <= u < glass.width
+                heights.extend([0 if cabin else 40]*scale)
+                for y in range(height):
+                    if y < glass.height:
+                        if not cabin:
+                            ink = 9
+                        elif y < height//16 or u==0 or u==glass.width-1:
+                            ink = 10
+                        else:
+                            ink = glass.getpixel((u,y))
+                    else:
+                        ink = face.getpixel((x,y))
+                    columns.append(ink or 1)
+    return columns, heights[::4]

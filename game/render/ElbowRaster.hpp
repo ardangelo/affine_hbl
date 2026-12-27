@@ -459,15 +459,11 @@ struct Column {
     int count;
     uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
     // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
-#ifndef SHOP_LONGPLAY
     __attribute__((always_inline))
-#endif
     int projectY(int y,int scale) const {
         return bound((eye.horizon+(((eye.y-y)*scale+2048)>>12))>>1);
     }
-#ifndef SHOP_LONGPLAY
     __attribute__((always_inline))
-#endif
     int scale(int d) const { return (eye.focal*table.scale[d<32 ? 4 : limit(1536,(d+4)>>3)])>>8; }
 #ifdef SHOP_EXPOSURE
     int exposure=0;
@@ -777,11 +773,7 @@ PROJECT_CODE void projectPartitions(const View& eye,int inv) {
 
 // The compact wall loop leaves space in the turn overlay for both
 // stacked car spans and the per-pixel part of the overhead fixtures.
-#ifdef SHOP_LONGPLAY
-GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
-#else
 GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns")
-#endif
 TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subjectDepth,
         ObjFrame& page,int inv,int origin,bool through
 #ifndef SHOP_EXPOSURE
@@ -832,10 +824,6 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
         const Ray ray{dx,dz};
         col.ray=ray;
         col.room=origin;
-#ifdef SHOP_LONGPLAY
-        const auto tx=[&](int x) TURN_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
-        const auto tz=[&](int z) TURN_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
-#else
         // The same ray can cross two rooms, a rail and a low return.
         // Fetch each reciprocal once for all of those intersections.
         const int ix=table.inverse(__builtin_abs(dx)), iz=table.inverse(__builtin_abs(dz));
@@ -845,7 +833,6 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
         const auto tz=[&](int z) TURN_CODE __attribute__((always_inline)) {
             return dz ? (__builtin_abs(z-eye.z)*iz+128)>>8 : 65535;
         };
-#endif
 #pragma GCC unroll 20
         for (int j=0;j<20;++j) col.samples[j]=0;
 #ifdef STAGE_CAMERA
@@ -1644,20 +1631,18 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
         // A low obstacle needs a second intersection for the visible
         // background above its roof and through its masked silhouette.
         const int z=eye.z+shutter.z-north;
-#ifndef SHOP_LONGPLAY
-        // One Q8 weight per bay. In quarter square units, 900 is a
-        // 15-unit radius. The ramp reaches full depth at about 11.8.
+        // One Q8 weight per bay. Four times squared distance gives
+        // a ramp from the 18-unit outline to full depth at 14 units.
         // Widening the view reduces the radius. Fade over the last
         // lateral unit too, so peripheral slivers can stay cheap.
         for (int i=0;i<carCount;++i) {
             const auto& b=streetBays[i];
             const auto mid=eye.relative({shutterCenter+(b.x0+b.x1)/2,north-shutter.z+(b.z0+b.z1)/2});
             const int distance=(mid.x*mid.x+mid.z*mid.z)>>14;
-            const int range=900-8*clamp(112-eye.focal,25);
-            const int approach=((range-distance)*3)>>2;
+            const int range=1296-8*clamp(112-eye.focal,25);
+            const int approach=(range-distance)>>1;
             carDetail[i]=clamp(limit(approach,2*mid.z-__builtin_abs(mid.x)),257);
         }
-#endif
         if (z>=48*256 && z<96*256) eye.rayEdge=60;
         if (!eye.sine && __builtin_abs(eye.cosine)==4096) {
             auto layer=eye;

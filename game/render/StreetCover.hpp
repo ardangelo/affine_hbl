@@ -1,11 +1,11 @@
 // Included inside the elbow raster. Both faces meet at the same world
 // corner. The painted span also clips the runner and guards.
 #ifdef SHOP_LONGPLAY
-constexpr int carBits=4, carShift=3;
+constexpr int carBits=5, carShift=2;
 #else
 constexpr int carBits=6, carShift=0;
 #endif
-static_assert(sizeof(coverInk)==((384>>carShift)<<carBits) && sizeof(coverTop)==384);
+static_assert(sizeof(coverInk)==((384>>carShift)<<carBits) && sizeof(coverTop)==96);
 inline const uint8_t* carColumn(int u) {
     return coverInk+((u>>carShift)<<carBits);
 }
@@ -13,12 +13,8 @@ inline int endColumn(int z,bool front,int id) {
     // Exclude mirror overhang from the bumper's width.
     return (front ? 192 : 288)+6+clamp((front ? z : (id ? carWidth : 768)-z)*(id ? 21 : 28)>>8,84);
 }
-#ifndef SHOP_LONGPLAY
 EWRAM_BSS uint16_t carDetail[carCount];
-#endif
-#ifdef SHOP_LONGPLAY
-PROJECT_CODE
-#elif defined(SYS_GBA)
+#ifdef SYS_GBA
 TURN_CODE __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
 static void streetCover(Column& col,int plane) {
@@ -41,24 +37,18 @@ static void streetCover(Column& col,int plane) {
     if (height<=0 || bottom<=0 || height>768) return;
     const int first=bottom-height;
     int top=0;
-#ifndef SHOP_LONGPLAY
     const int detail=carDetail[id];
-    if (detail<256)
-#endif
-    {
+    if (detail<256) {
         // The two pictures share a cabin. Lower the grazing face toward
         // the deck so that a second sliver of glass cannot stand behind it.
         const int dx=__builtin_abs(ray.dx), dz=__builtin_abs(ray.dz);
         const int drop=side ? (dz-(dx>>1))>>2 : (dx-dz)>>1;
-        const int edge=coverTop[u]<drop ? limit(48,drop) : coverTop[u];
+        const int edge=coverTop[u>>2]<drop ? limit(48,drop) : coverTop[u>>2];
         top=bound(first+((edge*height+64)>>7));
     }
     const int end=bound(bottom);
     int body=top;
-#ifdef SHOP_LONGPLAY
-    const auto* lut=light::ramp(124,light::fade(d));
-#else
-    const auto* lut=light::ramp(124-((detail*12)>>8),light::fade(d));
+    const auto* lut=light::ramp(112,light::fade(d));
     if (detail) {
         const auto mix=[detail](int a,int b) { return a+(((b-a)*detail+128)>>8); };
         const int flat=top;
@@ -76,7 +66,6 @@ static void streetCover(Column& col,int plane) {
         int back=d;
         if (gap>0) back+=rayLength(gap,ray.dx);
         int join=deck;
-        int painted=deck;
         top=deck;
         if (toExit>0 && back<zExit && back<int(col.hits[0]&65535)) {
             const int exit=limit(zExit,d+rayLength(toExit,ray.dx));
@@ -87,30 +76,24 @@ static void streetCover(Column& col,int plane) {
             top=y>sedanHeight ? col.projectY(parkingY+sedanHeight,col.scale(exit)) : glass;
             join=limit(deck,col.projectY(parkingY+hoodHeight,gs));
             int window=glass;
-            int sill=join;
-            // Move both edges of the roof and the glass/deck seam.
-            // Reveal the inset glass from the roof down, keeping the
-            // original pillar paint below it until the sill catches up.
             if (detail<256) {
                 top=mix(flat,top);
                 join=mix(deck,join);
                 window=mix(flat,glass);
-                sill=limit(join,mix(flat,join));
-                painted=sill;
             }
-            if (window<sill) {
-                // Crop to the glazed part of the existing views. The body
-                // sheet includes sloped pillars outside the rectangular cabin.
+            if (window<join) {
+                // Sample the same straight window band as the flat view.
+                // Side glass spans 96 columns and the end glass spans 72.
                 int face;
                 if (gap>0) {
                     const int v=eye.z+ray.zAt(back)+shutter.z-north-b.z0;
-                    face=(front ? 192 : 288)+23+clamp((front ? v : width-v)*(id ? 13 : 17)>>8,51);
+                    face=(front ? 192 : 288)+12+clamp((front ? v : width-v)*(id ? 18 : 24)>>8,72);
                 } else {
-                    face=62+clamp(((x-trunk)*(id ? 14 : 19))>>8,56);
+                    face=40+clamp(((x-trunk)*(id ? 24 : 32))>>8,96);
                 }
                 const unsigned step=table.inverse(gh);
                 const unsigned phase=(glass-roof)*step+step/2;
-                stripe(col.data()+window,carColumn(face),phase<<16,step<<16,sill-window,lut);
+                stripe(col.data()+window,carColumn(face),phase<<(10+carBits),step<<(10+carBits),join-window,lut);
             }
             while (window>top) col.data()[--window]=lut[10];
         } else {
@@ -119,19 +102,8 @@ static void streetCover(Column& col,int plane) {
                 back=limit(zExit,d+rayLength(front ? x : b.x1-b.x0-x,ray.dx));
                 top=col.projectY(parkingY+hoodHeight,col.scale(back));
             }
-            if (detail<256) {
-                const int edge=top;
-                top=mix(flat,edge);
-                painted=top;
-                join=top>edge ? top : edge;
-            } else join=top;
-        }
-        // A ray missing the cabin may still cross the sloped pillar
-        // on the flat view. Its remaining paint ends at the deck too.
-        if (painted<join) {
-            const unsigned step=table.inverse(height);
-            const unsigned phase=(painted-first)*step+step/2;
-            stripe(col.data()+painted,carColumn(u),phase<<16,step<<16,join-painted,lut);
+            if (detail<256) top=mix(flat,top);
+            join=top;
         }
         if (join<deck) {
             // Carry the stamped fender ridges along the car, across both decks.
@@ -144,7 +116,6 @@ static void streetCover(Column& col,int plane) {
             if (deck-join>2 && join!=top) col.data()[join]=lut[8];
         }
     }
-#endif
     if (body<end) {
         const unsigned step=table.inverse(height);
         const unsigned phase=(body-first)*step+step/2;

@@ -1,5 +1,5 @@
 {
-  "street_cover_scale": 8,
+  "street_cover_scale": 4,
   "runner_error_limit": 4200,
   "wall_columns": {"near": 114, "far": 296},
   "side_pairs": {

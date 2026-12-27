@@ -903,11 +903,14 @@ class AssetTests(unittest.TestCase):
         small, compact_edge = street_cover(True)
         self.assertEqual(edge, compact_edge)
         self.assertEqual(len(paint), 384*64)
-        self.assertEqual(len(small), 48*16)
-        self.assertEqual(len(edge), 384)
-        self.assertGreater(edge[8], edge[96])
-        self.assertLessEqual(max(edge), 48)
-        self.assertLess(edge[240], edge[192])
+        self.assertEqual(len(small), 96*32)
+        # An unbroken roof and two level decks, shared by both targets.
+        side = [40]*10 + [0]*24 + [40]*14
+        end = [40]*3 + [0]*18 + [40]*3
+        self.assertEqual(list(edge), side + end + end)
+        for data, height, scale in ((paint,64,4), (small,32,1)):
+            for x in range(96*scale):
+                self.assertEqual(data[x*height], 9 if edge[x//scale] else 10)
         self.assertTrue(all(1<=ink<=15 for ink in paint+small))
 
     def test_near_floor_regions(self):
