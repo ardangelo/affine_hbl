@@ -31,13 +31,11 @@ PROJECT_CODE static void streetCover(Column& col,int plane) {
     const int height=(sedanHeight*scale+4096)>>13;
     if (height<=0 || bottom<=0 || height>768) return;
     const int first=bottom-height;
-    // Do not stand a second windshield on the bumper. As the viewer
-    // moves broadside, lower the end outline to the deck at grazing incidence.
-    int edge=coverTop[u];
-    if (side) {
-        const int slant=__builtin_abs(ray.dz)-(__builtin_abs(ray.dx)>>1);
-        if (slant>0 && edge<slant>>2) edge=limit(48,slant>>2);
-    }
+    // The two pictures share a cabin. Lower the grazing face toward
+    // the deck so that a second sliver of glass cannot stand behind it.
+    const int dx=__builtin_abs(ray.dx), dz=__builtin_abs(ray.dz);
+    const int drop=side ? (dz-(dx>>1))>>2 : (dx-dz)>>1;
+    const int edge=coverTop[u]<drop ? limit(48,drop) : coverTop[u];
     const int top=bound(first+((edge*height+64)>>7));
     const int end=bound(bottom);
     const auto* lut=light::ramp(124,light::fade(d));
