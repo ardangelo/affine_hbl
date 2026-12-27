@@ -69,17 +69,22 @@ inline Bank bank{};
 inline const auto& panels() {
     return bank==Street ? level::cameraPath::street : bank==Hall ? level::cameraPath::market : partitions;
 }
-// The street uses the authored parking envelopes for body contacts,
-// camera clearance and the existing shoulder anchors. Shots can pass
-// above a hood or roof. The transformer stands on the last level bay.
+// The four parking bays are on the flat between the ramp and stairs.
+// The rear faces west. Shots use a low deck and a taller inset cabin.
 inline constexpr auto& streetBays=level::cameraPath::street;
-constexpr unsigned streetMask=(1u<<1)|(1u<<2)|(1u<<3);
-constexpr int parkingY=groundAt(streetBays[1].z0);
-constexpr int sedanHeight=1088, cabinetHeight=1536;
-static_assert(streetBays[1].x0==-half && streetBays[1].x1==-3*256 &&
-              streetBays[2].x0==2*256 && streetBays[2].x1==half &&
-              streetBays[3].x1-streetBays[3].x0==5*256 &&
-              groundAt(streetBays[3].z0)==parkingY);
+constexpr int carCount=4;
+constexpr unsigned streetMask=(1u<<carCount)-1;
+constexpr int parkingY=groundAt(streetBays[0].z0);
+constexpr int sedanHeight=1024, hoodHeight=640, trunk=2*256, hood=3*256;
+constexpr int carLength=9*256, carWidth=4*256;
+static_assert([] {
+    for (int i=0;i<carCount;++i) {
+        const auto& b=streetBays[i];
+        if (b.x1-b.x0!=(i ? carLength : 2048) || b.z1-b.z0!=(i ? carWidth : 768) ||
+            groundAt(b.z0)!=parkingY || groundAt(b.z1)!=parkingY) return false;
+    }
+    return true;
+}());
 inline constexpr int marketEntry=49*256;
 // The fish seller stands against the stall inside the half-unit strip
 // that no actor center can enter. These coordinates are in route space.

@@ -422,6 +422,9 @@ void cutaway(bend::View& v,bend::Point feet,int depth,bool panels) {
 
 // Rotate the follow boom about the same point used for the billboard.
 // At the arch, release the constrained shoulder over the authored yaw.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
+#endif
 bend::View localEye(World& w, bool turning) {
     const auto& h=w.heading;
     const auto& p=w.actor(playerSlot);
@@ -546,6 +549,9 @@ bend::View localEye(World& w, bool turning) {
     }
     return view;
 }
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
+#endif
 void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uint8_t* banks) {
     eye.x=WorldX{};
     eye.z=MapCoord{};
@@ -581,7 +587,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         }
         m.sector=w.actor(playerSlot).sector;
         if (i!=playerSlot && a.z>0) {
-            edges[i]=bend::counterEdge(v,a.z);
+            edges[i]=bend::bank==bend::Street ? 0 : bend::counterEdge(v,a.z);
         }
     }
 }
@@ -590,6 +596,9 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
 // The torso turns toward the exit before the camera catches up.
 // Classify the actual ray from the runner to the clipped eye, measured
 // against the runner's right and rear axes in the folded room.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+__attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
+#endif
 unsigned runnerView(World& w) {
     const auto& h=w.heading;
     if (h.elapsed ? h.duration!=10 : !h.body && !h.orbit) return 0;

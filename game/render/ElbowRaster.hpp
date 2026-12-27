@@ -615,6 +615,7 @@ static_assert([] {
     return true;
 }());
 EWRAM_SCRATCH int16_t stops[120];
+EWRAM_BSS int16_t parked[120];
 // Keep the clipper and its callers together in compact Thumb code.
 // The ray loop and straight sweeps retain their fast overlay placement.
 #ifdef SYS_GBA
@@ -633,7 +634,7 @@ struct Projector {
         last=ray(119);
     }
     __attribute__((always_inline)) Ray ray(int i) const {
-        const int sample=paired(i,eye.doubled) ? 2*(i&~1)+1 : 2*i;
+        const int sample=paired(i,eye.rayEdge) ? 2*(i&~1)+1 : 2*i;
         const int q=((sample-119)*inv)>>8;
         return {(eye.sine*256+eye.cosine*q)>>12,(eye.cosine*256-eye.sine*q)>>12};
     }
@@ -644,8 +645,12 @@ struct Projector {
         const bool left=cross(first,p)>=0;
         if (left==(cross(last,p)>=0)) return left;
         int a=0,b=119;
-        while (b-a>1) {
-            const int mid=(a+b)>>1;
+        // In the parking section every ray covers two columns. Test
+        // one boundary per pair and never search the same ray twice.
+        const int step=eye.rayEdge==60 ? 2 : 1;
+        if (step==2) b=118;
+        while (b-a>step) {
+            const int mid=((a+b)>>1)&-step;
             if (left==(cross(ray(mid),p)>=0)) a=mid;
             else b=mid;
         }
@@ -653,19 +658,20 @@ struct Projector {
         else if (lo<b) lo=b;
         return lo<hi;
     }
-    PROJECT_CODE void span(Point left,Point right,int plane) const {
+    PROJECT_CODE void span(Point left,Point right,int plane,int16_t* output) const {
         int lo=0,hi=120;
         if (!clip(left,lo,hi) || !clip({-right.x,-right.z},lo,hi)) return;
-        for (int i=lo;i<hi;++i) stops[i]=plane;
+        for (int i=lo;i<hi;++i) output[i]=plane;
     }
     PROJECT_CODE void box(int i,int x,int z) const {
         if (eye.cutaway&(1u<<i)) return;
         const auto& p=panels()[i];
         const int a=p.x0-x,b=p.x1-x,c=p.z0-z,d=p.z1-z;
-        if (a>0) span({a,d},{a,c},-eye.x-a);
-        if (b<0) span({b,c},{b,d},-eye.x-b);
-        if (c>0) span({a,c},{b,c},eye.z+c);
-        if (d<0) span({b,d},{a,d},eye.z+d);
+        auto* output=bank==Street && i<carCount ? parked : stops;
+        if (a>0) span({a,d},{a,c},-eye.x-a,output);
+        if (b<0) span({b,c},{b,d},-eye.x-b,output);
+        if (c>0) span({a,c},{b,c},eye.z+c,output);
+        if (d<0) span({b,d},{a,d},eye.z+d,output);
     }
 };
 // On the long straights orient X and Z towards the eye's heading.
@@ -673,7 +679,7 @@ struct Projector {
 // directly with each bound, then snap the crossing to the midpoint rule.
 struct Straight {
     int inv,lo,hi;
-    bool doubled;
+    int rayEdge;
 #ifdef SYS_GBA
     __attribute__((target("thumb")))
 #endif
@@ -687,7 +693,7 @@ struct Straight {
             const int k=i+bit;
             if ((((2*k-121)*inv)>>8)*z<bound) i=k;
         }
-        if ((i&1) && paired(i,doubled))
+        if ((i&1) && paired(i,rayEdge))
             i+=((((2*i-120)*inv)>>8)*z<bound) ? 1 : -1;
         return i;
     }
@@ -718,7 +724,7 @@ __attribute__((target("thumb")))
 GBA_COLD_CODE void straightPartitions(const View& eye,int x,int z,int inv) {
     const bool back=eye.cosine<0;
     const int step=back ? -1 : 1;
-    Straight p{inv,0,120,eye.doubled};
+    Straight p{inv,0,120,eye.rayEdge};
     for (int i=back ? partitionCount-1 : 0;unsigned(i)<partitionCount && p.lo<p.hi;i+=step) {
         const auto& box=panels()[i];
         const int far=back ? z-box.z0 : box.z1-z;
@@ -804,8 +810,8 @@ GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns") TURN_CODE __attribute__((
     const int lintel=through ? col.projectY(gate.top,col.scale(crossing)) : 0;
     const int head=lintel ? col.projectY(1112,col.scale(crossing)) : 0;
     for (int i=0;i<120;++i) {
-        // Pair only peripheral samples. Match the ray used for color and guard masks.
-        const bool pair=paired(i,eye.doubled);
+        // Use the same sample for paired color and guard masks.
+        const bool pair=paired(i,eye.rayEdge);
         const int q=((2*i+int(pair)-119)*inv)>>8;
         const int dx=(eye.sine*256+eye.cosine*q)>>12;
         const int dz=(eye.cosine*256-eye.sine*q)>>12;
@@ -1410,7 +1416,7 @@ GBA_COLD_CODE GBA_OPTIMIZE("O2") static void mounted(const View& e,ObjFrame& pag
     if (begin>=end) return;
     const int level=light::local(2,m.anchor.x,m.anchor.z);
     for (int i=begin;i<end;++i) {
-        const bool pair=!(i&1) && paired(i,e.doubled) && i+1<end;
+        const bool pair=!(i&1) && paired(i,e.rayEdge) && i+1<end;
         if (int(page.portal.words[i*stride]&65535)+32<nearest) continue;
         const int q=((2*i-119)*inv)>>8;
         const int dx=(e.sine*256+e.cosine*q)>>12;
@@ -1488,7 +1494,7 @@ PROJECT_CODE static void jambs(const View& e,ObjFrame& page,int inv,int subject,
         if (!p.clip(a,lo,hi) || !p.clip({-b.x,-b.z},lo,hi)) continue;
         for (int next=lo;next<hi;) {
             const int i=next;
-            const bool pair=paired(i,e.doubled);
+            const bool pair=paired(i,e.rayEdge);
             next+=1+pair;
             const Ray r=p.ray(i);
             const int tangent=rear ? r.dx : -r.dz;
@@ -1587,18 +1593,21 @@ PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,Render
     const auto& mount=bank==Street ? streetUnit : bank==Hall ? fishSign : cafeSign;
     if (unsigned(mount.anchor.z-eye.z)<14*256) eye.doubled=true;
 #endif
+    eye.rayEdge=eye.doubled ? 54 : outerRays;
     if (bank==Street) {
         // A low obstacle needs a second intersection for the visible
         // background above its roof and through its masked silhouette.
         const int z=eye.z+shutter.z-north;
-        if (z>=48*256 && z<96*256) eye.doubled=true;
-        auto layer=eye;
-        layer.cutaway|=uint8_t(~streetMask);
-        projectPartitions(layer,inv);
-        __builtin_memcpy(parked,stops,sizeof(stops));
-        layer.cutaway=eye.cutaway|streetMask;
-        projectPartitions(layer,inv);
-    } else projectPartitions(eye,inv);
+        if (z>=48*256 && z<96*256) eye.rayEdge=60;
+        if (!eye.sine && __builtin_abs(eye.cosine)==4096) {
+            auto layer=eye;
+            layer.cutaway|=uint8_t(~streetMask);
+            projectPartitions(layer,inv);
+            __builtin_memcpy(parked,stops,sizeof(stops));
+            eye.cutaway|=streetMask;
+        } else __builtin_memset(parked,0,sizeof(parked));
+    }
+    projectPartitions(eye,inv);
     const int origin=eye.cutRoom ? eye.cutRoom-1 : eye.x<wall ? 0 : eye.z<north ? 1 : 2;
     const bool through=origin==0 && eye.sine==4096 && !eye.cosine &&
         eye.z>=nearJamb && eye.z<farJamb && (eye.x>=counterX || eye.z>=counterZ);

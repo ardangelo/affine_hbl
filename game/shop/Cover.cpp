@@ -6,9 +6,17 @@ namespace {
 constexpr int radius=shop::movement.body.radius;
 constexpr int inset=256;
 using turns::elbow::panels;
+// In the side view rotate the parking bay into the same forward/right
+// frame as a doorway. Its end then has two open shoulders.
+int lateral(World& w) {
+    const auto& p=w.actor(playerSlot);
+    return w.heading.sideways ? -p.z.raw() : p.x.raw();
+}
 int wallGap(World& w,int panel) {
     if (panel) {
         const auto& b=panels()[panel-1];
+        if (w.heading.sideways)
+            return (w.heading.backward ? b.x1+radius : b.x0-radius)-w.actor(playerSlot).x.raw();
         return (w.heading.backward ? b.z1+radius : b.z0-radius)-w.actor(playerSlot).z.raw();
     }
     return level::openings[w.heading.leg-1].z-radius-w.actor(playerSlot).z.raw();
@@ -16,6 +24,8 @@ int wallGap(World& w,int panel) {
 int anchor(World& w,Shelter side,int panel) {
     if (panel) {
         const auto& b=panels()[panel-1];
+        if (w.heading.sideways)
+            return side==LeftJamb ? -b.z0-inset : -b.z1+inset;
         return side==LeftJamb ? b.x1-inset : b.x0+inset;
     }
     const auto& opening=level::openings[w.heading.leg-1];
@@ -27,8 +37,27 @@ void Cover::probe(World& w,const Status& s) {
     const auto& h=w.heading;
     near=Open;
     nearbyPanel=0;
-    if (h.sideways || h.elapsed || h.orbit || s.runner.motion==Vault) return;
+    namespace e=turns::elbow;
+    const bool parking=h.leg==2 && e::bank==e::Street;
+    if ((h.sideways && !parking) || h.elapsed || h.orbit || s.runner.motion==Vault) return;
     const auto& feet=w.actor(playerSlot);
+    if (parking) {
+        const int x=lateral(w);
+        for (int i=0;i<e::carCount;++i) {
+            const auto& b=e::streetBays[i];
+            const int lo=h.sideways ? -b.z1 : b.x0;
+            const int hi=h.sideways ? -b.z0 : b.x1;
+            if (x<lo-512 || x>hi+512) continue;
+            const int gap=wallGap(w,i+1)*(h.backward ? -1 : 1);
+            if (gap<0 || gap>512-radius) continue;
+            const bool left=!h.sideways && lo==-e::half;
+            const bool right=!h.sideways && hi==e::half;
+            near=left || (!right && 2*x>lo+hi) ? LeftJamb : RightJamb;
+            nearbyPanel=i+1;
+            return;
+        }
+        if (h.sideways) return;
+    }
     if (s.runner.cover) {
         near=Rail;
     } else if (h.leg==2 && feet.z.raw()>=panels()[0].z0-512) {
@@ -127,13 +156,15 @@ void Cover::movement(World& w,play::Movement& cfg,play::PlayerCommand& cmd) cons
         return;
     }
     if (!inward()) return;
-    const int x=w.actor(playerSlot).x.raw();
+    const bool end=w.heading.sideways;
+    const int x=lateral(w);
     const int edge=anchor(w,attached,panel);
     if (!crossing) {
         // Slide along the wall but stop on the protected side of the edge.
-        if (cmd.strafe==inward()) {
+        int& slide=end ? cmd.forward : cmd.strafe;
+        if ((end ? -slide : slide)==inward()) {
             const int remaining=(edge-x)*inward();
-            if (remaining<=0) cmd.strafe=0;
+            if (remaining<=0) slide=0;
             else {
                 if (cfg.walk>remaining) cfg.walk=remaining;
                 if (cfg.aim>remaining) cfg.aim=remaining;
@@ -145,8 +176,10 @@ void Cover::movement(World& w,play::Movement& cfg,play::PlayerCommand& cmd) cons
     // last step of each segment to avoid oscillating across the target.
     const int depth=wallGap(w,panel);
     const int gap=depth ? depth : edge-x;
-    cmd.strafe=depth ? 0 : (gap>0)-(gap<0);
-    cmd.forward=(depth>0)-(depth<0);
+    const int across=depth ? 0 : (gap>0)-(gap<0);
+    const int toward=(depth>0)-(depth<0);
+    cmd.strafe=end ? toward : across;
+    cmd.forward=end ? -across : toward;
     if (gap) {
         cmd.sprint=true;
         const int distance=__builtin_abs(gap);
@@ -160,12 +193,17 @@ void Cover::settle(World& w,Status& s,int dz) {
     if (p.motion==Vault) attached=Open;
     if (p.side) left=p.side<0;
     if (inward()) {
-        if (crossing) crossing=wallGap(w,panel) || w.actor(playerSlot).x.raw()!=anchor(w,attached,panel);
+        if (crossing) crossing=wallGap(w,panel) || lateral(w)!=anchor(w,attached,panel);
         if (panel && !crossing) {
-            // A slide across a kiosk face changes the open shoulder.
+            // Sliding past the midpoint changes the open shoulder.
             const auto& b=panels()[panel-1];
-            if (b.x0>-turns::elbow::half && b.x1<turns::elbow::half)
-                attached=2*w.actor(playerSlot).x.raw()<b.x0+b.x1 ? RightJamb : LeftJamb;
+            if (w.heading.sideways || (b.x0>-turns::elbow::half && b.x1<turns::elbow::half)) {
+                const int middle=w.heading.sideways ? -b.z0-b.z1 : b.x0+b.x1;
+                attached=2*lateral(w)<middle ? RightJamb : LeftJamb;
+            }
+            // A tucked standing shoulder would still be above a hood.
+            if (turns::elbow::bank==turns::elbow::Street && panel<=turns::elbow::carCount && !p.aiming)
+                p.crouch=shop::movement.riseTicks;
         }
         left=(attached==RightJamb)!=w.heading.backward;
     }
@@ -214,6 +252,7 @@ uint8_t Cover::pose(const Status& s) const {
     if (rising) return (rising>=5 ? Prop : Kneel)+mirror;
     if (crossing) return Ordinary;
     if (inward()) {
+        if (p.crouch && !p.aiming && !(s.recoil && blindRecoil)) return Kneel+mirror;
         const int pose=p.aiming ? (s.recoil>=3 ? LeanShot : Lean) :
                        s.recoil && blindRecoil ? ReachShot : Tucked;
         return pose+mirror;

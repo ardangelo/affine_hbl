@@ -927,11 +927,11 @@ void coverTrial() {
 void combatGeometry() {
     namespace e=turns::elbow;
     e::Contact impact;
-    // Check both parking bays and the freestanding transformer from
-    // the front. A clear shot above the hood can still hit the cabin.
+    // Check every parking bay from the front. A clear shot above
+    // the hood can still hit the cabin.
     const auto saved=e::bank;
     e::bank=e::Street;
-    for (int i : {1,2,3}) {
+    for (int i=0;i<e::carCount;++i) {
         const auto& b=e::streetBays[i];
         const int x=(b.x0+b.x1)/2;
         assert(!e::inLane(2,x,b.z0,128));
@@ -941,10 +941,10 @@ void combatGeometry() {
         };
         assert(hit(x,896));
         assert(!hit(x,1600));
-        if (i!=3) {
-            assert(hit(b.x0+256,512));
-            assert(!hit(b.x0+256,896));
-        } else assert(hit(x,1280));
+        for (int end : {b.x0+256,b.x1-256}) {
+            assert(hit(end,512));
+            assert(!hit(end,896));
+        }
     }
     e::bank=saved;
     // Every authored counter blocks shots at its side and top. The
@@ -1664,6 +1664,29 @@ void marketCombat() {
     assert(!e::bank && !status.defeated() && status.ammo==magazine);
 }
 
+// Count actual occupied stripes at each authored car depth, before
+// actor composition reuses the shared buffer. A guard behind the roof
+// must clip exactly where the paint starts, even on paired columns.
+void carVisibility() {
+    namespace e=turns::elbow;
+    const auto& eye=displayed;
+    assert(e::bank==e::Street && eye.cosine==4096);
+    turns::beginBackdrop(objects);
+    e::draw(eye,1280,objects,frame,lights,depth);
+    int visible[e::carCount]{};
+    for (int i=0;i<120;++i) {
+        const auto* ray=objects.portal.words+i*e::stride;
+        if (!((ray[0]>>16)&255)) continue;
+        const int d=ray[1]&65535, top=ray[1]>>16;
+        assert(e::opening(objects,i,d+1,0).bottom==top);
+        assert(e::opening(objects,i,d-1,0).bottom==80);
+        for (int j=0;j<e::carCount;++j)
+            if (d==e::streetBays[j].z0-e::shutter.z+e::north-eye.z)
+                ++visible[j];
+    }
+    for (int n:visible) assert(n>=2);
+}
+
 void streetCombat() {
     namespace e=turns::elbow;
     runToDVD();
@@ -1671,9 +1694,13 @@ void streetCombat() {
     const int moves[][2]={
         {Left,10},{Push,18},{Right,9},{Push,46},{Left,13},{Push,21},
         {Right,4},{Push,20},{Left,11},{Push,41},{Right,16},{Push,26},
-        {Left,5},{Push,36},{Left,2}
+        {Left,5},{Push,20}
     };
     for (const auto& m:moves) playFor(m[0]|Sprint,m[1]);
+    assert(status.enemies[0].x!=-256 && status.enemies[1].x!=-256);
+    carVisibility();
+    playFor(Push|Sprint,16);
+    playFor(Left|Sprint,2);
     assert(e::bank==e::Street && status.delivered && !status.arrived);
     // The ticket guard is visible. The other two guards are behind
     // solid partitions and must have no floating HUD markers.

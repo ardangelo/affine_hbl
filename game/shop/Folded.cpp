@@ -148,17 +148,12 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
             if (from.z>z1 && to.z>z1) continue;
             Box solid{int16_t(shutterCenter+b.x0),int16_t(shutterCenter+b.x1),
                       int16_t(z0),int16_t(z1),stockBase,ceilingY};
-            if (bank==Street) {
-                const int id=&b-streetBays;
-                if (id==1 || id==2) {
-                    // Keep the bumper useful as low cover and the cabin
-                    // high enough to shelter a standing shoulder.
-                    solid.y1=parkingY+608;
-                    ray.test(solid);
-                    solid.x0+=2*256;
-                    solid.x1-=2*256;
-                    solid.y1=parkingY+sedanHeight-64;
-                } else if (id==3) solid.y1=parkingY+cabinetHeight;
+            if (bank==Street && &b-streetBays<carCount) {
+                solid.y1=parkingY+hoodHeight;
+                ray.test(solid);
+                solid.x0+=trunk;
+                solid.x1-=hood;
+                solid.y1=parkingY+sedanHeight;
             }
             ray.test(solid);
         }

@@ -28,12 +28,13 @@ constexpr int muzzleOffset=56;
 // Test the chest first, then the head and both shoulders. Use the
 // target's local lateral axis even when firing on the return trip.
 GBA_OPTIMIZE("Os") bool exposed(bend::Contact from,const Mobj& target,int leg,int height,
-                                int lift,bend::Contact& point,int lean=0) {
+                                int lift,bend::Contact& point,int lean=0,bool end=false) {
     constexpr int shoulder=movement.body.radius;
     const int offsets[]={0,0,-shoulder,shoulder};
     for (int sample=0;sample<4;++sample) {
-        const auto to=bend::contact(leg,target.x.raw()+lean+offsets[sample],
-                        target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw());
+        const int side=lean+offsets[sample];
+        const auto to=bend::contact(leg,target.x.raw()+(end ? 0 : side),
+                        target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw()-(end ? side : 0));
         bend::Contact obstruction;
         if (!bend::blocked(from,to,obstruction)) {
             point=to;
@@ -307,8 +308,9 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     // A new raise begins on the last side used to slide or crawl.
     const bool startLeft=cover.left && (cover.attached==Rail || cover.down);
     const int side=startLeft ? -sign : sign;
-    const int x=p.x.raw()+(cover.inward() ? cover.lean() : h.sideways ? sign*32 : side*muzzleOffset);
-    const int z=p.z.raw()+(h.sideways ? -side*muzzleOffset : sign*32);
+    const int across=cover.inward() ? cover.lean() : side*muzzleOffset;
+    const int x=p.x.raw()+(h.sideways ? sign*32 : across);
+    const int z=p.z.raw()+(h.sideways ? -across : sign*32);
     const int height=cover.down ? 336 : 800-runner.crouch*84;
     const int y=p.y.raw()+height+(lift[raise]>>3);
     if (entering) {
@@ -492,21 +494,23 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         // alternating wide shot, and test cover before spending a round.
         const int sign=h.backward ? -1 : 1;
         const int side=cover.left && cover.attached==Rail ? -sign : sign;
-        const int x=p.x.raw()+(cover.inward() ? cover.lean() : side*muzzleOffset);
-        const auto from=bend::contact(h.leg,x,p.y.raw()+704,p.z.raw());
+        const int reach=cover.inward() ? cover.lean() : side*muzzleOffset;
+        const int x=p.x.raw()+(h.sideways ? 0 : reach);
+        const int z=p.z.raw()-(h.sideways ? reach : 0);
+        const auto from=bend::contact(h.leg,x,p.y.raw()+704,z);
         int score=32767;
         for (int i=0;i<3;++i) {
             if (!enemies[i].health || !targetVisible(world,i)) continue;
             const auto& a=world.actor(i);
-            const int range=sign*(a.z.raw()-p.z.raw());
-            const int offset=__builtin_abs(a.x.raw()-x);
+            const int range=h.ahead(a.x.raw()-x,a.z.raw()-z);
+            const int offset=__builtin_abs(h.right(a.x.raw()-x,a.z.raw()-z));
             if (range<=0 || offset>=score || offset>(cover.inward() ? 256+range/3 : 224+range/20)) continue;
             if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,aim)) continue;
             lock=i;
             score=offset;
         }
         if (lock<0) {
-            const auto to=bend::contact(h.leg,x,p.y.raw()+704,p.z.raw()+sign*1024);
+            const auto to=bend::contact(h.leg,x+h.ahead(1024,0),p.y.raw()+704,z+h.right(1024,0));
             obstructed=bend::blocked(from,to,aim);
         }
     }
@@ -664,7 +668,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
             const int height=cover.down ? 224 : 832-runner.crouch*92;
             const int lift=cover.down ? 64 : 128-runner.crouch*12;
             const int lean=runner.aiming ? cover.lean() : 0;
-            end.blocked=!exposed(from,p,h.leg,height,lift,end.point,lean);
+            end.blocked=!exposed(from,p,h.leg,height,lift,end.point,lean,h.sideways && cover.inward());
         }
         g.untilShot=cycle;
         ++t.bursts;

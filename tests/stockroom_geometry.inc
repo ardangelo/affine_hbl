@@ -62,6 +62,31 @@ void partitionTests() {
         }
     }
 
+    // A car must accept A at the centre of the doors as well as at an
+    // exposed bumper. Check the actual input path in all four headings.
+    for (int i=0;i<e::carCount;++i) for (bool end:{false,true}) for (bool back:{false,true}) {
+        const auto& b=e::streetBays[i];
+        const int face=end ? (back ? b.x1 : b.x0) : (back ? b.z1 : b.z0);
+        if (end && __builtin_abs(face)==e::half) continue;
+        const int stop=face+(back ? radius : -radius);
+        start(end ? stop : (b.x0+b.x1)/2,end ? (b.z0+b.z1)/2 : stop,back);
+        e::bank=e::Street;
+        world->heading.sideways=end;
+        playFor(0,2);
+        assert(status.cover.near && status.cover.nearbyPanel==i+1);
+        playFor(Action,1);
+        playFor(0,14);
+        const auto& c=status.cover;
+        assert(c.inward() && !c.crossing && c.panel==i+1);
+        assert((end ? player().x.raw() : player().z.raw())==stop);
+        assert(status.runner.crouch==movement.riseTicks);
+        playFor(Aim,10);
+        assert(status.laser && !status.runner.crouch);
+        playFor(Back,1);
+        assert(!c.attached);
+    }
+    restart();
+
     // Sweep a clear lane over each grade in both directions. Vertical
     // rays land at the tread or slope, uphill rays hit the actual riser.
     for (const auto& g:level::cameraPath::grades) {

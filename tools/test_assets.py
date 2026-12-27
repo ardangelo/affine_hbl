@@ -902,11 +902,12 @@ class AssetTests(unittest.TestCase):
         paint, edge = street_cover(False)
         small, compact_edge = street_cover(True)
         self.assertEqual(edge, compact_edge)
-        self.assertEqual(len(paint), 288*64)
-        self.assertEqual(len(small), 72*16)
-        self.assertEqual(len(edge), 288)
-        self.assertGreater(edge[8], edge[48])
-        self.assertEqual(set(edge[192:]), {0})
+        self.assertEqual(len(paint), 384*64)
+        self.assertEqual(len(small), 48*16)
+        self.assertEqual(len(edge), 384)
+        self.assertGreater(edge[8], edge[96])
+        self.assertLessEqual(max(edge), 48)
+        self.assertLess(edge[240], edge[192])
         self.assertTrue(all(1<=ink<=15 for ink in paint+small))
 
     def test_near_floor_regions(self):

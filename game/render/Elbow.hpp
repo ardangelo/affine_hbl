@@ -6,14 +6,14 @@
 
 namespace turns::elbow {
 // Both pixels of a peripheral pair share the same scenery ray and visibility.
-__attribute__((always_inline)) constexpr bool paired(int column, bool doubled) {
 #ifdef SHOP_LONGPLAY
-    const int edge=doubled ? 54 : 42;
+constexpr int outerRays=42;
 #else
-    const int edge=doubled ? 54 : 46;
+constexpr int outerRays=46;
 #endif
+__attribute__((always_inline)) constexpr bool paired(int column, int edge=outerRays) {
     // The outermost pair can straddle a jamb or the edge of a rail.
-    return (column>=2 && column<edge) || (column>=120-edge && column<118);
+    return edge==60 || (column>=2 && column<118 && unsigned(column-edge)>=unsigned(120-2*edge));
 }
 struct View {
     int x,z,cosine,sine;
@@ -22,6 +22,7 @@ struct View {
     uint8_t cutaway=0;
     uint8_t cutRoom=0;
     uint16_t endInset=0;
+    uint8_t rayEdge=0;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
         return {(cosine*dx-sine*dz+2048)>>12,(sine*dx+cosine*dz+2048)>>12};

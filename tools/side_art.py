@@ -131,23 +131,28 @@ def street_cover(compact):
         from . import reduction
         scale = reduction.policy()["street_cover_scale"]
     columns, heights = bytearray(), bytearray()
-    for name, w, h in (("sedan-long",96,40), ("sedan-end",48,40), ("sedan-rear",48,40),
-                       ("kiosk-front",48,56), ("kiosk-side",48,56)):
+    # The full-width outline is shared. Remove the alpha padding on the
+    # bumpers by replicating the first opaque paint into the corner.
+    for name, w in (("sedan-long",192), ("sedan-end",96), ("sedan-rear",96)):
         with Image.open(root/(name+".png")) as image:
-            if image.mode != "P" or image.size != (w,h) or image.getextrema()[1]>15:
+            if image.mode != "P" or image.size != (w,80) or image.getextrema()[1]>15:
                 raise ValueError("invalid indexed cover image "+name)
-            if name.startswith("kiosk") and not image.getextrema()[0]:
-                raise ValueError("transparent transformer")
-            # Visibility is gameplay state. Both profiles must clip the
-            # same silhouette, even when the paint uses fewer samples.
-            full = image.resize((w,64), Image.Resampling.NEAREST)
+            full = image.resize((w,128), Image.Resampling.NEAREST)
             for x in range(w):
-                heights.append(next((y for y in range(64) if full.getpixel((x,y))),64))
-            height = 64//scale
+                edge = next((y for y in range(128) if full.getpixel((x,y))),128)
+                heights.append(min(48,edge))
+            height = 16 if compact else 64
             face = image.resize((w//scale,height), Image.Resampling.NEAREST)
             for x in range(face.width):
-                stripe = bytes(face.getpixel((x,y)) for y in range(height))
-                # The dark contact strip closes gaps below the chassis.
-                stripe = bytes(ink or 1 for ink in stripe)
-                columns.extend(stripe)
+                stripe = [face.getpixel((x,y)) for y in range(height)]
+                for y in range(height//2):
+                    if not stripe[y]:
+                        for i in range(1,face.width):
+                            ix = x+i if x<face.width//2 else x-i
+                            if not 0<=ix<face.width:
+                                break
+                            if face.getpixel((ix,y)):
+                                stripe[y] = face.getpixel((ix,y))
+                                break
+                columns.extend(ink or 1 for ink in stripe)
     return columns, heights

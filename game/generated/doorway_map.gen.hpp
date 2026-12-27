@@ -631,10 +631,10 @@ inline constexpr Partition market[] = {
     {-3072, -512, 28416, 29184},
 };
 inline constexpr Partition street[] = {
-    {768, 3072, 14336, 15360},
+    {1024, 3072, 15360, 16128},
     {-3072, -768, 16640, 17664},
-    {512, 3072, 19456, 20480},
-    {-1536, -256, 22016, 23552},
+    {256, 2560, 19456, 20480},
+    {-1984, 320, 21760, 22784},
     {-3072, 768, 24832, 25600},
     {-256, 3072, 26880, 27648},
     {-3072, -768, 28928, 29440},
@@ -646,7 +646,7 @@ inline constexpr Grade grades[] = {
     {23040, 25600, -1536, -2176, 16384, 10},
 };
 }
-inline constexpr uint32_t profileHash = 1230217237u;
+inline constexpr uint32_t profileHash = 4001826853u;
 inline constexpr bsp::MapData map = {{vertices, 22}, {materials, 11}, {layers, 3}, {authored, 24}, {linedefs, 24}, {sidedefs, 26}, {renderSurfaces, 26}, {segs, 24}, {nodes, 23}, {sectors, 3}, {polygonVertices, 26}, {boundaryLinedefs, 26}, {visibilityChains, 26}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 21}, {spriteStates, 21}, {thingTypes, 4}, {mapThings, 4}, {probes, 7}, 0, 0x16939f5du};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

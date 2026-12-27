@@ -17,8 +17,8 @@ def policy():
 def validate(spec, catalog):
     if set(spec) != {"side_pairs", "props", "runner_error_limit", "wall_columns", "street_cover_scale"}:
         raise ValueError("invalid multiboot profile fields")
-    if type(spec["street_cover_scale"]) is not int or spec["street_cover_scale"] != 4:
-        raise ValueError("street cover requires quarter-size paint and a full-size silhouette")
+    if type(spec["street_cover_scale"]) is not int or spec["street_cover_scale"] != 8:
+        raise ValueError("street cover requires one-eighth-size paint and a full-size silhouette")
     pairs = spec["side_pairs"]
     if set(pairs) != set(ZONES) or any(
             not isinstance(pair, list) or len(pair) != 2 or

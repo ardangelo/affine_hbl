@@ -431,7 +431,7 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
             if (max(c.top,2*next.top)!=lo || min(c.bottom,2*next.bottom)!=hi) break;
             // The outer pairs always share a scenery ray, including
             // its complete guard intersection list in either pan mode.
-            end+=!(end&2) && turns::elbow::paired(end/2,false) ? 4 : 2;
+            end+=!(end&2) && turns::elbow::paired(end/2) ? 4 : 2;
         }
         end=min(end,c.right);
         if (first==c.left && end==c.right) {

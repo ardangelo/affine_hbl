@@ -285,7 +285,8 @@ pocket-test: pocket
 
 PANORAMA_ROUTES := manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
 	wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
-	geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun
+	geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun \
+	streets/row streets/park streets/front
 
 panorama-test:
 	$(MAKE) CART=1 AUDIO=1 main.gba check-gba-link
