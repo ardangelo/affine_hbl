@@ -393,7 +393,7 @@ uint32_t mask(int lo, int hi) {
                ? 0
                : (0xffffffffu << max(lo, 0)) & (0xffffffffu >> (32 - min(hi, 32)));
 }
-#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 IWRAM_CODE __attribute__((target("thumb"),noinline))
 #elif defined(TURN_CROWD)
 __attribute__((noinline))
@@ -498,7 +498,7 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
 // Thumb lacks the signed long multiply used by pitched aperture tests.
 // Keep those products on ARM and share the rest of the resident space
 // between the geometry and foreground clippers.
-#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 IWRAM_CODE __attribute__((target("arm"), noinline))
 #else
 inline
@@ -510,10 +510,15 @@ int64_t clipProduct(int a, int b) { return int64_t(a) * b; }
 // The crowd pass can share the actor overlay once its infrequent
 // portal and screen-tile paths no longer occupy that space.
 #ifndef TURN_CROWD
-#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 __attribute__((target("thumb")))
 #endif
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+// Folded play uses cutGuard. Only the inspection pass calls classify.
+GBA_COLD_CODE
+#else
 IWRAM_CODE
+#endif
 #endif
 __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, const Candidate& c, bool& masked) {
     const auto& art = *c.patch;
@@ -646,6 +651,11 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
         return false;
     }
 #endif
+    // Keep the row walk resident while the inspection setup runs in
+    // external RAM. Folded play uses cutGuard instead of this clipper.
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    const auto walk=[&]() IWRAM_CODE __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os") {
+#endif
     for (int v = 0; v < art.size; ++v)
         scratch.hidden[v] = scratch.visible[v] = 0;
     uint32_t any = 0, cut = 0;
@@ -696,6 +706,10 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
             }
 #endif
     return any;
+#if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    };
+    return walk();
+#endif
 }
 
 // OBJ charges are constant over a hardware box. A typical scene has
@@ -1578,7 +1592,10 @@ GBA_COLD_CODE uint32_t admittedActors(const SpriteDiagnostics& diag) {
 // The actor scratch survives until HUD draw. A long horizontal beam can
 // use spare cycles after actor admission. charge() split the runs at both
 // HUD boundaries before any runner edge fragments borrowed their budget.
-GBA_COLD_CODE void chargeHudEdges(uint8_t* rows, int extraCycles) {
+#ifdef SYS_GBA
+IWRAM_CODE __attribute__((target("thumb"),noinline))
+#endif
+GBA_OPTIMIZE("Os") void chargeHudEdges(uint8_t* rows, int extraCycles) {
     for (int i=0;i<scratch.count;++i) {
         const int first=scratch.runs[i].first;
         const int borrowed=first>=HudStart && first<HudEnd ? EdgeAllowance : 0;

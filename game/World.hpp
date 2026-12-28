@@ -18,6 +18,9 @@ class World {
         if constexpr (cycleIndex)
             if (++cycleTick_ == sizeof(cycleColors)/sizeof(*cycleColors)) cycleTick_ = 0;
     }
+#ifndef SHOP_LONGPLAY
+    void renderInspection(RenderFrame&, LightingFrame&, MapDepthFrame&, ObjFrame*, GeometryReuse*, bool);
+#endif
     void reset();
     void moveCamera(TicCommand);
 

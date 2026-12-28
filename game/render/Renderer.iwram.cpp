@@ -11,10 +11,75 @@
 namespace {
 int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
 
+// Keep the per-row window walk resident when inspection is enabled.
+#if defined(SYS_GBA) && defined(SHOP_ELBOW)
+__attribute__((noinline)) GBA_OPTIMIZE("Os")
+#else
+__attribute__((always_inline)) inline
+#endif
+void finishWindows(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
+                   RendererDiagnostics& diagnostics) {
+    uint16_t primaryHits = 0;
+    uint16_t secondaryHits = 0;
+    uint16_t emptyRows = 0;
+    uint16_t compositionConflicts = 0;
+    for (uint16_t row = 0; row < 160; ++row) {
+        auto& window = frame.window[row];
+        const uint8_t visible = frame.flags[row];
+        if (visible == 3) {
+            const uint16_t front = window.win1H;
+            const uint16_t back = window.win0H;
+            const int32_t leftDelta =
+                int32_t(uint8_t(back >> 8)) - int32_t(uint8_t(front >> 8));
+            const int32_t rightDelta = int32_t(uint8_t(front)) - int32_t(uint8_t(back));
+            const bool contained = (leftDelta | rightDelta) >= 0;
+            if (contained) {
+                window.winIn = 0x343c;
+                ++primaryHits;
+                ++secondaryHits;
+            } else {
+                window.winIn = 0x3400;
+                frame.flags[row] = 1;
+                lighting.rows[row].back = {InvalidLightingGroup, 0, 0, 0};
+                depth.rows[row].backQ16 = 0;
+                ++primaryHits;
+                ++compositionConflicts;
+            }
+        } else if (visible == 1) {
+            window.winIn = 0x3400;
+            window.win0H = 0;
+            lighting.rows[row].back = {InvalidLightingGroup, 0, 0, 0};
+            depth.rows[row].backQ16 = 0;
+            ++primaryHits;
+        } else if (visible == 2) {
+            window.winIn = 0x0038;
+            window.win1H = 0;
+            lighting.rows[row].front = {InvalidLightingGroup, 0, 0, 0};
+            depth.rows[row].frontQ16 = 0;
+            ++secondaryHits;
+        } else {
+            window.winIn = 0x0010;
+            window.win0H = 0;
+            window.win1H = 0;
+            lighting.rows[row] = {{InvalidLightingGroup, 0, 0, 0},
+                                  {InvalidLightingGroup, 0, 0, 0}};
+            depth.rows[row] = {0, 0};
+            ++emptyRows;
+        }
+    }
+    diagnostics.primaryHits = primaryHits;
+    diagnostics.secondaryHits = secondaryHits;
+    diagnostics.emptyRows = emptyRows;
+    diagnostics.compositionConflicts = compositionConflicts;
+}
+
 } // namespace
 #endif
 
 
+#if defined(SYS_GBA) && defined(SHOP_ELBOW) && !defined(SHOP_LONGPLAY)
+__attribute__((target("thumb")))
+#endif
 GBA_OPTIMIZE("Os")
 void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
                    ObjFrame* objects, GeometryReuse* reuse, bool shadowsEnabled) {
@@ -33,6 +98,18 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
     }
 #endif
 #ifndef SHOP_LONGPLAY
+    renderInspection(frame,lighting,depth,objects,reuse,shadowsEnabled);
+#endif
+}
+
+#ifndef SHOP_LONGPLAY
+// The folded game has already returned. The remaining camera setup and
+// overlay dispatch run only once per inspection frame.
+#if defined(SYS_GBA) && defined(SHOP_ELBOW)
+GBA_COLD_CODE __attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
+#endif
+void World::renderInspection(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& depth,
+                             ObjFrame* objects, GeometryReuse* reuse, bool shadowsEnabled) {
     initializeFrameConstants(frame);
 #if defined(SHOP_FOLDED) && defined(SHOP_GAME)
     Camera local = camera.reverse ? shop::reversed(camera) : camera;
@@ -87,58 +164,7 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         diagnostics.rejectedHits = rasterizeView(scene, local, renderSector,
                                                  frame, lighting, depth, background);
 
-        uint16_t primaryHits = 0;
-        uint16_t secondaryHits = 0;
-        uint16_t emptyRows = 0;
-        uint16_t compositionConflicts = 0;
-        for (uint16_t row = 0; row < 160; ++row) {
-            auto& window = frame.window[row];
-            const uint8_t visible = frame.flags[row];
-            if (visible == 3) {
-                const uint16_t front = window.win1H;
-                const uint16_t back = window.win0H;
-                const int32_t leftDelta =
-                    int32_t(uint8_t(back >> 8)) - int32_t(uint8_t(front >> 8));
-                const int32_t rightDelta = int32_t(uint8_t(front)) - int32_t(uint8_t(back));
-                const bool contained = (leftDelta | rightDelta) >= 0;
-                if (contained) {
-                    window.winIn = 0x343c;
-                    ++primaryHits;
-                    ++secondaryHits;
-                } else {
-                    window.winIn = 0x3400;
-                    frame.flags[row] = 1;
-                    lighting.rows[row].back = {InvalidLightingGroup, 0, 0, 0};
-                    depth.rows[row].backQ16 = 0;
-                    ++primaryHits;
-                    ++compositionConflicts;
-                }
-            } else if (visible == 1) {
-                window.winIn = 0x3400;
-                window.win0H = 0;
-                lighting.rows[row].back = {InvalidLightingGroup, 0, 0, 0};
-                depth.rows[row].backQ16 = 0;
-                ++primaryHits;
-            } else if (visible == 2) {
-                window.winIn = 0x0038;
-                window.win1H = 0;
-                lighting.rows[row].front = {InvalidLightingGroup, 0, 0, 0};
-                depth.rows[row].frontQ16 = 0;
-                ++secondaryHits;
-            } else {
-                window.winIn = 0x0010;
-                window.win0H = 0;
-                window.win1H = 0;
-                lighting.rows[row] = {{InvalidLightingGroup, 0, 0, 0},
-                                      {InvalidLightingGroup, 0, 0, 0}};
-                depth.rows[row] = {0, 0};
-                ++emptyRows;
-            }
-        }
-        diagnostics.primaryHits = primaryHits;
-        diagnostics.secondaryHits = secondaryHits;
-        diagnostics.emptyRows = emptyRows;
-        diagnostics.compositionConflicts = compositionConflicts;
+        finishWindows(frame,lighting,depth,diagnostics);
         if (reuse) {
             if (objects) {
                 *reuse = {true,           objects->matrixCount, renderSector, camera.x.raw(),
@@ -168,5 +194,5 @@ void World::Render(RenderFrame& frame, LightingFrame& lighting, MapDepthFrame& d
         emitActors(scene, local, pool, frame, lighting, depth, *objects,
                    spriteDiagnostics, shadowsEnabled, plan);
     }
-#endif
 }
+#endif

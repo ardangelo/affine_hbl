@@ -18,7 +18,7 @@
 #include "system/TurnTiles.hpp"
 namespace turns::elbow {
 EWRAM_BSS RaySpan runner[120];
-EWRAM_SCRATCH Sight sight[120];
+EWRAM_BSS Sight sight[120];
 namespace {
 static_assert(gate.left==-gate.right && half==3072 && gate.top-floorY==1600);
 static_assert(nearJamb>northRail+northWidth && farJamb<endWall);
@@ -453,6 +453,17 @@ struct TreadShades {
     }
 };
 constexpr TreadShades shades{};
+// Each frame starts with an empty cache. Along a straight rail, every
+// unobstructed ray sees the same front and back planes. Cache just the
+// repeated lower rows. The hit token and guard mask stay per ray.
+struct Rail {
+    // Bound the stack cost. New texture IDs and taller spans take
+    // the ordinary path. Each word holds four vertical samples.
+    static constexpr int kinds=7, words=6, firstWord=20-words;
+    int front,back,room,edge,top;
+    unsigned valid;
+    uint32_t rows[kinds][words];
+};
 struct Column {
     const View& eye;
     int recip;
@@ -460,6 +471,7 @@ struct Column {
     int subjectDepth,subjectEdge,visible;
     uint32_t* hits;
     int count;
+    Rail* rail=nullptr;
     uint8_t* data() { return reinterpret_cast<uint8_t*>(samples); }
     // Scale is pixels per Q8 distance in Q12, before OBJ expansion.
     __attribute__((always_inline))
@@ -502,7 +514,7 @@ struct Column {
     }
     // A close counter can cover most of the frame. Copy the aligned
     // interior four pixels at a time, preserving both partial words.
-    TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) void copyCap(int k,int from,int end) {
+    GBA_OPTIMIZE("Os") __attribute__((noinline)) void copyCap(int k,int from,int end) {
         if (!prepared) prepare(railY,0);
         const auto* src=tread(k);
         while ((from&3) && from<end) { data()[from]=src[from]; ++from; }
@@ -548,16 +560,42 @@ struct Column {
 #endif
         fineStripe(data()+lo,offset,unsigned(t)<<14,unsigned(step)<<15,hi-lo,lut);
     }
+#ifdef SYS_GBA
+    __attribute__((target("thumb")))
+#endif
+    GBA_COLD_CODE GBA_OPTIMIZE("Os") void remember(int d,int back,int edge,int top,unsigned kind) {
+        Rail& m=*rail;
+        if (m.valid && (m.front!=d || m.back!=back || m.room!=room)) return;
+        m.front=d; m.back=back; m.room=room; m.edge=edge; m.top=top;
+        m.valid|=1u<<kind;
+        for (int i=edge>>2;i<20;++i) m.rows[kind][i-Rail::firstWord]=samples[i];
+    }
+    // Keep the rail walk in ARM on both targets. A vault can
+    // require a fresh cap and a foreground hit on every ray.
     TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int counter(int d,int back,int u,int cut) {
-        const int edge=projectY(railY,scale(back));
+        const unsigned kind=railDetail[(u>>4)&127];
+        Rail& m=*rail;
+        const bool reuse=cut==80 && kind<Rail::kinds && (m.valid&(1u<<kind)) &&
+                         m.front==d && m.back==back && m.room==room;
+        const int edge=reuse ? m.edge : projectY(railY,scale(back));
         if (edge==80) return cut;
+        if (d<subjectDepth) visible=limit(visible,back<=subjectDepth ? edge : subjectEdge);
+        hits[++count]=unsigned(d)|(unsigned(edge)<<16);
+        if (reuse) {
+            // The contact pass needs the same visible tread as a fresh ray.
+            if (edge<m.top && m.top>surface.bottom) surface={uint8_t(edge),uint8_t(m.top)};
+            // Preserve preceding pixels in the partially covered word.
+            const unsigned mask=~0u<<((edge&3)*8);
+            const int first=edge>>2;
+            samples[first]^=(samples[first]^m.rows[kind][first-Rail::firstWord])&mask;
+            for (int i=first+1;i<20;++i) samples[i]=m.rows[kind][i-Rail::firstWord];
+            return edge;
+        }
         const int frontScale=scale(d);
         const int top=limit(cut,projectY(railY,frontScale));
         const int bottom=limit(cut,projectY(floorY,frontScale));
-        if (d<subjectDepth) visible=limit(visible,back<=subjectDepth ? edge : subjectEdge);
-        hits[++count]=unsigned(d)|(unsigned(edge)<<16);
         int a=limit(cut,edge);
-        const auto* texture=textures::column(railBase+64*railDetail[(u>>4)&127]);
+        const auto* texture=textures::column(railBase+64*kind);
         constexpr int shift=16;
         if (a<top) {
             copyCap(room,a,top);
@@ -568,6 +606,9 @@ struct Column {
         if (top<bottom) stripe(data()+top,texture,0,step<<shift,bottom-top,
             light::ramp(light::ambient[room],light::fade(d)));
 
+        if (bottom==80 && edge>=4*Rail::firstWord && edge<=top && kind<Rail::kinds &&
+            !(m.valid&(1u<<kind)) && (!eye.sine || !eye.cosine))
+            remember(d,back,edge,top,kind);
         return a;
     }
 };
@@ -577,12 +618,18 @@ struct Column {
 #else
 #define DISPLAY_CODE
 #endif
+// Both axes use the same intersection math. Share one Thumb routine
+// so the turn overlay only holds one copy of the reciprocal lookup.
+DISPLAY_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+int displayDistance(int offset,int direction) {
+    return rayLength(__builtin_abs(offset),direction);
+}
 DISPLAY_CODE GBA_OPTIMIZE("Os") __attribute__((noinline)) int displays(Column& col,Ray ray,int depth,
                                                  int roomCut,int gap,[[maybe_unused]] int i) {
     const auto& eye=col.eye;
     const auto dx=ray.dx,dz=ray.dz;
-    const auto tx=[&](int x) DISPLAY_CODE {return rayLength(__builtin_abs(x-eye.x),dx);};
-    const auto tz=[&](int z) DISPLAY_CODE {return rayLength(__builtin_abs(z-eye.z),dz);};
+    const auto tx=[&](int x) DISPLAY_CODE {return displayDistance(x-eye.x,dx);};
+    const auto tz=[&](int z) DISPLAY_CODE {return displayDistance(z-eye.z,dz);};
     // The boom can pass above one display while looking
     // across the aisle at the other. Draw both intervals.
     const int edge=recess;
@@ -713,10 +760,12 @@ struct Projector {
 struct Straight {
     int inv,lo,hi;
     int rayEdge;
+    // Repeated searches on the same frame make this worth keeping
+    // resident even when the per-partition setup runs in EWRAM.
 #ifdef SYS_GBA
-    __attribute__((target("thumb")))
+    __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
-    GBA_COLD_CODE GBA_OPTIMIZE("Os") int edge(int x,int z,int strict) const {
+    int edge(int x,int z,int strict) const {
         if (z<=0) return x<0 ? 0 : 120;
         const int bound=x*256+strict;
         if (bound<=((-119*inv)>>8)*z) return 0;
@@ -840,6 +889,9 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
     col.sides=sideInk;
 #endif /* ! SHOP_EXPOSURE */
     auto* out=page.words;
+    Rail memo;
+    memo.valid=0;
+    col.rail=&memo;
     col.subjectEdge=col.projectY(railY,col.scale(subjectDepth));
     // Eastbound rays through the arch cannot cross the Arcade rail.
     // Above the west return only its cap is visible. Its far plane
@@ -847,7 +899,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
     const int crossing=wall-eye.x;
     const int cap=through && eye.x<counterX ? col.projectY(railY,col.scale(counterX-eye.x)) : 80;
     const int lintel=through ? col.projectY(gate.top,col.scale(crossing)) : 0;
-    const int head=lintel ? col.projectY(1112,col.scale(crossing)) : 0;
+    const int head=lintel ? col.projectY(lintelY,col.scale(crossing)) : 0;
     for (int i=0;i<120;++i) {
         // Use the same sample for paired color and guard masks.
         const bool pair=paired(i,eye.rayEdge);
@@ -949,11 +1001,11 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
             // Only the lintel and the laundry block rise above the parapet.
             int crest=ceilingY;
             if (room!=2 && origin!=2) {
-                crest=544;
+                crest=parapetY;
                 if (alongX && xEnd==wall && __builtin_abs(coord-center)<gate.right+480)
-                    crest=1112;
+                    crest=lintelY;
                 if (!alongX && zEnd==north && coord>=shutterCenter-half)
-                    crest=1312;
+                    crest=shutterY;
             }
             const int top=col.projectY(crest,scale);
             // A terminal cutaway can see a side wall beyond the authored
@@ -1216,7 +1268,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
-TURN_CODE GBA_OPTIMIZE("Os") int counterEdge(const View& v,int depth) {
+GBA_OPTIMIZE("Os") int counterEdge(const View& v,int depth) {
     Column col{v,0,{},0,0,80,nullptr,0};
     return col.projectY(railY,col.scale(depth));
 }

@@ -53,6 +53,20 @@ static_assert([] {
     return true;
 }());
 
+// Paired columns copy the first ray's depth and never read the second
+// token. Longplay keeps this scan in the active scenery overlay.
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+TURN_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb"),noinline))
+#else
+__attribute__((always_inline)) inline
+#endif
+static void entryPlanes(int step) {
+    for (int i=0;i<120;i+=step) {
+        const int s=stops[i];
+        lowFaces[i]=s==corner.z || s==-corner.x ? s : 0;
+    }
+}
+
 // Stock has no low cover, so its spare stripe tokens identify the entry
 // plane. From inside the opening we intersect the recess in both directions.
 constexpr int interior=0x101;
@@ -63,10 +77,7 @@ PROJECT_CODE static void prepare(const View& e) {
     } else if (inside(e.x-shutterCenter,e.z+shutter.z-north) || (e.cutaway&(1u<<slot))) {
         __builtin_memset(lowFaces,1,sizeof(lowFaces));
     } else {
-        for (int i=0;i<120;++i) {
-            const int s=stops[i];
-            lowFaces[i]=s==corner.z || s==-corner.x ? s : 0;
-        }
+        entryPlanes(e.rayEdge==60 ? 2 : 1);
     }
 }
 

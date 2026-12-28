@@ -42,7 +42,10 @@ constexpr int topSize=32;
 static_assert(sizeof(counterTop)==topSize*topSize);
 #endif
 #ifdef SYS_GBA
-TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("O2")
+#ifdef SHOP_LONGPLAY
+TURN_CODE
+#endif
+__attribute__((noinline)) GBA_OPTIMIZE("O2")
 #endif
 static void paintProduce(uint8_t* dst,int top,int seam,const uint8_t* grades,
                          int baseU,int baseV,int du,int dv,const uint16_t* scale) {

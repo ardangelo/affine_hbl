@@ -28,6 +28,8 @@ The geometry build slot and display slot alternate. If lighting matches the disp
 
 [RenderCode.hpp](../system/RenderCode.hpp) loads code overlays sequentially at one execution address. Geometry uses `.iwram0`, sprites use `.iwram1`, and the [folded view](architecture.md#shop-turn) and [rolling turns](architecture.md#optional-rolling-turns-in-private-fixtures) use `.iwram2`. Longplay omits the inspection geometry pass. Reload the appropriate phase from resident code before entering its kernels. Keep IRQ code, shared helpers and `World::Render` callable during every pass. Keep the [tile reader’s](../system/TurnBackground.hpp) tilemap and character slots stable. The project limits the peak to 28 KiB above the IWRAM base to leave space for stack and system use.
 
+In the folded game, the inspection setup and sprite classification setup run in EWRAM. The window and sprite row loops stay resident in IWRAM. The turn overlay shares one reciprocal lookup routine for both display axes. The [link audit](../tools/check_gba_link.py) checks these placements.
+
 The optional `TURN_CROWD` profile runs sprite classification in the actor overlay. Portal clipping, path setup and screen-tile repair run from `.ewram.slow` and remain callable while the overlay is live. Pass `--crowd` to the link audit to verify these placements. Admission history belongs to the view and advances across alternating pages. The [crowd tests](../trials/kl2/README.md#sixteen-actors-in-the-first-room) measure intentional omissions separately from hardware drops.
 
 ## From pages to registers

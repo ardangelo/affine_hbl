@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import os
 import statistics
 import subprocess
 import tempfile
@@ -218,7 +219,7 @@ print(string.format("PROFILE|SELF|%u|%u|%u",emu:read16(failures),emu:read16(comp
 
 def run(args, script):
     config = json.loads(Path(".omp/skills/mgba-development/project.json").read_text())
-    mgba = config["tools"]["mgba"]
+    mgba = os.getenv("MGBA", config["tools"]["mgba"])
     with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as handle:
         handle.write(script)
         lua_path = Path(handle.name)

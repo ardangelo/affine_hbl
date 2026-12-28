@@ -47,6 +47,7 @@ constexpr int surfaceY(const char* name) {
     return level::vertices[level::linedefs[play::findNamed(level::runtime.linedefs,name)].v0].y;
 }
 constexpr int ceilingY=surfaceY("Arcade-lid");
+constexpr int parapetY=544, lintelY=1112, shutterY=1312;
 constexpr int railY=surfaceY("Arcade-bed1");
 static_assert(railY==surfaceY("Gallery-bed1") && northWidth>0 && eastWidth>0);
 struct Point { int x,z; };

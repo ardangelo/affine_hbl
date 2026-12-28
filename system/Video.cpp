@@ -140,12 +140,18 @@ void video::publishColors(const ObjFrame& o) {
         }
         published=key;
     }
+#ifndef SHOP_LONGPLAY
     const auto& shades=frames::storage.live.palettes[frames::paletteDisplayIndex];
     for (unsigned i=0;i<profile::dynamicBanks;++i) {
         auto* dst=GBA::palette()+(profile::gateBase+i)*16;
         const auto* src=gateShades.colors[shades.gateLevels[i]];
         for (unsigned j=0;j<16;++j) dst[j]=washed(src[j],o.wash);
     }
+#else
+    // Only inspection gives a dynamic color to the gate bank. Folded
+    // terrain has horizontal lighting and leaves this bank at boot black.
+    static_assert(profile::dynamicBanks==1 && profile::paletteLevels[profile::gateBase]==0);
+#endif
     if constexpr (generated::assets::cycleIndex)
         GBA::palette()[generated::assets::cycleIndex]=washed(generated::assets::cycleColors[o.cycleTick],o.wash);
 }

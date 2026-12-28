@@ -168,26 +168,45 @@ def audit(args: argparse.Namespace) -> list[str]:
             kernels.append("clearBackdrop")
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
                 for fn in ("(anonymous namespace)::Overlay::put(",
-                           "(anonymous namespace)::Overlay::publish(", "labels("):
+                           "(anonymous namespace)::Overlay::publish("):
                     if not any(section == ".iwram" and name.startswith("hud::" + fn)
                                for _, section, name in sym):
                         errors.append(f"expected hud::{fn} in resident IWRAM")
-                kernels = ["elbow::counterEdge", "elbow::planes", "elbow::(anonymous namespace)::stripe",
+                if not any(section == ".iwram" and "::classify(" in name
+                           and "operator()" in name for _, section, name in sym):
+                    errors.append("inspection sprite row loop must be resident")
+                if not longplay:
+                    for fn, target in (("World::renderInspection(", ".ewram.slow"),
+                                       ("::finishWindows(", ".iwram")):
+                        if not any(section == target and fn in name for _, section, name in sym):
+                            errors.append(f"expected {fn} in {target}")
+                kernels = ["elbow::planes", "elbow::(anonymous namespace)::stripe",
+                           "elbow::(anonymous namespace)::displayDistance",
                            "elbow::(anonymous namespace)::rasterElbow",
-                           "elbow::(anonymous namespace)::streetCover",
-                           "elbow::(anonymous namespace)::paintProduce"]
+                           "elbow::(anonymous namespace)::streetCover"]
                 if longplay:
                     kernels.append("elbow::(anonymous namespace)::coverStripe")
+                    kernels.append("elbow::(anonymous namespace)::flight::entryPlanes")
                 if not longplay and any(name.startswith("turns::elbow::mounted(") for _, _, name in sym):
                     kernels.append("elbow::paintMount")
                 for fn, target in (("hud::banners(", ".ewram.slow"),
                                    ("hud::guards(", ".ewram.slow"),
+                                   ("hud::labels(", ".ewram.slow"),
                                    ("::floorContacts(", ".ewram.slow"),
                                    ("chargeContact(", ".ewram.slow"),
                                    ("::repairOverhang(", ".ewram.slow"),
-                                   ("::classify(", ".iwram"),
+                                   ("::classify(", ".ewram.slow"),
+                                   ("::range(", ".iwram"),
+                                   ("::clipProduct(", ".iwram"),
+                                   ("elbow::(anonymous namespace)::paintProduce(", ".iwram2" if longplay else ".iwram"),
+                                   ("::Column::counter(", ".iwram2"),
+                                   ("::Column::remember(", ".ewram.slow"),
+                                   ("elbow::counterEdge(", ".iwram"),
                                    ("::cutGuard(", ".iwram"),
+                                   ("chargeHudEdges(", ".iwram"),
                                    ("elbow::(anonymous namespace)::Column::prepare(", ".iwram"),
+                                   ("elbow::(anonymous namespace)::Column::copyCap(", ".iwram"),
+                                   ("elbow::(anonymous namespace)::Straight::edge(", ".iwram"),
                                    ("elbow::(anonymous namespace)::Straight::span(", ".iwram2"),
                                    ("generated::assets::rooms::ink", ".iwram")):
                     if not any(section == target and fn in name for _, section, name in sym):
@@ -200,7 +219,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                 for fn in ("projectClip(", "repairRunner(", "streamRunner(", "runner64::unpack("):
                     if not any(section == ".iwram2" and name.startswith(fn) for _, section, name in sym):
                         errors.append(f"expected {fn} in .iwram2")
-                for fn in ("chargeHudEdges(", "reserveRunnerEdge(", "publishRunnerEdges("):
+                for fn in ("reserveRunnerEdge(", "publishRunnerEdges("):
                     if not any(section == ".ewram.slow" and name.startswith(fn)
                                for _, section, name in sym):
                         errors.append(f"expected {fn} outside the actor overlay in .ewram.slow")

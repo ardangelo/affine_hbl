@@ -311,7 +311,7 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
 }
 
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
-IWRAM_CODE __attribute__((noipa))
+GBA_COLD_CODE
 #endif
 GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     const auto& s = session.status;
