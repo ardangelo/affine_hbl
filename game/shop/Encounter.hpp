@@ -87,6 +87,8 @@ struct Status {
     void sight(World&,unsigned keys);
     bool alerted;
     bool vendorHiding{};
+    // Visual travel in Q8. Zero means the ray has no visible receiver.
+    uint16_t beamRange{};
     struct Tactic {
         int16_t aimX, aimZ;
         uint8_t duck, vault, rush, bursts;

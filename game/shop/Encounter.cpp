@@ -372,6 +372,17 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     }
     const int contact=bend::trace(from,to,aim,targets);
     if (contact>=0) lock=contact;
+    // The roof collision enclosure continues above the drawn parapets.
+    // Preserve the shot and pose there, but leave no floating mark.
+    const int rx=aim.x-from.x, ry=aim.y-from.y, rz=aim.z-from.z;
+    beamRange=usqrt(rx*rx+ry*ry+rz*rz);
+    if (contact==-2) beamRange=0;
+    if (contact==-1 && h.leg<2 && aim.z<=bend::north) {
+        const int top=aim.z==bend::north && aim.x>=bend::shutterCenter-bend::half ? bend::shutterY :
+            aim.x==bend::wall && __builtin_abs(aim.z-bend::center)<bend::gate.right+480 ?
+            bend::lintelY : bend::parapetY;
+        if (aim.y>top) beamRange=0;
+    }
     // Prone shots cannot pass through the counter at the runner's feet.
     if (cover.down && contact==-1 && __builtin_abs(aim.x-from.x)<3*256 && __builtin_abs(aim.z-from.z)<3*256)
         obstructed=1;

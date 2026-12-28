@@ -86,6 +86,17 @@ __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,in
     // the actor plane handles a billboard standing over a tread.
     return {uint8_t(top),uint8_t(bottom<edge ? edge : bottom)};
 }
+// Draw-time only, like the actor clip spans. The GBA ray array survives
+// until HUD composition. Host builds reuse the portal page for Runner art.
+struct LaserView {
+    const MapDepthFrame* planes;
+    int hand, count, railScale;
+    struct Layer { int16_t z; uint8_t end, id; } layers[MaxMobjs];
+#ifndef SYS_GBA
+    uint32_t rays[120*stride];
+#endif
+};
+extern LaserView laserView;
 int counterEdge(const View&, int depth);
 void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
 void finishActors(ObjFrame&, SpriteDiagnostics&, const SpritePlan&, const View&,

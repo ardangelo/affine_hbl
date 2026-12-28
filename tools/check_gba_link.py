@@ -168,7 +168,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             kernels.append("clearBackdrop")
             if any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
                 for fn in ("(anonymous namespace)::Overlay::put(",
-                           "(anonymous namespace)::Overlay::publish("):
+                           "(anonymous namespace)::Overlay::publish(", "beamTile(", "trace(", "arc(", "fragment("):
                     if not any(section == ".iwram" and name.startswith("hud::" + fn)
                                for _, section, name in sym):
                         errors.append(f"expected hud::{fn} in resident IWRAM")
@@ -192,6 +192,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                 for fn, target in (("hud::banners(", ".ewram.slow"),
                                    ("hud::guards(", ".ewram.slow"),
                                    ("hud::labels(", ".ewram.slow"),
+                                   ("hud::barrel(", ".iwram" if longplay else ".ewram.slow"),
                                    ("::floorContacts(", ".ewram.slow"),
                                    ("chargeContact(", ".ewram.slow"),
                                    ("::repairOverhang(", ".ewram.slow"),
@@ -250,12 +251,13 @@ def audit(args: argparse.Namespace) -> list[str]:
     for _, section, name in sym:
         if "::Writer::add(" in name and section != ".iwram1":
             errors.append("actor admission must be in the actor overlay")
-        if name in ("PortalFrame::words", "turns::elbow::sight",
+        if name in ("PortalFrame::words",
                     "turns::elbow::(anonymous namespace)::stops") and section != (
                         ".reused" if longplay else ".sbss"):
             errors.append(f"shared ray storage must be in its audited EWRAM section: {name}")
-        if name in ("turns::elbow::runner", "turns::elbow::(anonymous namespace)::lowFaces") and section != ".sbss":
-            errors.append("runner spans and low face planes must stay in zero-filled EWRAM")
+        if name in ("turns::elbow::runner", "turns::elbow::sight", "turns::elbow::laserView",
+                    "turns::elbow::(anonymous namespace)::lowFaces") and section != ".sbss":
+            errors.append(f"{name} must stay in zero-filled EWRAM")
         if name == "frames::storage" and section != ".ewram":
             errors.append("startup art must be in initialized external RAM")
         if name.startswith(("generated::assets::packed", "generated::assets::boot")):

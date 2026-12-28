@@ -1,16 +1,18 @@
 #ifdef SHOP_GAME
 #include "Corner.hpp"
+#include "system/Optimize.hpp"
 #include "register.hpp"
 #include "game/render/Elbow.hpp"
 #ifdef SHOP_ELBOW
 #include "game/render/RoomLighting.hpp"
+#include "game/render/Workspace.hpp"
+namespace turns::elbow { EWRAM_BSS LaserView laserView; }
 #endif
 #include "game/level/Reverse.hpp"
 #include "Encounter.hpp"
 #include "Layout.hpp"
 #include "game/play/PlayerAnimation.hpp"
 #include "system/RenderCode.hpp"
-#include "system/Optimize.hpp"
 #include "math/division.hpp"
 #include <new>
 #include <initializer_list>
@@ -790,7 +792,28 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
             o.attr1&=~1u;
         }
     }
+#ifndef SYS_GBA
+    if (plan.sightActive)
+        __builtin_memcpy(bend::laserView.rays,page.portal.words,sizeof(bend::laserView.rays));
+#endif
     bend::finishActors(page,w.spriteDiagnostics,plan,view,foreground,p);
+    if (plan.sightActive) {
+        // Runner repair tiles were inserted immediately after its billboard.
+        auto& sightView=bend::laserView;
+        sightView.planes=&depth;
+        sightView.hand=player.z.raw();
+        // Only Stock needs the perspective clamp across deep treads.
+        // Street and Hall store the actual silhouette edge in each ray.
+        sightView.railScale=bend::bank==bend::Stock ? ((view.y-bend::railY)*view.focal)>>8 : 0;
+        sightView.count=w.spriteDiagnostics.admittedObjects;
+        const auto* actors=workspace::storage.actors.admitted;
+        unsigned extra=0;
+        for (int i=0;i<sightView.count;++i) {
+            const auto id=actors[i].id;
+            if (id==playerSlot) extra=page.actorCount-actors[sightView.count-1].end;
+            sightView.layers[i]={int16_t(foreground[id].z.raw()),uint8_t(actors[i].end+extra),uint8_t(id)};
+        }
+    }
 #endif
     return true;
 }

@@ -53,7 +53,7 @@ bool dimensions(uint8_t shape, uint8_t size, int32_t& width, int32_t& height) {
 struct ObjSample {
     uint16_t color;
     uint8_t priority;
-    bool present, shadow;
+    bool present, shadow, beam=false;
 };
 
 ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
@@ -142,8 +142,8 @@ ObjSample sampleObj(const ObjFrame& frame, int32_t screenX, int32_t screenY) {
         auto color = generated::assets::objPalette[bank * 16u + index];
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
         // HUD bank zero retains full saturation during damage recovery.
-        if (!bank && index==hud::beamInk && (entry.attr0&0xc00)==0x400)
-            return {hud::beamRed,0,true,true};
+        if (!bank && unsigned(index-hud::beamInk)<4 && (entry.attr0&0xc00)==0x400)
+            return {hud::beamRamp[index-hud::beamInk],0,true,true,true};
 #ifdef SHOP_EXPOSURE
         if (frame.roomLighting>1 && bank==10)
             return {shopLamps.ramp[frame.roomLighting][frame.wash][index],
@@ -202,7 +202,7 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
 #endif
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
             // A translucent OBJ blends only with the selected BG2/BG3 pixel.
-            if (object.shadow && object.color==hud::beamRed) {
+            if (object.beam) {
                 if (sampledLayer>=2) color=object.color;
                 else {
                     const auto weights=palette.effects.rows[y].blendAlpha;

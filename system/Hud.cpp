@@ -1,5 +1,7 @@
 #include "Hud.hpp"
 #include "game/shop/Itinerary.hpp"
+#include "game/shop/Corner.hpp"
+#include "game/render/Elbow.hpp"
 #ifdef SYS_GBA
 #include "system/GBA.hpp"
 #include "system/System.hpp"
@@ -17,8 +19,8 @@ static_assert(!generated::profile::joined);
 constexpr unsigned base = FirstStreamTile + (WallWordCapacity + FragmentWords) / 8;
 enum Color { ClearPixel, Ink, Cream, Ice, Red, Gold, Dim, Scarlet, Wine };
 constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548,0x043f,0x043b,
-                               beamRed,0x001f,0x213f,0x67ff};
-static_assert(palette[beamInk]==beamRed);
+                               beamRamp[0],beamRamp[1],beamRamp[2],beamRamp[3],0x109f,0x255f,0x52df};
+static_assert(palette[beamInk]==beamRamp[0]);
 enum Icon {
     Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
     Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count
@@ -59,7 +61,10 @@ struct Tiles {
                     if (t>=Aim && t<=Hit) {
 #ifdef SHOP_ELBOW
                         const int r=(x-3)*(x-3)+(y-3)*(y-3);
-                        c = r==0 ? 12 : r<=1 ? 11 : r<=4 ? 10 : ClearPixel;
+                        // Distant surface, nearby spill and a hot guard return.
+                        if (t==Aim) c=r==0 ? 13 : ClearPixel;
+                        if (t==Lock) c=r==0 ? 14 : r<=1 ? int(beamInk)+2 : ClearPixel;
+                        if (t==Hit) c=r==0 ? 15 : r<=1 ? 13 : r==2 ? int(beamInk) : ClearPixel;
 #else
                         c = (x<3 && y<7) || (y<3 && x<7) ? Ink : ClearPixel;
                         if ((x==1 && y>0 && y<6) || (y==1 && x>0 && x<6))
@@ -82,9 +87,20 @@ struct Tiles {
 #ifdef SYS_GBA
 // HUD glyphs reuse many identical four-byte rows. Index them at compile
 // time and expand once on upload, leaving the runtime OBJ layout intact.
+// Low bits select the row, high bits count extra copies across tile
+// boundaries. The other profiles have more distinct reticle rows.
 struct HudRows {
+#if defined(SHOP_ELBOW) && !defined(SHOP_TEAM)
+    static constexpr int bits=6;
+    uint32_t rows[64]{};
+    uint8_t runs[320]{};
+#else
+    static constexpr int bits=7;
     uint32_t rows[80]{};
-    uint8_t ids[Count*8]{};
+    uint8_t runs[Count*8]{};
+#endif
+    static constexpr unsigned stride=1u<<bits;
+    uint16_t count{};
     constexpr HudRows() {
         const Tiles src{};
         unsigned used=0;
@@ -94,7 +110,9 @@ struct HudRows {
             unsigned j=0;
             while (j<used && rows[j]!=row) ++j;
             if (j==used) rows[used++]=row;
-            ids[i]=j;
+            if (count && (runs[count-1]&(stride-1))==j && runs[count-1]<256-stride)
+                runs[count-1]+=stride;
+            else runs[count++]=j;
         }
     }
 };
@@ -122,6 +140,19 @@ struct Overlay {
     int runY;
     unsigned runStart, runLimit;
 
+#ifdef SHOP_ELBOW
+    // A beam fragment follows the given prefix of the depth-sorted
+    // actor list. OBJ transparency then clips to the painted silhouettes.
+    unsigned first, end;
+    uint8_t behind[hudEntries];
+    void placeBeam(unsigned slot,unsigned actors) {
+        if (slot==size) return;
+        behind[slot]=actors;
+        // Keep both parts at the BG2 priority. With translucent tiles
+        // at actor priority mGBA darkens the guard inside the tile box.
+        list[slot].tile|=1u<<10;
+    }
+#endif
     // Keep a single resident copy instead of specializing each label.
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
     IWRAM_CODE __attribute__((noipa))
@@ -157,20 +188,40 @@ struct Overlay {
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
     IWRAM_CODE __attribute__((noipa))
 #endif
-    void publish(ObjFrame& page) const {
+    GBA_OPTIMIZE("Os") void publish(ObjFrame& page) const {
         if (page.entryCount + size > MaxObjEntries) return;
-        for (int i=page.entryCount-1; i>=0; --i) {
-            auto& dst = page.oam[i+size];
-            const auto& src = page.oam[i];
-            dst.attr0 = src.attr0;
-            dst.attr1 = src.attr1;
-            dst.attr2 = src.attr2;
+        unsigned src=page.entryCount, next=size;
+#ifdef SHOP_ELBOW
+        unsigned beam=end;
+#endif
+        unsigned dst=src+size;
+        for (;;) {
+#ifdef SHOP_ELBOW
+            const unsigned stop=beam>first ? behind[beam-1] : 0;
+#else
+            constexpr unsigned stop=0;
+#endif
+            while (src>stop) {
+                auto& a=page.oam[--dst];
+                const auto& b=page.oam[--src];
+                a.attr0=b.attr0; a.attr1=b.attr1; a.attr2=b.attr2;
+            }
+#ifdef SHOP_ELBOW
+            if (beam==first) break;
+            const auto& item=list[--beam];
+            auto& a=page.oam[--dst];
+            a.attr0=item.y; a.attr1=item.x; a.attr2=item.tile;
+#else
+            break;
+#endif
         }
-        for (unsigned i=0; i<size; ++i) {
-            auto& a = page.oam[i];
-            a.attr0 = list[i].y;
-            a.attr1 = list[i].x;
-            a.attr2 = list[i].tile;
+        while (dst) {
+#ifdef SHOP_ELBOW
+            if (next==end) next=first;
+#endif
+            const auto& item=list[--next];
+            auto& a=page.oam[--dst];
+            a.attr0=item.y; a.attr1=item.x; a.attr2=item.tile;
         }
         // The next build reuses the wall suffix and replaces the whole actor prefix.
         page.actorCount += size;
@@ -184,10 +235,13 @@ void load() {
 #ifdef SYS_GBA
     for (unsigned i=0; i<sizeof(palette)/2; ++i) GBA::objPalette()[i] = palette[i];
     auto* dst=GBA::objVram()+base*16;
-    for (auto id:glyphs.ids) {
-        const auto row=glyphs.rows[id];
-        *dst++=uint16_t(row);
-        *dst++=uint16_t(row>>16);
+    for (unsigned i=0;i<glyphs.count;++i) {
+        const auto run=glyphs.runs[i];
+        const auto row=glyphs.rows[run&(HudRows::stride-1)];
+        for (int repeat=run>>HudRows::bits;repeat>=0;--repeat) {
+            *dst++=uint16_t(row);
+            *dst++=uint16_t(row>>16);
+        }
     }
 #endif
 }
@@ -358,31 +412,70 @@ struct SightLine {
     }
 };
 
-// One step in tile memory advances either one nibble or eight.
-struct BeamInk {
-    int along, across, first, major, minor, err;
-};
+namespace bend=turns::elbow;
+constexpr int unit=1<<22;
 
-// The next tile starts exactly where this tile's final step landed.
-// Continue advancing even if an offscreen tile has no destination.
+// Match the two-pixel wall grid and half-open edges used by billboards.
+// The line advances in reciprocal camera depth (2^22 / z in Q8).
+static __attribute__((always_inline)) inline bool clearPixel(int x,int y,unsigned inv) {
+    if (unsigned(x)>=240 || unsigned(y)>=160) return false;
+    const auto& view=bend::laserView;
 #ifdef SYS_GBA
-IWRAM_CODE __attribute__((noipa))
+    const auto* rays=PortalFrame::words;
+#else
+    const auto* rays=view.rays;
 #endif
-GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns")
-static int beamTile(BeamInk& ink,uint32_t* tile,int steps) {
-    if (tile) for (int i=0;i<8;++i) tile[i]=0;
-    int index=ink.first, err=ink.err;
-    do {
-        if (tile) tile[index>>3]|=beamInk<<((index&7)*4);
-        index+=ink.along;
-        err+=ink.minor;
-        if (err>=ink.major) { err-=ink.major; index+=ink.across; }
-    } while (--steps);
-    ink.err=err;
-    return index;
+    const int i=x>>1;
+    const auto* ray=rays+i*bend::stride;
+    const unsigned stop=*ray, row=y>>1;
+    unsigned nearest=stop&65535;
+    for (unsigned j=stop>>24;j;--j) {
+        const unsigned hit=bend::sight[i].lintel[j-1];
+        if (row<(hit>>16) && (hit&65535)<nearest) nearest=hit&65535;
+    }
+    // A sample above a tread can be beyond its front edge.
+    if (!view.railScale || int(2*row+1)-displayed.horizon>=(view.railScale*int(inv)+8192)>>14) {
+        for (unsigned j=(stop>>16)&255;j;--j) {
+            const unsigned hit=ray[j];
+            if (row<(hit>>16) || (hit&65535)>=nearest) continue;
+            nearest=hit&65535;
+        }
+    }
+    const unsigned ground=view.planes->rows[y].frontQ16>>8;
+    const unsigned z=nearest<ground ? nearest : ground;
+    // Allow for angular quantization of peripheral ray pairs.
+    return (z+16+(z>>4))*inv>=unit;
 }
 
+struct Stroke {
+    int x,y,dx,dy,major,minor,err,inv,slope;
+    bool vertical;
+};
+
+// Longplay has room for the ARM loop. Cartridge shares resident
+// space with the inspection clipper and uses Thumb here.
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+IWRAM_CODE __attribute__((noipa,target("arm")))
+#elif defined(SYS_GBA)
+IWRAM_CODE __attribute__((noipa))
+#endif
+GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")
+static void beamTile(Stroke& l,uint32_t* tile,int steps,unsigned shade) {
+    if (tile) for (int i=0;i<8;++i) tile[i]=0;
+    int x=l.x, y=l.y, err=l.err, inv=l.inv;
+    const int left=x-(l.dx<0 ? 7 : 0), top=y-(l.dy<0 ? 7 : 0);
+    do {
+        if (tile && clearPixel(x,y,inv>>8)) tile[y-top]|=shade<<((x-left)*4);
+        inv-=l.slope;
+        err+=l.minor;
+        if (err>=l.major) { err-=l.major; x+=l.dx; y+=l.dy; }
+        else if (l.vertical) y+=l.dy;
+        else x+=l.dx;
+    } while (--steps);
+    l.x=x; l.y=y; l.err=err; l.inv=inv;
+}
+
+#ifdef SYS_GBA
 IWRAM_CODE __attribute__((noinline))
 #else
 GBA_COLD_CODE
@@ -496,6 +589,48 @@ static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,uns
     line=cursor;
 }
 
+#ifdef SYS_GBA
+IWRAM_CODE __attribute__((noipa))
+#endif
+GBA_OPTIMIZE("Os")
+static void trace(Overlay& h,ObjFrame& page,const Status& s,Stroke& stroke,int farInv,
+                  int step,bool dot,int icon,int length) {
+    const auto& scene=bend::laserView;
+    int actor=0, ahead=0;
+    // The larger contact glyph already covers the adjacent sample.
+    const int n=length-(dot && icon!=Aim && length>0);
+    for (int p=0;;) {
+        const int inv=p==n ? farInv : stroke.inv>>8;
+        while (actor<scene.count) {
+            const auto& layer=scene.layers[actor];
+            if (layer.id==s.lock || (layer.id!=playerSlot && layer.z*inv>=unit)) break;
+            ahead=layer.end;
+            ++actor;
+        }
+        const unsigned slot=h.size;
+        if (p==n) {
+            if (dot) h.put(s.aimX-3,s.aimY-3,icon);
+            h.placeBeam(slot,ahead);
+            break;
+        }
+        const int travel=(p>>3)*step;
+        const int px=stroke.x, py=stroke.y;
+        if ((stroke.dx<0 ? px<0 : px>=240) || (stroke.dy<0 ? py<0 : py>=160)) break;
+        auto* tile=fragment(h,page,px-(stroke.dx<0 ? 7 : 0),py-(stroke.dy<0 ? 7 : 0),0);
+        h.placeBeam(slot,ahead);
+        // Split exactly at an actor plane, retaining the fade phase.
+        int steps=8-(p&7);
+        if (steps>n-p) steps=n-p;
+        if (actor<scene.count && scene.layers[actor].id!=s.lock) {
+            const int z=scene.layers[actor].z;
+            while (steps>1 && z*((stroke.inv-stroke.slope*(steps-1))>>8)<unit) --steps;
+        }
+        beamTile(stroke,tile,steps,beamInk+(travel>>10));
+        p+=steps;
+    }
+    h.end=h.size;
+}
+
 GBA_COLD_CODE GBA_OPTIMIZE("Os") static void beam(Overlay& h,ObjFrame& page,const Status& s) {
     if (s.aimX==-256) return;
     for (int i=0;i<page.actorCount;++i) {
@@ -513,31 +648,39 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os") static void beam(Overlay& h,ObjFrame& page,cons
         const int x0=o.attr1&511,y0=o.attr0&255;
         const int x=x0+64-(x0>=256 ? 512 : 0)+((fixedRatioQ16(u*d-v*b,det)+256)>>9);
         const int y=y0+64-(y0>128 ? 256 : 0)+((fixedRatioQ16(v*a-u*c,det)+256)>>9);
-        h.put(s.aimX-3,s.aimY-3,Aim);
         const int dx=__builtin_abs(x-s.aimX),dy=__builtin_abs(y-s.aimY);
         const int sx=x<s.aimX ? 1 : -1, sy=y<s.aimY ? 1 : -1;
         const bool vertical=dy>dx;
         SightLine line=vertical ? SightLine{y,x,dy,dx,sy,sx,dy/2}
                                 : SightLine{x,y,dx,dy,sx,sy,dx/2};
         barrel(h,page,line,s,o.attr2&0xf000,__builtin_abs(a),vertical);
-        const int along=vertical ? sy*8 : sx, across=vertical ? sx : sy*8;
-        const int first=(sx<0 ? 7 : 0)+(sy<0 ? 56 : 0);
-        BeamInk ink{along,across,first,line.major,line.minor,line.err};
-        int remaining=__builtin_abs(line.u-(vertical ? s.aimY : s.aimX));
-        for (;remaining>0;remaining-=8) {
-            const int px=vertical ? line.v : line.u, py=vertical ? line.u : line.v;
-            if ((sx<0 ? px<0 : px>=240) || (sy<0 ? py<0 : py>=160)) return;
-            auto* tile=fragment(h,page,px-(sx<0 ? 7 : 0),py-(sy<0 ? 7 : 0),0);
-            const int next=beamTile(ink,tile,remaining<8 ? remaining : 8);
-            line.u+=line.du*8;
-            const int delta=next-first-along*8;
-            line.v+=vertical ? delta : delta>>3;
-        }
+        h.first=h.end=h.size;
+        const auto& scene=bend::laserView;
+        const int hit=displayed.relative({s.aim.x,s.aim.z}).z;
+        const int length=__builtin_abs(line.u-(vertical ? s.aimY : s.aimX));
+        // A sky miss keeps the projected ray but has no contact glyph.
+        // Spread all four ink levels across it, as for a distant wall.
+        // With p < length, the last tile always starts below 16 units.
+        const int range=s.beamRange && s.beamRange<16*256 ? s.beamRange : 16*256;
+        // Interpolate reciprocal view depth. Anchor the last sample at
+        // the real hit even on short beams and grazing wall contacts.
+        const int farInv=udiv(unit,hit);
+        const int nearInv=udiv(unit,scene.hand);
+        const int slope=length ? sdiv((nearInv-farInv)*256,length) : 0;
+        const int step=length ? udiv(range*8,length) : 0;
+        const bool dot=s.beamRange && clearPixel(s.aimX,s.aimY,farInv);
+        const int icon=s.lock>=0 ? Hit : s.beamRange<10*256 ? Lock : Aim;
+        Stroke stroke{vertical ? line.v : line.u, vertical ? line.u : line.v,
+                      sx,sy,line.major,line.minor,line.err,nearInv*256+128,slope,vertical};
+        trace(h,page,s,stroke,farInv,step,dot,icon,length);
         return;
     }
 }
 
-GBA_COLD_CODE GBA_OPTIMIZE("Os")
+#ifdef SYS_GBA
+IWRAM_CODE __attribute__((noinline))
+#endif
+GBA_OPTIMIZE("Os")
 static void arc(Overlay& h,const Status& s) {
     const int t=s.recoveryDelay-s.recovery;
     const int radius=46+(t<6 ? 6-t : 0);
@@ -580,6 +723,7 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
         if (sight) h.rowLimit=32;
         chargeHudEdges(h.rows,h.rowLimit*8-elbowHudCycles);
     }
+    h.first=h.end=0;
     if (sight) beam(h,page,s);
     if (s.recovery>s.recoveryDelay-s.arcLife) arc(h,s);
 #endif

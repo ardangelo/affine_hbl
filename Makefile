@@ -285,7 +285,7 @@ pocket-test: pocket
 
 PANORAMA_ROUTES := manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
 	wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
-	geometry/retrace geometry/kiosk laser/gallery laser/sweep sight/rifle sight/pistol sight/shotgun \
+	geometry/retrace geometry/kiosk laser/gallery laser/sweep laser/sky sight/rifle sight/pistol sight/shotgun \
 	streets/row streets/park streets/front streets/east produce/lean produce/sweep \
 	stride/poses stride2/poses stride2/recovery stride2/arms
 
@@ -297,6 +297,7 @@ panorama-test:
 check:
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_catalog.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
+	python3 trials/laser/verify.py
 
 viewer:
 	cd tools/bsp-viewer && bun run build
