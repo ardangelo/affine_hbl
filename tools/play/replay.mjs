@@ -232,3 +232,43 @@ for (const [route,zones,delivery] of [
   }
   console.log(route,'matched both cameras with all eleven guards accounted for');
 }
+
+// Exercise the public team controls on the same embedded binary as the solo routes.
+for (const mode of [1, 2]) {
+  game.restartTeam(mode);
+  assert.equal(game.readTeam() & 15, 1 | (3 << 2));
+  game.switchFocus();
+  game.advance(0);
+  game.paint();
+  assert.equal(game.readTeam() & 3, 3);
+  game.switchFocus();
+  game.advance(0);
+  assert.equal(game.readTeam() & 3, 1);
+  game.restart();
+  assert.equal(game.readTeam(), 0);
+  compare('spawn');
+}
+
+// With identical input streams, camera choice must leave both bodies in
+// exactly the same place. Compare both final views including the partner.
+function pair(viewKane, moveKane) {
+  game.restartTeam(2);
+  for (let i = 0; i < 10; ++i) {
+    game.advancePair(1, moveKane ? 2 : 0, viewKane);
+    game.paint();
+    assert.equal(game.readTeam() & 3, viewKane ? 3 : 1);
+  }
+  // Start both comparisons from a focus change, so camera smoothing has
+  // the same starting point regardless of who was visible during movement.
+  game.advancePair(0, 0, true);
+  return [false, true].map(camera => {
+    game.advancePair(0, 0, camera);
+    const start = game.paint();
+    return Buffer.from(new Uint8Array(game.memory.buffer, start, 240 * 160 * 4));
+  });
+}
+const fromLynch = pair(false, true);
+const fromKane = pair(true, true);
+assert.ok(fromLynch.every((frame, i) => frame.equals(fromKane[i])));
+assert.ok(!fromKane[1].equals(pair(true, false)[1]));
+console.log('Team controls, solo reset and independent commands matched');

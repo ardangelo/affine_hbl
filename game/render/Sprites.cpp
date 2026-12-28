@@ -19,6 +19,9 @@
 #include "system/ActorTiles.hpp"
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "Elbow.hpp"
+#ifdef SHOP_TEAM
+#include "RunnerArt.hpp"
+#endif
 #endif
 
 namespace {
@@ -788,6 +791,9 @@ struct Writer {
 };
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #include "Runner.hpp"
+#ifdef SHOP_TEAM
+#include "KaneArt.hpp"
+#endif
 #endif
 #ifdef SHOP_FOLDED
 // Rasterize one visible interval in tile order. Keep the source row and
@@ -1397,7 +1403,12 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         const bool subject=scratch.ids[i]==plan.subject;
         int boxes=0;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (plan.counterEdges) boxes=subject ? 2 : 1;
+#ifdef SHOP_TEAM
+        const bool ally=plan.counterEdges && scratch.ids[i]==KaneSlot;
+#else
+        constexpr bool ally=false;
+#endif
+        if (plan.counterEdges) boxes=subject || ally ? 2 : 1;
 #endif
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
                      subject ? plan.subjectLiftQ8 : 0, boxes)) continue;
@@ -1436,7 +1447,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 #endif
         bool masked = false;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (plan.counterEdges && scratch.ids[i]!=plan.subject &&
+        if (plan.counterEdges && !ally && scratch.ids[i]!=plan.subject &&
             !cutGuard(c,out,plan.counterEdges[scratch.ids[i]],masked)) continue;
 #endif
 #ifdef SHOP_GAME
@@ -1447,7 +1458,11 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        auto result = subject && plan.counterEdges && !masked ? emitRunner(w,c,plan) :
+        auto result =
+#ifdef SHOP_TEAM
+                      ally ? emitKane(w,c,plan) :
+#endif
+                      subject && plan.counterEdges && !masked ? emitRunner(w,c,plan) :
                       emit(w,c,masked,plan.counterEdges);
 #else
         auto result = emit(w,c,masked,false);
@@ -1456,7 +1471,11 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         // At a jamb, three wall strips plus a close runner can leave fewer
         // cycles than a double-size guard box. Charge only occupied 8px
         // screen tiles, retaining the original projection and visibility.
-        if (result == Result::Line && scratch.ids[i] != plan.subject) {
+        if (result == Result::Line && scratch.ids[i] != plan.subject
+#ifdef SHOP_TEAM
+            && !ally
+#endif
+        ) {
             w.rollback(first);
             out.matrixCount = matrices;
             out.fragmentWords = words;

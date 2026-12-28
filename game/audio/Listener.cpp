@@ -106,9 +106,14 @@ __attribute__((noinline)) unsigned spatialMix(World& world,unsigned cue,int tic)
 
 __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::Status& s,int foot) {
     const auto* g=s.enemies;
-    if (s.hurt==10 || s.block==9) {
+    bool hurt=s.hurt==10;
+#ifdef SHOP_TEAM
+    const auto& peer=s.teammate;
+    if (peer.actor.active && peer.hurt==(s.independent ? 10 : 12)) hurt=true;
+#endif
+    if (hurt || s.block==9) {
         const int owner=g[0].untilShot==shop::cycle ? 1 : g[1].untilShot==shop::cycle ? 2 : 3;
-        const unsigned attack=(owner<<18)|((s.hurt==10 ? 5 : 6)<<8);
+        const unsigned attack=(owner<<18)|((hurt ? 5 : 6)<<8);
         if (s.recoil!=4) return attack;
         last.pending=attack;
     }
@@ -116,6 +121,9 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
         constexpr uint8_t cue[shop::WeaponCount]={0,3,9,10};
         return cue[s.weapon]<<8;
     }
+#ifdef SHOP_TEAM
+    if (peer.actor.active && peer.recoil==(s.independent ? 4 : 5)) return 10<<8;
+#endif
     if (s.reload==shop::reloadTime || s.reload==12) return 4<<8;
     if ((last.gait&3)==play::Vault && s.runner.motion!=play::Vault) return 2<<8;
     if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|(s.runner.motion==play::Run ? 16 : 0);
@@ -149,7 +157,7 @@ GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigne
         radioCommand=session.mode==shop::Inspect ? 0x5005 : 128;
         return;
     }
-    const auto& s=session.status;
+    const auto& s=session.viewed();
     const int gait=(s.runner.stride&512)|s.runner.motion;
     // One event fits the word. Preserve the other shooter on a tie.
     unsigned cue;

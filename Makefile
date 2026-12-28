@@ -294,7 +294,18 @@ panorama-test:
 	$(MAKE) CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
 	python3 tools/check_routes.py $(PANORAMA_ROUTES)
 
-check:
+.PHONY: team-test team-mgba
+team-test: $(CANONICAL)
+	python3 -m tools.team.host
+
+team-mgba: cartridge
+	$(MAKE) BENCHMARK=1 build/gba-bench-cart/main.gba
+	python3 -m tools.team.smoke
+	python3 -m tools.team.ai
+	python3 -m tools.team.coop all
+	python3 -m tools.team.ai --bench
+
+check: team-test
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_catalog.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
 	python3 trials/laser/verify.py

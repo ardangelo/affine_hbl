@@ -364,6 +364,19 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     const int dx=yaw+swayX;
     const int dy=pitch+lift[raise]+swayY+recoil*16;
     const auto to=bend::contact(h.leg,x+h.ahead(16384,dx*16),y+dy*16,z+h.right(16384,dx*16));
+#ifdef SHOP_TEAM
+    // The teammate competes in the same first-contact trace as cover
+    // and guards. Put him first so he also blocks a coplanar guard.
+    bend::Contact targets[4]{teammate.body()};
+    for (int i=0;i<3;++i) {
+        const auto& a=w.actor(i);
+        if (a.active && enemies[i].health)
+            targets[i+1]=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
+    }
+    const int contact=bend::trace(from,to,aim,targets,4);
+    if (contact==0) obstructed=1;
+    if (contact>0) lock=contact-1;
+#else
     bend::Contact targets[3]{};
     for (int i=0;i<3;++i) {
         const auto& a=w.actor(i);
@@ -372,6 +385,7 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     }
     const int contact=bend::trace(from,to,aim,targets);
     if (contact>=0) lock=contact;
+#endif
     // The roof collision enclosure continues above the drawn parapets.
     // Preserve the shot and pose there, but leave no floating mark.
     const int rx=aim.x-from.x, ry=aim.y-from.y, rz=aim.z-from.z;
@@ -398,8 +412,36 @@ static bool nearSeller(const Mobj& a,int units) {
 }
 #endif
 
+#ifdef SHOP_TEAM
+#include "Switch.inl"
+
+void Status::reset(World& w,bool withAI) {
+    reset(w);
+    if (!withAI || phase==Lost) return;
+    teamEnabled=true;
+    teammate.tick(*this,w);
+    animate(w);
+}
+
+// Single-controller runs share all three phases with independent play.
+// Session interleaves these phases for two controllers and one guard roster.
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase==Lost) return;
+    travel(world,keys);
+    maneuver(world);
+    if (teamEnabled && !handoff) teammate.tick(*this,world);
+    handoff=false;
+    shoot(world);
+    counterattack(world);
+    finish(world);
+}
+
+GBA_OPTIMIZE("Os") void Status::travel(World& world,unsigned keys) {
+#else
+
+GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
+    if (phase==Lost) return;
+#endif
     ++ticks;
     // A downed runner still sees the last shot's arc expire. Hold the
     // final color ramp and HP gain until the runner is back on foot.
@@ -418,7 +460,11 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #ifdef SHOP_ELBOW
     // Decode turn chords before diverting directional input to aim.
+#ifdef SHOP_TEAM
+    stick=keys;
+#else
     const unsigned stick=keys;
+#endif
 #endif
     keys = controls(world,keys);
 #ifdef SHOP_ELBOW
@@ -499,7 +545,18 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #ifdef SHOP_ELBOW
     if (h.leg==2 && !bend::bank) deploy(world);
+#ifdef SHOP_TEAM
+    command=keys;
+    bank=bend::bank;
+}
+
+GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
+    const auto& p=world.actor(playerSlot);
+    const auto& h=world.heading;
+    const unsigned keys=command;
+#else
     maneuver(world);
+#endif
     sight(world,stick);
     const bool blind=cover.blind && !cover.crossing;
     if (blind) {
@@ -513,7 +570,12 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         const auto from=bend::contact(h.leg,x,p.y.raw()+704,z);
         int score=32767;
         for (int i=0;i<3;++i) {
+#ifdef SHOP_TEAM
+            const bool eligible=independent ? world.actor(i).sector==h.leg : targetVisible(world,i);
+            if (!enemies[i].health || !eligible) continue;
+#else
             if (!enemies[i].health || !targetVisible(world,i)) continue;
+#endif
             const auto& a=world.actor(i);
             const int range=h.ahead(a.x.raw()-x,a.z.raw()-z);
             const int offset=__builtin_abs(h.right(a.x.raw()-x,a.z.raw()-z));
@@ -526,6 +588,15 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
             const auto to=bend::contact(h.leg,x+h.ahead(1024,0),p.y.raw()+704,z+h.right(1024,0));
             obstructed=bend::blocked(from,to,aim);
         }
+#ifdef SHOP_TEAM
+        const auto ally=teammate.body();
+        bend::Contact impact;
+        if (bend::trace(from,aim,impact,&ally,1)==0) {
+            aim=impact;
+            obstructed=1;
+            lock=-1;
+        }
+#endif
     }
     const bool firing=blind || (laser && raise>=ready);
 #else
@@ -574,7 +645,12 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
             hit=6;
             if (!--enemies[lock].health) {
                 play::RemoveMobj(world.actor(lock));
+#ifdef SHOP_TEAM
+                if (teamEnabled ? (!independent && defeated()==rosterSize) :
+                    !(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
+#else
                 if (!(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
+#endif
                 else if (!lock) phase=p.z.raw()>firstRail ? Crossing : Clear;
                 lock=-1;
             }
@@ -582,7 +658,9 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     }
 #ifdef SHOP_ELBOW
     if (blind) lock=-1;
+#ifndef SHOP_TEAM
     counterattack(world);
+#endif
     if (bend::bank==bend::Hall && !vendorHiding) {
         if (recoil==4 || alerted) vendorHiding=nearSeller(p,recoil==4 ? 8 : 5);
     }
@@ -604,7 +682,17 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         } else if (g.untilShot==cycle-40) play::SetMobjState(level::runtime,actor,guardPose(actor,false));
     }
 #endif
+#ifdef SHOP_TEAM
+}
+
+GBA_OPTIMIZE("Os") void Status::finish(World& world,bool visible) {
+    // Collision, aim, damage and route checks use body coordinates. Only
+    // the displayed view needs a camera sweep. Re-anchor on a focus change.
+    if (visible) follow(world,command,flipped || cameraSkipped);
+    cameraSkipped=!visible;
+#else
     follow(world,keys,flipped);
+#endif
     animate(world);
 #ifdef SHOP_ELBOW
     updateRoute(*this,world);
@@ -616,7 +704,15 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
     const auto& h=w.heading;
     const auto& p=w.actor(playerSlot);
     if (ceaseFire) --ceaseFire;
+#ifdef SHOP_TEAM
+    const auto& partner=teammate.actor;
+    const bool withAI=teamEnabled && !independent;
+    danger=teammate.danger=0;
+#endif
     for (int i=0;i<3;++i) {
+#ifdef SHOP_TEAM
+        if (!(owners&(1<<i))) continue;
+#endif
         if (!engaged(i)) continue;
         auto& g=enemies[i];
         auto& a=w.actor(i);
@@ -638,13 +734,45 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
             const int lean=runner.aiming ? cover.lean() : 0;
             return exposed(from,p,h.leg,height,lift,point,lean,h.sideways && cover.inward());
         };
+#ifdef SHOP_TEAM
+        // Independent players are scored by Session. For AI play compare
+        // exposure in the current chart before committing to either body.
+        auto partnerVisible=[&](bend::Contact* point) {
+            if (!withAI || !teammate.health || partner.sector!=a.sector || teammate.nav.vault)
+                return false;
+            const int chest=teammate.action==9 ? Kane::lowChest : targetHeight;
+            // Check one sample to begin a windup across the aisle.
+            // Resolve head and shoulder exposure at commitment and impact.
+            if (!point) return !bend::screened(from,bend::contact(a.sector,
+                partner.x.raw(),partner.y.raw()+chest,partner.z.raw()));
+            return exposed(from,partner,a.sector,chest,120,point);
+        };
+        auto chooseKane=[&]() {
+            if (!withAI || !teammate.health || partner.sector!=a.sector || teammate.nav.vault)
+                return false;
+            auto range=[&](const Mobj& target) {
+                return __builtin_abs(a.z.raw()-target.z.raw())+
+                       __builtin_abs(a.x.raw()-target.x.raw());
+            };
+            // A raised rifle draws fire, but a guard will not watch a
+            // concealed opponent while the other is in the open.
+            const int threat=teammate.recoil ? 768 : teammate.action==5 ? 384 : 0;
+            const int penalty=teammate.action==9 ? 512 : 0;
+            const bool nearer=range(partner)+penalty-threat<range(p);
+            bend::Contact contact;
+            if (!nearer && visible(&contact)) return false;
+            return partnerVisible(&contact);
+        };
+#else
+        auto partnerVisible=[](bend::Contact*) { return false; };
+#endif
         if (g.untilShot<=27) {
             const bool deploying=(h.leg==2 && i && a.z.raw()<bend::panels()[0].z0-movement.body.radius &&
                                   __builtin_abs(a.x.raw())<4*256) ||
                 (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
             if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
                 deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256 ||
-                (h.leg==2 && g.untilShot>12 && !visible(nullptr))) {
+                (h.leg==2 && g.untilShot>12 && !visible(nullptr) && !partnerVisible(nullptr))) {
                 g.untilShot=27;
                 continue;
             }
@@ -653,30 +781,62 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         }
         if (--g.untilShot==12) {
             if (bend::bank==bend::Hall && nearSeller(a,8)) vendorHiding=true;
-            t.aimX=p.x.raw();
-            t.aimZ=p.z.raw();
+#ifdef SHOP_TEAM
+            t.aimKane=independent ? playingKane : chooseKane();
+            const auto& focus=withAI && t.aimKane ? partner : p;
+            if (withAI) {
+                if (t.aimKane) ++teammate.aimedAt;
+                else ++teammate.aimedLynch;
+            }
+#else
+            const auto& focus=p;
+#endif
+            t.aimX=focus.x.raw();
+            t.aimZ=focus.z.raw();
         }
-        if (g.untilShot) continue;
+        if (g.untilShot) {
+#ifdef SHOP_TEAM
+            if (g.untilShot<=12 && (independent || t.aimKane)) {
+                auto& warning=independent ? danger : teammate.danger;
+                if (!warning || g.untilShot<warning) warning=g.untilShot;
+            }
+#endif
+            continue;
+        }
 
         // The last twelve tics commit the shooter to a point. A sidestep
         // can beat the shot, ducking can catch it on the actual counter.
         auto& end=incoming[i];
-        const bool evaded=__builtin_abs(t.aimX-p.x.raw())>320 || __builtin_abs(t.aimZ-p.z.raw())>512;
+#ifdef SHOP_TEAM
+        const bool atPartner=withAI && t.aimKane;
+        const auto& focus=atPartner ? partner : p;
+        const bool leftArea=(independent && t.aimKane!=playingKane) ||
+            (atPartner && (!teammate.health || partner.sector!=a.sector || teammate.nav.vault));
+#else
+        constexpr bool atPartner=false, leftArea=false;
+        const auto& focus=p;
+#endif
+        const bool evaded=leftArea || __builtin_abs(t.aimX-focus.x.raw())>320 ||
+            __builtin_abs(t.aimZ-focus.z.raw())>512;
         if (evaded) {
             const int level=h.leg==2 ? bend::groundAt(t.aimX,t.aimZ) : bend::floorY;
             end.point=bend::contact(h.leg,t.aimX,level+832,t.aimZ);
             bend::Contact impact;
             if (bend::blocked(from,end.point,impact)) end.point=impact;
             end.blocked=true;
-        } else end.blocked=!visible(&end.point);
+        } else end.blocked=!(atPartner ? partnerVisible(&end.point) : visible(&end.point));
         g.untilShot=cycle;
         ++t.bursts;
         ceaseFire=42;
         play::SetMobjState(level::runtime,a,guardPose(a,true));
         if (end.blocked) {
-            block=9;
+            if (!atPartner) block=9;
             if ((i==2 && enemies[1].health) || (t.bursts>=2 && (!i || !enemies[2].health)))
                 t.rush=104;
+#ifdef SHOP_TEAM
+        } else if (atPartner) {
+            teammate.takeHit();
+#endif
         } else {
             hurt=10;
             recovery=recoveryDelay;
@@ -929,6 +1089,9 @@ void selectBranch(World& w, unsigned room) {
 void Status::move(World& w,unsigned keys) {
     play::PlayerCommand cmd{bool(keys&Right)-bool(keys&Left),bool(keys&Push)-bool(keys&Back),
                             bool(keys&Sprint),bool(keys&Aim),bool(keys&Action),bool(reload)};
+#ifdef SHOP_TEAM
+    cmd.sharedActors=independent;
+#endif
     cmd.allowed=passage<>;
 #ifdef SHOP_ELBOW
     if (w.heading.leg) cmd.allowed=w.heading.leg==1 ? passage<1> : passage<2>;
@@ -1129,6 +1292,14 @@ void Status::animate(World& w) {
         guard.active=enemies[i].health && ahead && (!i || phase!=Arcade || preview);
     }
 #endif
+#ifdef SHOP_TEAM
+    w.actor(KaneSlot)=teammate.actor;
+    w.spritePlan.kaneAction=teammate.action;
+    w.spritePlan.playingKane=playingKane;
+    w.spritePlan.partnerX=teammate.sight.x;
+    w.spritePlan.partnerY=teammate.sight.y;
+    w.spritePlan.partnerZ=teammate.sight.z;
+#endif
     w.spritePlan.zoom=runner.zoom;
     w.spritePlan.focus=lock<0 ? InvalidMobjId : MobjId(lock);
     w.spritePlan.overlayEntries=hudEntries;
@@ -1162,11 +1333,18 @@ void Status::animate(World& w) {
 #endif
 }
 
+#ifdef SHOP_TEAM
+extern "C" volatile uint16_t coopInput;
+#endif
 void Session::input(World& world, unsigned held, unsigned pressed) {
     using event::Key;
     using event::mask;
     if (pressed & mask(Key::Start)) {
         hideHud = false;
+#ifdef SHOP_TEAM
+        showKane=false;
+        bend::bank=bend::Stock;
+#endif
 #ifndef SHOP_LONGPLAY
         if (held & mask(Key::Select)) {
             mode = Inspect;
@@ -1176,7 +1354,16 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
         } else
 #endif
         {
+#ifdef SHOP_TEAM
+            if (held & mask(Key::Left)) {
+                reset(world,held & mask(Key::B));
+                mode=Running;
+                return;
+            }
+            status.reset(world,held & mask(Key::Right));
+#else
             status.reset(world);
+#endif
 #if defined(SHOP_AUDIO) || defined(SHOP_LONGPLAY)
             if (held & mask(Key::B)) startPatrol(world);
 #endif
@@ -1185,6 +1372,19 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
         return;
     }
     if (mode == Inspect || status.phase == Lost) return;
+#ifdef SHOP_TEAM
+    if (mode==Running && status.teamEnabled && (pressed & mask(Key::Select)) && (held & mask(Key::R))) {
+        if (status.independent) {
+            showKane=!showKane;
+            bend::bank=viewed().bank;
+            held &= ~mask(Key::R);
+        } else if (status.swapRoles(world)) {
+            status.advance(world,handheld ? HandCam : 0);
+            return;
+        }
+        pressed &= ~mask(Key::Select);
+    }
+#endif
     if (pressed & mask(Key::Select) && mode != Ready) {
         mode = mode == Running ? Paused : Running;
         return;
@@ -1194,7 +1394,7 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
         if (mode == Ready) world.Tick();
         else {
             if (pressed & mask(Key::A)) hideHud = !hideHud;
-            status.equip(world,bool(pressed & mask(Key::Right))-bool(pressed & mask(Key::Left)));
+            viewed().equip(view(world),bool(pressed & mask(Key::Right))-bool(pressed & mask(Key::Left)));
         }
         return;
     }
@@ -1207,6 +1407,18 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
     if (held & mask(Key::R)) keys |= Aim;
     if ((held|pressed) & mask(Key::A)) keys |= Action;
     if (held & mask(Key::B)) keys |= Reload;
+#ifdef SHOP_TEAM
+    if (status.independent) {
+        // Bit 15 connects a second command stream. Otherwise the pad follows
+        // focus and the other player receives neutral input.
+        const unsigned remote=coopInput;
+        if (remote&0x8000) {
+            showKane=remote&0x4000;
+            step(world,keys,remote&511);
+        } else step(world,showKane ? 0 : keys,showKane ? keys : 0);
+        return;
+    }
+#endif
     status.advance(world, keys);
 }
 } // namespace shop

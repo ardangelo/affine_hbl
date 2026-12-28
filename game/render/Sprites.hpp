@@ -4,6 +4,9 @@
 #include "Frame.hpp"
 #include "Objects.hpp"
 #include "game/play/Mobj.hpp"
+#ifdef SHOP_GAME
+#include "game/level/Level.hpp"
+#endif
 
 #if __has_include("turn_profile.hpp")
 #include "turn_profile.hpp"
@@ -20,9 +23,24 @@ struct CrowdHistory {
 
 struct Camera;
 
-// Reserve space for a presentation overlay. These two slots get first
+#ifdef SHOP_TEAM
+// The fourth actor is the controlled player. The fifth shows the other
+// character, without displacing a guard from the working set.
+inline constexpr MobjId KaneSlot=4;
+inline constexpr unsigned KaneMarker=FirstStreamTile+generated::assets::streamTiles+36;
+static_assert(KaneSlot<MaxMobjs);
+#endif
+
+// Reserve space for a presentation overlay. Subject and focus get first
 // choice of resources, but still participate in normal depth ordering.
 struct SpritePlan {
+#ifdef SHOP_TEAM
+    int16_t partnerX{}, partnerY{}, partnerZ{};
+    int16_t partnerAimX{}, partnerAimY{};
+    bool partnerSight{};
+    uint8_t kaneAction{}, kaneView{};
+    bool playingKane{};
+#endif
     MobjId subject = InvalidMobjId, focus = InvalidMobjId;
     uint8_t overlayEntries = 0;
     uint16_t overlayCycles = 0;
@@ -31,7 +49,11 @@ struct SpritePlan {
     bool contacts=false, doubleContacts=false;
     int16_t airborneLiftQ8=0;
     const uint8_t* counterEdges = nullptr;
+#ifdef SHOP_TEAM
+    uint16_t guardDrop[KaneSlot+1]{};
+#else
     uint16_t guardDrop[3]{};
+#endif
     uint8_t zoom = 0, runnerView = 0;
     int16_t yaw{}, pitch{};
     int8_t swayX{}, swayY{};

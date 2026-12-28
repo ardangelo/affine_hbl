@@ -4,8 +4,14 @@
 
 void World::Tick(play::Player& player, const play::Movement& config, play::PlayerCommand cmd) {
     if (!player.bound || player.slot >= MaxMobjs || !mobjs_[player.slot].active) return;
-    for (unsigned i = 0; i < MaxMobjs; ++i)
-        if (i != player.slot && mobjs_[i].active) play::TickMobj(level::runtime,mobjs_[i]);
+#ifdef SHOP_TEAM
+    // The session advances a shared guard exactly once after both players move.
+    if (!cmd.sharedActors)
+#endif
+    {
+        for (unsigned i = 0; i < MaxMobjs; ++i)
+            if (i != player.slot && mobjs_[i].active) play::TickMobj(level::runtime,mobjs_[i]);
+    }
     animatePalette();
     player.move(mobjs_[player.slot],config,cmd);
 }

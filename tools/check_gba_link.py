@@ -175,6 +175,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                 if not any(section == ".iwram" and "::classify(" in name
                            and "operator()" in name for _, section, name in sym):
                     errors.append("inspection sprite row loop must be resident")
+                if any("shop::Session::step(" in name for _, _, name in sym):
+                    if not any(section == ".iwram1" and "drawKane(" in name
+                               for _, section, name in sym):
+                        errors.append("expected drawKane in the actor overlay")
                 if not longplay:
                     for fn, target in (("World::renderInspection(", ".ewram.slow"),
                                        ("::finishWindows(", ".iwram")):

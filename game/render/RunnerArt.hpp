@@ -5,6 +5,14 @@
 #include "math/division.hpp"
 
 namespace runner64 {
+// The two characters use identical logical pose indices, but their part
+// banks and sparse sets of shared leg tiles need not have the same order.
+#ifdef SHOP_TEAM
+#define RUNNER_TABLE(name, other) (plan.playingKane ? other : name)
+#else
+#define RUNNER_TABLE(name, other) name
+#endif
+
 // The projected hit expressed in the unrotated, unmirrored 64px aim
 // cell, relative to its center in Q8. turn is the residual tangent in Q8.
 struct Sight {
@@ -56,7 +64,7 @@ static unsigned aimPose(unsigned base,const SpritePlan& plan,uint16_t* gripUV,Si
     const unsigned slot=kit*count+first;
     const unsigned angle=sight ? sight->closest(eyes[slot+4]) : 4;
     const unsigned index=!close && side==25 ? count-1 : first+angle;
-    const auto* bank=aimed+kit*(count+1);
+    const auto* bank=RUNNER_TABLE(aimed, partnerAimed)+kit*(count+1);
     const unsigned cell=kit*count+index;
     if (gripUV) *gripUV=sockets[cell];
     if (sight) sight->align(eyes[cell],sockets[cell]);
@@ -73,16 +81,16 @@ static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
     if (const int cell=plan.inclineCell(base); cell>=0) {
         static_assert(sizeof(incline)==32+5*4*8);
         if (base<5)
-            return (4*plan.runnerView+plan.weapon) | (incline[cell]<<8);
+            return (4*plan.runnerView+plan.weapon) | (RUNNER_TABLE(incline, partnerIncline)[cell]<<8);
         const unsigned row=(cell-32)/8;
-        const auto* bank=sprint+17*plan.runnerView;
+        const auto* bank=RUNNER_TABLE(sprint, partnerSprint)+17*plan.runnerView;
         const unsigned upper=bank[1+4*plan.weapon+plan.gait]&255;
-        return (bank[0]<<16) | upper | (incline[cell+24*row+8*plan.weapon]<<8);
+        return (bank[0]<<16) | upper | (RUNNER_TABLE(incline, partnerIncline)[cell+24*row+8*plan.weapon]<<8);
     }
 #endif
     if (base<5 || base==7 || base==8) {
         const unsigned step=base ? 1+plan.gait : 0;
-        return (4*plan.runnerView+plan.weapon) | (legs[5*plan.runnerView+step]<<8);
+        return (4*plan.runnerView+plan.weapon) | (RUNNER_TABLE(legs, partnerLegs)[5*plan.runnerView+step]<<8);
     }
     if (base>=9) {
         static_assert(sizeof(actions)/sizeof(*actions)==4*18);
@@ -93,16 +101,23 @@ static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
         else if (base==16 && beat>=3) offset=9+beat;
         else if (base==13 && beat) offset=13+beat;
         else offset=base-7;
-        return actions[18*plan.weapon+offset];
+        return RUNNER_TABLE(actions, partnerActions)[18*plan.weapon+offset];
     }
     static_assert(sizeof(sprint)/sizeof(*sprint)==9*17);
-    const auto* bank=sprint+17*plan.runnerView;
+    const auto* bank=RUNNER_TABLE(sprint, partnerSprint)+17*plan.runnerView;
     return (bank[0]<<16) | bank[1+4*plan.weapon+plan.gait];
 }
 
 // The OAM marker contains only the original patch or aim crop (0..18).
 // Keep the larger upper/lower combination out of the hardware tile field.
-inline unsigned select(unsigned base, const SpritePlan& plan,uint16_t* gripUV=nullptr,Sight* sight=nullptr) {
+#ifdef SHOP_TEAM
+// Keep this helper local to the overlay that calls it. A shared COMDAT
+// would force the entire selection path into resident IWRAM.
+static unsigned selectLocal(
+#else
+inline unsigned select(
+#endif
+    unsigned base, const SpritePlan& plan,uint16_t* gripUV=nullptr,Sight* sight=nullptr) {
     const unsigned beat=plan.actionBeat;
     if (plan.raise && plan.weapon && beat<2) return aimPose(base,plan,gripUV,sight);
     if (plan.coverPose) {
@@ -110,7 +125,7 @@ inline unsigned select(unsigned base, const SpritePlan& plan,uint16_t* gripUV=nu
         // shoulder poses and three left standing reloads.
         constexpr unsigned stride=1+62+5+3;
         static_assert(sizeof(cover)/sizeof(cover[0])==4*stride);
-        const auto* bank=cover+plan.weapon*stride;
+        const auto* bank=RUNNER_TABLE(cover, partnerCover)+plan.weapon*stride;
         unsigned pose=plan.coverPose;
         // Right-facing rail poses reuse the standard shoulder crops
         // and standing reloads. Their reflections follow the full poses.
@@ -126,6 +141,40 @@ inline unsigned select(unsigned base, const SpritePlan& plan,uint16_t* gripUV=nu
     return gaitPose(base,plan);
 }
 
+#undef RUNNER_TABLE
+
+#ifdef SHOP_TEAM
+inline unsigned select(unsigned base,const SpritePlan& plan,uint16_t* gripUV=nullptr,Sight* sight=nullptr) {
+    const unsigned pose=selectLocal(base,plan,gripUV,sight);
+    return plan.playingKane ? pose+(unsigned(partnerBase[0])<<16) : pose;
+}
+#endif
+
+#ifdef RUNNER_DUAL_ART
+// A cartridge can keep both characters' distinct tiles in ROM. Native
+// indices are stable across a handoff, including both OBJ cache pages.
+struct Pose {
+    uint16_t tile[64];
+    explicit Pose(unsigned pair) {
+        const unsigned bank=pair>>16;
+        for (unsigned half=0;half<2;++half,pair>>=8)
+            __builtin_memcpy(tile+32*half,entries+32*starts[bank+(pair&255)],64);
+    }
+};
+
+#if defined(SYS_GBA) && defined(TURN_CODE)
+TURN_CODE __attribute__((noinline,target("thumb")))
+#endif
+GBA_OPTIMIZE("Os") static inline void unpack(unsigned key,volatile uint16_t* dest) {
+    const auto* src=direct+16*key;
+    for (unsigned i=0;i<16;i+=4) {
+        dest[i]=src[i];
+        dest[i+1]=src[i+1];
+        dest[i+2]=src[i+2];
+        dest[i+3]=src[i+3];
+    }
+}
+#else
 #ifdef SHOP_LONGPLAY
 #ifdef SYS_GBA
 GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
@@ -259,4 +308,5 @@ static void reflect(unsigned offset,volatile uint16_t* dest) {
         dest[i]=(word>>8)|(word<<8);
     }
 }
+#endif
 }

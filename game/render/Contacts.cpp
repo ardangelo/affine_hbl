@@ -37,7 +37,11 @@ Footprint footprint(unsigned base,const SpritePlan& plan,int scale) {
         else if (base<11) key=crouch+base-9;
         else if (base<13) key=motion+plan.gait;
     }
+#ifdef SHOP_TEAM
+    const auto* p=(plan.playingKane ? runner64::partnerFootprints : runner64::footprints)+4*key;
+#else
     const auto* p=runner64::footprints+4*key;
+#endif
     const int sign=!plan.coverPose && plan.mirrorAim() ? -1 : 1;
     return {(int8_t(p[0])*sign*scale+128)>>8,(p[1]*scale+128)>>8,
             smaller(32,(p[2]*scale+128)>>8),smaller(16,(p[3]*scale+128)>>8)};

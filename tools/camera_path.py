@@ -360,7 +360,10 @@ def emit_route(route, walks):
         side = route[0]["side_opening"]
         landing = route[1]["side_opening"]
         out += [f'inline constexpr int eastPocket = {landing["east_pocket"]}, southPocket = {landing["south_pocket"]};']
-        out += ["#define SHOP_ELBOW 1", f'inline constexpr int endWall = {side["end_wall"]};',
+        out += ["#define SHOP_ELBOW 1",
+                "#if defined(SHOP_GAME) && !defined(SHOP_LONGPLAY)",
+                "#define SHOP_TEAM 1", "#endif",
+                f'inline constexpr int endWall = {side["end_wall"]};',
                 f'inline constexpr int counterX = {side["counter_x"]}, counterZ = {side["counter_z"]};']
     images, rails, names = {}, {}, {}
     for i, path in enumerate(route):

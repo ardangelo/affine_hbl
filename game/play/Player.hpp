@@ -34,6 +34,9 @@ struct PlayerCommand {
     int rearLimit = -262144;
     bool backward = false;
     bool autoDuck = true;
+#ifndef SHOP_LONGPLAY
+    bool sharedActors = false;
+#endif
 #endif
 };
 struct Player {

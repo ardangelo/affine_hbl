@@ -23,6 +23,11 @@ nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}nav button{display:
 kbd{color:white;border:1px solid #506679;border-bottom-width:2px;background:#182c40;min-width:23px;padding:2px;border-radius:3px}
 #fire{border-color:#d43e77;color:#ff77ad}#fire:hover,#fire.active{background:#ff679e;color:#111}
 footer{color:#7c94a7;margin-top:13px;font:12px ui-monospace,monospace;flex-wrap:wrap}
+.team{margin-top:12px;flex-wrap:wrap;justify-content:flex-start}
+.team label{color:#97b0c4;font:700 12px ui-monospace,monospace;text-transform:uppercase}
+.team select{font:inherit;background:#101d2b;color:#e9f0ef;padding:6px;border:1px solid #355068}
+.team button{padding:6px 10px}
+.team output{color:#7cf5ac;font-size:13px}
 footer button{border:0;background:none;padding:4px;font-size:11px}
 @media(max-width:590px){nav button{flex-direction:column;font-size:10px;min-height:64px;padding:5px 1px}header button{padding:6px 7px;font-size:10px}#hint{font-size:13px}small{font-size:9px}.status{font-size:10px}main{padding:9px 0}nav{gap:6px}}
 </style>
@@ -40,6 +45,11 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Cover</button><button data-bit="16"><kbd>X</kbd>Turn / Reload</button>
 </nav>
 <div class="status" style="flex-wrap:wrap"><span>Hold X + ← or → to turn 90°</span><span>X + ↓ to turn back</span><span>Tap X to reload</span></div>
+<div class="row team">
+<label for="team">Mode</label>
+<select id="team"><option value="0">Solo</option><option value="1">AI teammate</option><option value="2">Independent</option></select>
+<button id="switch" hidden>Switch · V</button><output id="focus"></output>
+</div>
 <footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 16 LANDMARKS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
 </main>
 <script>
@@ -72,7 +82,7 @@ function clearInput(){held.clear();tapped=0;highlight()}
 function stop(){running=false;clearInput()}
 function start(){
   if(!api)return;
-  if(!started||phase===5)api.restart();
+  if(!started||phase===5)api.restartTeam(+$('team').value);
   running=started=true;last=performance.now();elapsed=0;draw();
 }
 function toggle(){if(running){stop();draw()}else start()}
@@ -90,6 +100,12 @@ const districts=['Roofline','Laundry','Landing','Café','Market','Stairs','DVD s
 function draw(){
   if(!api)return;
   const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
+  const team=api.readTeam(), kane=!!(team&2), allyHp=team>>2&3;
+  $('team').disabled=started;
+  $('switch').hidden=!team;
+  $('switch').disabled=!running;
+  set('focus',team?(kane?'Kane':'Lynch')+'  /  '+(kane?'Lynch':'Kane')+' '+allyHp+' HP'+
+    (team&32?' · Hit':team&16?' · Targeted':''):'');
   const [mode,hp,ammo,blocked,loading,kick,hurt,hit,lock,shots,ticks,drops,rejects,conflicts,block]=s;
   const [aim,motion,,,cover,vault,duck]=s.slice(29);
   const state=api.readCover(),shelter=state&3,near=(state>>2)&3;
@@ -217,7 +233,9 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 $('pause').onclick=toggle;canvas.onclick=toggle;
-$('reset').onclick=()=>{if(api){stop();started=false;api.restart();draw()}};
+$('reset').onclick=()=>{if(api){stop();started=false;api.restartTeam(+$('team').value);draw()}};
+$('team').onchange=()=>{if(api){$('team').blur();$('reset').click()}};
+$('switch').onclick=()=>{if(api&&running)api.switchFocus()};
 $('camera').onclick=()=>{
   handheld=!handheld;
   $('camera').setAttribute('aria-pressed',String(handheld));
@@ -231,17 +249,19 @@ for(const b of buttons){
   b.oncontextmenu=e=>e.preventDefault();
 }
 window.onkeydown=e=>{
+  if(e.target===$('team'))return;
   if(e.code in bits||['Enter','Escape','KeyP'].includes(e.code))e.preventDefault();
   if(e.repeat)return;
   if(e.code in bits)press(e.code,bits[e.code]);
   else if(e.code==='Enter'||e.code==='KeyP')toggle();
   else if(e.code==='Escape'&&running)toggle();
+  else if(e.code==='KeyV'&&running&&api.readTeam())api.switchFocus();
   else if(e.code==='KeyH')$('hud').click();
 };
 window.onkeyup=e=>release(e.code);
 window.onblur=()=>{if(running)toggle()};
 WebAssembly.instantiate(Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0))).then(({instance})=>{
-  api=instance.exports;api._initialize();api.restart();draw();requestAnimationFrame(loop);
+  api=instance.exports;api._initialize();api.restartTeam(+$('team').value);draw();requestAnimationFrame(loop);
 }).catch(err=>set('hint','Cannot load the engine. '+err));
 </script>
 </html>

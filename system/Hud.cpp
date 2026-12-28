@@ -25,6 +25,12 @@ enum Icon {
     Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
     Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count
 };
+#ifdef SHOP_TEAM
+// The blank glyph is unused. Give its tile and the dim-pip ink to the
+// teammate marker without claiming another HUD tile or OBJ color bank.
+constexpr uint16_t allyGreen=0x23e6;
+static_assert(base + Blank == KaneMarker);
+#endif
 struct Tiles {
     uint16_t data[Count][16]{};
     constexpr void dot(int tile, int x, int y, int color) {
@@ -80,6 +86,12 @@ struct Tiles {
                             c=r>64 ? ClearPixel : r>50 ? Wine : Scarlet;
                         else c=r<=15 ? Scarlet : r<=26 ? Wine : ClearPixel;
                     }
+#ifdef SHOP_TEAM
+                    if (t==Blank) {
+                        const int u=x<4 ? x : 7-x;
+                        c=y==u+2 || y==u+3 ? Dim : y>=u+1 && y<=u+4 ? Ink : ClearPixel;
+                    }
+#endif
                     dot(t,x,y,c);
                 }
     }
@@ -250,7 +262,11 @@ void load() {
 uint16_t sample(unsigned word, unsigned shift) {
     word -= base * 16;
     if (word >= Count * 16) return 0;
-    return palette[(tiles.data[word/16][word%16] >> shift) & 15];
+    const auto ink=(tiles.data[word/16][word%16] >> shift) & 15;
+#ifdef SHOP_TEAM
+    if (word/16==Blank && ink==Dim) return allyGreen;
+#endif
+    return palette[ink];
 }
 #endif
 
@@ -284,7 +300,7 @@ static void guards(Overlay& h, const Status& s, unsigned engaged) {
 // Menu and results formatting never runs during active play.
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void banners(Overlay& h, const Session& session) {
-    const auto& s = session.status;
+    const auto& s = session.viewed();
     const auto mode = session.mode;
     if (s.phase==Lost) {
         h.tag(65,"DOWN",true);
@@ -341,6 +357,11 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
         h.tag(137,"RELOADING");
         h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
     } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
+#ifdef SHOP_TEAM
+    else if (s.teamEnabled && s.teammate.down) h.tag(140,s.playingKane ? "LYNCH DOWN" : "KANE DOWN",true);
+    else if (s.teamEnabled && s.teammate.hurt) h.tag(140,s.playingKane ? "LYNCH HIT" : "KANE HIT",true);
+    else if (s.teamEnabled && s.teammate.danger) h.tag(140,s.playingKane ? "LYNCH TARGETED" : "KANE TARGETED",true);
+#endif
     else if (s.block) h.tag(140,"BLOCKED");
     else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
     else if (s.cover.crossing) h.tag(140,"MOVING");
@@ -368,14 +389,34 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
 GBA_COLD_CODE
 #endif
 GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
-    const auto& s = session.status;
+    const auto& s = session.viewed();
     const auto mode = session.mode;
+#ifdef SHOP_TEAM
+    // Progress at zero width is a solid ink tile, leaving Dim free.
+    const auto empty=s.teamEnabled ? Progress : Empty;
+#ifdef SYS_GBA
+    const uint16_t ink=s.teamEnabled ? allyGreen : palette[Dim];
+    if (GBA::objPalette()[Dim]!=ink) GBA::objPalette()[Dim]=ink;
+#endif
+    if (mode!=Ready) h.text(6,5,s.teamEnabled ? (s.playingKane ? "K" : "L") : "HP");
+#else
+    constexpr auto empty=Empty;
     if (mode!=Ready) h.text(6,5,"HP");
+#endif
     if (s.weapon) h.text(189,5,"MAG");
     for (int i=0; i<3; ++i) {
-        if (mode!=Ready) h.put(20+8*i,5,i<s.health ? Health : Empty);
-        if (s.weapon) h.put(210+8*i,5,i<s.ammo ? Round : Empty);
+        if (mode!=Ready) h.put(20+8*i,5,i<s.health ? Health : empty);
+        if (s.weapon) h.put(210+8*i,5,i<s.ammo ? Round : empty);
     }
+#ifdef SHOP_TEAM
+    if (s.teamEnabled && mode==Running) {
+        const auto& k=s.teammate;
+        h.put(12,14,(s.playingKane ? 'L' : 'K')-'A');
+        for (int i=0;i<3;++i)
+            h.put(20+8*i,14,i>=k.health ? empty :
+                  k.hurt ? Danger : k.danger ? Wait : Open);
+    }
+#endif
     if (s.phase==Lost || mode!=Running) {
         banners(h, session);
     } else {
@@ -384,6 +425,11 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
         for (int i=0; i<3; ++i) {
             if (!s.engaged(i)) continue;
             engaged |= 1u<<i;
+#ifdef SHOP_TEAM
+            // In independent mode guard targets are absolute identities.
+            // In follower mode aimKane means the AI partner after a swap.
+            if (s.enemies[i].untilShot<=12 && s.tactics[i].aimKane!=(s.independent && s.playingKane)) continue;
+#endif
             if (s.enemies[i].untilShot<=26) danger=true;
         }
 #ifndef SHOP_ELBOW
@@ -730,7 +776,7 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     if (session) labels(h,*session);
     h.publish(page);
 }
-void draw(ObjFrame& page,const Session& session) { compose(page,session.status,&session); }
+void draw(ObjFrame& page,const Session& session) { compose(page,session.viewed(),&session); }
 #ifndef SYS_GBA
 void effects(ObjFrame& page,const Status& s) { compose(page,s,nullptr); }
 #endif

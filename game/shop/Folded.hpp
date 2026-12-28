@@ -63,8 +63,8 @@ constexpr Point rebase(int index,int x,int z,bool returning) {
     return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
 }
 using level::cameraPath::partitions;
-// The production runtime has one active scenery bank. Switch collision,
-// visibility, NPC movement and contact traces together at a closed door.
+// Chart for the current pass. Independent play selects each body's bank
+// before movement and combat, then restores the bank of the displayed view.
 enum Bank : uint8_t { Stock, Hall, Street };
 inline Bank bank{};
 inline const auto& panels() {
@@ -215,6 +215,10 @@ bool screened(Contact from,Contact to);
 bool blocked(Contact from,Contact to,Contact& impact);
 // As for blocked(), with live actors competing for the same first contact.
 // A zero contact in targets is inactive. The room wins coplanar ties.
-int trace(Contact from,Contact to,Contact& impact,const Contact* targets);
+int trace(Contact from,Contact to,Contact& impact,const Contact* targets
+#ifdef SHOP_TEAM
+          ,int count=3
+#endif
+          );
 }
 #endif

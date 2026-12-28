@@ -456,6 +456,9 @@ struct Pad { int ticks, exposure; };
 inline constexpr Pad pads[] = {{10, 5248}, {10, 10752}};
 inline constexpr int eastPocket = 1280, southPocket = 2432;
 #define SHOP_ELBOW 1
+#if defined(SHOP_GAME) && !defined(SHOP_LONGPLAY)
+#define SHOP_TEAM 1
+#endif
 inline constexpr int endWall = 6912;
 inline constexpr int counterX = -1408, counterZ = 2944;
 inline constexpr Knot left0[] = {

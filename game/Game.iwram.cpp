@@ -47,6 +47,9 @@ __attribute__((always_inline)) inline void copyLightingFrame(LightingFrame& dest
 }
 } // namespace
 IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
+#ifdef SHOP_TEAM
+    auto& world=session.view(this->world);
+#endif
 #ifdef RENDER_BENCHMARK
     beginRendererBenchmark(world);
 #endif
@@ -79,7 +82,7 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
     rendererDiagnostics = world.diagnostics;
 #ifdef SHOP_GAME
     if (session.mode != shop::Inspect) {
-        session.status.project(world);
+        session.viewed().project(world);
         hud::draw(frames::storage.live.objects[buildIndex], session);
     }
 #endif

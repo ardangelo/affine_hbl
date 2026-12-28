@@ -1,11 +1,11 @@
 # Canonical assets include the shared map, collision, actor states and viewer data.
 # Alternate layouts shadow only the three headers that vary between targets.
 ART := gfx/lava-castle
-ASSET_INPUTS := maps/doorway.json maps/actors.json maps/surfaces.json \
+ASSET_INPUTS := game/render/Barrels.hpp maps/doorway.json maps/actors.json maps/surfaces.json \
     $(wildcard $(ART)/*.png $(ART)/*.json $(ART)/*/*.png $(ART)/*/*.json) \
     assets/catalog.json maps/dressing.json tools/asset_catalog.py \
     $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
-    diagnostics.py camera_path.py render_plan.py visibility.py graph_plan.py portal_views.py runner_art.py runner_poses.py shop_walls.py \
+    diagnostics.py camera_path.py render_plan.py visibility.py graph_plan.py portal_views.py runner_art.py runner_team.py runner_poses.py shop_walls.py \
     shopfront.py street_props.py market_art.py street_art.py shop_sky.py \
     shop_planes_art.py shop_lighting.py side_art.py stonework.py)
 BINDINGS := demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp

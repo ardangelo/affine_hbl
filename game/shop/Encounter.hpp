@@ -5,6 +5,10 @@
 #include "Cover.hpp"
 #include "game/level/Level.hpp"
 
+#ifdef SHOP_TEAM
+#include "Kane.hpp"
+#endif
+
 namespace shop {
 enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128, HandCam=256 };
 enum Weapon : uint8_t { Unarmed, Pistol, Rifle, Shotgun, WeaponCount };
@@ -93,6 +97,10 @@ struct Status {
         int16_t aimX, aimZ;
         uint8_t duck, vault, rush, bursts;
         bool moving, underCover;
+#ifdef SHOP_TEAM
+        // Relative to the player in AI mode, absolute in independent play.
+        bool aimKane;
+#endif
     } tactics[3];
     uint8_t ceaseFire;
     void maneuver(World&);
@@ -140,6 +148,29 @@ struct Status {
     bool follow(World&,unsigned keys,bool snap=false);
     void move(World&, unsigned keys);
     void animate(World&);
+#ifdef SHOP_TEAM
+    bool teamEnabled{}, independent{};
+    Kane teammate{};
+    bool playingKane{}, handoff{};
+    Weapon partnerWeapon=Rifle;
+    uint8_t partnerRounds[WeaponCount]={0,magazine,magazine,magazine};
+    uint8_t partnerReload{}, partnerRecoil{}, partnerCooldown{};
+    bool swapRoles(World&);
+
+    void reset(World&,bool withAI);
+    // Independent players map their local guard slots to shared spawn IDs.
+    turns::elbow::Bank bank{};
+    uint8_t owners{7}, casualties{}, danger{};
+    unsigned stick{}, command{};
+    unsigned post(int i) const {
+        if (bank) return (bank==turns::elbow::Hall ? 5 : 8)+i;
+        return i<2 && reserve[i].deployed ? 3+i : i;
+    }
+    void travel(World&,unsigned keys);
+    void shoot(World&);
+    bool cameraSkipped{};
+    void finish(World&,bool visible=true);
+#endif
 };
 static_assert(offsetof(Status,runner)+offsetof(play::Player,crouch)==35*sizeof(int32_t));
 
@@ -150,5 +181,20 @@ struct Session {
     Mode mode = Ready;
     bool handheld = true, hideHud = false;
     void input(World&, unsigned held, unsigned pressed);
+#ifdef SHOP_TEAM
+    Status kane{};
+    World second;
+    Status::Reserve posts[Status::rosterSize]{};
+    bool showKane{};
+    Status& viewed() { return showKane ? kane : status; }
+    const Status& viewed() const { return showKane ? kane : status; }
+    World& view(World& first) { return showKane ? second : first; }
+    void reset(World&,bool patrol=false);
+    void step(World&,unsigned lynchKeys,unsigned kaneKeys);
+#else
+    Status& viewed() { return status; }
+    const Status& viewed() const { return status; }
+    World& view(World& first) { return first; }
+#endif
 };
 } // namespace shop

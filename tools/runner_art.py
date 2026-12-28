@@ -2,7 +2,6 @@
 import json
 from math import atan2, degrees, radians, sin
 from collections import Counter
-from struct import unpack
 from PIL import Image
 
 if __package__:
@@ -77,12 +76,13 @@ def sprint_legs(cell, free, carried):
     return result
 
 
-def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None, incline=None):
+def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None, incline=None, manifests=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
         raise ValueError('Runner requires the original shop patches and pivots')
-    layout = json.loads(sheet_path.with_suffix(".json").read_text())
+    manifests = manifests or sheet_path.parent
+    layout = json.loads((manifests / "armory.json").read_text())
     required = set(pose_layout())
     if (not isinstance(layout, list) or len(layout) != len(required) or
             not all(isinstance(r, list) and len(r) == 3 and all(type(v) is int for v in r)
@@ -235,7 +235,7 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                 if len(ids)//32-first > 256:
                     raise ValueError("cover part ID overflow")
     if aimed is not None:
-        manifest = json.loads(sheet_path.with_name('aim.json').read_text())
+        manifest = json.loads((manifests / 'aim.json').read_text())
         expected = list(aim_layout())
         if not isinstance(manifest, list) or len(manifest) != len(expected):
             raise ValueError('missing directional poses')
@@ -319,7 +319,7 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
     return list(tiles), ids, legs, actions
 
 
-def footprints(art, *, grades=False):
+def footprints(art, *, grades=False, manifests=None):
     """Fit a contact to the support band of each logical pose, before tile reduction.
 
     Offsets and radii are signed/unsigned source texels at the foot pivot.
@@ -361,7 +361,7 @@ def footprints(art, *, grades=False):
     def cell(sheet, x, y):
         return sheet.crop((64*x, 64*y, 64*(x+1), 64*(y+1)))
 
-    layout = json.loads((art/'armory.json').read_text())
+    layout = json.loads(((manifests or art)/'armory.json').read_text())
     with Image.open(art/'armory.png') as sheet:
         def pose(angle, kit, key):
             i = layout.index([angle,kit,key])
@@ -394,181 +394,11 @@ def footprints(art, *, grades=False):
 
 
 def compile_art(patches, sheet_path, actors):
-    cover, aimed, sockets, eyes, sprint = [], [], [], [], []
-    incline = []
-    tiles, ids, legs, actions = compile_sheet(
-        patches, sheet_path, actors, cover, aimed, sockets, eyes, sprint, incline=incline)
-    data = pack(tiles, ids, aimed, sprint, cover, incline=incline)
-    data.update(footprints=footprints(sheet_path.parent, grades=True), incline=incline,
-                legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)
-    return data
-
-
-def pack(tiles, ids, aimed, sprint=(), cover=(), *, incline=()):
-    # Intern reflected tiles before comparing across equipment and poses.
-    # The high bit records a reflection until the final key is assigned.
-    # The cache needs a distinct key for each facing on either OBJ page.
-    if any(tiles[0]):
-        raise ValueError('Runner tile zero must be blank')
-    # Dropping behind a rail can change both halves on consecutive ticks.
-    # Keep both facings of the kneel and rise available without reflection.
-    transition = set()
-    for first in range(0, len(cover), 71):
-        for pose in (12, 24, 25, 28):
-            pair = cover[first+pose]
-            for part in (pair & 255, pair >> 8):
-                start = 32*(cover[first]+part)
-                transition.update(ids[start:start+32])
-    transition.discard(0)
-    words, indices, refs = [], {}, []
-    for i, tile in enumerate(tiles):
-        if tile not in indices:
-            key = len(words)
-            if key >= 32768:
-                raise ValueError('Runner tile ID exceeds 15 bits')
-            words.append(unpack('<16H', tile))
-            mirror = bytes((v >> 4) | (v & 15) << 4 for y in range(0,32,4)
-                           for v in tile[y:y+4][::-1])
-            if i not in transition:
-                indices[mirror] = key | 32768
-            indices[tile] = key
-        refs.append(indices[tile])
-    counts = Counter(refs[i] & 32767 for i in ids)
-
-    # The crowded downhill approach can coincide with an expensive
-    # change of both sprint halves. Keep the forward travel views fast
-    # across all phases and weapons. Shared holds benefit on level ground.
-    downhill = set()
-    if incline:
-        for row, angle in enumerate(GRADES):
-            if abs(angle) > 45:
-                continue
-            bank = 17*VIEWS.index(angle)
-            first = sprint[bank]
-            for kit in range(4):
-                for phase in range(4):
-                    upper = sprint[bank+1+4*kit+phase] & 255
-                    # Walk accounts for 32 keys. Each sprint kit then
-                    # has four uphill legs followed by four downhill legs.
-                    lower = incline[32+32*row+8*kit+4+phase]
-                    downhill.add(first+upper)
-                    downhill.add(first+lower)
-
-    def keys(part):
-        return {refs[i] & 32767 for i in ids[32*part:32*part+32]}
-
-    # Protect rail changes and both halves of the crowded descent. Elsewhere
-    # promote tiles by occupied four-pixel groups. A steady close sight
-    # changes much of the silhouette while panning through the gallery.
-    fast = {refs[i] & 32767 for i in transition}
-    for part in downhill:
-        fast.update(keys(part))
-    candidates = set()
-    close = set()
-    steady = set()
-    for first in range(0, len(aimed), 92):
-        for j, pair in enumerate(aimed[first+1:first+28]):
-            for part in (pair & 255, pair >> 8):
-                index = aimed[first]+part
-                tileset = keys(index)
-                candidates.update(tileset)
-                if j < 18:
-                    close.update(tileset)  # No tile patches on shoulder changes.
-                if j < 9:
-                    steady.add(index)
-                    fast.update(tileset)
-    if sprint:
-        candidates.update(refs[i] & 32767 for i in ids[32*sprint[0]:])
-    fast.update(i for i in candidates if words[i].count(0) <= 2)
-    fast.discard(0)
-
-    # Choose bases by frequency. Only a plain tile may become a base, so
-    # decoding a changed sleeve or glove never walks a chain of poses.
-    # Index candidates by the four-texel groups they have in common.
-    # Require three saved groups to cover a two-byte base reference.
-    matches = {}
-    records = {}
-    flipped = {x & 32767 for x in refs if x & 32768}
-    # Cache keys 0..0xafff address compressed halfwords, 0xb000..0xbfff
-    # select native tiles, 0xc000..0xfffe reflect the first 16K halfwords.
-    # Reserve 0xffff because the OBJ cache holds key + 1. Pack the blank
-    # at offset zero, then the bases that need a reflected alias.
-    fast -= flipped
-    for index in sorted(counts, key=lambda i: (bool(i), i not in flipped, -counts[i])):
-        tile = words[index]
-        common = Counter()
-        for j, word in enumerate(tile):
-            if word:
-                common.update(matches.get((j,word), ()))
-        blank = [i for i,w in enumerate(tile) if not w]
-        base, saved = 0, 2
-        for candidate, n in common.most_common():
-            if n <= saved:
-                break
-            score = n - sum(bool(words[candidate][i]) for i in blank)
-            if score > saved:
-                base, saved = candidate, score
-        if not base or index in fast or index in close:
-            base = 0
-            for j, word in enumerate(tile):
-                if word:
-                    matches.setdefault((j,word), []).append(index)
-        diff = [(i,w) for i,w in enumerate(tile) if w != words[base][i]]
-        mask = sum(1 << i for i,w in diff)
-        records[index] = base, mask, [w for i,w in diff]
-
-    # Frequent four-texel groups get one byte. A high byte shared by
-    # several groups takes two. Other groups escape to native 4bpp.
-    # Native tiles never look up a mask or a group code.
-    compressed = [record for i, record in records.items() if i not in fast]
-    frequency = Counter(w for _, _, values in compressed for w in values)
-    table = [w for w, _ in frequency.most_common(224)]
-    codes = {w:[i] for i,w in enumerate(table)}
-    high = Counter()
-    for w,n in frequency.items():
-        if w not in codes:
-            high[w >> 8] += n
-    prefixes = [v for v,_ in high.most_common(31)]
-    for w in frequency:
-        if w not in codes:
-            hi = w >> 8
-            prefix = [224+prefixes.index(hi)] if hi in prefixes else [255, hi]
-            codes[w] = prefix + [w & 255]
-
-    # One byte selects a common row mask and signals a base reference.
-    masks = [mask for mask,_ in Counter(mask for _,mask,_ in compressed).most_common(127)]
-    offsets, stream, direct = {}, [], []
-    for index,(base,mask,values) in records.items():
-        if index in fast:
-            offsets[index] = 0xb000 + len(direct)//16
-            direct.extend(words[index])
-            continue
-        stream.extend([0] * (-len(stream) % 2))
-        offsets[index] = len(stream)//2
-        code = masks.index(mask) if mask in masks else 127
-        stream.append(code | (128 if base else 0))
-        if code == 127:
-            stream.extend((mask & 255, mask >> 8))
-        if base:
-            offset = offsets[base]
-            stream.extend((offset & 255, offset >> 8))
-        for w in values:
-            stream.extend(codes[w])
-    maps = []
-    for i in range(0, len(ids), 32):
-        row = []
-        for k in ids[i:i+32]:
-            ref = refs[k]
-            row.append(offsets[ref&32767] + (0xc000 if ref & 32768 else 0))
-        maps.append(tuple(row))
-
-    dense = {maps[i] for i in downhill | steady}
-    starts, entries = pack_maps(maps, dense=dense)
-    if (len(stream) > 0xb000*2 or len(direct) > 4096*16 or
-            any(offsets[i] >= 0x3fff for i in flipped)):
-        raise ValueError('Runner dictionary exceeds 16-bit offsets')
-    return dict(direct=direct, groups=table, prefixes=prefixes, stream=stream, masks=masks,
-                starts=starts, entries=entries)
+    if __package__:
+        from . import runner_team
+    else:
+        import runner_team
+    return runner_team.compile_art(patches, sheet_path, actors)
 
 
 def pack_maps(maps, *, dense=()):
@@ -614,20 +444,32 @@ def pack_maps(maps, *, dense=()):
     return starts, entries
 
 
+HALFWORDS = {
+    'groups', 'direct', 'masks', 'entries', 'starts', 'actions', 'cover', 'aimed',
+    'sockets', 'eyes', 'sprint', 'kane', 'kaneZoomMap', 'supportLayout',
+    'partnerBase', 'partnerAimed', 'partnerCover', 'partnerSprint', 'partnerActions',
+}
+
+
 def sizes(data):
-    dictionary = 2*sum(len(data[k]) for k in ('direct','groups','masks') if k in data)
-    dictionary += len(data.get('prefixes', ())) + len(data.get('dense', ())) + len(data['stream'])
-    maps = len(data['legs']) + len(data.get('incline', ())) + len(data['footprints']) + 2*sum(len(data[k]) for k in
-        ('entries','starts','actions','cover','aimed','sockets','eyes','sprint'))
-    return dictionary, maps
+    tiles = {'direct', 'groups', 'masks', 'prefixes', 'dense', 'stream', 'kaneZoom'}
+    sizes = {k: len(v) * (2 if k in HALFWORDS else 1) for k, v in data.items()}
+    dictionary = sum(size for name, size in sizes.items() if name in tiles)
+    return dictionary, sum(sizes.values()) - dictionary
 
 
 def emit(data, out):
     with out.open('w') as header:
         print('#pragma once\n#include <cstdint>\nnamespace runner64 {', file=header)
+        native = 'partnerBase' in data
+        if native:
+            print('#define RUNNER_DUAL_ART 1', file=header)
+        alignment = 'alignas(4) ' if native else ''
         for name, values in data.items():
-            bits = 16 if name in ('groups','direct','masks','entries','starts','actions','cover','aimed','sockets','eyes','sprint') else 8
-            print(f'inline constexpr uint{bits}_t {name}[] = {{', file=header)
+            bits = 16 if name in HALFWORDS else 8
+            if min(values) < 0 or max(values) >= 1 << bits:
+                raise ValueError(f'{name} exceeds {bits}-bit storage')
+            print(f'{alignment}inline constexpr uint{bits}_t {name}[] = {{', file=header)
             for i in range(0, len(values), 24):
                 print('    ' + ','.join(map(str, values[i:i+24])) + ',', file=header)
             print('};', file=header)

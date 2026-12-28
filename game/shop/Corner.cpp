@@ -14,6 +14,7 @@ namespace turns::elbow { EWRAM_BSS LaserView laserView; }
 #include "game/play/PlayerAnimation.hpp"
 #include "system/RenderCode.hpp"
 #include "math/division.hpp"
+#include "math/trig.hpp"
 #include <new>
 #include <initializer_list>
 
@@ -575,6 +576,11 @@ bend::View localEye(World& w, bool turning) {
     }
     return view;
 }
+#ifdef SHOP_TEAM
+constexpr int lastActor=KaneSlot;
+#else
+constexpr int lastActor=playerSlot;
+#endif
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
 __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
@@ -587,7 +593,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
     eye.projection.forwardZ=1<<18;
     eye.projection.focalDistance=v.focal*256;
     eye.projection.horizon=v.horizon;
-    for (int i=0;i<=playerSlot;++i) {
+    for (int i=0;i<=lastActor;++i) {
         auto& m=foreground[i];
         m=w.actor(i);
         if (!m.active) continue;
@@ -760,9 +766,29 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     for (int i=0;i<3;++i) foreground[i].active = false;
     auto eye = w.camera;
 #ifdef SHOP_ELBOW
-    uint8_t edges[playerSlot]{};
-    uint8_t banks[playerSlot+1]{};
+    uint8_t edges[lastActor+1]{};
+    uint8_t banks[lastActor+1]{};
     transformActors(w,view,eye,edges,banks);
+#ifdef SHOP_TEAM
+    const auto& ally=w.actor(KaneSlot);
+    if (foreground[KaneSlot].active) {
+        if (plan.kaneAction==5 || plan.kaneAction==6) {
+            int x,y;
+            if (projectContact({plan.partnerX,plan.partnerY,plan.partnerZ},x,y)) {
+                plan.partnerSight=true;
+                plan.partnerAimX=clamp(x,-512,752);
+                plan.partnerAimY=clamp(y,-512,672);
+            }
+        }
+        const auto pt=bend::position(ally.sector,ally.x.raw(),ally.z.raw());
+        const auto rear=cordicAtan2(pt.x-view.x,pt.z-view.z);
+        const unsigned facing=ally.facing.raw()+(ally.sector==1 ? 16384 : 0);
+        // WALK_ANGLES, measured about the actor from the rear.
+        constexpr uint8_t columns[]={0,2,3,4,5,6,7,1};
+        plan.kaneView=columns[((facing-rear.raw())&65535)>>13];
+        w.spritePlan.kaneView=plan.kaneView;
+    }
+#endif
     plan.runnerView=runnerView(w);
     w.spritePlan.runnerView=plan.runnerView; // Per-world presentation history.
     plan.roomBanks=banks;

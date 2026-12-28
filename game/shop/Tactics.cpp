@@ -41,7 +41,8 @@ void cross(Mobj& a,int leg) {
 
 // Vertical takeoff and landing keep the entire body clear of the tread.
 // The horizontal portion only starts after the guard clears the top.
-void vault(Mobj& a,Status::Tactic& t) {
+template<class Tactic>
+void vault(Mobj& a,Tactic& t) {
     const int start=nearRail(a.sector), end=farRail(a.sector);
     const bool forward=t.vault<32;
     const int k=t.vault&31;
@@ -80,12 +81,13 @@ GBA_OPTIMIZE("Os") Goal aisle(int x,int z,Goal g) {
     return g;
 }
 
-GBA_OPTIMIZE("Os") void step(Mobj& a,Status::Tactic& t,Goal g) {
+template<class Tactic>
+GBA_OPTIMIZE("Os") void step(Mobj& a,Tactic& t,Goal g,int run=0) {
     const int x=a.x.raw(), z=a.z.raw();
     if (a.sector==2 && (z>room::panels()[0].z0-radius || g.z>room::panels()[0].z0-radius))
         g=aisle(x,z,g);
     const int dx=g.x-x, dz=g.z-z;
-    const int speed=!a.sector || (dx && dz) ? 40 : pace;
+    const int speed=run ? (dx && dz ? run*3/4 : run) : (!a.sector || (dx && dz) ? 40 : pace);
     int nx=x+clamp(dx,-speed,speed), nz=z+clamp(dz,-speed,speed);
     if (a.sector<2) {
         const int start=nearRail(a.sector), end=farRail(a.sector);
@@ -167,6 +169,9 @@ Goal station(int i,int leg,const Mobj& a,const Mobj& p,Status::Tactic& t,bool al
 } // namespace
 
 int Status::defeated() const {
+#ifdef SHOP_TEAM
+    if (independent) return casualties;
+#endif
     int count=0;
     for (const auto& g:enemies) count+=!g.health;
     for (const auto& r:reserve) count+=!r.guard.health;
@@ -187,7 +192,7 @@ GBA_OPTIMIZE("Os") void Status::swapPost(World& w,int i,Reserve& r,bool deployed
 // The door hides the local-origin change. Keep both sets of guard
 // states intact, including casualties, between any number of crossings.
 GBA_OPTIMIZE("Os") void Status::changeBank(World& w,bool forward) {
-    // Each doorway stores the actors on its inactive side.
+    // In single-controller play the doorway stores its inactive side.
     const int edge=int(room::bank)-!forward;
     room::bank=room::Bank(edge+forward);
     emerge=7;
@@ -200,6 +205,9 @@ GBA_OPTIMIZE("Os") void Status::changeBank(World& w,bool forward) {
     lock=-1;
     ceaseFire=42;
     phase=Gallery;
+#ifdef SHOP_TEAM
+    if (independent) return; // Session binds the new posts after both moves.
+#endif
     for (int i=0;i<3;++i) {
         auto& r=relief[edge][i];
         swapPost(w,i,r,false);
@@ -213,6 +221,10 @@ GBA_OPTIMIZE("Os") void Status::deploy(World& w) {
         // landing. On retreat wait until the far post is hidden again.
         const auto& wall=room::panels()[i ? 2 : 0];
         if (r.deployed ? z>wall.z0-6*256 : z<wall.z1-radius) continue;
+#ifdef SHOP_TEAM
+        if (independent) r.deployed=!r.deployed;
+        else
+#endif
         swapPost(w,i,r,!r.deployed);
         if (lock==i) lock=-1;
         if (enemies[i].health && phase==Won) phase=Gallery;
@@ -223,6 +235,9 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
     const int leg=w.heading.leg;
     const auto& p=w.actor(playerSlot);
     for (int i=0;i<3;++i) {
+#ifdef SHOP_TEAM
+        if (!(owners&(1<<i))) continue;
+#endif
         if (!engaged(i)) continue;
         auto& a=w.actor(i);
         auto& t=tactics[i];
@@ -303,5 +318,8 @@ GBA_OPTIMIZE("Os") void Status::maneuver(World& w) {
     }
 }
 } // namespace shop
+#ifdef SHOP_TEAM
+#include "Kane.inl"
+#endif
 #endif
 #endif

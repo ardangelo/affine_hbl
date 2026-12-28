@@ -15,6 +15,7 @@ make main-sdl.exe
 make viewer-test viewer
 make play-test
 make shop-mgba
+make team-mgba
 make test-cartridge
 make test-multiboot
 make test-parity
@@ -27,6 +28,8 @@ python3 tools/regression.py --gba --stress --captures build/captures
 `make check` runs Python map and asset tests plus AddressSanitizer audio listener, math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
 
 `make play-test` checks the embedded Wasm against native snapshots of combat, the Stockroom, the broadside and the return view, plus both complete 356-tic combat sequences. `make shop-mgba` uses arm-none-eabi-gdb to locate the session. It measures release page changes, checks the health and magazine pixels and verifies all three neon colors. A separate timer build measures simulation and rendering in 64-cycle increments. Each mode writes captures and `performance.json` in `build/shop/handicam` or `build/shop/steady`. The clear combines Arcade, crossing and Gallery samples.
+
+`make team-test` runs the native team tests included in `make check`. Use `make team-mgba` for the cartridge. It checks mode selection, AI combat, switching, zoom, the eleven-guard clear and independent players entering different banks. The independent replay repeats the same commands with different camera choices and compares gameplay state on each tic. Release runs check frame cadence separately from the timer build. Inspect `build/kane/replay/` and `build/coop/stress/summary.json` for results.
 
 ### Compare the two targets
 

@@ -28,7 +28,7 @@ Run `make generate`, inspect the [asset comparison](../../docs/assets.md), then 
 
 Run `make runner-stride` after a base cover or aim bake. It renders sprint and crouch, then calls `make runner-motion` for the vault, side steps, cover actions and crawl. The full `make runner-bake` includes both passes. Set `PHOTOCRAFT` to the PhotoCraft CLI path if needed. Save manual edits separately because these recipes recreate the Blender scenes and PhotoCraft documents in `build/runner`. To index edited PhotoCraft documents, run `python3 tools/runner/stride.py --edited` and then `python3 tools/runner/motion.py --edited`. Finish with `make generate longplay-assets`.
 
-Armature packs 1,284 upper and lower parts losslessly on cartridge. Longplay packs 1,028 parts, reduces shading and shares the rifle aiming body across all firearms. The [multiboot profile](../../assets/profiles/multiboot.json) selects this body with `runner_aim_kit`. Its eye and grip travel together. The HUD draws each weapon separately. Check shoulder switches, cover, backward vaults and the pistol grip with [the action replays](../../docs/testing.md#compare-the-two-targets).
+Armature packs both players and support sprites losslessly on cartridge. Longplay packs Lynch alone, reduces shading and shares the rifle aiming body across all firearms. The [multiboot profile](../../assets/profiles/multiboot.json) selects this body with `runner_aim_kit`. Its eye and grip travel together. The HUD draws each weapon separately. Check shoulder switches, cover, backward vaults and the pistol grip with [the action replays](../../docs/testing.md#compare-the-two-targets).
 
 ### Build and edit the rig
 
@@ -108,3 +108,34 @@ The [incline sheet](incline.png) has 64-pixel cells at 22°, −26°, 0°, 157°
 Grade selection uses the player's displacement in route coordinates. It spans the entire length of each flight, including the level section of each tread. Flat ground, the landing and dedicated actions use their existing maps. The four profile angles keep the original gait. The sprint compiler follows connected weapon differences through the seam, so the gun remains attached to the authored hand. Cartridge builds use the additional legs and 72 matching contact records. Multiboot omits both and uses the ordinary directional walk and sprint on all grades.
 
 Use `python3 -m unittest tools.test_runner_longplay` for the reduced decoder check. Dense map keys now count complete 32-tile parts. Keep the generated header and the decoder together.
+
+## Kane and Lynch
+
+The cartridge and Exposure builds load the six indexed [Kane sheets](kane/) and the original Lynch sheets. Both use [armory.json](armory.json) and [aim.json](aim.json). The [team compiler](../../tools/runner_team.py) checks player bones, deduplicates tiles across both players, then shares matching 32-tile rows. A cache key always identifies the same native 4bpp tile across character switches.
+
+The [Kane support sheet](kane/kane.png) has eight columns in `WALK_ANGLES` order. Its nine rows are ready, four walking phases, sight, recoil, reload and down. [Kane cover](kane/kane-cover.png) adds crouch. [Lynch support](lynch-support.png) supplies his reload, down and crouch rows. The other support poses come from the player sheets. At compile time, the standing rifle poses receive a depth-tested barrel from [Barrels.hpp](../../game/render/Barrels.hpp) in three projected lengths. Keep all sheets in the common actor palette with transparent index zero.
+
+### Rebuild from the rig
+
+Normal builds need only the indexed inputs. For a full rebake, first [build the runner rig](#build-and-edit-the-rig). Use a local PC installation, Blender, NumPy, Pillow and the PhotoCraft CLI. Set `KL2_ROOT` for a custom install directory and `PHOTOCRAFT` for a custom CLI path. The extractor reads the L01 archive and places the editable model in `build/kane/L01-Kane.blend`. The commands below recreate working documents and overwrite the nine team sheets. To preserve an edited `build/kane/Kane.pcraft` master, use `bake.py --edited`.
+
+```sh
+set -e
+python3 tools/kane/blender/extract.py
+art=tools/kane/photocraft
+blender -b build/runner/runner.blend --python-exit-code 1 -P "$art/render.py"
+python3 "$art/bake.py"
+blender -b build/kane/Kane-rifle.blend --python-exit-code 1 -P "$art/cover.py"
+python3 "$art/cover.py"
+blender -b build/runner/runner.blend --python-exit-code 1 -P "$art/player.py"
+blender -b --factory-startup --python-exit-code 1 -P "$art/player.py" -- --motion
+python3 "$art/player_bake.py"
+for kit in 1 2 3; do
+    blender -b --factory-startup --python-exit-code 1 -P "$art/player_aim.py" -- "$kit"
+done
+python3 "$art/player_aim.py"
+blender -b build/runner/runner.blend --python-exit-code 1 -P "$art/lynch_support.py"
+python3 "$art/lynch_support.py"
+make generate
+python3 -m unittest tools.test_assets.AssetTests.test_runner_atlas tools.test_runner_longplay
+```

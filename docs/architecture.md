@@ -13,6 +13,14 @@ The three calls run in order. On the audio cartridge [the listener](audio.md) sa
 
 Both release targets select `SHOP_GAME`. The default cartridge uses Spectrum lighting and Armature sprite packing. Exposure provides an alternate cartridge lighting mode and supplies the smaller wall tables for the silent Longplay multiboot build. See [GBA memory](gba.md) and [asset generation](assets.md). The shop uses the Doorway binding and the normal frame loop. Private profiles retain their own controls. The sign’s cycle position travels with the object page, even when the renderer reuses geometry or lighting. VBlank writes its single palette halfword for the new display page. The software sampler resolves the same color from that page.
 
+## Team simulation
+
+The full Doorway profile enables `SHOP_TEAM`. Solo and AI play use the same `Status::advance` controller. In AI mode the companion has its own body, health, reaction timers, navigation, cover and rifle state. A role swap exchanges the characters and their equipment while the player slot keeps the normal movement, aim and camera controls.
+
+In independent mode [Session::step](../game/shop/Coop.cpp) runs two player controllers and one persistent roster of eleven guards. Each player has a local `World`, encounter state and bank. Both finish moving before shots resolve. A shared guard selects a target, advances once and keeps that target through its committed shot. Lynch fires first in a tie. Guards outside both players’ active sets keep their state until revisited. Actors in different banks cannot block or shoot each other. Only the displayed view runs camera collision and rendering. Changing focus leaves both simulation histories intact.
+
+For a second input source, supply a 16-bit `coopInput` at each tic boundary. Set bit 15 to pin the physical pad to Lynch, put Kane’s `shop::Keys` in bits 0–8 and set bit 14 to view Kane. Clear bit 15 to route the pad to the selected player and send neutral input to the other. The browser exports `restartTeam(2)` and `advancePair(lynchKeys, kaneKeys, viewKane)` for the same simulation. The caller supplies synchronized commands. No cable transport or network synchronization is included.
+
 ## Where changes belong
 
 | Owner | Entry point | Contract |

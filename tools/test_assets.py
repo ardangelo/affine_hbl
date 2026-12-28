@@ -705,7 +705,7 @@ class AssetTests(unittest.TestCase):
                 self.assertEqual(cover[i+count], (-x & 255, y, rx, ry))
 
     def test_runner_atlas(self):
-        from tools.runner_art import compile_sheet, pack
+        from tools.runner_art import compile_art, compile_sheet
         art = PRODUCT / 'gfx/lava-castle'
         sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
@@ -717,95 +717,41 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(len(incline), 32+160)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions), len(sprint)), (45, 72, 153))
-        # Read every sparse map and every tile back from the packed data.
-        # A base may never reference another base. This bounds decode cost
-        # even for an arbitrary jump between poses or equipment.
-        data = pack(tiles, ids, aimed, sprint, cover, incline=incline)
-        # Kiosk approach, both rear quarters and straight ahead. The
-        # dense tag must cover the actual pair for every kit and phase.
-        starts = data['starts']
-        for view, row in ((0,0), (1,1), (3,4)):
-            first = sprint[17*view]
-            for kit in range(4):
-                for phase in range(4):
-                    upper = sprint[17*view+1+4*kit+phase] & 255
-                    lower = incline[32+32*row+8*kit+4+phase]
-                    self.assertTrue(starts[first+upper] & 16384)
-                    self.assertTrue(starts[first+lower] & 16384)
-        # Keep steady close sights ready to copy. Recoil and standing
-        # sights use ordinary maps across all three weapon banks.
-        for first in range(0, len(aimed), 92):
-            for j, pair in enumerate(aimed[first+1:first+28]):
-                for part in (pair & 255, pair >> 8):
-                    self.assertEqual(bool(starts[aimed[first]+part] & 16384), j < 9)
-        self.assertLessEqual(len(data['direct'])*2, 74*1024)
-        # Leave at least three quarters of the sprint bank compact.
-        parts = starts[sprint[0]:]
-        self.assertLessEqual(sum(bool(k & 16384) for k in parts)*4, len(parts))
+        # A native tile key is a ROM tile number shared by both players
+        # and every support pose. The OBJ cache stores key + 1 in 16 bits.
+        data = compile_art(patches, sheet, art/'actors.png')
+        entries, starts = data['entries'], data['starts']
+        direct = [struct.pack('<16H', *data['direct'][i:i+16])
+                  for i in range(0, len(data['direct']), 16)]
+        self.assertEqual(direct[0], bytes(32))
+        self.assertLess(len(direct), 65535)
+        self.assertEqual(len(direct), len(set(direct)))
+        self.assertEqual(set(entries), set(range(len(direct))))
+        self.assertEqual(len(entries) % 32, 0)
+        self.assertEqual(set(starts), set(range(len(entries)//32)))
+        self.assertEqual(data['partnerBase'], [len(ids)//32])
 
-        def read_tile(key, patch=True):
-            self.assertLess(key, 65535)  # the OBJ page cache stores key+1
-            if 45056 <= key < 49152:
-                start = 16*(key-45056)
-                return data['direct'][start:start+16]
-            mirror = key >= 49152
-            pos = 2 * (key - 49152 if mirror else key)
-            src = iter(data['stream'][pos:pos+53])
+        def check_bank(first, source, indices):
+            self.assertEqual(set(indices), set(range(len(source))))
+            for index, expected in enumerate(indices):
+                key = entries[32*starts[first+index//32]+index%32]
+                self.assertEqual(direct[key], source[expected])
 
-            def word():
-                return next(src) + 256*next(src)
+        check_bank(0, tiles, ids)
+        other = art/'kane'/'armory.png'
+        tables = {key: [] for key in ('cover', 'aimed', 'sockets', 'eyes', 'sprint', 'incline')}
+        alt, parts, tables['legs'], tables['actions'] = compile_sheet(
+            patches, other, art/'actors.png', manifests=art, **tables)
+        check_bank(data['partnerBase'][0], alt, parts)
+        for name, values in tables.items():
+            key = name if name in ('sockets', 'eyes') else 'partner'+name.capitalize()
+            self.assertEqual(data[key], values)
+        self.assertEqual(data['kane'][0], (len(ids)+len(parts))//32)
+        self.assertEqual(len(data['kane']), 1+2*188)
+        self.assertEqual(len(data['kaneBounds']), 4*2*188)
+        self.assertEqual(len(data['kaneZoomMap']), 32*len(starts)-len(ids)-len(parts))
+        self.assertEqual(len(data['kaneZoom']), 64*max(data['kaneZoomMap']))
 
-            code = next(src)
-            index = code & 127
-            mask = word() if index == 127 else data['masks'][index]
-            if code & 128:
-                self.assertTrue(patch)
-                raw = read_tile(word(), False)
-            else:
-                raw = [0]*16
-            for j in range(16):
-                if mask & (1 << j):
-                    group = next(src)
-                    if group < 224:
-                        raw[j] = data['groups'][group]
-                    else:
-                        hi = next(src) if group == 255 else data['prefixes'][group-224]
-                        raw[j] = 256*hi + next(src)
-            if mirror:
-                raw = [int(f'{raw[i^1]:04x}'[::-1], 16) for i in range(16)]
-            return raw
-
-        def read_map(start, patch=True):
-            if start & 16384:
-                pos = 32 * (start & 16383)
-                return data['entries'][pos:pos+32]
-            pos = start & 32767
-            src = iter(data['entries'][pos:pos+35])
-            if start & 32768:
-                self.assertTrue(patch)
-                result = read_map(next(src), False)
-            else:
-                result = [0]*32
-            mask = next(src) + 65536*next(src)
-            for j in range(32):
-                if mask & (1 << j):
-                    result[j] = next(src)
-            return result
-
-        # Both rail entry frames may replace the full OBJ in a crowded room.
-        for first in range(0,len(cover),71):
-            for pose in (12,24,25,28):
-                pair = cover[first+pose]
-                for part in (pair&255, pair>>8):
-                    keys = read_map(data['starts'][cover[first]+part])
-                    self.assertTrue(all(k == 0 or 45056 <= k < 49152 for k in keys))
-
-        self.assertEqual(32*len(data['starts']), len(ids))
-        for pose, start in enumerate(data['starts']):
-            for i, key in enumerate(read_map(start)):
-                raw = read_tile(key)
-                self.assertEqual(struct.pack('<16H', *raw), tiles[ids[pose*32+i]])
-        self.assertEqual(set(ids), set(range(len(tiles))))
         layout = json.loads(sheet.with_suffix('.json').read_text())
         with Image.open(sheet) as atlas:
             def cell(angle, kit, t):

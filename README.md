@@ -43,9 +43,16 @@ For the **older Pocket trial**, run `make pocket` for the silent three-guard pis
 
 ## Controls
 
+Cartridge, SDL and the offline browser support three modes. **Solo** starts with Lynch. In **AI teammate**, the other character fights alongside you and takes cover when hurt. A green marker identifies your partner. Switch on stable footing, after finishing a turn, vault or knockdown. In **Independent**, the pad follows the selected character. The other stays where you left them and can still come under fire, even in a different district. Both modes share the eleven guards and keep separate health and ammunition for each character.
+
+Longplay stays solo. Independent mode accepts [two input streams](docs/architecture.md#team-simulation) for testing. Link-cable multiplayer is still pending.
+
 | Action | GBA | SDL | Browser |
 | --- | --- | --- | --- |
-| Start or reset | Start | Enter | Start or Restart |
+| Start or reset solo | Start | Enter | Solo, then Start |
+| Start with AI teammate | Right + Start | Right + Enter | AI teammate, then Start |
+| Start independent | Left + Start | Left + Enter | Independent, then Start |
+| Switch Lynch / Kane | Hold R and tap Select | Hold S and tap Backspace | V or Switch |
 | Move | D-pad | Arrows | Arrows or WASD |
 | Sprint | L | A | Shift |
 | Aim | R | S | C |

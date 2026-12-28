@@ -208,7 +208,14 @@ bool screened(Contact from,Contact to) {
     return ray.first.n<=ray.first.d;
 }
 
-GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets) {
+GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets
+#ifdef SHOP_TEAM
+          ,int count
+#endif
+          ) {
+#ifndef SHOP_TEAM
+    constexpr int count=3;
+#endif
     Segment ray{from,to};
     const bool arcade=from.x<wall;
     if (from.y>=ceilingY || (from.y<=floorY && (arcade || from.y<=physicalGroundAt(from.z)))) {
@@ -239,7 +246,7 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
     if (from.y<=railY || to.y<=railY)
         for (unsigned i=0;i<(local ? 2u : sizeof(counters)/sizeof(*counters));++i) ray.test(counters[i]);
     int hit=-1;
-    if (targets) for (int i=0;i<3;++i) {
+    if (targets) for (int i=0;i<count;++i) {
         auto target=targets[i];
         if (!(target.x || target.y || target.z)) continue;
         // The base follows the actor over a rail and drops with a duck.
