@@ -48,7 +48,9 @@ struct Station {
     int range;
 };
 EWRAM_BSS Station station;
-__attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned cue,int tic) {
+// Separating the spatial calculations from event selection reduces Thumb
+// register spills. A player-only mask already selects owner zero on every tic.
+__attribute__((noinline)) unsigned spatialMix(World& world,unsigned cue,int tic) {
     const unsigned active=activeOwner;
     const int leg=world.heading.leg;
     if (!leg || room::bank) {
@@ -59,7 +61,7 @@ __attribute__((always_inline)) inline unsigned spatialMix(World& world,unsigned 
     const auto& p=world.actor(shop::playerSlot);
     const auto ears=room::position(leg,p.x.raw(),p.z.raw());
     if (cue || active) {
-        const unsigned owner=cue ? cue>>18 : active==1 ? 0 : rotate.owner[tic&3][active];
+        const unsigned owner=cue ? cue>>18 : rotate.owner[tic&3][active];
         unsigned pair;
         if (owner) {
             const auto& g=world.actor(owner-1);

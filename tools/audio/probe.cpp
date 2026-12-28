@@ -33,7 +33,8 @@ int main(int argc, char** argv) {
     namespace room=turns::elbow;
     std::printf("MAP %d %d %d %d %d %d %d %d\n",room::pivot,room::center,
                 room::shutterCenter,room::north-room::shutter.z,room::north,
-                room::stockEnd,room::ceilingY,shop::viewConfig.normal.eye);
+                room::stockEnd,room::stockBase + (room::ceilingY - room::floorY),
+                shop::viewConfig.normal.eye);
     unsigned frame=0, keys, count;
     while (std::scanf("%u%u",&keys,&count)==2) {
         core->setKeys(core,keys);

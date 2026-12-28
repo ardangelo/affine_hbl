@@ -65,6 +65,14 @@ int main() {
     status.weapon=shop::Pistol;
     status.recoil=0;
     first.velocityX=WorldX{};
+    // The rotation table must keep a lone player sound on the player
+    // through all four update phases, including the guard turns.
+    activeOwner=1;
+    for (int i=0;i<4;++i) {
+        assert(tick(15+i,0,0)==0x66);
+        assert((radioCommand>>28)==0);
+    }
+    activeOwner=2;
     tick(20,0,0);
     status.hurt=10;
     status.enemies[0].untilShot=shop::cycle;

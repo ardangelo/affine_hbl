@@ -34,6 +34,8 @@ The release audio allowance is 24,576 bytes of EWRAM, 1,152 bytes of peak IWRAM 
 
 The [link audit](../tools/audio/audit.py) compares the release with a silent build from the same sources. It checks both physical limits, the [silent reserves](gba.md#audio-reserves), the added memory and player placement. Use `make AUDIO=0 main.gba` to play the control. Run the default build again before profiling.
 
+The cartridge keeps the VBlank tick, voice selection and FIFO refill in IWRAM. The tick includes the score update. The listener, phrase decoder and FIFO priming routine run from ROM. When playback starts, priming queues 28 silent samples per ear before the first voice is assigned. The first refill interrupt arrives after 26 sample clocks. Score loops rewind without resetting the hardware or interrupting active effects.
+
 Follow the [testing guide](testing.md#audio-budget-checks) to measure the current release. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
 
 ## Earlier Pearl FM trial

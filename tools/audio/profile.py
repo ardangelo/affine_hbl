@@ -21,7 +21,7 @@ from array import array
 from concurrent.futures import ThreadPoolExecutor
 
 from tools import audio_budget as budget
-from .routes import RETURN, RUN_BACK, SCENARIOS, VAULT, WALK_OUT
+from .routes import RETURN, SCENARIOS, TO_SHELF
 
 BUILD = Path("build/audio")
 OUT = BUILD / "release"
@@ -36,8 +36,8 @@ ROUTES = {
     "menu": "0 4210\n",
     "radio": "0 60\n12 8\n0 3930\n",
     "effects": (PEARL / "vox/test.txt").read_text(),
-    "walk": "0 255\n8 4\n0 25\n" + WALK_OUT + RETURN + "0 168\n",
-    "pause": "0 60\n8 8\n" + VAULT + "64 720\n4 6\n0 60\n4 6\n0 120\n",
+    "walk": "0 255\n8 4\n0 25\n" + TO_SHELF + RETURN + "0 168\n",
+    "pause": "0 60\n8 8\n" + TO_SHELF + "0 80\n4 6\n0 60\n4 6\n0 120\n",
     # Walk left, then sprint right through the bank's gait transition.
     "stride": "0 80\n8 2\n32 62\n528 94\n0 10\n",
     # During the vocal, alternate weapon auditions each simulation step, then
@@ -54,7 +54,7 @@ BURST = "576 2\n0 6\n"
 for phase in range(4):
     # Run past moving guards and back at four different music alignments.
     ROUTES[f"sprint{phase}"] = (
-        f"0 {80 + 2*phase}\n8 4\n" + VAULT + "576 82\n" + VAULT + "576 168\n0 44\n130 8\n0 12\n" + RUN_BACK + "0 60\n"
+        f"0 {80 + 2*phase}\n10 2\n" + TO_SHELF + RETURN + "0 60\n"
     )
     ROUTES[f"stress{phase}"] = (
         f"0 {1440 + phase * 2}\n" + BURST * 30 + "0 16\n1 4\n0 76\n" +
@@ -182,7 +182,7 @@ def measure(binary, route, args, digest):
     require(500 < peak < 32767, "silent or clipped output")
     require(hits and queued and min(queued) > 0 and irq > 0, "missing or empty FIFO")
     if route in ("effects", "combat"):
-        require(shots == (6 if route == "effects" else 7) and calls == 2, "shot or call count")
+        require(shots == (6 if route == "effects" else 7) and calls == 2, f"recorded {shots} shots and {calls} calls")
     if route == "effects":
         first_pass = 506
         for frame, side in [(first_pass, 0), (first_pass+3, 1)]:
@@ -199,9 +199,10 @@ def measure(binary, route, args, digest):
             quiet = samples[2*sample_index(paused[15]):2*sample_index(paused[-1])]
             require(max(map(abs, quiet)) < 64, "output during pause")
             require(frames[-1][10] == frames[paused[0]][10] + 1, "missing radio restart")
-    if route == "walk":
+    if route == "walk" or route.startswith("sprint"):
         levels = [f[3] for f in frames]
         require(levels[-1] == 0 and 0x11 in levels and 0x22 in levels, "reach and leave shelf")
+    if route == "walk":
         require(any((v&15) > (v>>4) for v in levels) and
                 any((v&15) < (v>>4) for v in levels), "missing about-face pan")
         start = next(f[0] for f in frames if f[10] == 2)

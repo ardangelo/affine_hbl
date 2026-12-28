@@ -59,25 +59,14 @@ IWRAM_CODE __attribute__((target("arm"), naked)) void refill() {
         "str r1,[r0,#24]\n"
         "mov r1,r2\n"
         "mov r2,#0\n"
-        "1: cmp r2,#0\n"
-        "bne 2f\n"
-        "ldr r3,[r0,#36]\n"
-        "cmp r3,#0\n"
-        "beq 2f\n"
-        "ldr r3,[r0,#8]\n"
-        "mov r4,#1\n"
-        "mov r3,r4,lsl r3\n"
-        "and r3,r3,#15\n"
-        "ldr r4,=activeOwner\n"
-        "str r3,[r4]\n"
-        "str r2,[r0,#36]\n"
-        "2: ldr r3,[r0,#16]\n"
-        "ldr r4,[r0,#20]\n"
+        // Load each gain pair together and dispatch on the second cursor once.
+        "1: add r12,r0,#16\n"
+        "ldm r12,{r3,r4}\n"
         "ldr r7,=%c0\n"
         "cmp r2,#0\n"
-        "beq 8f\n"
-        "ldr r5,[r0,#40]\n"
-        "ldr r6,[r0,#44]\n"
+        "beq 2f\n"
+        "add r12,r0,#40\n"
+        "ldm r12,{r5,r6}\n"
         // First word, then three pairs, with the counter in r0.
         "ldr r9,[r1],#4\n"
         "ldr r11,[r2],#4\n"
@@ -103,7 +92,18 @@ IWRAM_CODE __attribute__((target("arm"), naked)) void refill() {
         "moveq r2,#0\n"
         "str r2,[r0,#24]\n"
         "b 5f\n"
-        // Single voice. First word, then two groups of three.
+        // Single voice. Retire an exhausted second voice only once.
+        "2: ldr r5,[r0,#36]\n"
+        "cmp r5,#0\n"
+        "beq 8f\n"
+        "ldr r5,[r0,#8]\n"
+        "mov r6,#1\n"
+        "mov r5,r6,lsl r5\n"
+        "and r5,r5,#15\n"
+        "ldr r6,=activeOwner\n"
+        "str r5,[r6]\n"
+        "str r2,[r0,#36]\n"
+        // First word, then two groups of three.
         "8: mov r8,#3\n"
         "ldr r9,[r1],#4\n"
         "b 7f\n"
@@ -127,39 +127,51 @@ IWRAM_CODE __attribute__((target("arm"), naked)) void refill() {
         ".ltorg\n" :: "i"(FifoPair::address) : "memory");
 }
 
+// Use register-indirect calls from IWRAM to avoid a separate linker
+// veneer for each helper in ROM or EWRAM.
+#ifndef SHOP_CARTRIDGE
+GBA_COLD_CODE
+#endif
+__attribute__((noinline,long_call)) void prime() {
+    // Prime 28 silent samples. First IRQ after 26 samples, then
+    // every 28. The first silent period lasts three clocks so each
+    // IRQ falls on the same half-refresh cadence from the start.
+    GBA::timer0Control.writeRaw(0);
+    port<0x82>.writeRaw(0x9a0d);
+#pragma GCC unroll 7
+    for (int i=0;i<7;i++) {
+        fifo<0>.writeRaw(0);
+        fifo<1>.writeRaw(0);
+    }
+    reg::Register<tonc::RegisterSpec<0x04000104,reg::write_only,uint32_t>>{}.writeRaw(
+        (0xc4u<<16) | uint16_t(-26));
+    GBA::timer1Data.writeRaw(uint16_t(-28));
+    reg::Register<tonc::RegisterSpec<0x04000100,reg::write_only,uint32_t>>{}.writeRaw(
+        (0x80u<<16) | uint16_t(-15048));
+    GBA::timer0Data.writeRaw(uint16_t(-5016));
+}
+
 IWRAM_CODE void play(unsigned id, unsigned priority, unsigned owner=4, unsigned gain=0x11) {
     auto* v=voice;
-    const bool start=!voice[0].priority;
-    if (v->priority && v->owner!=owner && v->owner!=4 &&
-        (voice[1].owner==owner || voice[1].priority<=v->priority)) ++v;
+    // Start the silent lead-in before filling the first voice. VBlank
+    // owns this update and the first refill is 26 sample clocks away.
+    if (!v->priority) prime();
+    else if (v->owner!=owner && v->owner!=4 &&
+             (voice[1].owner==owner || voice[1].priority<=v->priority)) ++v;
     if (v->priority>priority) return;
     unsigned mask=activeOwner;
     if (v->priority) mask&=~(1u<<v->owner);
     const auto* p=pcm+offset[id];
     *v={p, p+size[id], owner, priority, gain>>4, gain&15};
-    if (start) {
-        // Prime 28 silent samples. First IRQ after 26 samples, then
-        // every 28. The first silent period lasts three clocks so each
-        // IRQ falls on the same half-refresh cadence from the start.
-        GBA::timer0Control.writeRaw(0);
-        port<0x82>.writeRaw(0x9a0d);
-        for (int i=0;i<7;i++) {
-            fifo<0>.writeRaw(0);
-            fifo<1>.writeRaw(0);
-        }
-        reg::Register<tonc::RegisterSpec<0x04000104,reg::write_only,uint32_t>>{}.writeRaw(
-            (0xc4u<<16) | uint16_t(-26));
-        GBA::timer1Data.writeRaw(uint16_t(-28));
-        reg::Register<tonc::RegisterSpec<0x04000100,reg::write_only,uint32_t>>{}.writeRaw(
-            (0x80u<<16) | uint16_t(-15048));
-        GBA::timer0Data.writeRaw(uint16_t(-5016));
-    }
     activeOwner=(mask|(1u<<owner))&15;
     ++radioInfo[3];
 }
+
+static_assert(menuLength<=65535 && radioLength<=65535);
 struct Transport {
     const uint16_t* next;
-    unsigned wait, frame, last, mode, mix, length;
+    unsigned wait, frame, last, mode, mix;
+    uint16_t length;
     uint8_t pass, delay; // Effect countdowns, at most 4 and 19 frames.
 };
 Transport t;
@@ -174,7 +186,7 @@ inline void hiss(unsigned freq, unsigned env) {
 #ifndef SHOP_CARTRIDGE
 GBA_COLD_CODE
 #endif
-GBA_OPTIMIZE("O2","no-jump-tables") void phrase(unsigned event) {
+GBA_OPTIMIZE("O2","no-jump-tables") __attribute__((long_call)) void phrase(unsigned event) {
     const auto* next=t.next;
     if (!t.mix) {
         while (!(*++next >> 11)) {}
@@ -182,8 +194,11 @@ GBA_OPTIMIZE("O2","no-jump-tables") void phrase(unsigned event) {
         t.wait=*next>>11;
         return;
     }
+    // The next delay and command index share a halfword. Carry it
+    // across zero-delay commands instead of reading the index again.
+    unsigned entry=*next;
     do {
-        const unsigned key=*next++ & 2047;
+        const unsigned key=entry & 2047;
         const unsigned word=commands[key];
         const unsigned period=(word>>16)&2047;
         switch (word>>27) {
@@ -205,10 +220,12 @@ GBA_OPTIMIZE("O2","no-jump-tables") void phrase(unsigned event) {
         case 5: {
             const uint32_t* p=waves+4*(word&255);
             port<0x70>.writeRaw(0x40);
-            reg::Register<tonc::RegisterSpec<0x04000090,reg::write_only,uint32_t>>{}.writeRaw(p[0]);
-            reg::Register<tonc::RegisterSpec<0x04000094,reg::write_only,uint32_t>>{}.writeRaw(p[1]);
-            reg::Register<tonc::RegisterSpec<0x04000098,reg::write_only,uint32_t>>{}.writeRaw(p[2]);
-            reg::Register<tonc::RegisterSpec<0x0400009c,reg::write_only,uint32_t>>{}.writeRaw(p[3]);
+            // Copy the complete inactive wave bank in one sequential burst.
+            using WaveRAM = tonc::RegisterSpec<0x04000090,reg::write_only,uint32_t>;
+            auto dst=WaveRAM::address;
+            asm volatile("ldmia %0!,{r0-r3}\n"
+                         "stmia %1!,{r0-r3}"
+                         : "+&l"(p), "+l"(dst) :: "r0","r1","r2","r3","memory");
             port<0x70>.writeRaw(0x80);
             port<0x72>.writeRaw(word&0xe000);
             port<0x74>.writeRaw(0x8000|period);
@@ -222,12 +239,13 @@ GBA_OPTIMIZE("O2","no-jump-tables") void phrase(unsigned event) {
             port<0x74>.writeRaw(period);
             break;
         }
-    } while (!(*next>>11));
+        entry=*++next;
+    } while (!(entry>>11));
     t.next=next;
-    t.wait=*next>>11;
+    t.wait=entry>>11;
 }
 
-GBA_COLD_CODE void effects(unsigned event, unsigned cmd) {
+GBA_COLD_CODE __attribute__((long_call)) void effects(unsigned event, unsigned cmd) {
     const unsigned owner=(cmd>>18)&3;
     const unsigned gain=(cmd>>20)&255;
     if (t.delay && !--t.delay && !event && !voice[0].priority)
@@ -259,25 +277,32 @@ GBA_COLD_CODE void effects(unsigned event, unsigned cmd) {
     }
 }
 
-GBA_COLD_CODE void activate(unsigned mode) {
-    stop();
-    port<0x84>.writeRaw(0);
-    port<0x84>.writeRaw(0x80);
-    port<0x82>.writeRaw(0x9a0d);
-    port<0x60>.writeRaw(0);
-    t.delay=t.pass=0;
-    t.mix=mode==1 ? 0x88 : 0;
-    t.mode=mode;
-    t.frame=0;
-    radioInfo[6]=0;
-    t.length=mode==1 ? menuLength : radioLength;
-    port<0x80>.writeRaw(mode==1 ? 0xff77 : 0);
-    radioInfo[0]=t.mix;
+// Mode changes reset the hardware. A loop only rewinds the score.
+GBA_COLD_CODE __attribute__((long_call)) void activate(unsigned mode) {
+    if (t.mode!=mode) {
+        stop();
+        port<0x84>.writeRaw(0);
+        port<0x84>.writeRaw(0x80);
+        port<0x82>.writeRaw(0x9a0d);
+        port<0x60>.writeRaw(0);
+        t.delay=t.pass=0;
+        t.mix=mode==1 ? 0x88 : 0;
+        t.mode=mode;
+        t.frame=0;
+        radioInfo[6]=0;
+        t.length=mode==1 ? menuLength : radioLength;
+        port<0x80>.writeRaw(mode==1 ? 0xff77 : 0);
+        radioInfo[0]=t.mix;
+        if (mode==3) return;
+    }
+    t.next=mode==1 ? menu : radio;
+    t.wait=*t.next>>11;
+    ++radioInfo[7];
 }
 
 // SOUNDCNT_L stores gain minus one per ear. Disconnect all music on fade-out.
 // Weapons stay on their independently routed PCM channel.
-GBA_COLD_CODE void fade(unsigned target) {
+GBA_COLD_CODE __attribute__((long_call)) void fade(unsigned target) {
     auto step=[](int a,int b) { return a+(a<b)-(a>b); };
     // Bring both ears down to 1/8 before disconnecting them together.
     if (!target && t.mix!=0x11) target=0x11;
@@ -286,29 +311,24 @@ GBA_COLD_CODE void fade(unsigned target) {
     radioInfo[0]=t.mix;
 }
 
-GBA_COLD_CODE void restart(unsigned mode) {
-    t.next=mode==1 ? menu : radio;
-    t.wait=*t.next>>11;
-    ++radioInfo[7];
-}
-
-GBA_COLD_CODE void room(unsigned frame) {
+GBA_COLD_CODE __attribute__((long_call)) void room(unsigned frame) {
     if (voice[0].priority || voice[1].priority) return;
     if ((frame&511)==8) play(swell,1);
     if ((frame&511)==176) play(chime,1);
 }
 
-IWRAM_CODE GBA_OPTIMIZE("Os") void update() {
+// Keep the update in the timed IWRAM entry point with a single register save.
+__attribute__((always_inline)) inline void update() {
     const unsigned cmd=radioCommand;
     const unsigned mode=cmd&128 ? 3 : cmd&64 ? 1 : 2;
-    if (t.mode!=mode) activate(mode);
+    if (t.mode!=mode || (!t.frame && mode!=3)) activate(mode);
     if (mode==3) return;
     unsigned frame=t.frame;
-    if (!frame) restart(mode);
-    if (mode==2) {
+    // Both fade and room checks are aligned to four refreshes.
+    if (mode==2 && !(frame&3)) {
         const unsigned target=((cmd>>8)&0xf0)|(cmd&15);
-        if (t.mix!=target && !(frame&3)) fade(target);
-        if (!t.mix && !(frame&0x47) && !(cmd&0xf00)) room(frame);
+        if (t.mix!=target) fade(target);
+        if (!t.mix && !(frame&0x44) && !(cmd&0xf00)) room(frame);
     }
     // The station keeps playing even when the listener walks away.
     const unsigned event=cmd!=t.last ? (cmd>>8)&15 : 0;

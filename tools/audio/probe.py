@@ -131,11 +131,11 @@ def pan(row, point):
 
 
 def radio(row, boom, view):
-    door,north,end,ceiling,head = row.layout
+    door,north,end,shelf_top,head = row.layout
     player, camera = row.points[0], (boom.x,boom.z)
     # Artwork center at 5.5 units right of the shutter center, row 78.
     speaker = door+1408,end
-    height = ceiling - (78*2048+51)//102
+    height = shelf_top - (78*2048+51)//102
 
     def path(p,h):
         if p[1]<north:
@@ -295,6 +295,10 @@ def verify(name,rows,ends,pans,tiers,cues):
             counts[clip] += 1
         cues[owner,event] += 1
         counts['effects'] += 1
+    if name in ('gallery', 'duo', 'patrol', 'combat'):
+        assert any(r.leg==1 for r in poses), (name, 'missed Gallery')
+    if name=='shelf' or name.startswith(('steady', 'tracking')):
+        assert any(r.leg==2 and r.cmd&0xf000 and r.cmd&15 for r in poses), (name, 'missed radio')
     counts['poses'] = len(poses)
     print(name, len(poses), 'poses,',counts['effects'],'effects,',
           counts['overlap'],'overlapping refreshes')
@@ -329,7 +333,7 @@ def audible_overlap(scratch,rows,ends):
     block = rate//2
     period = profile.CYCLES/(512*rate)
     assert rate%8==0 and profile.CYCLES%rate==0
-    for name, tic in (('gallery',104),('duo',88)):
+    for name, tic in (('gallery',88),('duo',104)):
         raw = scratch/'duo.raw'
         subprocess.run([profile.OUT/'capture',ROM,info,cmd,raw,'/dev/null'],
                        input=SCENARIOS[name],text=True,stdout=subprocess.DEVNULL,check=True)
