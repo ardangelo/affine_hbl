@@ -23,7 +23,7 @@ GBA_COLD_CODE void audition(unsigned keys) {
     if (pressed&32) event=3;
     if (pressed&64) event=9;
     if (pressed&16) event=10;
-    if (pressed&128) event=6;
+    if (pressed&128) event=keys&256 ? 11 : 6;
     if (pressed&1) event=keys&256 ? 8 : 7;
     radioCommand=(0x66u<<20)|64|((++serial&3)<<16)|(event<<8)|((keys&512) ? 32 : 0);
 }
@@ -61,7 +61,7 @@ __attribute__((noinline)) unsigned spatialMix(World& world,unsigned cue,int tic)
     const auto& p=world.actor(shop::playerSlot);
     const auto ears=room::position(leg,p.x.raw(),p.z.raw());
     if (cue || active) {
-        const unsigned owner=cue ? cue>>18 : rotate.owner[tic&3][active];
+        const unsigned owner=cue ? (cue>>18)&3 : rotate.owner[tic&3][active];
         unsigned pair;
         if (owner) {
             const auto& g=world.actor(owner-1);
@@ -104,7 +104,7 @@ __attribute__((noinline)) unsigned spatialMix(World& world,unsigned cue,int tic)
     return station.mix;
 }
 
-__attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::Status& s,int foot) {
+__attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::Status& s,int foot,unsigned contact) {
     const auto* g=s.enemies;
     bool hurt=s.hurt==10;
 #ifdef SHOP_TEAM
@@ -114,17 +114,22 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
     if (hurt || s.block==9) {
         const int owner=g[0].untilShot==shop::cycle ? 1 : g[1].untilShot==shop::cycle ? 2 : 3;
         const unsigned attack=(owner<<18)|((hurt ? 5 : 6)<<8);
-        if (s.recoil!=4) return attack;
+        if (s.recoil!=4 && !contact) return attack;
         last.pending=attack;
     }
     if (s.recoil==4) {
-        constexpr uint8_t cue[shop::WeaponCount]={0,3,9,10};
+        constexpr uint8_t cue[shop::WeaponCount]={0,3,9,10,11};
         return cue[s.weapon]<<8;
+    }
+    if (contact) {
+        // The low owner field remains zero. As with footsteps, the high
+        // nibble selects one clip, four contacts for each of four weapons.
+        const unsigned take=4*(s.weapon-1)+contact-1;
+        return (take<<28)|(4<<8);
     }
 #ifdef SHOP_TEAM
     if (peer.actor.active && peer.recoil==(s.independent ? 4 : 5)) return 10<<8;
 #endif
-    if (s.reload==shop::reloadTime || s.reload==12) return 4<<8;
     if ((last.gait&3)==play::Vault && s.runner.motion!=play::Vault) return 2<<8;
     if (s.runner.motion>=play::Walk && ((foot^last.gait)&512)) return (1<<8)|(s.runner.motion==play::Run ? 16 : 0);
     if (s.ticks==9) return (1<<18)|(7<<8);
@@ -161,11 +166,14 @@ GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigne
     const int gait=(s.runner.stride&512)|s.runner.motion;
     // One event fits the word. Preserve the other shooter on a tie.
     unsigned cue;
-    if (last.pending) {
+    // Preserve the frame of every weapon contact, even when a delayed
+    // guard shot is waiting for the player to stop firing.
+    const unsigned contact=s.reload ? shop::reloadCue(s.weapon,s.reload) : 0;
+    if (last.pending && !(s.ticks>last.tick && (s.recoil==4 || contact))) {
         cue=s.ticks>=last.tick ? last.pending : 0;
         last.pending=0;
     } else {
-        cue=s.ticks>last.tick ? eventAt(world,s,gait) : 0;
+        cue=s.ticks>last.tick ? eventAt(world,s,gait,contact) : 0;
     }
     last.gait=gait;
     last.tick=s.ticks;

@@ -18,6 +18,11 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
     static_assert(first+128<=generated::assets::shadowTile);
 #ifdef SYS_GBA
     (void)frame;
+    // The compact dictionary has fewer than 65535 tiles, including the
+    // direct support region. Zero is reserved for an invalid cache line.
+#ifdef RUNNER_DUAL_ART
+    static_assert(sizeof(runner64::direct)/32+sizeof(runner64::tileOffsets)/2<=65535);
+#endif
     static EWRAM_BSS uint16_t cached[2][64];
     static EWRAM_BSS unsigned front;
 #ifdef RENDER_BENCHMARK
@@ -36,7 +41,7 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
     // Visit contiguous cache entries while the clip mask is empty.
     if (clip.clear) {
         for (unsigned i=0;i<64;++i) {
-            const unsigned key=map.tile[i];
+            const unsigned key=map.key(i);
             if (cached[front][i]==key+1) continue;
             cached[front][i]=key+1;
             unpack(key,dst+i*16);
@@ -72,7 +77,7 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
         for (unsigned row=0;row<64;row+=8) {
             const unsigned i=row+col;
             const bool hidden=!mixed && (row>=hi || row+8<=lo);
-            const unsigned id=hidden ? blank : map.tile[i];
+            const unsigned id=hidden ? blank : map.key(i);
             const bool partial=id!=blank && (mixed || row<lo || row+8>hi);
             // Blank tiles still advance the mask for the next tile.
             if (mixed && !partial)

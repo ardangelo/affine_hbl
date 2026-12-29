@@ -22,7 +22,7 @@ struct Kane {
     uint8_t health{3}, hurt{}, danger{}, down{}, recovery{};
     bool seekCover{};
     uint16_t gait{}, fired{}, hits{}, kills{}, covers{};
-    uint8_t action{}, recoil{}, reload{}, aimTime{}, rounds{3};
+    uint8_t action{}, recoil{}, reload{}, aimTime{}, rounds{30};
     int8_t target{-1};
     uint8_t bank{}, watch{}, hide{}, rest{};
     int8_t post{-1};

@@ -1,4 +1,5 @@
 #pragma once
+#include "Kick.hpp"
 #include "game/play/CameraMotion.hpp"
 
 namespace shop {
@@ -88,8 +89,7 @@ struct Handheld {
     }
 
     void apply(play::FollowConfig& view, const play::Player& p, int tic,
-               int recoil, int hurt, int reload, int rearSpace = 256, int tracking = 256, int pan = 0) {
-        constexpr int8_t kick[] = {0,-10,-21,60,104};
+               const Kick& kick, int hurt, int loading, int rearSpace = 256, int tracking = 256, int pan = 0) {
         constexpr int8_t impact[] = {0,2,5,4,-3,-11,-14,-3,18,30,19};
 
         // Capture approach strength before the gait changes in the bend.
@@ -165,14 +165,14 @@ struct Handheld {
         if (tracking<256) gain=(gain*tracking)>>8;
         offset.attenuate(gain,rearSpace);
         offset.x += hitSide*impact[hurt];
-        // The aim close-up limits positive pitch. Dip and widen on the
-        // firing tic, then spring slightly past the original framing.
-        const int k=kick[recoil];
-        offset.x -= k*5/32;
+        // The close-up limits positive pitch. Dip and widen as well,
+        // keeping the shoulder's sideways reaction independent of aim.
+        const int k=kick.cameraY;
+        offset.x += kick.cameraX;
         offset.y -= k*3/16;
         offset.pitch += 4*k - impact[hurt]*5;
         offset.fov += 3*k;
-        if (reload>24) offset.pitch -= 2*(36-reload)*(reload-24);
+        if (loading && loading<=12) offset.pitch -= 2*(loading-1)*(13-loading);
         offset.apply(view);
     }
 };

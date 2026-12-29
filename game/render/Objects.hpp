@@ -104,6 +104,7 @@ struct ObjFrame {
     } entrances[generated::profile::gates ? generated::profile::gates : 1];
     bsp::SectorId root;
     // Seam construction and folded gameplay occupy disjoint render paths.
+    // Bit 15 selects a baked emitter. Otherwise the socket is a glove.
     union { int jambRatio; uint16_t gripUV; };
     int jambStep;
     std::conditional_t<generated::profile::compact, PortalFrame, GraphPage> portal;

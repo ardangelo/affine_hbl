@@ -388,7 +388,7 @@ void ambushTests() {
         assert(!g.health && !a.active && status.defeated()==3);
         cross(z-7*256);
         assert(g.health==1 && a.active && g.untilShot==cooldown);
-        playFor(Aim|Action,10);
+        playFor(Aim,9); playFor(Aim|Action,1);
         assert(!a.active && !g.health && status.defeated()==4);
         cross(wall.z0-6*256);
         cross(z-7*256);

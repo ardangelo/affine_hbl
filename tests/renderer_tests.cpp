@@ -1,6 +1,7 @@
 #include "tools/play/host.cpp"
 #include "game/shop/Itinerary.hpp"
 #include "game/shop/Layout.hpp"
+#include "game/shop/Spread.hpp"
 #include "game/render/Elbow.hpp"
 #include "game/render/RoomLighting.hpp"
 #include "game/play/PlayerAnimation.hpp"
@@ -213,7 +214,7 @@ void checkVisibleTexels() {
     const runner64::Pose source(runner64::select(pose,plan,nullptr,plan.sightX==-256 ? nullptr : &sight));
     for (unsigned i=0;i<64;++i) {
         uint16_t tile[16];
-        runner64::unpack(source.tile[i],tile);
+        runner64::unpack(source.key(i),tile);
         std::memcpy(uncut.portal.words+8*i,tile,32);
     }
     uint32_t full[240*160];
@@ -370,7 +371,7 @@ void operatorMotion() {
         int x=0,y=0,z=0,fov=0;
         auto offset=[&](int tic) {
             auto view=viewConfig;
-            motion.apply(view,runner,tic,0,0,0);
+            motion.apply(view,runner,tic,{},0,0);
             int pitch=view.normal.pitch-viewConfig.normal.pitch;
             x=view.normal.shoulder-viewConfig.normal.shoulder;
             y=view.normal.eye-viewConfig.normal.eye;
@@ -488,9 +489,9 @@ void operatorMotion() {
         for (int t=1;t<=18;++t) {
             auto c=viewConfig,l=c,r=c;
             const int pan=t>=10 ? 0 : t;
-            base.apply(c,standing,t,0,0,0);
-            left.apply(l,standing,t,0,0,0,256,256,-pan);
-            right.apply(r,standing,t,0,0,0,256,256,pan);
+            base.apply(c,standing,t,{},0,0);
+            left.apply(l,standing,t,{},0,0,256,256,-pan);
+            right.apply(r,standing,t,{},0,0,256,256,pan);
             assert(l.normal.fov==r.normal.fov);
             const int drift=c.normal.shoulder-r.normal.shoulder;
             assert(drift==l.normal.shoulder-c.normal.shoulder);
@@ -571,7 +572,7 @@ void galleryZoom() {
     playFor(Left,12);
     playFor(Action,1);
     playFor(0,6);
-    playFor(Aim|Action,14);
+    playFor(Aim|Action,4); playFor(Aim,9); playFor(Aim|Action,1);
     playFor(0,8);
     playFor(Action|Push,1);
     playFor(0,27);
@@ -614,7 +615,7 @@ void freeAim() {
         playFor(Aim|Left,1);
         assert(status.yaw<aligned && aligned-status.yaw<step);
         playFor(Aim|Action,1);
-        assert(status.enemies[0].health==1 && status.ammo==2);
+        assert(status.enemies[0].health==1 && status.ammo==14);
         playFor(Aim|Left|Push,32);
         assert(status.lock<0 && status.pitch>0 && status.yaw<0);
         assert(world->spritePlan.mirrorAim() && status.aimBlend==-4);
@@ -696,7 +697,9 @@ void directionalGait() {
                 const auto rest=runnerView(*world);
                 auto plan=world->spritePlan;
                 plan.runnerView=rest;
-                assert((runner64::select(0,plan)&255)==unsigned(4*rest+status.weapon));
+                assert(plan.fullBody && plan.gait==4 && !plan.bodyKey);
+                const auto row=5*(rest-(rest>=4))+4;
+                assert((runner64::select(0,plan)>>16)==runner64::bodyBase[0]+26*row);
             }
             if (pace) assert(longSteps);
             // Stop partway through the turn and resume in the same sense.
@@ -835,7 +838,6 @@ void sceneClipping() {
         uint32_t empty[240*160], full[240*160];
         renderSoftwareFrame(frame,palette,objects,empty);
         ObjFrame uncut=objects;
-    runner64::Sight sight{};
         for (int i=0;i<120;++i) {
             const auto span=e::opening(objects,i,d,edges[0]);
             assert(span.bottom==e::runner[i].bottom && (!span.bottom || span.top==e::runner[i].top));
@@ -868,15 +870,15 @@ void coverTrial() {
     assert(status.cover.attached==Rail && !status.shots && !status.runner.travel);
     playFor(0,1);
     playFor(Action,4,true);
-    assert(status.shots==1 && status.ammo==2 && world->spritePlan.coverPose==HighShot);
+    assert(status.shots==1 && status.ammo==14 && world->spritePlan.coverPose==HighShot);
     playFor(0,12);
     playFor(Action|Push,1);
-    assert(status.runner.travel && status.ammo==2);
+    assert(status.runner.travel && status.ammo==14);
     restart();
     playFor(Left,12);
     playFor(Action,1);
     playFor(0,6);
-    playFor(Aim|Action,14);
+    playFor(Aim|Action,4); playFor(Aim,9); playFor(Aim|Action,1);
     playFor(0,8);
     playFor(Push|Action,1);
     assert(status.runner.travel);
@@ -1016,14 +1018,14 @@ void combatGeometry() {
         int x,y;
         assert(projectContact(stop.point,x,y) && x==stop.x && y==stop.y);
         playFor(Aim|Action,1);
-        assert(status.runner.crouch>=4 && !status.shots && status.ammo==magazine);
+        assert(status.runner.crouch>=4 && !status.shots && status.ammo==weapons[Pistol].capacity);
         playFor(Aim,7);
-        playFor(Aim|Action,11);
+        playFor(Aim|Action,1); playFor(Aim,9); playFor(Aim|Action,1);
         playFor(Action,4);
         playFor(Aim|Reload,1);
         playFor(Aim,9);
-        playFor(Right,25);
-        playFor(0,3);
+        playFor(Right,40);
+        playFor(0,2);
         playFor(Action|Push,10);
         playFor(0,10);
         playFor(Push,4);
@@ -1040,7 +1042,7 @@ void combatGeometry() {
         assert(status.enemies[1].untilShot==68 && projectContact(status.aim,px,py));
         assert(status.aimX==px && status.aimY==py);
         playFor(Aim|Action,1);
-        assert(status.ticks==185 && status.alerted && status.engaged(1) &&
+        assert(status.ticks==199 && status.alerted && status.engaged(1) &&
                status.enemies[1].health==1 && status.enemies[1].untilShot==67);
         playFor(Aim,11);
         playFor(Aim|Right,6);
@@ -1262,7 +1264,9 @@ void cameraCurve() {
     playFor(0,1);
     playFor(Reload,1);
     playFor(0,1);
-    assert(status.reload==reloadTime);
+    assert(!status.reload);
+    playFor(Aim|Reload,1);
+    assert(status.reload==reloadTime(status.weapon));
 }
 
 void hudRowBudget() {
@@ -1274,7 +1278,7 @@ void hudRowBudget() {
     s.phase=Gallery;
     s.alerted=true;
     s.lock=-1;
-    s.ammo=magazine;
+    s.ammo=weapons[Pistol].capacity;
     s.health=1;
     s.enemies[1]={80,28,3,50};
     s.enemies[2]={120,21,3,50};
@@ -1344,8 +1348,108 @@ void injuryTests() {
     assert(status.health==3 && !status.recovery && !objects.wash);
 }
 
+void firingTests() {
+    // Holding the trigger well past the mechanical reset still spends
+    // just one round. A fresh press after the reset fires again.
+    for (auto kit:{Pistol,Shotgun}) {
+        restart();
+        if (kit==Shotgun) { status.cycleGun(*world); status.cycleGun(*world); }
+        playFor(Aim|Action,32);
+        assert(status.shots==1 && !status.hit);
+        playFor(Aim,1);
+        playFor(Aim|Action,1);
+        assert(status.shots==2);
+    }
+    restart();
+    playFor(Left,12);
+    playFor(Aim,12);
+    playFor(Aim|Action,1);
+    assert(status.hit==8 && status.marks[0].life==8);
+    assert(status.marks[0].x==status.aimX && status.marks[0].y==status.aimY);
+    const int beforeKick=status.aimY;
+    playFor(Aim,1);
+    assert(status.kick.y>70 && status.aimY<beforeKick && status.marks[0].y!=status.aimY);
+    playFor(Aim,7);
+    assert(!status.marks[0].life && !status.hit);
+    restart();
+    playFor(Left,12);
+    playFor(Action|Sprint,1);
+    assert(status.shots==1 && !status.laser && status.lock==-1 && !status.cover.attached);
+    const auto point=status.aim;
+    playFor(0,8);
+    playFor(Action|Sprint,1);
+    assert(status.shots==2 && (status.aim.x!=point.x || status.aim.y!=point.y));
+    restart();
+    status.cycleGun(*world);
+    playFor(Action,10);
+    assert(!status.shots && status.cover.attached==Rail);
+    playFor(0,1);
+    playFor(Action,13);
+    assert(status.shots==3 && !status.laser && status.lock==-1);
+
+    // Separate angular dispersion of pellets from common stance error.
+    // A 10-yard pattern should usually fit inside a 10-inch circle.
+    for (unsigned shot=0;shot<128;++shot) {
+        Spread pattern(shot+317);
+        const int phase=pattern.sample();
+        int outer=0;
+        for (int i=0;i<9;++i) {
+            const auto d=pattern.pellet(i,phase);
+            const int r2=d.x*d.x+d.y*d.y;
+            assert(r2<=15*15);
+            if (!i) assert(r2<=9);
+            else if (r2>=16) ++outer;
+        }
+        assert(outer==8);
+    }
+    // An aligned shell kills with one round. A shell aimed at the
+    // counter cannot damage a guard behind it.
+    for (bool low:{true,false}) {
+        restart();
+        status.cycleGun(*world);
+        status.cycleGun(*world);
+        playFor(Left,12);
+        playFor(Aim,12);
+        assert(status.lock==0);
+        if (low) playFor(Aim|Back,80);
+        playFor(Aim|Action,1);
+        assert(status.ammo==4 && status.enemies[0].health==(low ? 2 : 0));
+        assert(bool(status.hit)==!low);
+        playFor(Aim,3);
+        assert(status.kick.y>195);
+    }
+}
+
 void equipmentTests() {
-    for (int view=0;view<9;++view) for (int kit=0;kit<WeaponCount;++kit) {
+    // Only the unarmed character uses the old split banks. For the four
+    // illustrated weapons verify both costumes, every view and all four
+    // steps through the production selector, including both stair grades.
+    for (bool kane:{false,true}) for (unsigned gun=Pistol;gun<=Subgun;++gun)
+        for (unsigned v=0;v<9;++v) for (bool run:{false,true}) {
+            if (!run && v==3) continue;
+            SpritePlan p{};
+            p.fullBody=true; p.playingKane=kane; p.weapon=gun;
+            p.runnerView=v; p.sprinting=run;
+            unsigned keys[4]{};
+            for (p.gait=0;p.gait<4;++p.gait) {
+                const unsigned pose=run ? 5 : 1;
+                const unsigned key=runner64::select(pose,p);
+                keys[p.gait]=key;
+                for (unsigned i=0;i<p.gait;++i) assert(key!=keys[i]);
+                for (auto grade:{SpritePlan::Uphill,SpritePlan::Downhill}) {
+                    auto slope=p;
+                    slope.incline=grade;
+                    const unsigned adjusted=runner64::select(pose,slope);
+                    assert((adjusted!=key)==(slope.inclineCell(pose)>=0));
+                    const runner64::Pose map(adjusted);
+                    unsigned ink=0;
+                    for (unsigned i=0;i<64;++i) ink+=map.key(i)!=0;
+                    assert(ink>5);
+                }
+            }
+        }
+    for (int view=0;view<9;++view) {
+        constexpr int kit=0;
         SpritePlan plan{};
         plan.runnerView=view;
         plan.weapon=kit;
@@ -1391,72 +1495,104 @@ void equipmentTests() {
     playFor(0,1);
     assert(status.weapon==Unarmed && !status.ammo && !status.shots && !status.runner.zoom);
     assert(!status.reload && status.lock<0);
-    for (int kit=Pistol;kit<=Shotgun;++kit) {
+    for (int kit=Pistol;kit<=Subgun;++kit) {
         restart();
-        for (int i=Pistol;i<kit;++i) status.equip(*world,1);
-        playFor(Aim,8,true);
-        playFor(Aim|Action,1,true);
-        assert(status.ammo==2 && world->spritePlan.actionBeat==1);
-        const int gap=weapons[kit].interval;
-        playFor(Aim|Action,gap-1,true);
-        assert(status.shots==1 && !world->spritePlan.actionBeat);
-        playFor(Aim|Action,gap+6,true);
-        assert(status.shots==3 && !status.ammo && !world->spritePlan.actionBeat);
-        playFor(Aim|Reload,1);
-        playFor(Aim,1,true);
-        assert(status.reload==36 && world->spritePlan.actionBeat==2);
+        status.enemies[0].untilShot=600; // Isolate reload from knockdown.
+        for (int i=Pistol;i<kit;++i) status.cycleGun(*world);
+        const int capacity=kit==Pistol ? 15 : kit==Shotgun ? 5 : 30;
+        assert(status.ammo==capacity);
+        playFor(Aim,12,true);
+        // Check every shot boundary, including adjacent subgun tics.
+        for (int t=0;t<200 && status.ammo;++t) {
+            const bool automatic=kit==Rifle || kit==Subgun;
+            const int gap=kit==Pistol ? 5 : kit==Shotgun ? 12 : 6;
+            playFor(Aim | (automatic || t%gap!=gap-1 ? Action : 0),1);
+            const int expected=1+(kit==Subgun ? 2*t/3 : t/gap);
+            assert(status.shots==expected && status.ammo==capacity-expected);
+            if (!t) assert(world->spritePlan.actionBeat==1);
+        }
+        playFor(Aim|Action,15);
+        assert(status.shots==capacity && !status.ammo && !world->spritePlan.actionBeat);
+        playFor(Aim,32);
+        assert(!status.kick.active && !status.kick.x && !status.kick.y);
+        playFor(Aim|Reload,1,true);
+        constexpr int duration[]={0,50,71,60,41};
+        const auto gun=status.weapon;
+        assert(reloadTime(gun)==duration[kit]);
+        assert(status.reload==duration[kit] && world->spritePlan.actionBeat==2);
         const int now=status.ticks;
         status.equip(*world,1);
         status.equip(*world,-1);
         assert(status.ticks==now && !status.reload && !status.ammo && status.weapon==kit);
-        playFor(Reload,1);
-        playFor(0,1,true);
-        for (int i=2;i<=4;++i) {
-            assert(world->spritePlan.actionBeat==i);
-            playFor(0,12,true);
+        playFor(Aim|Reload,1,true);
+        // Exercise each hold, including the one-tic subgun release.
+        // Mechanical sounds fire once at the start of their poses.
+        constexpr unsigned cue[]={0,0,1,0,0,0,2,0,3,4,0,0};
+        for (unsigned frame=0;frame<12;++frame) {
+            const auto* keys=reloadKeys[gun];
+            assert(keys[frame]<keys[frame+1]);
+            for (int tick=keys[frame];tick<keys[frame+1];++tick) {
+                assert(!status.ammo && !status.laser && status.reload==duration[kit]-tick);
+                assert(reloadFrame(gun,status.reload)==frame && world->spritePlan.actionBeat>=2);
+                assert(reloadCue(gun,status.reload)==(tick==keys[frame] ? cue[frame] : 0));
+                const auto& plan=world->spritePlan;
+                assert(plan.fullBody && plan.bodyKey && plan.bodyKey<=9 && plan.weapon==gun);
+                playFor(0,1,true);
+            }
         }
-        assert(status.ammo==magazine && !status.reload && !world->spritePlan.actionBeat);
+        assert(!reloadCue(gun,0));
+        assert(status.ammo==capacity && !status.reload && !world->spritePlan.actionBeat);
     }
 }
 
 void aimPoseTests() {
     SpritePlan plan{};
     plan.raise=12;
+    plan.fullBody=true;
     using runner64::Sight;
     auto socket=[&](int base,Sight& target) {
         uint16_t uv=0;
         const runner64::Pose source(runner64::select(base,plan,&uv,&target));
-        const int x=uv&255,y=uv>>8;
+        assert(uv&32768);
+        const int x=uv&255,y=(uv>>8)&127;
         assert(x<64 && y<64);
         uint16_t tile[16];
-        runner64::unpack(source.tile[(y/8)*8+x/8],tile);
+        runner64::unpack(source.key((y/8)*8+x/8),tile);
         const int ink=(tile[(y%8)*2+(x%8)/4]>>((x%4)*4))&15;
-        assert(ink>=7 && ink<=10);
-        return uv;
+        bool nearby=ink;
+        for (int v=y-2;!nearby && v<=y+2;++v) for (int u=x-2;u<=x+2;++u) {
+            if (unsigned(u)>=64 || unsigned(v)>=64) continue;
+            runner64::unpack(source.key((v/8)*8+u/8),tile);
+            nearby|=((tile[(v%8)*2+(u%8)/4]>>(4*(u%4)))&15)!=0;
+        }
+        assert(nearby);
+        return uv&32767;
     };
-    for (int kit=Pistol;kit<=Shotgun;++kit) for (int fire : {0,1}) {
+    for (int kit=Pistol;kit<=Subgun;++kit) for (int fire : {0,1}) {
         plan.weapon=kit;
         plan.actionBeat=fire;
+        plan.sightKey=fire;
         unsigned seen=0;
         // Exercise each angular bin plus intermediate directions over
         // both shoulders. The input is already in unmirrored coordinates.
         for (int j=0;j<=96;++j) {
             const Sight ray{(96-j)*256,-j*256};
-            const auto first=91*(kit-1)+9*fire;
-            const auto bin=ray.closest(runner64::eyes[first+4]);
+            const auto first=108*(kit-1)+54+9*fire;
+            const auto bin=ray.closest(runner64::aimOrigins[first+4]);
             assert(bin<9);
             seen|=1u<<bin;
-            const auto eye=runner64::eyes[first+bin];
+            const auto eye=runner64::aimOrigins[first+bin];
             auto target=ray;
             plan.coverPose=Ordinary;
             plan.aimBlend=4;
             assert(!plan.mirrorAim());
             const auto grip=socket(14+fire,target);
-            assert(grip==runner64::sockets[first+bin]);
+            assert(grip==runner64::emitters[first+bin]);
+            const auto muzzle=runner64::muzzles[first+bin];
             // Inverse-rotate the target just as the hardware does and
             // measure the sight line at the grip, to one source pixel.
-            const int dx=(Sight::u(grip)-Sight::u(eye))/256;
-            const int dy=(Sight::v(grip)-Sight::v(eye))/256;
+            const int dx=(Sight::u(muzzle)-Sight::u(eye))/256;
+            const int dy=(Sight::v(muzzle)-Sight::v(eye))/256;
             const int tx=ray.x-(ray.y*target.turn>>8)-Sight::u(eye);
             const int ty=ray.y+(ray.x*target.turn>>8)-Sight::v(eye);
             assert(tx*dx+ty*dy>0);
@@ -1466,6 +1602,8 @@ void aimPoseTests() {
             assert(plan.mirrorAim() && socket(14+fire,reflected)==grip);
             assert(target.turn==reflected.turn);
             for (int pose : {int(RailAim)+fire,int(Lean)+fire,int(GroundAim)+fire,int(RailRise)}) {
+                plan.scene=1+(pose==RailRise ? 105 : pose==GroundAim+fire ? 300+fire*9 :
+                            pose==RailAim+fire ? 105+fire : 18+fire);
                 plan.coverPose=pose;
                 auto right=ray,left=ray;
                 assert(!plan.mirrorAim());
@@ -1473,6 +1611,7 @@ void aimPoseTests() {
                 plan.coverPose=pose+(pose>=RailRise ? 3 : Mirrored);
                 assert(plan.mirrorAim() && socket(13,left)==uv);
                 assert(left.turn==right.turn);
+                plan.scene=0;
             }
         }
         assert(seen==511);
@@ -1509,17 +1648,25 @@ void sessionTests() {
         ++changed;
     }
     assert(changed == 0); // The neon arch is behind the first bend.
+    press(Key::Start);
+    for (auto gun:{Rifle,Shotgun,Subgun,Pistol}) {
+        press(Key::Select);
+        assert(session.mode==Running && session.status.weapon==gun);
+        session.input(*world,event::mask(Key::Select),0);
+        assert(session.status.weapon==gun);
+    }
+    session.mode=Ready;
     press(Key::B);
     assert(!session.handheld);
     press(Key::Start);
     assert(session.mode == Running && render() == 0);
     session.input(*world,event::mask(Key::Left),0);
     assert(session.status.ticks == 1 && render() == 1);
-    press(Key::Select);
+    session.input(*world,event::mask(Key::Select)|event::mask(Key::B),event::mask(Key::Select));
     press(Key::B);
     press(Key::A);
     assert(session.mode == Paused && session.handheld && session.hideHud && render() == 1);
-    press(Key::Select);
+    session.input(*world,event::mask(Key::Select)|event::mask(Key::B),event::mask(Key::Select));
     assert(session.mode == Running && render() == 1);
     assert(objects.entryCount == world->spriteDiagnostics.entries);
     session.input(*world,event::mask(Key::Select) | event::mask(Key::Start),event::mask(Key::Start));
@@ -1545,10 +1692,10 @@ void sessionTests() {
     const auto chord=event::mask(Key::B)|event::mask(Key::Down);
     session.input(*world,chord,chord);
     assert(world->heading.orbit==1);
-    press(Key::Select);
+    session.input(*world,event::mask(Key::Select)|event::mask(Key::B),event::mask(Key::Select));
     session.input(*world,0,0);
     assert(render()==1 && world->heading.orbit==1);
-    press(Key::Select);
+    session.input(*world,event::mask(Key::Select)|event::mask(Key::B),event::mask(Key::Select));
     session.input(*world,0,0);
     session.input(*world,chord,chord);
     assert(world->heading.pendingFlip);
@@ -1558,7 +1705,7 @@ void sessionTests() {
     render();
     assert(pixels[8*240 + 23] == 0xff624affu);
     for (int i=0;i<52;++i) session.input(*world,event::mask(Key::R),0);
-    press(Key::Select);
+    session.input(*world,event::mask(Key::Select)|event::mask(Key::B),event::mask(Key::Select));
     for (int i=0;i<150;++i) session.input(*world,0,0);
     render();
     assert(session.mode==Paused && session.status.health==2 && objects.wash==4);
@@ -1613,7 +1760,10 @@ void vaultClipping() {
             if (t) playFor(0,1,true);
             assert(world->spritePlan.gait==t/5);
             const auto& plan=world->spritePlan;
-            assert(runner64::select(11,plan)==runner64::actions[18*plan.weapon+t/5]);
+            constexpr int frames[]={328,328,247,247,247,248,248,248,248,249,
+                                    249,249,249,250,250,250,250,250,329,329};
+            assert(plan.scene==unsigned(frames[t]));
+            assert((runner64::select(11,plan)>>16)==runner64::bodyBase[0]+2*(4516+plan.sceneIndex()));
             const int shaded=shadedSamples();
             if (shaded) {
                 assert(p.y.raw()>=turns::elbow::railY);
@@ -1728,8 +1878,8 @@ void marketCombat() {
     playFor(Push|Sprint,26);
     playFor(Left|Sprint,5);
     playFor(0,4);
-    playFor(Aim|Action,16);
-    assert(status.shots==2 && status.ammo==1 && status.defeated()==1);
+    playFor(Aim|Action,4); playFor(Aim,9); playFor(Aim|Action,3);
+    assert(status.shots==2 && status.ammo==13 && status.defeated()==1);
     assert(!world->actor(0).active && !status.enemies[0].health);
     playFor(0,10);
     playFor(Push|Sprint,4);
@@ -1754,11 +1904,11 @@ void marketCombat() {
     playFor(0,11);
     playFor(Push|Sprint,5);
     playFor(0,10);
-    assert(e::bank && !status.shade && status.ammo==1 && !status.delivered);
+    assert(e::bank && !status.shade && status.ammo==13 && !status.delivered);
     assert(status.defeated()==1 && !world->actor(0).active && !status.enemies[0].health);
     assert(world->actor(1).active && world->actor(2).active);
     restart();
-    assert(!e::bank && !status.defeated() && status.ammo==magazine);
+    assert(!e::bank && !status.defeated() && status.ammo==weapons[Pistol].capacity);
 }
 
 // Use the same assigned post at different positions along its rear face.
@@ -2078,8 +2228,8 @@ void streetCombat() {
     assert(status.enemies[0].x!=-256);
     assert(status.enemies[1].x==-256 && status.enemies[2].x==-256);
     playFor(0,3);
-    playFor(Aim|Action,16);
-    assert(status.ammo==1 && status.defeated()==1 && !world->actor(0).active);
+    playFor(Aim|Action,4); playFor(Aim,9); playFor(Aim|Action,3);
+    assert(status.ammo==13 && status.defeated()==1 && !world->actor(0).active);
     playFor(0,10);
     playFor(Left|Sprint,6);
     playFor(Push|Sprint,10);
@@ -2097,7 +2247,7 @@ void streetCombat() {
     playFor(Push|Sprint,6);
     playFor(0,12);
     assert(e::bank==e::Street && !world->actor(0).active && status.defeated()==1);
-    assert(status.ammo==1 && !status.shade);
+    assert(status.ammo==13 && !status.shade);
     restart();
     assert(e::bank==e::Stock && !status.arrived && !status.defeated());
 }
@@ -2343,6 +2493,7 @@ void wallHistory() {
 }
 #include "tests/stockroom_geometry.inc"
 #include "tests/wall_stairs.inc"
+#include "tests/illustrations.inc"
 
 void designerFrames() {
     World editor;
@@ -2361,6 +2512,14 @@ void designerFrames() {
 }
 
 int main(int argc,char** argv) {
+    if (argc==2 && !std::strcmp(argv[1],"illustrations")) { illustrationsTests(); return 0; }
+    if (argc==2 && !std::strcmp(argv[1],"kick")) {
+        firingTests();
+        equipmentTests();
+        sessionTests();
+        std::printf("Weapons passed %d frames\n",count);
+        return 0;
+    }
     if (argc==1 || !std::strcmp(argv[1],"market")) {
         marketWalk();
         marketCombat();
@@ -2381,6 +2540,7 @@ int main(int argc,char** argv) {
     hudRowBudget();
     injuryTests();
     freeAim();
+    firingTests();
     equipmentTests();
     aimPoseTests();
     sessionTests();
@@ -2447,16 +2607,16 @@ int main(int argc,char** argv) {
     sample("aligned");
     playFor(Aim|Action,1);
     sample("fire");
-    playFor(Aim|Action,10);
-    assert(status.phase==Clear && status.ammo==1);
+    playFor(Aim,9); playFor(Aim|Action,1);
+    assert(status.phase==Clear && status.ammo==13);
     playFor(Action,4);
     assert(!status.runner.travel && status.shots==2);
     playFor(Aim|Reload,1);
     playFor(Aim,9);
     sample("reload");
-    playFor(Right,25);
-    playFor(0,3);
-    assert(status.ammo==3);
+    playFor(Right,40);
+    playFor(0,2);
+    assert(status.ammo==15);
     playFor(Action|Push,10);
     sample("vault");
     // The shifted top piece must never sample an unwritten tile row.
@@ -2490,26 +2650,27 @@ int main(int argc,char** argv) {
     sample("second");
     playFor(Aim,8);
     assert(status.lock==1 && visible(1)>100);
-    playFor(Aim|Action,11);
+    playFor(Aim|Action,1); playFor(Aim,9); playFor(Aim|Action,1);
     assert(!status.enemies[1].health);
     playFor(Left,24);
-    playFor(Reload,1);
-    playFor(0,45);
-    assert(status.ammo==3 && status.health==3);
+    playFor(Aim|Reload,1);
+    playFor(0,51);
+    assert(status.ammo==15 && status.health==3);
     playFor(Aim,8);
     assert(world->actor(2).state==play::stateNamed("watch"));
     assert(status.lock==2 && visible(2)>100);
-    playFor(Aim|Action,21);
+    playFor(Aim|Action,1); playFor(Aim,9); playFor(Aim|Action,1);
+    playFor(Aim,9); playFor(Aim|Action,1);
     assert(status.phase==Won && status.health==3 && status.shots==7);
     if (trace) {
-        assert(status.ticks==356);
+        assert(status.ticks==376);
         std::fclose(trace);
         std::fclose(framesOut);
         trace=nullptr;
     }
     const auto clearX=player().x;
     playFor(Right,6);
-    assert(status.phase==Won && status.ticks==362 && player().x>clearX);
+    assert(status.phase==Won && status.ticks==382 && player().x>clearX);
     for (int i=0;i<3;++i) assert(!status.enemies[i].health && !world->actor(i).active);
     restart();
     world->actor(0).z=MapCoord::fromInteger(10);
@@ -2522,12 +2683,12 @@ int main(int argc,char** argv) {
     playFor(Back|Sprint,10);
     sample("rear");
     playFor(Action,1);
-    assert(!status.shots && !status.runner.travel);
-    playFor(Aim|Action,1);
-    assert(!status.shots);
-    playFor(Aim,7);
+    assert(status.shots==1 && !status.laser && !status.runner.travel);
     playFor(Aim|Action,1);
     assert(status.shots==1);
+    playFor(Aim,7);
+    playFor(Aim|Action,1);
+    assert(status.shots==2);
     playFor(0,270);
     assert(status.health==1 && status.phase==Arcade);
     // A hit at the floor still drives feedback, and movement remains live.
@@ -2558,7 +2719,7 @@ int main(int argc,char** argv) {
     playFor(Action,1);
     playFor(0,6);
     world->SetView(WorldX{},MapCoord{},MapCoord::fromRaw(20*256),SignedAngle{},angle30);
-    playFor(Aim|Action,14);
+    playFor(Aim|Action,4); playFor(Aim,9); playFor(Aim|Action,1);
     assert(status.phase==Clear && player().sector==0);
     playFor(0,8);
     playFor(Action|Push,20);
@@ -2572,7 +2733,7 @@ int main(int argc,char** argv) {
     playFor(Left,12);
     playFor(Action,1);
     playFor(0,6);
-    playFor(Aim|Action,14);
+    playFor(Aim|Action,4); playFor(Aim,9); playFor(Aim|Action,1);
     playFor(0,8);
     playFor(Action|Push,20);
     playFor(Push,29);

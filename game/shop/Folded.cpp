@@ -17,6 +17,11 @@ struct Segment {
     Contact a,b;
     Fraction first{2,1};
 
+#ifdef SHOP_TEAM
+    // An entire pellet fan crosses this slab test in a single update.
+    // Keep the running interval in registers across all three axes.
+    __attribute__((always_inline))
+#endif
     static bool clip(int a,int b,int lo,int hi,Fraction& entry,Fraction& exit) {
         if (a==b) return a>=lo && a<=hi;
         const int d=__builtin_abs(b-a);
@@ -29,7 +34,11 @@ struct Segment {
     GBA_OPTIMIZE("Os") void test(const Box& box,bool ramp=false) {
         if ((a.x<box.x0 && b.x<box.x0) || (a.x>box.x1 && b.x>box.x1) ||
             (a.z<box.z0 && b.z<box.z0) || (a.z>box.z1 && b.z>box.z1) ||
-            (a.y>box.y1 && b.y>box.y1)) return;
+            (a.y>box.y1 && b.y>box.y1)
+#ifdef SHOP_TEAM
+            || (a.y<box.y0 && b.y<box.y0)
+#endif
+            ) return;
         Fraction enter{0,1}, leave{1,1};
         // Below the Kitchen incline, x - corner.x >= 2 * (y - base).
         // The ordinary box top caps the slope at the flat landing.
@@ -208,6 +217,64 @@ bool screened(Contact from,Contact to) {
     return ray.first.n<=ray.first.d;
 }
 
+namespace {
+int finishTrace(Segment& ray,Contact& impact,const Contact* targets,int count) {
+    int hit=-1;
+    if (targets) for (int i=0;i<count;++i) {
+        auto target=targets[i];
+        if (!(target.x || target.y || target.z)) continue;
+        // The base follows the actor over a rail and drops with a duck.
+        // The room's floor clips any submerged part of a crouched body.
+        const auto previous=ray.first;
+        const int16_t x=target.x, z=target.z;
+        auto body=[&](int radius,int lower,int upper) {
+            ray.test({int16_t(x-radius),int16_t(x+radius),int16_t(z-radius),int16_t(z+radius),
+                      int16_t(target.y+lower),int16_t(target.y+upper)});
+        };
+        body(94,0,442);
+        body(123,442,816);
+        body(72,816,guardHead);
+        if (ray.first.before(previous)) hit=i;
+    }
+    const auto& from=ray.a;
+    const auto& to=ray.b;
+    const auto t=ray.first;
+    if (t.n>t.d) { impact=to; return -2; }
+    auto at=[&](int a,int b) { return a+sdiv((b-a)*t.n,t.d); };
+    impact={at(from.x,to.x),at(from.y,to.y),at(from.z,to.z)};
+    return hit;
+}
+}
+
+#ifdef SHOP_TEAM
+bool Fan::prepare(Contact from,Contact to,int pad) {
+    count=0;
+    if (from.y<=floorY || to.y-pad<=floorY ||
+        from.y>=ceilingY || to.y+pad>=ceilingY ||
+        from.z>=north || to.z+pad>=north) return false;
+    auto overlaps=[&](const Box& b) {
+        return !((from.x<b.x0 && to.x+pad<b.x0) || (from.x>b.x1 && to.x-pad>b.x1) ||
+                 (from.z<b.z0 && to.z+pad<b.z0) || (from.z>b.z1 && to.z-pad>b.z1) ||
+                 (from.y<b.y0 && to.y+pad<b.y0) || (from.y>b.y1 && to.y-pad>b.y1));
+    };
+    auto include=[&](const Box& b) {
+        if (!overlaps(b)) return true;
+        if (count==sizeof(boxes)/sizeof(*boxes)) return false;
+        boxes[count++]=&b;
+        return true;
+    };
+    for (const auto& b:walls) if (!include(b)) return false;
+    for (const auto& b:counters) if (!include(b)) return false;
+    return true;
+}
+
+int Fan::trace(Contact from,Contact to,Contact& impact,const Contact* targets) const {
+    Segment ray{from,to};
+    for (unsigned i=0;i<count;++i) ray.test(*boxes[i]);
+    return finishTrace(ray,impact,targets,4);
+}
+#endif
+
 GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets
 #ifdef SHOP_TEAM
           ,int count
@@ -245,28 +312,7 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
     if (!local) ray.partitions();
     if (from.y<=railY || to.y<=railY)
         for (unsigned i=0;i<(local ? 2u : sizeof(counters)/sizeof(*counters));++i) ray.test(counters[i]);
-    int hit=-1;
-    if (targets) for (int i=0;i<count;++i) {
-        auto target=targets[i];
-        if (!(target.x || target.y || target.z)) continue;
-        // The base follows the actor over a rail and drops with a duck.
-        // The room's floor clips any submerged part of a crouched body.
-        const auto previous=ray.first;
-        const int16_t x=target.x, z=target.z;
-        auto body=[&](int radius,int lower,int upper) {
-            ray.test({int16_t(x-radius),int16_t(x+radius),int16_t(z-radius),int16_t(z+radius),
-                      int16_t(target.y+lower),int16_t(target.y+upper)});
-        };
-        body(94,0,442);
-        body(123,442,816);
-        body(72,816,guardHead);
-        if (ray.first.before(previous)) hit=i;
-    }
-    const auto t=ray.first;
-    if (t.n>t.d) { impact=to; return -2; }
-    auto at=[&](int a,int b) { return a+sdiv((b-a)*t.n,t.d); };
-    impact={at(from.x,to.x),at(from.y,to.y),at(from.z,to.z)};
-    return hit;
+    return finishTrace(ray,impact,targets,count);
 }
 
 bool blocked(Contact from,Contact to,Contact& impact) {

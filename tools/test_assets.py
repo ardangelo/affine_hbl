@@ -717,25 +717,44 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(len(incline), 32+160)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions), len(sprint)), (45, 72, 153))
-        # A native tile key is a ROM tile number shared by both players
-        # and every support pose. The OBJ cache stores key + 1 in 16 bits.
+        # Local references stay 16 bit. VRAM caches use the global ROM key.
         data = compile_art(patches, sheet, art/'actors.png')
         entries, starts = data['entries'], data['starts']
         direct = [struct.pack('<16H', *data['direct'][i:i+16])
                   for i in range(0, len(data['direct']), 16)]
         self.assertEqual(direct[0], bytes(32))
-        self.assertLess(len(direct), 65535)
-        self.assertEqual(len(direct), len(set(direct)))
-        self.assertEqual(set(entries), set(range(len(direct))))
+        first, split, partner, other = data['bodyBase']
+        for start, middle, end in ((first,split,partner),(partner,other,len(starts))):
+            self.assertEqual(middle-start, 2*1129*2)
+            self.assertEqual(end-middle, 2*1129*2 + (4*329)*2)
+        for key in ("sceneEye", "sceneMuzzle", "sceneEmitter"):
+            self.assertEqual(len(data[key]),4*329)
+        for key in ("sceneSupport","partnerSupport"):
+            self.assertEqual(len(data[key]),4*329*4)
         self.assertEqual(len(entries) % 32, 0)
-        self.assertEqual(set(starts), set(range(len(entries)//32)))
+        self.assertEqual(set(starts[:first]),set(range(len(entries)//32)))
+        maps, keys = data['bodyMaps'],data['bodyKeys']
+        self.assertEqual(set(starts[first:]),set(range(len(maps)//2)))
+        from tools.character_pack import decode, retained
+        active=decode(data)
+        self.assertEqual(len(set(direct+active)),len(direct)+len(active))
+        self.assertLess(len(direct)+len(active),65536)
+        self.assertEqual(set(entries+keys),set(range(len(direct)+len(active))))
+        cursor=0
+        for index in range(0,len(maps),2):
+            offset,mask=maps[index:index+2]
+            self.assertEqual(cursor,offset)
+            cursor+=mask.bit_count()
+        self.assertEqual(cursor,len(keys))
+        self.assertNotIn(0,keys)
+        live=retained(data,data['supportLayout'][1],first)
         self.assertEqual(data['partnerBase'], [len(ids)//32])
 
         def check_bank(first, source, indices):
             self.assertEqual(set(indices), set(range(len(source))))
             for index, expected in enumerate(indices):
                 key = entries[32*starts[first+index//32]+index%32]
-                self.assertEqual(direct[key], source[expected])
+                self.assertEqual(direct[key], source[expected] if first+index//32 in live else bytes(32))
 
         check_bank(0, tiles, ids)
         other = art/'kane'/'armory.png'
@@ -746,11 +765,11 @@ class AssetTests(unittest.TestCase):
         for name, values in tables.items():
             key = name if name in ('sockets', 'eyes') else 'partner'+name.capitalize()
             self.assertEqual(data[key], values)
-        self.assertEqual(data['kane'][0], (len(ids)+len(parts))//32)
-        self.assertEqual(len(data['kane']), 1+2*188)
+        self.assertEqual(data['supportLayout'][1], (len(ids)+len(parts))//32)
+        self.assertEqual(len(data['supportSplit']), 2*188)
         self.assertEqual(len(data['kaneBounds']), 4*2*188)
-        self.assertEqual(len(data['kaneZoomMap']), 32*len(starts)-len(ids)-len(parts))
-        self.assertEqual(len(data['kaneZoom']), 64*max(data['kaneZoomMap']))
+        for j,v in enumerate(data['zoomPairs']):
+            self.assertEqual(v,17*(j&15)+4352*(j>>4))
 
         layout = json.loads(sheet.with_suffix('.json').read_text())
         with Image.open(sheet) as atlas:

@@ -15,7 +15,7 @@ Reach the courtyard EXIT beyond the fish market and the glass arcade. Press **St
 
 In the browser, **Z** is A, **X** is B, **C** is R and **Shift** is L. The [Wayfinding trial](trials/wayfinding/README.md) records this part of the route.
 
-**Change weapons while paused.** Press Select, use Left or Right to cycle through unarmed, pistol, rifle and shotgun, then press Select again. In the browser use Enter and the arrow keys or tap the controls. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
+**Change weapons.** Tap Select to cycle the four guns. Hold B and tap Select to pause, then use Left or Right to choose a gun or go unarmed. Press Select to resume. In the browser use Q to cycle or Enter to pause. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
 
 ![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning toward the laundry](tests/baseline/turn.png)
 
@@ -58,6 +58,7 @@ Longplay stays solo. Independent mode accepts [two input streams](docs/architect
 | Aim | R | S | C |
 | Steer the laser while aiming | D-pad | Arrows | Arrows or WASD |
 | Fire while aiming | R + A | S + Z | C + Z |
+| Hip fire when clear of cover, standing or walking | A | Z | Z |
 | Enter cover, blind fire or get up | A | Z | Z |
 | Vault from cover | Up + A | Up + Z | Up + Z |
 | Transfer between nearby jambs | Left or Right + A | Left or Right + Z | Left or Right + Z |
@@ -66,8 +67,10 @@ Longplay stays solo. Independent mode accepts [two input streams](docs/architect
 | Turn 90° | B + Left / Right | X + Left / Right | X + Left / Right |
 | Face back anywhere | B + Down | X + Down | X + Down |
 | Start with patrolling guards | B + Start on audio cartridge or Longplay | — | — |
-| Reload | Release B alone | Release X alone | Release X alone |
-| Pause or resume | Select | Backspace | Enter |
+| Reload | Hold R, tap B | Hold S, tap X | Hold C, tap X |
+| Cycle weapons | Select | Backspace | Q |
+| Pause | B + Select | X + Backspace | Enter |
+| Resume | Select | Backspace | Enter |
 | Equip while paused | Left / Right | Left / Right | Left / Right |
 | Toggle Handicam | B before starting or while paused | X before starting or while paused | Handicam / Steady |
 | Toggle HUD | A while paused | Z while paused | H |

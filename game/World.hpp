@@ -31,6 +31,7 @@ public:
         int leg{}, elapsed{}, duration{};
         bool backward{}, pendingFlip{};
         // Visual heading in sixteenths of a turn relative to the aisle.
+        static constexpr int16_t sine[]={0,98,181,237,256,237,181,98,0,-98,-181,-237,-256,-237,-181,-98};
         uint8_t body{};
         int8_t spin{};
         uint16_t gait{};

@@ -259,7 +259,10 @@ GBA_COLD_CODE __attribute__((long_call)) void effects(unsigned event, unsigned c
     }
     switch (event) {
     case 2: play(rail,4,owner,gain); break;
-    case 4: play(rim,4,owner,gain); break;
+    case 4:
+        static_assert(subgun_close-shot_out==15);
+        play(shot_out+(cmd>>28),6,owner,gain);
+        break;
     case 5: play(rifle,5,owner,gain); break;
     case 6:
         play(flyby,5,owner,t.mode==1 ? 0x81 : gain);
@@ -269,8 +272,8 @@ GBA_COLD_CODE __attribute__((long_call)) void effects(unsigned event, unsigned c
         play(event==7 ? halt : hurry,4,owner,gain);
         ++radioInfo[5];
         break;
-    case 3: case 9: case 10:
-        play(event==3 ? shot : event==9 ? rifle : scatter,6,owner,gain);
+    case 3: case 9: case 10: case 11:
+        play(event==3 ? shot : event==9 ? rifle : event==10 ? scatter : subgun,6,owner,gain);
         t.delay=cmd&32 ? 19 : 0;
         ++radioInfo[4];
         break;

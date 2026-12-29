@@ -37,22 +37,22 @@ function replay(file,check) {
 
 const poses=new Map([
   [7,24],[8,17],[64,29],[65,30],  // left low, blind, aim and shot
-  [121,12],[122,5],[140,26],[141,27],
-  [259,1],[281,13],[308,1]         // jamb, opposite jamb and back
+  [135,12],[136,5],[154,26],[155,27],
+  [273,1],[295,13],[322,1]         // jamb, opposite jamb and back
 ]);
 assert.equal(replay('route',(tic,c,pose)=>{
   if (poses.has(tic)) assert.equal(pose,poses.get(tic),'cover pose at '+tic);
   if (tic===1) assert.equal(c&3,1);
-  if (tic===8 || tic===122) assert.equal(s[8],-1);
+  if (tic===8 || tic===136) assert.equal(s[8],-1);
   if (tic===75) assert.equal(s[17],0);
-  if (tic===160) assert.equal(s[31],2);
-  if (tic>=259 && tic<=267) assert.equal(c&19,2);
-  if (tic===268) assert.equal(c&19,19);
-  if (tic>=281 && tic<=289) assert.equal(c&19,3);
-  if (tic===290) assert.equal(c&19,18);
-  if (tic>=308) assert.equal(c&19,tic===308 ? 2 : 0);
-  if (tic>=141) assert.equal(s[9],5,'unexpected shot at '+tic);
-}),313);
+  if (tic===174) assert.equal(s[31],2);
+  if (tic>=273 && tic<=281) assert.equal(c&19,2);
+  if (tic===282) assert.equal(c&19,19);
+  if (tic>=295 && tic<=303) assert.equal(c&19,3);
+  if (tic===304) assert.equal(c&19,18);
+  if (tic>=322) assert.equal(c&19,tic===322 ? 2 : 0);
+  if (tic>=155) assert.equal(s[9],5,'unexpected shot at '+tic);
+}),327);
 
 const crawl=[0,1,7,6,5,4,3,2];
 assert.equal(replay('recovery',(tic,c,pose)=>{

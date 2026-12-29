@@ -1,5 +1,6 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
+#include "Spread.hpp"
 #include "Itinerary.hpp"
 #if defined(SHOP_AUDIO) || defined(SHOP_LONGPLAY)
 #include "Patrol.hpp"
@@ -69,8 +70,24 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
 #ifdef SHOP_ELBOW
     if (recovery>recoveryDelay-arcLife)
         threatDirection(world,source,lateral,forward);
-    aimX=world.spritePlan.sightX;
-    aimY=world.spritePlan.sightY;
+    for (int i=0;i<3;++i) {
+        auto& mark=marks[i];
+        if (!mark.life) continue;
+        auto at=mark.point;
+        if (!mark.lethal) {
+            const auto& a=world.actor(i);
+            const auto base=bend::contact(a.sector,a.x.raw(),a.y.raw()-world.spritePlan.guardDrop[i],a.z.raw());
+            at={base.x+at.x,base.y+at.y,base.z+at.z};
+        }
+        int x,y;
+        mark.x=-256;
+        if (!shade && projectContact(at,x,y) && unsigned(x)<240 && unsigned(y)<160) {
+            mark.x=x;
+            mark.y=y;
+        }
+    }
+    // Project the actual impact independently of the planted illustration.
+    if (!laser || !projectContact(aim,aimX,aimY)) aimX=aimY=-256;
     // A solid kiosk can hide the whole guard even when the projected
     // chest is on screen. Suppress markers during the doorway fade too.
     const auto shown=shade ? 0u : admittedActors(world.spriteDiagnostics);
@@ -94,21 +111,25 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
     }
 }
 
-// A paused change consumes no tic. Only the current magazine lives in
-// ammo (the replay ABI). An interrupted reload never grants ammunition.
+// The current magazine lives in ammo for the replay ABI.
+// An interrupted reload never grants ammunition.
 void Status::equip(World& w,int direction) {
     if (!direction) return;
+    kick={};
+    waiting=halfTic=false;
     rounds[weapon]=ammo;
-    weapon=Weapon((weapon+(direction>0 ? 1 : WeaponCount-1))%WeaponCount);
+    weapon=Weapon((weapon+(direction>0 ? direction : WeaponCount-1))%WeaponCount);
     ammo=rounds[weapon];
-    reload=recoil=hit=obstructed=0;
+    reload=recoil=obstructed=0;
     lock=-1;
     bHeld=chord=false;
     if (weapon==Unarmed) runner.aiming=runner.zoom=0;
 #ifdef SHOP_ELBOW
     laser=aimLeft=false;
+    cover.blindRecoil=0;
     aimBlend=4;
-    raise=yaw=pitch=swayX=swayY=0;
+    raise=yaw=pitch=0;
+    planted=resumeSight=false;
 #endif
     animate(w);
 }
@@ -119,7 +140,7 @@ void Status::reset(World& world) {
     world.Tick(command);
     *this=Status{};
     health=3;
-    ammo=magazine;
+    ammo=weapons[weapon].capacity;
     for (int i=0;i<3;++i) {
         enemies[i].health=i==2 ? 3 : 2;
         enemies[i].untilShot=i==2 ? 100 : i==1 ? 68 : 52;
@@ -170,26 +191,29 @@ unsigned Status::controls(World& w,unsigned keys) {
 #ifdef SHOP_FOLDED
     auto& h = w.heading;
     flipped = false;
+    // R+B consumes this B press. A held chord cannot turn mid-reload,
+    // retrigger on completion or generate a new edge when R is released.
+    const bool b=keys&Reload;
+    const bool requestLoad=b && !bHeld && (keys&Aim);
+    if (!b) chord=false;
+    if (requestLoad) chord=true;
+    bHeld=b;
+    keys&=~Reload;
+    if (requestLoad) keys|=Reload;
     bool flip = false;
 #ifdef SHOP_ELBOW
     int requested=0;
-    if ((keys&Reload) && !(keys&Back) && (keys&(Left|Right))) {
-        if (!chord) requested=bool(keys&Right)-bool(keys&Left);
+    if (b && !chord && !(keys&Back) && (keys&(Left|Right))) {
+        requested=bool(keys&Right)-bool(keys&Left);
         chord=true;
         keys&=~(Left|Right);
     }
 #endif
-    if (keys&Reload) {
-        if (!chord && (keys&Back)) {
-            chord = true;
-            flip = true;
-        }
-        bHeld = true;
-        keys &= ~(Reload|Back);
-    } else if (bHeld) {
-        if (!chord) keys |= Reload;
-        bHeld = chord = false;
+    if (b && !chord && (keys&Back)) {
+        chord=true;
+        flip=true;
     }
+    if (b && !requestLoad && !reload) keys&=~(Left|Right|Back);
 #ifdef SHOP_ELBOW
     if (flip) requested=2;
     if (requested && !(cover.down || cover.rising || cover.crossing)) {
@@ -287,17 +311,211 @@ constexpr int16_t lift[]={-752,-616,-472,-322,-172,-110,-65,-31,-8,8,12,7,0};
 constexpr int ready=4;
 }
 
-GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
+void Status::Line::horizontal(int length,int& side,int& forward) const {
+    side=dx*length;
+    forward=1024*length;
+    if (!body) return;
+    const int s=World::Heading::sine[body], c=World::Heading::sine[(body+4)&15];
+    const int rotated=(side*c+forward*s)>>8;
+    forward=(forward*c-side*s)>>8;
+    side=rotated;
+}
+
+// Sight, point shooting and pellets all compete against identical walls
+// and bodies. Keep the central sight ray on the firing tic, before kick.
+int Status::Line::cast(World& w,const Status& s,bend::Contact& end
+#ifdef SHOP_TEAM
+        ,const bend::Fan* fan
+#endif
+        ) const {
+    const auto& h=w.heading;
+    const auto from=bend::contact(h.leg,x,y,z);
+    int side,forward;
+    horizontal(16,side,forward);
+    const auto to=bend::contact(h.leg,x+h.ahead(forward,side),y+dy*16,z+h.right(forward,side));
+#ifdef SHOP_TEAM
+    // The teammate wins ties on all rays, including the pellet fan.
+    bend::Contact targets[4]{s.teammate.body()};
+    constexpr unsigned offset=1;
+#else
+    bend::Contact targets[3]{};
+    constexpr unsigned offset=0;
+#endif
+    for (int i=0;i<3;++i) {
+        const auto& a=w.actor(i);
+        if (a.active && s.enemies[i].health)
+            targets[i+offset]=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
+    }
+#ifdef SHOP_TEAM
+    const int hit=fan ? fan->trace(from,to,end,targets) :
+                         bend::trace(from,to,end,targets,4);
+    return hit==0 ? -3 : hit<0 ? hit : hit-1;
+#else
+    return bend::trace(from,to,end,targets);
+#endif
+}
+
+void Status::looseAim(World& w,Line& line,bool blind) {
+    const auto& h=w.heading;
+    const auto& p=w.actor(playerSlot);
+    const int sign=h.backward ? -1 : 1;
+    const int side=cover.left && cover.attached==Rail ? -sign : sign;
+    const int reach=!blind ? 0 : cover.inward() ? cover.lean() : side*muzzleOffset;
+    line={p.x.raw()+(h.sideways ? 0 : reach),p.y.raw()+(blind ? 704 : 656),
+          p.z.raw()-(h.sideways ? reach : 0),0,0};
+    // Hip shots follow the moving torso. Only a blind reach searches
+    // the opening for a bearing, with the usual wider spread.
+    if (!blind) line.body=h.body;
+    int best=346;
+    for (int i=0;blind && i<3;++i) {
+        const auto& a=w.actor(i);
+        if (!a.active || !enemies[i].health || a.sector!=h.leg) continue;
+        const int x=a.x.raw()-line.x,z=a.z.raw()-line.z;
+        const int range=h.ahead(x,z), side=h.right(x,z);
+        if (range<128 || __builtin_abs(side)*1024>=best*range) continue;
+        const int dy=a.y.raw()+672-w.spritePlan.guardDrop[i]-line.y;
+        if (__builtin_abs(dy)*2>range) continue;
+        line.dx=sdiv(side*1024,range);
+        line.dy=sdiv(dy*1024,range);
+        best=__builtin_abs(line.dx);
+    }
+    const auto& spec=weapons[weapon];
+    const int gain=blind ? 8 : runner.motion==play::Walk ? 6 : 4;
+    Spread grip(shots);
+    line.dx+=kick.x+grip.error(spec.hipWidth*gain/4);
+    line.dy+=kick.y+grip.error(spec.hipHeight*gain/4);
+    const int contact=line.cast(w,*this,aim);
+    if (contact==-3) obstructed=1;
+    lock=contact>=0 ? contact : -1;
+    if (contact==-1 && blind) {
+        const auto from=bend::contact(h.leg,line.x,line.y,line.z);
+        obstructed=__builtin_abs(aim.x-from.x)<256 && __builtin_abs(aim.z-from.z)<256;
+    }
+}
+
+// The sight already traced the scenery. Pellets only report body hits.
+// Bound the entire cone against each guard's widest box before tracing
+// nine separate paths through the level. Fold the target back into the
+// muzzle chart so this also works across a doorway and on the return.
+static int pelletRange(World& w,const Status& s,const Status::Line& line) {
+    const auto& h=w.heading;
+    const auto from=bend::contact(h.leg,line.x,line.y,line.z);
+    // A body box can present its diagonal to a rotated hip-fire cone.
+    const int radius=(line.body&3) ? 176 : 123;
+    constexpr int spread=Spread::radius;
+    int reach=0;
+    for (int i=0;i<3;++i) {
+        const auto& a=w.actor(i);
+        if (!a.active || !s.enemies[i].health) continue;
+        const auto target=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
+        const int rx=target.x-from.x,rz=target.z-from.z;
+        const int x=h.leg==1 ? -rz : rx, z=h.leg==1 ? rx : rz;
+        int distance=h.ahead(x,z), right=h.right(x,z);
+        if (line.body) {
+            const int s=h.sine[line.body], c=h.sine[(line.body+4)&15];
+            const int local=(right*c-distance*s)>>8;
+            distance=(distance*c+right*s)>>8;
+            right=local;
+        }
+        if (distance < -radius) continue;
+        // The slope can vary by spread, and the near or far face
+        // can be up to one radius closer or farther than the center.
+        const int cone=spread*(distance+radius);
+        const int lateral=right*1024-line.dx*distance;
+        if (__builtin_abs(lateral)>radius*(1024+__builtin_abs(line.dx))+cone) continue;
+        const int height=(target.y-from.y)*1024-line.dy*distance;
+        const int margin=radius*__builtin_abs(line.dy)+cone;
+        if (height<=margin && height+bend::guardHead*1024>=-margin && distance+radius>=reach)
+            reach=distance+radius+1;
+    }
+    return reach;
+}
+
+#ifdef SHOP_TEAM
+// Enclose the cone through the farthest possible guard. Rounding up
+// keeps the entire body inside the broad phase, even on a grazing hit.
+static bool prepareFan(World& w,const Status::Line& line,int reach,bend::Fan& fan) {
+    const auto& h=w.heading;
+    const auto from=bend::contact(h.leg,line.x,line.y,line.z);
+    const int length=(reach+1023)>>10;
+    int dx,span;
+    line.horizontal(length,dx,span);
+    const auto to=bend::contact(h.leg,line.x+h.ahead(span,dx),line.y+line.dy*length,
+                                line.z+h.right(span,dx));
+    return fan.prepare(from,to,length*Spread::radius);
+}
+#endif
+
+void Status::discharge(World& w,Line line,bool loose) {
+    int hits[3]{};
+    bend::Contact first[3];
+    const int range=weapon==Shotgun ? pelletRange(w,*this,line) : 0;
+    if (range) {
+#ifdef SHOP_TEAM
+        bend::Fan fan;
+        const auto* bounds=prepareFan(w,line,range,fan) ? &fan : nullptr;
+#endif
+        // Freeze the target set until every pellet has resolved. A kill
+        // cannot expose a second actor to later pellets from this shell.
+        Spread cone(shots+317);
+        const int phase=cone.sample();
+        for (int j=0;j<9;++j) {
+            auto ray=line;
+            const auto d=cone.pellet(j,phase);
+            ray.dx+=d.x;
+            ray.dy+=d.y;
+            bend::Contact point;
+            const int i=ray.cast(w,*this,point
+#ifdef SHOP_TEAM
+                ,bounds
+#endif
+                );
+            if (i>=0 && !hits[i]++) first[i]=point;
+        }
+    } else if (weapon!=Shotgun && lock>=0) {
+        first[lock]=aim;
+        hits[lock]=1;
+    }
+    kick.fire(weapon,shots,loose);
+    for (int i=0;i<3;++i) if (hits[i]) {
+        auto& hp=enemies[i].health;
+        const int damage=(hits[i]+2)/3;
+        hp=hp>damage ? hp-damage : 0;
+        hit=8;
+        auto at=first[i];
+        if (hp) {
+            const auto& a=w.actor(i);
+            const auto base=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
+            at={at.x-base.x,at.y-base.y,at.z-base.z};
+        }
+        marks[i]={at,-256,-256,8,!hp};
+        if (!hp) {
+            play::RemoveMobj(w.actor(i));
+#ifdef SHOP_TEAM
+            if (teamEnabled ? (!independent && defeated()==rosterSize) :
+                !(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
+#else
+            if (!(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
+#endif
+            else if (!i) phase=w.actor(playerSlot).z.raw()>firstRail ? Crossing : Clear;
+            if (lock==i) lock=-1;
+        }
+    }
+}
+
+GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys,Line& line) {
     const bool steady=laser && lock>=0;
     const bool entering=!raise;
     lock=-1;
     obstructed=0;
     laser=false;
-    swayX=swayY=0;
     if (!runner.aiming || reload) {
+        planted=false;
+        raise=0;
+        if (reload && resumeSight && (keys&Aim)) return;
+        resumeSight=false;
         aimLeft=false;
         aimBlend=4;
-        raise=0;
         yaw=runner.zoom ? yaw*3/4 : 0;
         pitch=runner.zoom ? pitch*3/4 : 0;
         return;
@@ -315,7 +533,7 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
     const int z=p.z.raw()+(h.sideways ? -across : sign*32);
     const int height=cover.down ? 336 : muzzleHeight-runner.crouch*duckStep;
     const int y=p.y.raw()+height+(lift[raise]>>3);
-    if (entering) {
+    if (entering && !resumeSight) {
         aimLeft=startLeft;
         aimBlend=aimLeft ? -4 : 4;
         yaw=pitch=0;
@@ -339,6 +557,8 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
             }
         }
     }
+    resumeSight=false;
+    const int previousYaw=yaw, previousPitch=pitch;
     auto axis=[&](int value,int direction,int step,int limit) {
         value+=direction*(steady ? step/3 : step);
         return value<-limit ? -limit : value>limit ? limit : value;
@@ -353,39 +573,23 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys) {
         if (aimLeft && aimBlend>-4) --aimBlend;
         if (!aimLeft && aimBlend<4) ++aimBlend;
     }
-    swayX=Handheld::arc(unsigned(ticks)*5)>>2;
-    swayY=Handheld::arc(unsigned(ticks)*7+301)>>2;
+    const int swayX=Handheld::arc(unsigned(ticks)*5)>>2;
+    const int swayY=Handheld::arc(unsigned(ticks)*7+301)>>2;
     laser=runner.crouch<3;
     if (!laser) {
         obstructed=bool(keys&Action);
         return;
     }
     const auto from=bend::contact(h.leg,x,y,z);
-    const int dx=yaw+swayX;
-    const int dy=pitch+lift[raise]+swayY+recoil*16;
-    const auto to=bend::contact(h.leg,x+h.ahead(16384,dx*16),y+dy*16,z+h.right(16384,dx*16));
-#ifdef SHOP_TEAM
-    // The teammate competes in the same first-contact trace as cover
-    // and guards. Put him first so he also blocks a coplanar guard.
-    bend::Contact targets[4]{teammate.body()};
-    for (int i=0;i<3;++i) {
-        const auto& a=w.actor(i);
-        if (a.active && enemies[i].health)
-            targets[i+1]=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
-    }
-    const int contact=bend::trace(from,to,aim,targets,4);
-    if (contact==0) obstructed=1;
-    if (contact>0) lock=contact-1;
-#else
-    bend::Contact targets[3]{};
-    for (int i=0;i<3;++i) {
-        const auto& a=w.actor(i);
-        if (a.active && enemies[i].health)
-            targets[i]=bend::contact(a.sector,a.x.raw(),a.y.raw()-w.spritePlan.guardDrop[i],a.z.raw());
-    }
-    const int contact=bend::trace(from,to,aim,targets);
+    line={x,y,z,yaw+swayX+kick.x,pitch+lift[raise]+swayY+kick.y};
+    const int contact=line.cast(w,*this,aim);
+    // Retain the last deliberate bearing through breathing. A different
+    // hit depth must not rotate or reflect the entire body at a target edge.
+    const bool still=raise==12 && !kick.active && yaw==previousYaw && pitch==previousPitch;
+    if (!still || !planted) poseAim=aim;
+    planted=still;
+    if (contact==-3) obstructed=1;
     if (contact>=0) lock=contact;
-#endif
     // The roof collision enclosure continues above the drawn parapets.
     // Preserve the shot and pose there, but leave no floating mark.
     const int rx=aim.x-from.x, ry=aim.y-from.y, rz=aim.z-from.z;
@@ -443,6 +647,13 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (phase==Lost) return;
 #endif
     ++ticks;
+    kick.step();
+    press=(keys&Action) && !triggerHeld;
+    triggerHeld=keys&Action;
+    if (!triggerHeld) waiting=halfTic=false;
+#ifdef SHOP_ELBOW
+    for (auto& mark:marks) if (mark.life) --mark.life;
+#endif
     // A downed runner still sees the last shot's arc expire. Hold the
     // final color ramp and HP gain until the runner is back on foot.
     if (recovery && (recovery>recoveryStep || !(cover.down || cover.rising))) {
@@ -467,9 +678,30 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #endif
     keys = controls(world,keys);
+    for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
+        if (*timer) --*timer;
+    if (reload && !--reload) ammo=weapons[weapon].capacity;
+    if ((keys&(Aim|Reload))==(Aim|Reload) && weapon && !reload && !recoil &&
+        !runner.travel && !cover.crossing && !cover.rising && !cover.falling &&
+        ammo<weapons[weapon].capacity) {
+        reload=reloadTime(weapon);
+        waiting=false;
+#ifdef SHOP_ELBOW
+        resumeSight=raise!=0;
+#endif
+    }
+    // Restore locomotion before the D-pad is diverted to the sights.
+    // A deliberate get-up can cancel a ground load, R+A cannot.
+    if (reload) {
+        if (!cover.down || (keys&Aim)) keys&=~Action;
+        if (cover.down) keys&=~(Left|Right|Push|Back);
+        keys&=~(Aim|Sprint);
+    }
 #ifdef SHOP_ELBOW
     if ((keys&Aim) && weapon) keys&=~(Left|Right|Push|Back);
     cover.input(world,*this,keys);
+    if (!cover.attached || (keys&(Aim|Reload))) cover.blindRecoil=0;
+    else if (cover.blindRecoil) --cover.blindRecoil;
     // Keep physical edges across bends and orbits that mask the action.
     cover.held=stick&Action;
 #endif
@@ -477,11 +709,6 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         if (keys&Aim) keys&=~Action;
         keys&=~(Aim|Reload);
     }
-
-    for (int* timer: {&cooldown,&recoil,&hurt,&hit,&block})
-        if (*timer) --*timer;
-    if (reload && !--reload) ammo=magazine;
-    if (!runner.travel && (keys&Reload) && ammo<magazine && !reload && !recoil) reload=reloadTime;
 
 #ifdef SHOP_ELBOW
     const int oldZ=world.actor(playerSlot).z.raw();
@@ -557,49 +784,22 @@ GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
 #else
     maneuver(world);
 #endif
-    sight(world,stick);
+    Line line{};
+    sight(world,stick,line);
     const bool blind=cover.blind && !cover.crossing;
-    if (blind) {
-        // Blind fire has no sight. Use the extended arm, retain the
-        // alternating wide shot, and test cover before spending a round.
-        const int sign=h.backward ? -1 : 1;
-        const int side=cover.left && cover.attached==Rail ? -sign : sign;
-        const int reach=cover.inward() ? cover.lean() : side*muzzleOffset;
-        const int x=p.x.raw()+(h.sideways ? 0 : reach);
-        const int z=p.z.raw()-(h.sideways ? reach : 0);
-        const auto from=bend::contact(h.leg,x,p.y.raw()+704,z);
-        int score=32767;
-        for (int i=0;i<3;++i) {
-#ifdef SHOP_TEAM
-            const bool eligible=independent ? world.actor(i).sector==h.leg : targetVisible(world,i);
-            if (!enemies[i].health || !eligible) continue;
+    // L alone can bypass the cover prompt for a stationary shot.
+    // Keep the trigger silent even if a sprint stalls against a wall.
+    const bool running=runner.motion==play::Run ||
+                       ((keys&Sprint) && (keys&(Left|Right|Push|Back)));
+    const bool loose=!running && !(keys&Aim) && !cover.down && !cover.rising && !runner.travel &&
+                     !h.orbit && !h.elapsed && !flipped && !cover.consumed &&
+                     (!cover.attached || blind);
+    if (press && (keys&Action) && (keys&Aim) && !reload && !cooldown) waiting=true;
+    const bool firing=loose || (laser && raise>=ready);
+    const bool pulling=(keys&Action) && (weapons[weapon].automatic || press || (waiting && !loose));
+    if (loose && pulling && !reload && !cooldown && ammo) looseAim(world,line,blind);
 #else
-            if (!enemies[i].health || !targetVisible(world,i)) continue;
-#endif
-            const auto& a=world.actor(i);
-            const int range=h.ahead(a.x.raw()-x,a.z.raw()-z);
-            const int offset=__builtin_abs(h.right(a.x.raw()-x,a.z.raw()-z));
-            if (range<=0 || offset>=score || offset>(cover.inward() ? 256+range/3 : 224+range/20)) continue;
-            if (!exposed(from,a,a.sector,targetHeight-world.spritePlan.guardDrop[i],160-16*tactics[i].duck,&aim)) continue;
-            lock=i;
-            score=offset;
-        }
-        if (lock<0) {
-            const auto to=bend::contact(h.leg,x+h.ahead(1024,0),p.y.raw()+704,z+h.right(1024,0));
-            obstructed=bend::blocked(from,to,aim);
-        }
-#ifdef SHOP_TEAM
-        const auto ally=teammate.body();
-        bend::Contact impact;
-        if (bend::trace(from,aim,impact,&ally,1)==0) {
-            aim=impact;
-            obstructed=1;
-            lock=-1;
-        }
-#endif
-    }
-    const bool firing=blind || (laser && raise>=ready);
-#else
+    const bool pulling=(keys&Action) && (weapons[weapon].automatic || press);
 #ifdef SHOP_FOLDED
     const int sign=h.backward ? -1 : 1;
 #else
@@ -626,21 +826,25 @@ GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
     const bool firing=runner.aiming && runner.crouch<4;
 #endif
     // Holding R+A on entry waits for the muzzle to rise above the rail.
-    if (firing && (keys&Action) && !obstructed && !reload && !cooldown && ammo) {
+    if (firing && pulling && !obstructed && !reload && !cooldown && ammo) {
 #ifdef SHOP_ELBOW
         if (h.leg==1 && !alerted) {
             alerted=true;
             phase=Crossing;
         }
 #endif
-        // A blind shot alternates a wide and a centred round. Neither
-        // bypasses a blocked trace or borrows a later aimed lock.
-        if (blind && !(cover.blindShots++ & 1)) lock=-1;
         --ammo;
         ++shots;
-        cover.blindRecoil=blind;
-        cooldown=weapons[weapon].interval;
+        waiting=false;
+        cover.blindRecoil=blind ? 7 : 0;
+        const int period=weapons[weapon].halfTics;
+        halfTic=(period&1) && !halfTic;
+        cooldown=period/2+halfTic;
         recoil=4;
+#ifdef SHOP_ELBOW
+        discharge(world,line,loose);
+#else
+        kick.fire(weapon,shots,false);
         if (lock>=0) {
             hit=6;
             if (!--enemies[lock].health) {
@@ -655,9 +859,11 @@ GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
                 lock=-1;
             }
         }
+#endif
     }
 #ifdef SHOP_ELBOW
-    if (blind) lock=-1;
+    if (!(keys&Aim) || (obstructed && raise>=ready)) waiting=false;
+    if (loose) lock=-1;
 #ifndef SHOP_TEAM
     counterattack(world);
 #endif
@@ -868,15 +1074,24 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         }
     }
     if (cover.inward()) view.normal.shoulder=cover.inward()*(world.heading.backward ? -576 : 576);
+    // Track the intended bearing continuously across the two hysteresis
+    // thresholds. Switching the drawing must never tug a stationary sight.
+    // Smoothstep reaches the old wide shoulders at either end of the sweep.
+    const int center=cover.left && (cover.attached==Rail || cover.down) ? 152 : -152;
+    const int angle=yaw-center+512;
+    const int t=angle<0 ? 0 : angle>1024 ? 1024 : angle;
+    const int easing=(t*t*(3072-2*t))>>20;
+    const int boom=(easing-512)*5/8;
     if (cover.down || cover.rising) {
         view.normal.eye=768;
         view.normal.pitch=-1520;
-        view.normal.shoulder=raise ? 88*aimBlend : 352;
+        view.normal.shoulder=raise ? boom : 352;
     }
-    // Put the free shoulder in frame at rest. Pass the eye behind the
-    // head during the handoff and leave space on the side of the shot.
-    const int shoulder=!raise && cover.attached==Rail && cover.left ? -4 : aimBlend;
-    view.aim.shoulder=80*shoulder+yaw/6;
+    const int shoulder=cover.inward() ? 80*aimBlend : boom;
+    view.aim.shoulder=shoulder+yaw/6;
+    // Ease the silhouette across the view on the original hysteresis clock.
+    // Keep the camera itself still if the player releases the D-pad partway.
+    world.spritePlan.shoulderQ8=raise ? (shoulder-80*aimBlend)*runner.zoom/zoomTicks : 0;
     // Ease toward a wider lens at the edges of the stick. Move the
     // trailing eye across the shoulder without rotating the aisle.
     if (yaw || pitch) {
@@ -908,7 +1123,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
     const int shoulderBase=view.normal.shoulder;
 #endif
     if (keys&HandCam) {
-        static_assert(zoomTicks==8 && reloadTime==36);
+        static_assert(zoomTicks==8);
         int roomBehind=p.z.raw()-profile::firstZ;
 #ifdef SHOP_FOLDED
         if (world.heading.backward) roomBehind=profile::lastZ-p.z.raw();
@@ -918,7 +1133,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #ifdef SHOP_ELBOW
         if (view.focusOffsetZ) tracking=p.z.raw()>=easeEnd ? 0 : (easeEnd-p.z.raw())>>2;
 #endif
-        handicam.apply(view,runner,ticks,recoil,hurt,reload,rearSpace,tracking);
+        handicam.apply(view,runner,ticks,kick,hurt,reload ? 1+reloadTime(weapon)-reload : 0,rearSpace,tracking);
     } else {
         handicam={};
     }
@@ -1062,6 +1277,15 @@ constexpr play::Character art{
     stateNamed("sight"),stateNamed("recoil"),stateNamed("magazine"),512
 };
 static_assert(art.valid() && art.shoulder!=bsp::InvalidId && level::mapThings[playerSlot].type==art.full);
+#ifdef SHOP_TEAM
+// At zoom five the illustrated shoulder reaches the bottom of the frame.
+// Keep the distance hysteresis, but leave the crop before its hem is visible.
+constexpr auto illustratedArt=[] {
+    auto a=art;
+    a.enterZoom=a.exitZoom=5;
+    return a;
+}();
+#endif
 }
 
 namespace {
@@ -1155,8 +1379,9 @@ void Status::move(World& w,unsigned keys) {
     const int stride=w.heading.spin ? w.heading.gait : runner.stride;
     cmd.action=cover.vault;
     cmd.autoDuck=cover.attached==Rail;
-    if (cover.down || cover.rising || cover.inward()) {
+    if (reload || cover.down || cover.rising || cover.inward()) {
         auto cfg=movement;
+        if (reload) cfg.walk=movement.walk*5/8;
         cover.movement(w,cfg,cmd);
         w.Tick(runner,cfg,cmd);
     } else {
@@ -1208,7 +1433,7 @@ void Status::move(World& w,unsigned keys) {
                                   : ((h.pan*(int(h.orbit)-7))&15);
         } else facing.body=h.orbit>=orbitHalf ? 8 : delta>2 ? delta-2 : delta<-2 ? 18+delta : 0;
         facing.spin=0;
-    } else if (flipped || h.elapsed || runner.zoom || runner.aiming || reload || recoil ||
+    } else if (flipped || h.elapsed || runner.zoom || runner.aiming ||
         runner.crouch || runner.motion==Vault) {
         facing.body=0;
         facing.spin=0;
@@ -1307,27 +1532,55 @@ void Status::animate(World& w) {
 #ifdef SHOP_FOLDED
     p.facing = Angle{uint16_t(w.heading.backward ? 32768 : 0)};
 #endif
-    w.spritePlan.weapon=weapon;
-    w.spritePlan.actionBeat=reload ? (reload>24 ? 2 : reload>12 ? 3 : 4) : int(recoil>=3);
-    play::animate(w,runner,movement,art,reload,recoil);
+    auto& plan=w.spritePlan;
+    plan.weapon=weapon;
+    const unsigned key=reload ? reloadFrame(weapon,reload) : 0;
+    plan.actionBeat=reload ? (key<5 ? 2 : key<6 ? 3 : 4) : int(recoil>=3);
+#ifdef SHOP_TEAM
+    plan.fullBody=weapon!=Unarmed;
+    const auto& character=plan.fullBody ? illustratedArt : art;
+#else
+    const auto& character=art;
+#endif
+    play::animate(w,runner,movement,character,reload,recoil);
 #ifdef SHOP_ELBOW
-    w.spritePlan.vendorHiding=vendorHiding;
-    w.spritePlan.coverPose=cover.pose(*this);
+    plan.vendorHiding=vendorHiding;
+    plan.coverPose=cover.pose(*this);
+#ifdef SHOP_LONGPLAY
+    if (weapon && (reload || recoil) && runner.motion!=Vault)
+        plan.gait=runner.motion==play::Stand ? 4 : (w.heading.spin ? w.heading.gait : runner.stride)>>8;
+#endif
+#ifdef SHOP_TEAM
+    // Select an illustration without advancing either animation clock.
+    plan.scene=0;
+    plan.reflected=false;
+    plan.sprinting=plan.fullBody && runner.motion==play::Run;
+    plan.sightKey=plan.bodyKey=0;
+    if (plan.fullBody) {
+        plan.weapon=weapon;
+        if (runner.motion!=Vault) plan.gait=runner.motion==play::Stand ? 4 :
+            (w.heading.spin ? w.heading.gait : runner.stride)>>8;
+        constexpr uint8_t drawing[]={1,1,2,3,3,4,5,6,7,8,8,9};
+        const unsigned impulse=recoil==4 ? 1 : recoil==3 ? 2 : recoil ? 3 : 0;
+        plan.bodyKey=reload ? drawing[key] : impulse && !plan.sprinting ? 9+impulse : 0;
+        plan.sightKey=impulse ? impulse : raise==1 ? 4 : raise==2 || raise==3 ? 5 :
+            !raise && !reload && runner.zoom && runner.motion==play::Stand ? (runner.zoom>4 ? 5 : 4) : 0;
+        cover.illustrate(*this,plan);
+    }
+#endif
     if ((fallTicks || plantTicks) && !runner.aiming && !runner.close && !reload && !w.spritePlan.coverPose) {
         w.spritePlan.gait=!fallTicks ? 3 : fallTicks<8 ? 1 : 2;
         play::SetMobjState(level::runtime,p,fallTicks && fallTicks<8 ? art.tuck : art.plant);
     }
-    w.spritePlan.yaw=yaw;
-    w.spritePlan.pitch=pitch;
-    w.spritePlan.swayX=swayX;
-    w.spritePlan.swayY=swayY;
+    w.spritePlan.yaw=yaw+kick.x;
+    w.spritePlan.pitch=pitch+kick.y;
     w.spritePlan.raise=raise;
     w.spritePlan.aimBlend=aimBlend;
     w.spritePlan.sightActive=laser;
     if (laser) {
-        w.spritePlan.hitX=aim.x;
-        w.spritePlan.hitY=aim.y;
-        w.spritePlan.hitZ=aim.z;
+        w.spritePlan.hitX=poseAim.x;
+        w.spritePlan.hitY=poseAim.y;
+        w.spritePlan.hitZ=poseAim.z;
     }
     if (runner.close) w.spritePlan.subjectLiftQ8=384;
 #endif
@@ -1386,8 +1639,12 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
     }
 #endif
     if (pressed & mask(Key::Select) && mode != Ready) {
-        mode = mode == Running ? Paused : Running;
-        return;
+        if (mode==Paused || (held&mask(Key::B))) {
+            mode=mode==Running ? Paused : Running;
+            status.bHeld=status.chord=false;
+            return;
+        }
+        viewed().cycleGun(view(world));
     }
     if (mode != Running) {
         if (pressed & mask(Key::B)) handheld = !handheld;

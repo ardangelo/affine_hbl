@@ -129,9 +129,28 @@ extern "C" __attribute__((export_name("readCover"))) unsigned readCover() {
     return c.attached | (c.near<<2) | (c.crossing<<4) | (c.down<<5) | (bool(c.rising)<<6) |
            ((c.attached && c.panel)<<7);
 }
+extern "C" __attribute__((export_name("readScene"))) unsigned readScene() {
+    const auto& p=world->spritePlan;
+    return p.scene | (p.reflected<<10) | (activeStatus().runner.close<<11);
+}
+extern "C" __attribute__((export_name("readDrawing"))) unsigned readDrawing() {
+    const auto& p=world->spritePlan;
+    return p.bodyKey | (p.gait<<4) | (p.runnerView<<8) | (p.incline<<12) |
+           (p.sprinting<<14) | (p.fullBody<<15) | (p.sightKey<<16);
+}
 extern "C" __attribute__((export_name("readWeapon"))) int readWeapon() { return activeStatus().weapon; }
+extern "C" __attribute__((export_name("readReloadCue"))) unsigned readReloadCue() {
+    return shop::reloadCue(activeStatus().weapon,activeStatus().reload);
+}
+extern "C" __attribute__((export_name("readReloadDuration"))) int readReloadDuration() {
+    return shop::reloadTime(activeStatus().weapon);
+}
+extern "C" __attribute__((export_name("readReloadFrame"))) unsigned readReloadFrame() {
+    return shop::reloadFrame(activeStatus().weapon,activeStatus().reload);
+}
 extern "C" __attribute__((export_name("switchWeapon"))) void switchWeapon(int step) {
-    activeStatus().equip(*world,step);
+    if (step) activeStatus().equip(*world,step);
+    else activeStatus().cycleGun(*world);
 }
 extern "C" __attribute__((export_name("readContacts"))) uintptr_t readContacts() {
     static int32_t values[11];

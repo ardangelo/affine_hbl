@@ -14,8 +14,8 @@ struct Footprint {
 constexpr int smaller(int a,int b) { return a<b ? a : b; }
 constexpr int larger(int a,int b) { return a>b ? a : b; }
 
-// Keys are logical animation cells. Pre-mirrored cover art has its own
-// entry. Hardware reflection applies only to the free aim stance.
+// Environmental contacts use the same cell and horizontal sign as the OBJ.
+// Aiming elevations share the support of their level key.
 GBA_OPTIMIZE("Os")
 Footprint footprint(unsigned base,const SpritePlan& plan,int scale) {
     constexpr unsigned crouch=45, sprint=crouch+2, motion=sprint+36, cover=motion+4;
@@ -25,6 +25,10 @@ Footprint footprint(unsigned base,const SpritePlan& plan,int scale) {
     static_assert(sizeof(runner64::footprints)==4*(cover+62+72));
 #endif
     unsigned key=0;
+#ifdef SHOP_TEAM
+    if (plan.fullBody && !plan.scene && !plan.raise && base==13)
+        base=plan.sprinting ? 5 : plan.gait<4 ? 1 : 0;
+#endif
     if (plan.coverPose) key=cover+plan.coverPose-1;
     else if (!plan.raise) {
 #ifndef SHOP_LONGPLAY
@@ -38,11 +42,18 @@ Footprint footprint(unsigned base,const SpritePlan& plan,int scale) {
         else if (base<13) key=motion+plan.gait;
     }
 #ifdef SHOP_TEAM
-    const auto* p=(plan.playingKane ? runner64::partnerFootprints : runner64::footprints)+4*key;
+    const auto* p=plan.scene ? (plan.playingKane ? runner64::partnerSupport : runner64::sceneSupport)
+        +4*plan.sceneIndex() :
+        (plan.playingKane ? runner64::partnerFootprints : runner64::footprints)+4*key;
 #else
     const auto* p=runner64::footprints+4*key;
 #endif
-    const int sign=!plan.coverPose && plan.mirrorAim() ? -1 : 1;
+    const bool left=
+#ifdef SHOP_TEAM
+        plan.scene ? plan.reflected :
+#endif
+        !plan.coverPose && plan.mirrorAim();
+    const int sign=left ? -1 : 1;
     return {(int8_t(p[0])*sign*scale+128)>>8,(p[1]*scale+128)>>8,
             smaller(32,(p[2]*scale+128)>>8),smaller(16,(p[3]*scale+128)>>8)};
 }
@@ -129,10 +140,10 @@ bool add(ObjFrame& page,SpriteDiagnostics& diag,int x,int y,int width,bool mosai
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 void floorContacts(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan,
                    const View& v,const Mobj& player,const Mobj& actor) {
-    // Reproject the support before sway or aim lift, using the same
+    // Reproject the support before aim offset or lift, using the same
     // constrained foreground depth as the actor on a short camera boom.
     const int z=actor.z.raw();
-    const int x=actor.x.raw()-(plan.raise ? plan.swayX+plan.yaw/16 : 0);
+    const int x=actor.x.raw()-(plan.raise ? plan.shoulderQ8+plan.yaw/16 : 0);
     const int ground=player.sector<2 ? floorY : player.y.raw()-plan.airborneLiftQ8;
     const int scale=fixedRatioQ16(v.focal,z);
     const int cx=120+((x*scale+32768)>>16);

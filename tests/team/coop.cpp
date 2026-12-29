@@ -21,6 +21,14 @@ int main() {
     auto& k=game.kane;
     auto& remote=game.second;
     game.reset(w);
+    assert(remote.spritePlan.playingKane && remote.spritePlan.fullBody);
+    assert(remote.spritePlan.weapon==Rifle);
+    k.cycleGun(remote);
+    k.cycleGun(remote);
+    game.step(w,0,Aim);
+    assert(remote.spritePlan.weapon==Subgun && remote.spritePlan.fullBody);
+    assert(w.spritePlan.weapon==Pistol && !w.spritePlan.playingKane);
+    game.reset(w);
     for (int i=1;i<=20;++i) {
         game.showKane=i&1;
         game.step(w,0,0);
@@ -36,7 +44,7 @@ int main() {
     for (int i=0;i<10;++i) game.step(w,Aim,Aim);
     assert(l.lock==0 && k.lock==0);
     game.step(w,Aim|Action,Aim|Action);
-    assert(l.shots==1 && k.shots==1 && l.ammo==2 && k.ammo==2);
+    assert(l.shots==1 && k.shots==1 && l.ammo==14 && k.ammo==29);
     assert(game.posts[0].guard.health==0 && l.defeated()==1 && k.defeated()==1);
     assert(!w.actor(0).active && !remote.actor(0).active);
 
@@ -50,6 +58,7 @@ int main() {
     assert(l.obstructed && l.lock==-1);
     game.step(w,Aim|Action,0);
     assert(!l.shots);
+    game.step(w,Aim,0); // A blocked semiautomatic press must be released.
     k.bank=r::Hall;
     remote.heading.leg=2;
     place(remote.actor(playerSlot),0,r::marketEntry+256,2);

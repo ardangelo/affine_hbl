@@ -94,6 +94,8 @@ GBA_OPTIMIZE("Os") bool Status::swapRoles(World& w) {
     partnerCooldown=previousCooldown;
 
     playingKane=!playingKane;
+    kick={};
+    triggerHeld=waiting=halfTic=false;
     handoff=true;
     runner=incoming;
     cover={};
@@ -104,7 +106,8 @@ GBA_OPTIMIZE("Os") bool Status::swapRoles(World& w) {
     lock=-1;
     bHeld=chord=laser=aimLeft=false;
     aimBlend=4;
-    raise=yaw=pitch=swayX=swayY=0;
+    raise=yaw=pitch=0;
+    resumeSight=planted=false;
     beamRange=0;
     plantTicks=0;
     w.spritePlan.airborneLiftQ8=0;

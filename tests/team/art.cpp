@@ -78,22 +78,18 @@ void capture(int tic) {
 int main() {
     auto* raw=std::fopen("decoded.raw","wb");
     assert(raw);
-    for (unsigned i=1;i<=2*runner64::supportLayout[0];++i) {
-        const unsigned bank=i>runner64::supportLayout[0] ? runner64::supportLayout[1] : 0;
-        const runner64::Pose pose((unsigned(runner64::kane[0]+bank)<<16)|runner64::kane[i]);
-        unsigned n=0;
+    for (unsigned i=0;i<2*runner64::supportLayout[0];++i) {
+        const unsigned bank=runner64::supportLayout[1]+2*i;
+        const runner64::Pose pose((bank<<16)|256);
         for (const auto key:pose.tile) {
             uint16_t tile[16];
             runner64::unpack(key,tile);
             std::fwrite(tile,sizeof(tile),1,raw);
-            const unsigned half=(runner64::kane[i]>>(n>=32 ? 8 : 0))&255;
-            const unsigned index=runner64::kaneZoomMap[32*(bank+half)+(n++&31)];
-            assert(bool(index)==bool(key));
-            if (!index) continue;
-            const auto* zoom=runner64::kaneZoom+64*(index-1);
-            for (int v=0;v<8;++v) for (int u=0;u<8;++u) {
-                const int ink=(tile[2*v+u/4]>>(4*(u%4)))&15;
-                assert(zoom[32*(v/4)+16*(u/4)+4*(v%4)+u%4]==17*ink);
+            assert(key<sizeof(runner64::direct)/32);
+            for (unsigned j=0;j<16;++j) {
+                const auto row=runner64::doublePixels(tile[j]);
+                for (unsigned k=0;k<4;++k)
+                    assert(((row>>(8*k))&255)==17*((tile[j]>>(4*k))&15u));
             }
         }
     }
@@ -105,21 +101,20 @@ int main() {
     constexpr int dx[]={100,98,93,84,72,57,41,22,3};
     constexpr int dy[]={0,19,37,54,69,82,91,97,100};
     for (int actor=0;actor<2;++actor) {
-        for (unsigned i=0;i<273;++i) {
+        for (unsigned i=0;i<432;++i) {
             SpritePlan p{};
             p.playingKane=actor;
-            p.weapon=1+i/91;
+            p.fullBody=true;
+            p.weapon=1+i/108;
             p.raise=8;
-            const int key=i%91, view=key/18;
-            constexpr int pose[]={0,0,26,2,9,25};
-            p.coverPose=pose[view];
-            p.actionBeat=key/9%2;
-            const auto mid=runner64::eyes[view==5 ? i : i-key%9+4];
+            const unsigned key=i%108;
+            p.sightKey=key/9%6;
+            const auto mid=runner64::aimOrigins[i-key%9+4];
             runner64::Sight ray{runner64::Sight::u(mid)+dx[key%9]*256,
                                 runner64::Sight::v(mid)-dy[key%9]*256};
-            uint16_t grip=0;
-            const runner64::Pose art(runner64::select(view ? 0 : 14,p,&grip,&ray));
-            assert(grip==runner64::sockets[i]);
+            uint16_t point=0;
+            const runner64::Pose art(runner64::select(key>=54 ? 14 : 13,p,&point,&ray));
+            assert(point==(32768|runner64::emitters[i]));
             for (auto id:art.tile) {
                 uint16_t tile[16];
                 runner64::unpack(id,tile);

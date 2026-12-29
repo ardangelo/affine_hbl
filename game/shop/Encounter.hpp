@@ -1,5 +1,6 @@
 #pragma once
 #include "game/World.hpp"
+#include "Kick.hpp"
 #include "Handheld.hpp"
 #include "Folded.hpp"
 #include "Cover.hpp"
@@ -11,9 +12,12 @@
 
 namespace shop {
 enum Keys { Left=1, Right=2, Back=4, Action=8, Reload=16, Push=32, Sprint=64, Aim=128, HandCam=256 };
-enum Weapon : uint8_t { Unarmed, Pistol, Rifle, Shotgun, WeaponCount };
-struct WeaponSpec { uint8_t interval; };
-inline constexpr WeaponSpec weapons[WeaponCount]={{0},{10},{6},{18}};
+// Simulation runs at nominal 30 Hz. A subgun interval is three half-tics.
+struct WeaponSpec { uint8_t capacity, halfTics, hipWidth, hipHeight; bool automatic; };
+inline constexpr WeaponSpec weapons[WeaponCount]={
+    {}, {15,10,138,90,false}, {30,12,92,65,true},
+    {5,24,158,106,false}, {30,3,191,120,true}
+};
 enum TurnHint { TurnRight=1, AboutFace=2, TurnLeft=3 };
 // Reserve four doubled backdrop strips and up to four simultaneous actor boxes.
 constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
@@ -24,7 +28,7 @@ inline constexpr play::Movement movement{};
 using play::Vault;
 using play::Run;
 constexpr int zoomTicks = movement.zoomTicks;
-constexpr int rise = movement.riseTicks, magazine = 3, cycle = 108, reloadTime = 36;
+constexpr int rise = movement.riseTicks, cycle = 108;
 constexpr int muzzleHeight=800, duckStep=84;
 constexpr int playerSlot = play::findNamed(level::runtime.mapThings,"Runner"), hudEntries = 64, hudCycles = 128;
 // The zero-tic ready state holds until a shot selects its reload frame.
@@ -66,8 +70,12 @@ struct Status {
     play::Follow camera;
     Handheld handicam;
     Weapon weapon = Pistol;
-    uint8_t rounds[WeaponCount] = {0,magazine,magazine,magazine};
+    uint8_t rounds[WeaponCount]={0,weapons[Pistol].capacity,weapons[Rifle].capacity,
+                                 weapons[Shotgun].capacity,weapons[Subgun].capacity};
+    Kick kick{};
+    bool press{}, triggerHeld{}, waiting{}, halfTic{};
     void equip(World&, int direction);
+    void cycleGun(World& w) { equip(w,weapon==Subgun ? 2 : 1); }
     // Turn prompt, heading in quarter turns, and input edge latches.
     int turnHint{}, bearing{};
     bool bHeld{}, chord{}, flipped{};
@@ -79,16 +87,34 @@ struct Status {
         int x,y;
         bool blocked;
     } incoming[3];
-    turns::elbow::Contact aim;
+    turns::elbow::Contact aim, poseAim;
+    bool resumeSight{}, planted{};
     int aimX,aimY;
     // Slopes in Q10, positive right and up relative to the current aisle.
     int16_t yaw{}, pitch{};
-    int8_t swayX{}, swayY{};
     uint8_t raise{};
     bool laser{};
     bool aimLeft{};
     int8_t aimBlend{4};
-    void sight(World&,unsigned keys);
+    struct Line {
+        int x,y,z,dx,dy;
+        unsigned body{}; // Hip fire follows the displayed body in sixteenths of a turn.
+        void horizontal(int length,int& side,int& ahead) const;
+        int cast(World&,const Status&,turns::elbow::Contact&
+#ifdef SHOP_TEAM
+                 ,const turns::elbow::Fan* fan=nullptr
+#endif
+                 ) const;
+    };
+    struct Mark {
+        turns::elbow::Contact point;
+        int16_t x,y;
+        uint8_t life;
+        bool lethal;
+    } marks[3]{};
+    void sight(World&,unsigned keys,Line&);
+    void looseAim(World&,Line&,bool blind);
+    void discharge(World&,Line,bool loose);
     bool alerted;
     bool vendorHiding{};
     // Visual travel in Q8. Zero means the ray has no visible receiver.
@@ -153,7 +179,7 @@ struct Status {
     Kane teammate{};
     bool playingKane{}, handoff{};
     Weapon partnerWeapon=Rifle;
-    uint8_t partnerRounds[WeaponCount]={0,magazine,magazine,magazine};
+    uint8_t partnerRounds[WeaponCount]={0,15,30,5,30};
     uint8_t partnerReload{}, partnerRecoil{}, partnerCooldown{};
     bool swapRoles(World&);
 

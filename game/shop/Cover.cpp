@@ -90,6 +90,10 @@ void Cover::probe(World& w,const Status& s) {
 }
 
 void Cover::input(World& w,Status& s,unsigned& keys) {
+#ifdef SHOP_TEAM
+    const auto before=attached;
+    if (shift) --shift;
+#endif
     const bool press=(keys&Action) && !held;
     if (!(keys&Action)) consumed=false;
     else if (consumed) keys&=~Action;
@@ -127,7 +131,7 @@ void Cover::input(World& w,Status& s,unsigned& keys) {
         attached=Open;
         crossing=false;
     }
-    if (!(keys&Aim) && press && !(keys&Back)) {
+    if (!(keys&Aim) && press && !(keys&Back) && (attached || (near && (!(keys&Sprint) || (keys&Push))))) {
         // Consume the entire press. Holding a transfer or vault into aim
         // must never produce a delayed gunshot.
         consumed=true;
@@ -145,9 +149,23 @@ void Cover::input(World& w,Status& s,unsigned& keys) {
                 crossing=true;
             }
         } else if (attached && !crossing && s.weapon && !(keys&(Push|Left|Right))) {
-            blind=true;
+            consumed=false;
         }
     }
+    // Holding an automatic works behind cover too. A vault, transfer
+    // or entry consumes the entire press, including the initial edge.
+    blind=attached && !crossing && !consumed && (keys&Action) && !(keys&Aim);
+#ifdef SHOP_TEAM
+    if (attached!=before) {
+        shift=3;
+        facing=attached ? Toward : Ahead;
+    }
+    if (attached && !crossing && !(keys&Aim)) {
+        if (keys&Push) facing=Ahead;
+        else if (keys&Left) facing=West;
+        else if (keys&Right) facing=East;
+    }
+#endif
     if (attached) keys &= ~(Push|Sprint);
     if (crossing) keys &= ~(Action|Aim);
 }
@@ -194,9 +212,18 @@ void Cover::settle(World& w,Status& s,int dz) {
     auto& p=s.runner;
     probe(w,s);
     if (p.motion==Vault) attached=Open;
+#ifdef SHOP_TEAM
+    if (attached) low=attached==Rail || (panel && (turns::elbow::lowMask()&(1u<<(panel-1))));
+    if (p.motion==Vault || down || w.heading.orbit) shift=0;
+#endif
     if (p.side) left=p.side<0;
     if (inward()) {
-        if (crossing) crossing=wallGap(w,panel) || lateral(w)!=anchor(w,attached,panel);
+        if (crossing) {
+            crossing=wallGap(w,panel) || lateral(w)!=anchor(w,attached,panel);
+#ifdef SHOP_TEAM
+            if (!crossing) shift=3;
+#endif
+        }
         if (panel && !crossing) {
             // Sliding past the midpoint changes the open shoulder.
             const auto& b=panels()[panel-1];
@@ -230,13 +257,71 @@ void Cover::knockOut(World& w,Status& s) {
     falling=6;
     rising=0;
     s.reload=s.recoil=s.runner.zoom=s.runner.aiming=0;
+    s.kick={};
     s.lock=-1;
     s.laser=s.aimLeft=false;
     s.aimBlend=4;
-    s.raise=s.yaw=s.pitch=s.swayX=s.swayY=0;
+    s.raise=s.yaw=s.pitch=0;
+    s.resumeSight=s.planted=false;
     w.heading.pendingFlip=false;
     w.heading.pending=0;
 }
+
+#ifdef SHOP_TEAM
+// Select complete drawings after movement and combat have settled. This
+// also runs on an equipment change, so it never advances the action clock.
+void Cover::illustrate(const Status& s, SpritePlan& plan) const {
+    const auto& p=s.runner;
+    const unsigned load=s.reload ? plan.bodyKey : 0;
+    const unsigned beat=s.recoil==4 ? 1 : s.recoil ? 2 : 0;
+    constexpr unsigned travel=1+SpritePlan::shelterCount;
+    if (p.motion==Vault) {
+        // Movement has already advanced to the next tick.
+        static_assert(play::VaultTicks==20);
+        const int t=p.travel ? p.travel-2 : play::VaultTicks-1;
+        plan.vaultTic=t;
+        plan.scene=t<2 ? SpritePlan::vaultLoad : t<5 ? travel :
+            t<9 ? travel+1 : t<13 ? travel+2 : t<18 ? travel+3 : SpritePlan::vaultLand;
+        return;
+    }
+    if (down || rising) {
+        plan.reflected=s.raise ? s.aimBlend<0 : left;
+        if (falling) plan.scene=travel+9;
+        else if (rising) plan.scene=travel+(rising>=5 ? 11 : 12);
+        else if (load) plan.scene=travel+44+load;
+        else if (s.raise) plan.scene=travel+54+9*beat;
+        else if (p.motion==play::Walk) {
+            plan.reflected=false;
+            plan.scene=travel+13+4*crawlView+((p.stride>>7)&3);
+        } else plan.scene=travel+10;
+        return;
+    }
+    if (p.close || (!attached && s.recoil)) return;
+    if ((s.fallTicks || s.plantTicks) && !s.raise && !load && !s.recoil) {
+        plan.scene=travel+(s.fallTicks ? s.fallTicks<3 ? 4 : s.fallTicks<7 ? 5 : 6 :
+                           s.plantTicks==2 ? 7 : 8);
+        return;
+    }
+    if (crossing || (!attached && !(p.crouch || shift))) return;
+    const unsigned height=low ? 87 : 0;
+    const bool slide=facing==East || facing==West;
+    const unsigned view=slide ? 42 : facing==Toward ? 21 : 0;
+    const unsigned first=1+height+view;
+    plan.reflected=facing==West || (!slide && left);
+    if (s.raise) {
+        plan.reflected=inward() ? left : s.aimBlend<0;
+        plan.scene=1+height+18+beat;
+    } else if (load) {
+        plan.scene=slide && p.motion==play::Walk ?
+            174+36*low+9*plan.gait+load : first+1+load;
+    } else if (attached && (blindRecoil || blind)) {
+        plan.reflected=left;
+        plan.scene=1+height+15+beat;
+    } else if (shift || !attached || (p.crouch && p.crouch<5)) plan.scene=first+1;
+    else if (p.motion==play::Walk) plan.scene=first+11+plan.gait;
+    else plan.scene=first;
+}
+#endif
 
 uint8_t Cover::pose(const Status& s) const {
     const auto& p=s.runner;

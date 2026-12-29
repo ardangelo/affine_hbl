@@ -613,14 +613,13 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         banks[i]=bend::light::actor(pt.x,pt.z,a.z);
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);
-        // Move the actual foreground pose before projecting, clipping and
-        // locating its muzzle. The beam follows the very same breathing cycle.
+        // Only deliberate motion and recoil move the player's silhouette.
         const auto& pose=w.spritePlan;
         if (i==playerSlot && pose.raise) {
             const int lift=pose.raise<8 ? (8-pose.raise)*12 : 0;
             // All close crops share the same sighting eye at the hinge.
-            m.x+=WorldX::fromRaw(pose.swayX+pose.yaw/16);
-            m.y+=MapCoord::fromRaw(pose.swayY+pose.pitch/12-lift);
+            m.x+=WorldX::fromRaw(pose.shoulderQ8+pose.yaw/16);
+            m.y+=MapCoord::fromRaw(pose.pitch/12-lift);
         }
         m.sector=w.actor(playerSlot).sector;
         if (i!=playerSlot && a.z>0) {
@@ -651,7 +650,11 @@ unsigned runnerView(World& w) {
         // Hold the displayed quarter against Handicam sway. A sprint
         // can go straight through centre before taking the other side.
         const unsigned last=w.spritePlan.runnerView;
-        if (actor.state==play::stateNamed("runL") || actor.state==play::stateNamed("runR")) {
+        if (
+#ifdef SHOP_TEAM
+            w.spritePlan.sprinting ||
+#endif
+            actor.state==play::stateNamed("runL") || actor.state==play::stateNamed("runR")) {
             if ((last==1 && lateral>0) || (last==0 && lateral<0)) return last;
             return 3;
         }
@@ -661,7 +664,7 @@ unsigned runnerView(World& w) {
     constexpr int16_t side[]={0,83,168,228,250,255,256,256,256,256};
     constexpr int16_t ahead[]={256,242,193,116,53,18,0,0,0,0};
     const int dir=h.backward ? -1 : 1;
-    constexpr int16_t sine[]={0,98,181,237,256,237,181,98,0,-98,-181,-237,-256,-237,-181,-98};
+    const auto& sine=h.sine;
     const int a=dir*(h.elapsed ? ahead[h.elapsed] : sine[(h.body+4)&15]);
     const int b=h.elapsed ? side[h.elapsed]*(path::paths[h.leg-int(h.backward)].mirror ? -1 : 1)
                           : dir*sine[h.body];
@@ -693,7 +696,11 @@ unsigned runnerView(World& w) {
     if (right*4 < -rear) return 1;
     if (right*5 < rear) {
         constexpr auto l=play::stateNamed("runL"), r=play::stateNamed("runR");
-        if (p.state==l || p.state==r) return 3;
+        if (
+#ifdef SHOP_TEAM
+            w.spritePlan.sprinting ||
+#endif
+            p.state==l || p.state==r) return 3;
         return right<0 ? 1 : 0;
     }
     return right*10>rear*9 ? 2 : 0;
@@ -770,6 +777,15 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     uint8_t banks[lastActor+1]{};
     transformActors(w,view,eye,edges,banks);
 #ifdef SHOP_TEAM
+    // Hold the load on the ground. The extended legs on release reach
+    // below the old tuck, so begin the visual descent as the palm lifts.
+    if (plan.scene==SpritePlan::vaultLoad)
+        player.y=MapCoord::fromRaw(bend::floorY);
+    if (plan.scene==SpritePlan::vaultPlant+3 || plan.scene==SpritePlan::vaultLand) {
+        constexpr int height[]={11,10,8,6,4,1,0};
+        const int lift=(bend::railY-bend::floorY)*height[plan.vaultTic-13];
+        player.y=MapCoord::fromRaw(bend::floorY+(lift>>4));
+    }
     const auto& ally=w.actor(KaneSlot);
     if (foreground[KaneSlot].active) {
         if (plan.kaneAction==5 || plan.kaneAction==6) {

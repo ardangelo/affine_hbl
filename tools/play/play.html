@@ -33,7 +33,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 </style>
 <main>
 <header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
-<div class="row"><button id="pause">Start</button><button id="reset">Restart</button></div></header>
+<div class="row"><button id="select">Q · Select</button><button id="pause">Start</button><button id="reset">Restart</button></div></header>
 <section><canvas width="240" height="160" aria-label="Last Copy. Pass the fish market and glass hall to reach the courtyard exit."></canvas></section>
 <div class="status"><span id="signal">Roofline</span><span id="count"></span></div>
 <p id="hint">Loading the DVD shop…</p>
@@ -44,7 +44,7 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <button data-bit="128"><kbd>C</kbd>Aim</button>
 <button data-bit="8" id="fire"><kbd>Z</kbd>Fire / Cover</button><button data-bit="16"><kbd>X</kbd>Turn / Reload</button>
 </nav>
-<div class="status" style="flex-wrap:wrap"><span>Hold X + ← or → to turn 90°</span><span>X + ↓ to turn back</span><span>Tap X to reload</span></div>
+<div class="status" style="flex-wrap:wrap"><span>Hold X + ← or → to turn 90°</span><span>X + ↓ to turn back</span><span>C + X to reload · hold C to resume aim</span></div>
 <div class="row team">
 <label for="team">Mode</label>
 <select id="team"><option value="0">Solo</option><option value="1">AI teammate</option><option value="2">Independent</option></select>
@@ -79,9 +79,40 @@ const bits={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,ArrowDown:4,KeyS:4,ArrowUp:32
 function heldMask(){let mask=0;for(const b of held.values())mask|=b;return mask}
 function highlight(){const m=heldMask();buttons.forEach(b=>b.classList.toggle('active',!!(m&+b.dataset.bit)))}
 function clearInput(){held.clear();tapped=0;highlight()}
-function stop(){running=false;clearInput()}
+let sound, reports, reloads, voice;
+function enableSound(){
+  if(!window.AudioContext)return;
+  try{
+    if(!sound){
+      sound=new AudioContext();
+      function decode(encoded){
+        const raw=atob(encoded), buffer=sound.createBuffer(1,raw.length/2,@@RATE@@);
+        const channel=buffer.getChannelData(0);
+        for(let i=0;i<channel.length;i++){
+          const sample=raw.charCodeAt(2*i)|(raw.charCodeAt(2*i+1)<<8);
+          channel[i]=(sample<<16)/2147483648;
+        }
+        return buffer;
+      }
+      reports=@@FIRE@@.map(encoded=>decode(encoded));
+      reloads=@@RELOAD@@.map(encoded=>decode(encoded));
+    }
+    if(sound.state!=='running')sound.resume().catch(()=>{});
+  }catch{ reports=null }
+}
+function weaponAudio(cue){
+  if(!reports||sound.state!=='running')return;
+  voice?.stop();
+  voice=sound.createBufferSource();
+  const index=api.readWeapon()-1;
+  voice.buffer=cue ? reloads[index*4+cue-1] : reports[index];
+  voice.connect(sound.destination);
+  voice.start();
+}
+function stop(){running=false;clearInput();voice?.stop()}
 function start(){
   if(!api)return;
+  enableSound();
   if(!started||phase===5)api.restartTeam(+$('team').value);
   running=started=true;last=performance.now();elapsed=0;draw();
 }
@@ -111,7 +142,7 @@ function draw(){
   const state=api.readCover(),shelter=state&3,near=(state>>2)&3;
   const crossing=state&16,down=state&32,rising=state&64,panel=state&128;
   const turn=api.readTurn(),bearing='NESW'[api.readBearing()];
-  const weapon=api.readWeapon(),kit=['Unarmed','Pistol','Rifle','Shotgun'][weapon];
+  const weapon=api.readWeapon(),kit=['Unarmed','Pistol','Rifle','Shotgun','Subgun'][weapon];
   phase=mode;
   const contacts=new Int32Array(api.memory.buffer,api.readContacts(),11);
   const guards=[0,1,2].map(i=>s.slice(15+i*4,19+i*4));
@@ -128,10 +159,13 @@ function draw(){
     if(running&&mode===4&&hit)tag('AREA CLEAR',19);
     else if(running&&hp===1)tag('CRITICAL',19,red);
     rect(5,5,44,11,ink);text('HP',9,8,cream);
-    if(weapon){rect(191,5,44,11,ink);text('MAG',196,8,cream)}
+    if(weapon){
+      rect(178,5,57,11,ink);text(kit.toUpperCase(),182,8,cream);
+      text(String(ammo).padStart(2,'0')+'/'+[0,15,30,5,30][weapon],212,8,ammo?gold:red);
+    }
     for(let i=0;i<3;i++){
       rect(20+i*9,8,7,5,i<hp?red:dim);
-      if(weapon)rect(212+i*7,7,4,7,i<ammo?gold:dim);
+
     }
     for(const guard of engaged){
       const [x,y,h,t]=guard;
@@ -152,16 +186,20 @@ function draw(){
       }
     }
     if(running&&mode!==5){
-      if(down)tag('Z GET UP',140,red);
+      if(loading){
+        const duration=api.readReloadDuration();
+        tag('RELOADING',139,ice);rect(100,148,40,2,ink);
+        rect(100,148,40*(duration-loading)/duration,2,ice);
+      }
+      else if(down)tag('Z GET UP',140,red);
       else if(rising)tag('RECOVER',140);
       else if(crossing)tag('MOVING',140);
       else if(delivered&&caption>24&&!aim)tag(arrived?'COURT END':'MARKET END',140);
       else if(turn)tag(turn===1?'X RIGHT':turn===3?'X LEFT':'X DOWN',140,gold);
-      else if(loading){tag('RELOADING',139,ice);rect(100,148,40,2,ink);rect(100,148,40*(36-loading)/36,2,ice)}
       else if(motion===1)tag('VAULT',140);
       else if(block)tag('BLOCKED',140);
       else if(blocked)tag('SHOT BLOCKED',140,red);
-      else if(!aim&&weapon&&!ammo)tag('X RELOAD',140,gold);
+      else if(!aim&&weapon&&!ammo)tag('C + X RELOAD',140,gold);
       else if(!aim&&panel)tag('Z BLIND',140);
       else if(!aim&&shelter>1)tag(shelter===2?'RIGHT + Z':'LEFT + Z',140);
       else if(!aim&&shelter)tag(vault?'UP Z VAULT':'Z BLIND',140);
@@ -170,7 +208,7 @@ function draw(){
       else if(!aim&&direction)tag('GO '+lane,140);
       else if(!aim&&caption&&district>=2)tag(district===3?'CAFE':districts[district].toUpperCase(),140);
       else if(motion===3)tag('SPRINT',140);
-      else if(weapon&&!ammo)tag('RELOAD',140,gold);
+      else if(weapon&&!ammo)tag('C + X RELOAD',140,gold);
       else if(lock>=0)tag('ON TARGET',140);
     }
   }
@@ -183,8 +221,9 @@ function draw(){
   set('signal',mode===5?'Down':location);
   set('count',kit+' • '+cleared+' / '+total+' cleared'+(drops+rejects+conflicts?' • render warning':''));
   set('hint',started&&!running&&mode!==5?'Use ← or → to change weapons. Press Enter or tap Resume.':
-    !started?'Find the courtyard exit beyond Big Street. Press Start, then tap Z at the vent for cover.':
+    !started?'Q cycles weapons. Hold C to aim. Tap Z for pistol or shotgun, hold for rifle or subgun.':
     mode===5?'Press Enter or tap the screen to retry.':
+    loading?(down?'Stay still to reload. Release C and tap Z to cancel and get up.':'Walk with the arrows. Keep C held to resume aiming.'):
     down?'Crawl with the arrows. C + Z fires from the floor. Release C and tap Z to get up.':
     rising?'Getting up. Remain in cover to recover health.':
     crossing?'Moving into cover. You can still take damage here.':
@@ -193,17 +232,17 @@ function draw(){
     turn===1?'Press X + → here. Release X, then press ↑ to pass through the arch.':
     turn===3?'Press X + ← here. Release X, then press ↑ to reach the landing.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
-    aim?'Steer the laser with the arrows. Hold Z to fire. Release C to move.':
+    aim?'Steer with the arrows. '+(weapon===2||weapon===4?'Hold':'Tap')+' Z to fire. Release C to move.':
     hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
     hp<3?'The red arc points to the shooter. Tap Z near a rail or jamb to take cover.':
     !weapon?'Unarmed. Pause and use ← or → to equip a weapon.':
-    loading?'Changing magazines. Keep moving or stay low behind cover.':
-    !ammo?'Empty magazine. Press X to reload.':
+    !ammo?'Empty magazine. Hold C and tap X to reload.':
     motion===1?'Vaulting. Hold ↑ and Shift to sprint after landing.':
     panel?'Slide along the wall with ← or →. Hold C to lean out, tap Z to blind fire or press ↓ to leave.':
     shelter>1?'Press ← or → with Z to cross. Z blind fires. C + Z aims and fires. Down leaves cover.':
     shelter?'Z blind fires. C + Z aims and fires. Up + Z vaults a clear rail. Down leaves cover.':
-    near?'Tap Z to enter cover. Once attached, ↑ + Z vaults a rail.':
+    motion===3?'Release Shift to walk and fire from the hip. Hold C to aim.':
+    near?'Z takes cover. Stand still and press Shift + Z to fire from the hip.':
     district===0&&bearing==='N'?'Run to the opening on your right. Use X + → to face east, then press ↑.':
     district===1&&bearing==='E'?'Pass the second vent. At the opening on your left, use X + ← to face north.':
     direction?'Move '+lane.toLowerCase()+' to pass the corner, then continue forward.':
@@ -225,13 +264,20 @@ function loop(now){
   if(running){
     elapsed+=Math.max(0,Math.min(150,now-last));last=now;
     let redraw=false;
+    const status=new Int32Array(api.memory.buffer,api.readStatus(),36);
     while(elapsed>=1000/30){
+      const before=status[9],tic=status[10];
       api.advance(heldMask()|tapped|(handheld?256:0));tapped=0;elapsed-=1000/30;redraw=true;
+      if(status[10]!==tic){
+        const cue=api.readReloadCue();
+        if(cue||status[9]>before)weaponAudio(cue);
+      }
     }
     if(redraw)draw();
   }
   requestAnimationFrame(loop);
 }
+$('select').onclick=()=>{if(api){if(!started)start();api.switchWeapon(0);draw()}};
 $('pause').onclick=toggle;canvas.onclick=toggle;
 $('reset').onclick=()=>{if(api){stop();started=false;api.restartTeam(+$('team').value);draw()}};
 $('team').onchange=()=>{if(api){$('team').blur();$('reset').click()}};
@@ -250,12 +296,13 @@ for(const b of buttons){
 }
 window.onkeydown=e=>{
   if(e.target===$('team'))return;
-  if(e.code in bits||['Enter','Escape','KeyP'].includes(e.code))e.preventDefault();
+  if(e.code in bits||['Enter','Escape','KeyP','Backspace','KeyQ'].includes(e.code))e.preventDefault();
   if(e.repeat)return;
   if(e.code in bits)press(e.code,bits[e.code]);
   else if(e.code==='Enter'||e.code==='KeyP')toggle();
   else if(e.code==='Escape'&&running)toggle();
   else if(e.code==='KeyV'&&running&&api.readTeam())api.switchFocus();
+  else if(e.code==='KeyQ'||e.code==='Backspace')$('select').click();
   else if(e.code==='KeyH')$('hud').click();
 };
 window.onkeyup=e=>release(e.code);

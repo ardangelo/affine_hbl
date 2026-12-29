@@ -20,7 +20,9 @@ def commands(scenario):
     lean=json.loads((WAYFINDING/'lean.json').read_text())
     # Stop at the Street ticket booth, fire, then rejoin the through route.
     assert route[38]==['Up+L',59] and lean[38]==['Up+L',36]
-    lynch=lean[:43]+[['Right+L',2],['Up+L',23]]+route[39:]+[['Right',10]]
+    # The semiautomatic pistol needs the second press in the Lean route.
+    assert lean[43]==['R+A',3]
+    lynch=lean[:44]+[['Right+L',2],['Up+L',23]]+route[39:]+[['Right',10]]
     # Hold the opening rail while Lynch crosses into the Hall. Slide left to
     # engage the pursuing guard and reload before starting the same route.
     kane=[['-',1],['Left',12],['A',1],['-',375],['Left',19],['-',1],['R+A',13],

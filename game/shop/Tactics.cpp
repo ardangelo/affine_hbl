@@ -180,6 +180,7 @@ int Status::defeated() const {
 }
 
 GBA_OPTIMIZE("Os") void Status::swapPost(World& w,int i,Reserve& r,bool deployed) {
+    marks[i].life=0; // This slot now belongs to a different guard.
     const Reserve old{w.actor(i),enemies[i],tactics[i],incoming[i],deployed};
     w.actor(i)=r.actor;
     enemies[i]=r.guard;

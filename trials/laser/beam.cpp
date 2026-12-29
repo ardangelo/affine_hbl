@@ -15,6 +15,15 @@ int distance(Point a,Point b) {
     return std::max(std::abs(a.x-b.x),std::abs(a.y-b.y));
 }
 
+Point sample(Point from,Point to,int j) {
+    const int length=distance(from,to);
+    auto step=[&](int delta) {
+        const int offset=(2*j*std::abs(delta)+length)/(2*length);
+        return delta<0 ? -offset : offset;
+    };
+    return {from.x+step(to.x-from.x),from.y+step(to.y-from.y)};
+}
+
 std::vector<Point> beam(const ObjFrame& page,bool clear=true) {
     std::vector<Point> result;
     unsigned last=hud::beamInk;
@@ -49,6 +58,66 @@ int contact(const ObjFrame& page) {
         if (color==0x52df || color==0x255f || color==0x109f) return i;
     }
     return -1;
+}
+
+// Hold the projected grip and hit fixed. A longer weapon should
+// leave a shorter beam between its muzzle and a distant target.
+void compareReach(const ObjFrame& page) {
+    auto span=[&](shop::Weapon weapon) {
+        auto pose=status;
+        pose.weapon=weapon;
+        pose.aimX=8;
+        pose.aimY=80;
+        auto view=page;
+        hud::effects(view,pose);
+        return beam(view).size();
+    };
+    const auto pistol=span(shop::Pistol);
+    if (page.gripUV&0x8000) {
+        // The selected drawing owns the emitter. Changing the HUD weapon
+        // alone must neither paint a replacement nor move the beam.
+        for (auto gun:{shop::Rifle,shop::Shotgun,shop::Subgun}) assert(span(gun)==pistol);
+    } else assert(span(shop::Rifle)<pistol && span(shop::Shotgun)<pistol);
+}
+
+void checkFlash(ObjFrame& flash,const ObjFrame& clear) {
+    const auto lit=beam(flash), bare=beam(clear);
+    assert(lit.size()==bare.size());
+    for (unsigned i=0;i<lit.size();++i) assert(!distance(lit[i],bare[i]));
+    if (flash.gripUV&0x8000) {
+        // An authored flash is already in the OBJ. Suppressing HUD recoil
+        // must leave both the beam and the rendered pixels unchanged.
+        buildLightingOutput(lights,palette);
+        renderSoftwareFrame(frame,palette,flash,pixels);
+        const std::vector<uint32_t> shot(pixels,pixels+240*160);
+        renderSoftwareFrame(frame,palette,clear,pixels);
+        assert(std::equal(shot.begin(),shot.end(),pixels));
+        return;
+    }
+    if (lit.empty()) return;
+    // Check the composited pixel, not just overlapping tile bounds.
+    // The muzzle is the farthest sample from the projected contact.
+    const Point hit{status.aimX,status.aimY};
+    const Point base=*std::max_element(lit.begin(),lit.end(),[&](Point a,Point b) {
+        return distance(a,hit)<distance(b,hit);
+    });
+    if (distance(base,hit)<=1) return; // No space left for a flash.
+    buildLightingOutput(lights,palette);
+    auto color=[&](const ObjFrame& view) {
+        renderSoftwareFrame(frame,palette,view,pixels);
+        return pixels[base.y*240+base.x];
+    };
+    const auto combined=color(flash);
+    // The underlying authored fire key may already contain white at this
+    // pixel. A gold edge can be darker. Check the actual flash inks.
+    assert(combined!=color(clear));
+    assert(combined==0xff39b4eeu || combined==0xff73accdu); // gold and damage wash
+    for (int i=0;i<flash.actorCount;++i) {
+        auto& obj=flash.oam[i];
+        if ((obj.attr0&0xc00)==0x400 && !(obj.attr2>>12))
+            obj.attr0|=0x200; // Disable the translucent beam only.
+    }
+    assert(combined==color(flash));
 }
 
 void check(const ObjFrame& page) {
@@ -86,9 +155,8 @@ void check(const ObjFrame& page) {
         assert(distance(previous,p)==step && distance(p,hit)==distance(previous,hit)+step);
         previous=p;
     }
-    // The projected hand is the beginning of one uninterrupted line.
-    // Check actual OBJ pixels, including the opaque weapon, instead of
-    // accepting a red beam that merely touches the end of a painted gun.
+    // Find the end of the painted weapon independently of the laser.
+    // Read opaque OBJ pixels on the line from the front glove to the hit.
     for (int i=0;i<page.actorCount;++i) {
         const auto& o=page.oam[i];
         if ((o.attr0&0xc300)!=0x300 || o.attr1>>14!=3 || (o.attr2&1023u)-RunnerTile>=128) continue;
@@ -105,24 +173,12 @@ void check(const ObjFrame& page) {
         if (status.runner.close) {
             assert((a<0)==(hit.x<center));
         } else assert((a<0)==world->spritePlan.mirrorAim());
-        const int u=(page.gripUV&255)*2-63, v=(page.gripUV>>8)*2-63;
+        const int u=(page.gripUV&255)*2-63, v=((page.gripUV>>8)&63)*2-63;
         const Point grip{origin(x-(x>=256 ? 512 : 0),u*d-v*b),
                          origin(y-(y>128 ? 256 : 0),v*a-u*c)};
         const int length=distance(grip,hit);
         if (unsigned(grip.x)>=240 || unsigned(grip.y)>=160 || !length) return;
-        assert(int(points.size())<=length);
-        const int barrel=length-int(points.size())-gap;
-        assert(barrel<=48 && (length==1 || barrel>0));
-        const int dx=hit.x-grip.x, dy=hit.y-grip.y;
-        for (auto p:points)
-            assert(2*std::abs((p.x-grip.x)*dy-(p.y-grip.y)*dx)<=length);
-        for (int j=0;j<barrel;++j) {
-            auto step=[&](int delta){
-                const int offset=(2*j*std::abs(delta)+length)/(2*length);
-                return delta<0 ? -offset : offset;
-            };
-            const Point p{grip.x+step(dx),grip.y+step(dy)};
-            bool ink=false;
+        auto painted=[&](Point p) {
             for (int t=0;t<i;++t) {
                 const auto& b=page.oam[t];
                 if ((b.attr0&0xff00) || (b.attr2>>12)!=(o.attr2>>12)) continue;
@@ -131,10 +187,35 @@ void check(const ObjFrame& page) {
                 const int word=((b.attr2&1023)-FirstStreamTile)*8;
                 if (word<page.wallWordCount || word>=page.wallWordCount+page.fragmentWords) continue;
                 const int source=(b.attr1&0x1000) ? 7-u : u;
-                if ((page.words[word+v]>>(4*source))&15) ink=true;
+                if ((page.words[word+v]>>(4*source))&15) return true;
             }
-            assert(ink && "barrel centerline must meet the beam");
+            return false;
+        };
+        int barrel=0;
+        while (barrel<length && painted(sample(grip,hit,barrel))) ++barrel;
+        const bool complete=page.gripUV&0x8000;
+        if (complete) assert(barrel==0);
+        else assert(barrel<length && barrel<=48 && (length==1 || barrel>0));
+        for (int j=barrel;j<length;++j) assert(!painted(sample(grip,hit,j)));
+
+        Point emitter=sample(grip,hit,barrel);
+        const int dx=hit.x-grip.x, dy=hit.y-grip.y;
+        if (!complete && length-barrel>1) {
+            if (std::abs(dy)<=std::abs(dx)) emitter.y+=2;
+            else {
+                const bool left=dx ? dx<0 : a<0;
+                emitter.x+=left==(dy<0) ? -2 : 2;
+            }
         }
+        const int span=distance(emitter,hit);
+        int count=0;
+        for (int j=0;j<span-gap;++j) {
+            const auto p=sample(emitter,hit,j);
+            if (unsigned(p.x)>=240 || unsigned(p.y)>=160) continue;
+            assert(count<int(points.size()) && !distance(p,points[points.size()-1-count]));
+            ++count;
+        }
+        assert(count==int(points.size()));
         return;
     }
     assert(false && "missing runner");
@@ -183,7 +264,16 @@ int main(int argc,char** argv) {
                     assert(contact(blocked)<0 && beam(blocked,false).empty());
                     for (auto& ray:scene.rays) ray=65535;
                     for (auto& row:depth.rows) row.frontQ16=32767*256;
-                    hud::effects(clear,status);
+                    if (gun==Pistol && !active) compareReach(clear);
+                    if (status.recoil>=3) {
+                        // Keep the same recoil pose, removing only the
+                        // flash. It must not push the beam forward.
+                        auto flash=clear;
+                        hud::effects(flash,status);
+                        session.status.recoil=0;
+                        hud::effects(clear,session.status);
+                        checkFlash(flash,clear);
+                    } else hud::effects(clear,status);
                     check(clear);
                     const auto line=beam(clear);
                     for (const auto* view:{&shown,&hidden,&objects}) {

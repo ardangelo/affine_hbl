@@ -82,6 +82,7 @@ GBA_OPTIMIZE("Os") void Session::reset(World& first,bool patrol) {
     status.teamEnabled=kane.teamEnabled=true;
     kane.playingKane=true;
     kane.weapon=Rifle;
+    kane.ammo=weapons[Rifle].capacity;
     PlayerView a{first,status}, b{second,kane};
     b.body().x=WorldX::fromRaw(a.body().x.raw()+3*256);
     kane.cover.probe(second,kane);

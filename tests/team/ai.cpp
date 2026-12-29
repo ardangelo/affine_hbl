@@ -27,7 +27,7 @@ void combat(World& w,Status& s) {
     const int start=k.actor.x.raw(), depth=k.actor.z.raw();
     for (int i=0;i<10;++i) {
         s.advance(w,i&1 ? 0 : Aim);
-        assert(k.action==0 && k.rounds==3);
+        assert(k.action==0 && k.rounds==30);
         assert(k.actor.x.raw()==start && k.actor.z.raw()==depth);
     }
     s.reset(w,true);
@@ -36,28 +36,28 @@ void combat(World& w,Status& s) {
     at(g,0,4096);
     for (int i=0;i<24;++i) {
         k.tick(s,w);
-        assert(k.target==-1 && k.rounds==3 && s.enemies[0].health==2);
+        assert(k.target==-1 && k.rounds==30 && s.enemies[0].health==2);
         assert(k.actor.x.raw()==0 && k.actor.z.raw()==2560);
     }
     at(p,-768,2560);
     for (int i=0;i<10;++i) {
         k.tick(s,w);
-        assert(k.target==0 && k.action==0 && k.rounds==3);
+        assert(k.target==0 && k.action==0 && k.rounds==30);
     }
     // Even a fully acquired target must be clear on the firing tic.
     for (int i=0;i<15;++i) k.tick(s,w);
     at(p,0,3072);
     k.tick(s,w);
-    assert(k.target==-1 && !k.aimTime && k.rounds==3);
+    assert(k.target==-1 && !k.aimTime && k.rounds==30);
     at(p,-768,2560);
     for (int i=0;i<25;++i) k.tick(s,w);
-    assert(k.target==0 && k.action==5 && k.rounds==3);
+    assert(k.target==0 && k.action==5 && k.rounds==30);
     k.tick(s,w);
-    assert(k.action==6 && k.rounds==2 && s.enemies[0].health==1);
+    assert(k.action==6 && k.rounds==29 && s.enemies[0].health==1);
     for (int i=0;i<20;++i) k.tick(s,w);
-    assert(!g.active && !s.enemies[0].health && k.rounds==1 && s.health==3);
+    assert(!g.active && !s.enemies[0].health && k.rounds==28 && s.health==3);
     s.reset(w,true);
-    assert(k.rounds==3 && k.target==-1 && k.action==0 && k.actor.active);
+    assert(k.rounds==30 && k.target==-1 && k.action==0 && k.actor.active);
 }
 
 void counterfire(World& w,Status& s) {
@@ -165,7 +165,7 @@ void shots(World& w,Status& s) {
     assert(s.lock==0 && !s.obstructed);
     const int clearRange=s.beamRange;
     advance(Aim|Action);
-    assert(s.shots==1 && s.ammo==magazine-1 && s.enemies[0].health==1);
+    assert(s.shots==1 && s.ammo==weapons[Pistol].capacity-1 && s.enemies[0].health==1);
 
     // A nearer guard still takes the shot with Kane in the background.
     prepare(56,3648,3328);
@@ -181,7 +181,7 @@ void shots(World& w,Status& s) {
         assert(s.lock==-1 && s.obstructed && s.aim.z<depth);
         if (depth<3648) assert(s.beamRange<clearRange);
         advance(Aim|Action);
-        assert(s.obstructed && s.lock==-1 && !s.shots && s.ammo==magazine);
+        assert(s.obstructed && s.lock==-1 && !s.shots && s.ammo==weapons[Pistol].capacity);
         assert(s.enemies[0].health==2);
     }
 
@@ -195,14 +195,14 @@ void shots(World& w,Status& s) {
         advance(0);
         advance(Action);
         assert(s.cover.blind && s.obstructed && s.aim.z<ally.z.raw());
-        assert(!s.shots && s.ammo==magazine && s.enemies[0].health==guardHealth);
+        assert(!s.shots && s.ammo==weapons[Pistol].capacity && s.enemies[0].health==guardHealth);
     }
     for (int allyX : {768,56}) {
         prepare(allyX,3072,2432);
         advance(Action);
         advance(0);
         advance(Action);
-        assert(s.cover.blind && !s.obstructed && s.shots==1 && s.ammo==magazine-1);
+        assert(s.cover.blind && !s.obstructed && s.shots==1 && s.ammo==weapons[Pistol].capacity-1);
     }
 }
 

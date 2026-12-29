@@ -9,10 +9,10 @@ from PIL import Image
 
 if __package__:
     from . import runner_art as arm
-    from .runner_poses import WALK_ANGLES
+    from .character_poses import COMPOSED, SCENES, WALK, Poses, cell as crop
 else:
     import runner_art as arm
-    from runner_poses import WALK_ANGLES
+    from character_poses import COMPOSED, SCENES, WALK, Poses, cell as crop
 
 
 def rifle_cells(folder, reach_limit, manifests):
@@ -53,101 +53,69 @@ def rifle_cells(folder, reach_limit, manifests):
             yield cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 
 
-def lynch_cells(folder):
-    layout = json.loads((folder/'armory.json').read_text())
-    with Image.open(folder/'armory.png') as art, Image.open(folder/'lynch-support.png') as support:
-        for action in range(10):
-            for col, angle in enumerate(WALK_ANGLES):
-                if action>=7:
-                    x,y=64*col,64*(action-7)
-                    yield support.crop((x,y,x+64,y+64))
-                else:
-                    step = arm.leg_keys(angle)[action if action<5 else 0]
-                    index = layout.index([angle,2,step])
-                    x,y=64*(index%8),64*(index//8)
-                    yield art.crop((x,y,x+64,y+64))
+def support_cells(cast, actor, folder=COMPOSED):
+    """Select the same equipped poses when swapping the controlled player."""
+    poses = Poses(folder / actor, 'rifle')
+    for phase, beat in ((4,'carry'), (0,'carry'), (1,'carry'), (2,'carry'), (3,'carry'),
+                        (4,'settle'), (4,'fire'), (4,'transfer')):
+        for view in WALK:
+            yield poses.walk(view, phase, beat)
+    for view in WALK:
+        yield poses.crawl(view, 'plant_left')
+    for pose in (87, -87, 129, 129, 108, -108, -129, -129):
+        cell = crop(poses.sheets['shelter'], abs(pose))
+        yield cell if pose > 0 else cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    for index in range(18):
+        cell = crop(poses.sheets['kit'], 148*13+index)
+        yield cell
+        yield cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    # A short target needs a separate hand layer for the foreshortened barrel.
+    for reach in (10, 6):
+        yield from rifle_cells(cast / actor, reach, cast)
 
 
-def extend(tiles, ids, legs, sheet_path, palette):
-    cast = sheet_path.parent.parent
-    with Image.open(sheet_path) as sheet, Image.open(sheet_path.with_name('kane-cover.png')) as cover:
-        for art, height in ((sheet, 576), (cover, 64)):
-            if (art.mode != 'P' or art.size != (512, height) or
-                    art.info.get('transparency') != 0 or art.getextrema()[1] > 15 or
-                    art.getpalette()[:48] != palette):
-                raise ValueError('Expected a 4bpp Kane sheet with the cast palette and clear index zero')
-        lookup = {tile: i for i, tile in enumerate(tiles)}
-        bank = len(ids) // 32
-        parts = {}
-        pairs = []
-        bounds = []
+def extend(tiles, ids, cast, palette, folder):
+    bank = len(ids)//32
+    bounds, split, offsets = [], [], []
+    lookup = {tile:i for i,tile in enumerate(tiles)}
 
-        def part(cell, y):
-            row = []
-            for v in range(y, y+32, 8):
-                for u in range(0, 64, 8):
-                    raw = cell.crop((u, v, u+8, v+8)).tobytes()
-                    tile = bytes(a | b << 4 for a, b in zip(raw[::2], raw[1::2]))
-                    if tile not in lookup:
-                        lookup[tile] = len(tiles)
-                        tiles.append(tile)
-                    row.append(lookup[tile])
-            return tuple(row)
-
-        def index(row):
-            if row not in parts:
-                parts[row] = len(parts)
-                ids.extend(row)
-            return parts[row]
-
-        for action in range(10):
-            for col, angle in enumerate(WALK_ANGLES):
-                source = cover if action == 9 else sheet
-                x, y = col*64, 0 if action == 9 else action*64
-                cell = source.crop((x, y, x+64, y+64))
+    def append(cell):
+        box = cell.getbbox()
+        if (cell.mode!='P' or cell.size!=(64,64) or cell.getpalette()[:48]!=palette
+                or cell.getextrema()[1]>15 or not box or min(box[:2])==0 or max(box[2:])==64):
+            raise ValueError(f'Invalid support pose {len(split)} at {box}')
+        # Recenter a narrow silhouette within the four streamed columns.
+        # Record its true origin so the camera and contact stay planted.
+        shift = 0
+        if len(split)%188<80 and box[2]-box[0]<=32:
+            shift = min(0,box[0]-16) or max(0,box[2]-48)
+            if shift:
+                cell = cell.crop((shift,0,shift+64,64))
                 box = cell.getbbox()
-                if not box or min(box[:2]) == 0 or max(box[2:]) == 64:
-                    raise ValueError(f'Empty or clipped Kane pose {angle}/{action}')
-                if action == 9 and (box[1] < 32 or box[3] != 62):
-                    raise ValueError(f'Kane cover head or sole outside crouch band at {angle}')
-                upper, lower = part(cell, 0), part(cell, 32)
-                if action != 8:
-                    # The optional extension is a single 8- or 16-wide
-                    # object beside the rifle. The other half stays central.
-                    if (box[0] < 16 and box[2] > 48) or any(
-                            tile for i, tile in enumerate(upper if action == 9 else lower) if i%8 not in range(2,6)):
-                        raise ValueError(f'Kane pose exceeds split object at {angle}/{action}')
-                if action < 5:
-                    key = legs[5*arm.VIEWS.index(angle)+action]
-                    if lower != tuple(ids[32*key:32*key+32]):
-                        raise ValueError(f'Kane legs differ from Lynch at {angle}/{action}')
-                    if action and index(upper) != pairs[col] & 255:
-                        raise ValueError(f'Kane carry seam changes at {angle}/{action}')
-                pairs.append(index(upper) | index(lower) << 8)
-                bounds.extend(box)
-        def append(cell):
-            box = cell.getbbox()
-            if not box or min(box[:2])==0 or max(box[2:])==64:
-                raise ValueError(f'Clipped support pose {len(pairs)}: {box}')
-            pairs.append(index(part(cell,0)) | index(part(cell,32)) << 8)
-            bounds.extend(box)
+        offsets.append(shift & 255)
+        bounds.extend(box)
+        # The side strip is only 32 pixels tall. If the weapon spans
+        # both halves or both sides, retain the complete affine square.
+        y = 0 if len(split)%188//8==9 else 32
+        fixed = cell.crop((0,y,64,y+32)).getbbox()
+        split.append(int((box[0]>=16 or box[2]<=48) and
+                         (not fixed or (fixed[0]>=16 and fixed[2]<=48))))
+        for v in range(0,64,8):
+            for u in range(0,64,8):
+                raw = cell.crop((u,v,u+8,v+8)).tobytes()
+                tile = bytes(a | b<<4 for a,b in zip(raw[::2],raw[1::2]))
+                if tile not in lookup:
+                    lookup[tile] = len(tiles)
+                    tiles.append(tile)
+                ids.append(lookup[tile])
 
-        def weapons(folder):
-            for reach in (14, 10, 6):
-                for cell in rifle_cells(folder, reach, cast):
-                    append(cell)
-
-        weapons(sheet_path.parent)
-        if len(pairs)!=188 or len(parts)>256:
-            raise ValueError('Missing Kane aim cells or part bank overflow')
-        second = len(parts)
-        parts.clear()
-        for cell in lynch_cells(cast):
+    for actor in ('kane', ''):
+        start = len(split)
+        for cell in support_cells(cast, actor, folder):
             append(cell)
-        weapons(cast)
-        if len(pairs)!=376 or len(parts) > 256:
-            raise ValueError('Kane part bank exceeds byte indices')
-        return bank, pairs, bounds, second
+        if len(split) - start != 188:
+            raise ValueError('Incomplete companion bank')
+    return bank, bounds, split, offsets
 
 
 def player(patches, path, actors, manifests):
@@ -157,7 +125,7 @@ def player(patches, path, actors, manifests):
     return tiles, ids, tables
 
 
-def compile_art(patches, sheet_path, actors):
+def compile_art(patches, sheet_path, actors, folder=COMPOSED):
     tiles, ids, data = player(patches, sheet_path, actors, sheet_path.parent)
     other = sheet_path.parent/'kane'/sheet_path.name
     alt, parts, tables = player(patches, other, actors, sheet_path.parent)
@@ -174,32 +142,115 @@ def compile_art(patches, sheet_path, actors):
             tiles.append(tile)
     ids.extend(lookup[alt[i]] for i in parts)
     with Image.open(sheet_path) as lynch:
-        bank, pairs, bounds, second = extend(tiles, ids, data['legs'], other.parent/'kane.png',
-                                     lynch.getpalette()[:48])
+        palette = lynch.getpalette()[:48]
+        bank, bounds, split, offsets = extend(tiles, ids, sheet_path.parent, palette, folder)
     # A native key is the tile number itself. Both players, both support
     # actors and both VRAM cache pages see exactly the same key space.
-    rows = {}
-    starts = []
-    for i in range(0,len(ids),32):
-        row = tuple(ids[i:i+32])
-        starts.append(rows.setdefault(row,len(rows)))
-    if any(tiles[0]) or max(len(tiles),len(starts),len(rows)) >= 65535:
-        raise ValueError('Invalid native Armature dictionary')
-    data.update(direct=list(unpack(f'<{16*len(tiles)}H',b''.join(tiles))), starts=starts,
-                entries=[key for row in rows for key in row])
-    expanded = []
-    indices = {}
-    tile_map = []
-    for key in ids[32*bank:]:
-        if key and key not in indices:
-            indices[key] = len(indices)+1
-            tile = unpack('<16H',tiles[key])
-            for y in (0, 4):
-                for x in (0, 1):
-                    for row in range(y, y+4):
-                        pixels = tile[2*row+x]
-                        expanded.extend((pixels >> shift & 15)*17 for shift in (0,4,8,12))
-        tile_map.append(indices.get(key, 0))
-    data.update(kaneZoom=expanded, kaneZoomMap=tile_map, kane=[bank, *pairs], supportLayout=[len(pairs)//2,second], kaneBounds=bounds)
-    print(f'Armature: {len(tiles)} unique tiles, {len(rows)} half maps, {len(pairs)} support cells')
+    support_end = len(ids)
+    lookup = {tile:i for i,tile in enumerate(tiles)}
+    contacts = json.loads((folder/'contacts.json').read_text())
+    if len(contacts)!=4 or any(len(seq)!=108 for seq in contacts):
+        raise ValueError('Incomplete weapon sockets')
+    for source, target in [('eye','aimOrigins'), ('muzzle','muzzles'), ('emitter','emitters')]:
+        coords = [key[source] for seq in contacts for key in seq]
+        if any(not (0 <= x < 64 and 0 <= y < 64) for x,y in coords):
+            raise ValueError(f'Invalid {source} socket')
+        data[target] = [x + 256*y for x,y in coords]
+    scenes = json.loads((folder/'environment.json').read_text())
+    layouts = SCENES
+    for name,cols,count in layouts:
+        if len(scenes[name])!=4 or any(len(kit)!=count for kit in scenes[name]):
+            raise ValueError(f'Incomplete {name} contacts')
+    data.update(bodyBase=[], bodyBias=[], sceneEye=[], sceneMuzzle=[], sceneEmitter=[])
+    # Local 16-bit tile references. Keep both pages independent of the
+    # previously selected gun, including across alternating OBJ uploads.
+    def store(cell):
+        for v in range(0,64,8):
+            for u in range(0,64,8):
+                pixels=cell.crop((u,v,u+8,v+8)).tobytes()
+                tile=bytes(a | b<<4 for a,b in zip(pixels[::2],pixels[1::2]))
+                if tile not in lookup:
+                    lookup[tile]=len(tiles)-offset
+                    tiles.append(tile)
+                ids.append(lookup[tile])
+
+    offset = 0
+    # Both players share control points and logical cell order. Measure
+    # ground contacts on each costume and keep its own artwork intact.
+    for actor, sheets in enumerate((folder, folder/'kane')):
+        support = []
+        data['partnerSupport' if actor else 'sceneSupport'] = support
+        for kit in range(1,5):
+            if kit in (1,3):
+                if actor or kit==3:
+                    offset = len(tiles)
+                    lookup = {tiles[0]:0}
+                    tiles.append(tiles[0])
+                data['bodyBase'].append(len(ids)//32)
+                data['bodyBias'].append(offset)
+            with Image.open(sheets/f'kit{kit}.png') as sheet:
+                if (sheet.mode != 'P' or sheet.size != (13*64,157*64) or
+                        sheet.info.get('transparency') != 0 or sheet.getextrema()[1] > 15 or
+                        sheet.getpalette()[:48] != palette):
+                    raise ValueError(f'Invalid weapon sheet {kit}')
+                seen = set()
+                for i in range(2041):
+                    x,y=i%13*64,i//13*64
+                    cell=sheet.crop((x,y,x+64,y+64))
+                    box=cell.getbbox()
+                    close=i>=148*13+54
+                    if not box or min(box[:2])==0 or box[2]==64 or (not close and box[3]==64):
+                        raise ValueError(f'Clipped or empty figure {kit}/{i} at {box}')
+                    # Sprint has one drawing per row. Check the source padding
+                    # and leave it out of the ROM map.
+                    pixels=cell.tobytes()
+                    if i%13==0:
+                        carry=pixels
+                    if 72*13<=i<148*13 and i%13:
+                        if pixels!=carry:
+                            raise ValueError(f'Unexpected sprint action {kit}/{i}')
+                        continue
+                    if pixels in seen and (i%13==0 or i>=148*13):
+                        raise ValueError(f'Duplicate body {kit}/{i}')
+                    seen.add(pixels)
+                    if 148*13<=i<148*13+108:
+                        u,v=contacts[kit-1][i-148*13]['muzzle']
+                        if not cell.crop((u-2,v-2,u+3,v+3)).getbbox():
+                            raise ValueError(f'Detached muzzle {kit}/{i}')
+                    store(cell)
+            if len(tiles)-offset >= 65535:
+                raise ValueError('Weapon tile bank overflow')
+        for gun in range(4):
+            for name,cols,count in layouts:
+                rows=(count+cols-1)//cols
+                with Image.open(sheets/f'{name}{gun+1}.png') as sheet:
+                    if count%cols and sheet.crop((count%cols*64,(rows-1)*64,cols*64,rows*64)).getbbox():
+                        raise ValueError(f'Unexpected {name} padding for weapon {gun+1}')
+                    if (sheet.mode!='P' or sheet.size!=(cols*64,rows*64) or
+                            sheet.info.get('transparency')!=0 or sheet.getextrema()[1]>15 or
+                            sheet.getpalette()[:48]!=palette):
+                        raise ValueError(f'Invalid {name} sheet for weapon {gun+1}')
+                    for i,key in enumerate(scenes[name][gun]):
+                        x,y=i%cols*64,i//cols*64
+                        cell=sheet.crop((x,y,x+64,y+64))
+                        box=cell.getbbox()
+                        if not box or min(box[:2])==0 or max(box[2:])==64:
+                            raise ValueError(f'Empty or clipped {name} {gun+1}/{i} at {box}')
+                        for socket in ('eye','muzzle','emitter','grip'):
+                            u,v=key[socket]
+                            if not (0<=u<64 and 0<=v<64):
+                                raise ValueError(f'Invalid {name} {gun+1}/{i} {socket}')
+                            if not actor and socket!='grip':
+                                data['scene'+socket.title()].append(u+256*v)
+                        prone=name=='traverse' and (i==10 or 13<=i<81)
+                        support.extend(arm.footprint(cell,prone=prone))
+                        store(cell)
+        if len(tiles)-offset>=65535:
+            raise ValueError('Environment tile bank overflow')
+    if __package__:
+        from . import character_pack
+    else:
+        import character_pack
+    character_pack.pack(tiles,ids,data,bank)
+    data.update(supportLayout=[len(split)//2,bank],kaneBounds=bounds,supportSplit=split,supportOffset=offsets)
     return data

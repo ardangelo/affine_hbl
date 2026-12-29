@@ -29,7 +29,7 @@ struct Sight {
         if (up<dx*453) return 4+unsigned(up>=dx*300);
         return up<dx*765 ? 6 : 7+unsigned(up>=dx*1945);
     }
-    void align(unsigned eye,unsigned grip) {
+    __attribute__((always_inline)) void align(unsigned eye,unsigned grip) {
         // The OBJ transform maps screen pixels back into the source.
         // Turn the target into the eye/grip line. The common scale
         // factor cancels, leaving a cross product and a dot product.
@@ -71,12 +71,8 @@ static unsigned aimPose(unsigned base,const SpritePlan& plan,uint16_t* gripUV,Si
     return (bank[0]<<16) | bank[1+index];
 }
 
-#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
-GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((target("thumb")))
-#else
-inline
-#endif
-static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
+#ifndef SHOP_LONGPLAY
+inline static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
 #ifndef SHOP_LONGPLAY
     if (const int cell=plan.inclineCell(base); cell>=0) {
         static_assert(sizeof(incline)==32+5*4*8);
@@ -107,6 +103,98 @@ static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
     const auto* bank=RUNNER_TABLE(sprint, partnerSprint)+17*plan.runnerView;
     return (bank[0]<<16) | bank[1+4*plan.weapon+plan.gait];
 }
+#endif
+
+#ifdef SHOP_TEAM
+// Cells are complete exposures. The consecutive map entries contain
+// the top and bottom 32 rows, always from the same exposure.
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static unsigned illustration(unsigned base,const SpritePlan& plan,uint16_t* point,Sight* ray) {
+    constexpr unsigned rowWidth=13, steps=72*rowWidth, body=steps+76;
+    constexpr unsigned aims=2*6*9, stride=body+aims+9;
+    static_assert(sizeof(aimOrigins)/sizeof(*aimOrigins)==4*aims);
+    const unsigned kit=plan.weapon-1;
+    static_assert(sizeof(sceneEye)/sizeof(*sceneEye)==4*SpritePlan::sceneCount);
+    const unsigned firstMap=bodyBase[plan.playingKane ? 2 : 0];
+    unsigned cell;
+    if (plan.scene) {
+        unsigned id=plan.sceneIndex();
+        if (plan.raise && plan.actionBeat<2) {
+            // Aim is keyed level first. The taller angles of each lean
+            // follow the three cardinal views. Ground keys are contiguous.
+            const unsigned frame=plan.scene-1;
+            if (ray && frame>=SpritePlan::shelterCount+54 && plan.scene<SpritePlan::vaultLoad)
+                id+=ray->closest(sceneEye[id+4]);
+            else if (ray && (frame-18<3 || frame-105<3)) {
+                const unsigned stage=frame-(frame<87 ? 18 : 105);
+                const unsigned higher=id+45+7*stage;
+                const unsigned angle=ray->closest(sceneEye[higher+3]);
+                if (angle) id=higher+angle-1;
+            }
+            if (point) *point=0x8000u | sceneEmitter[id];
+            if (ray) ray->align(sceneEye[id],sceneMuzzle[id]);
+        }
+        return ((firstMap+2*(4*stride+id))<<16) | 0x0100;
+    }
+    if (base==16 && plan.bodyKey && plan.bodyKey<=9) {
+        cell=body+aims+plan.bodyKey-1;
+    } else if ((plan.raise || plan.sightKey>=4 || base==14 || base==15) && plan.actionBeat<2) {
+        const unsigned stage=plan.sightKey+6*(base==14 || base==15);
+        const unsigned first=kit*aims+9*stage;
+        const unsigned angle=ray ? ray->closest(aimOrigins[first+4]) : 0;
+        const unsigned id=first+angle;
+        // Tag the socket so the HUD only projects the laser. The barrel
+        // and flash are already depth-tested against the hands and coat.
+        if (point) *point=0x8000u | emitters[id];
+        if (ray && plan.sightKey<4) ray->align(aimOrigins[id],muzzles[id]);
+        cell=body+9*stage+angle;
+    } else {
+        const unsigned view=plan.runnerView;
+        const int slope=plan.gait<4 ? plan.inclineCell(plan.sprinting ? 5 : 1) : -1;
+        unsigned row;
+        if (slope>=0) {
+            const unsigned index=unsigned(slope)-(plan.sprinting ? 32 : 0);
+            row=(plan.sprinting ? 108 : 40)+(plan.incline-1)*(plan.sprinting ? 20 : 16)
+                +4*(index/8)+plan.gait;
+        } else if (plan.sprinting) row=72+view*4+plan.gait;
+        else row=5*(view==3 ? 0 : view-(view>=4))+plan.gait;
+        // A sprint has only the carry drawing for each view and step.
+        cell=plan.sprinting ? steps+(row-72) : rowWidth*row+plan.bodyKey;
+    }
+    return ((firstMap+2*(stride*kit+cell))<<16) | 0x0100;
+}
+#endif
+
+#ifdef SHOP_LONGPLAY
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+static unsigned smallPose(unsigned base,const SpritePlan& p) {
+    static_assert(smallBase[0]==2*91 && sizeof(starts)/sizeof(*starts)==2*(91+5*80));
+    constexpr uint8_t view[]={0,0,1,4,2,3,3,2,1};
+    constexpr uint8_t crawl[]={0,0,1,2,3,3,2,1};
+    unsigned v=view[p.runnerView], i;
+    const unsigned c=p.coverPose;
+    const bool load=p.actionBeat>=2;
+    if (c>=31) i=57+2*crawl[(c-31)/4]+((c-31)>>1&1);
+    else if (c) {
+        const unsigned k=c>=28 ? c-3 : c>=13 && c<=24 ? c-12 : c;
+        if (k>=6 && k<=10) i=load ? 65+p.actionBeat-2 : k==8 ? 55 : 54;
+        else if (k==11) i=53;
+        else if (k==4) i=46;
+        else if (k==5) i=48;
+        else i=k>=12 ? 47 : 45;
+    } else if (base==11 || base==12) i=49+p.gait;
+    else if (load || base==13 || base>16) {
+        if (v==4) v=0;
+        const unsigned beat=load ? p.actionBeat-2 : 3;
+        const unsigned top=v ? 68+(v-1)*4+beat : 40+beat;
+        return ((smallBase[0]+160*p.weapon)<<16)|(2*top)|((2*(5*v+p.gait)+1)<<8);
+    }
+    else if (base==9 || base==10) i=47;
+    else if (base==5 || base==6) i=20+4*v+p.gait;
+    else i=5*(v==4 ? 0 : v)+(base ? p.gait : 4);
+    return ((smallBase[0]+2*(80*p.weapon+i))<<16)|256;
+}
+#endif
 
 // The OAM marker contains only the original patch or aim crop (0..18).
 // Keep the larger upper/lower combination out of the hardware tile field.
@@ -120,6 +208,9 @@ inline unsigned select(
     unsigned base, const SpritePlan& plan,uint16_t* gripUV=nullptr,Sight* sight=nullptr) {
     const unsigned beat=plan.actionBeat;
     if (plan.raise && plan.weapon && beat<2) return aimPose(base,plan,gripUV,sight);
+#ifdef SHOP_LONGPLAY
+    return smallPose(base,plan);
+#else
     if (plan.coverPose) {
         // Each weapon has a part-bank base, 62 full poses, five left
         // shoulder poses and three left standing reloads.
@@ -139,34 +230,86 @@ inline unsigned select(
         }
     }
     return gaitPose(base,plan);
+#endif
 }
 
 #undef RUNNER_TABLE
 
 #ifdef SHOP_TEAM
 inline unsigned select(unsigned base,const SpritePlan& plan,uint16_t* gripUV=nullptr,Sight* sight=nullptr) {
+    if (plan.fullBody && plan.weapon)
+        return illustration(base,plan,gripUV,sight);
     const unsigned pose=selectLocal(base,plan,gripUV,sight);
     return plan.playingKane ? pose+(unsigned(partnerBase[0])<<16) : pose;
 }
 #endif
 
 #ifdef RUNNER_DUAL_ART
+inline unsigned doublePixels(unsigned group) {
+    return zoomPairs[group&255] | (unsigned(zoomPairs[group>>8])<<16);
+}
+
+// Expand while the turn overlay is resident. The mask visits each
+// occupied tile in scan order without waiting for external code fetches.
+#if defined(SYS_GBA) && defined(TURN_CODE)
+TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("O2")
+#endif
+static inline void expandBody(uint16_t* tile,unsigned bank) {
+    for (unsigned half=0;half<2;++half) {
+        const auto* map=bodyMaps+2*starts[bank+half];
+        const auto* src=bodyKeys+map[0];
+        unsigned mask=map[1];
+        for (unsigned i=0;i<32;++i,mask>>=1)
+            tile[32*half+i]=(mask&1) ? *src++ : 0;
+    }
+}
+
 // A cartridge can keep both characters' distinct tiles in ROM. Native
 // indices are stable across a handoff, including both OBJ cache pages.
 struct Pose {
     uint16_t tile[64];
+    unsigned key(unsigned i) const { return tile[i]; }
     explicit Pose(unsigned pair) {
         const unsigned bank=pair>>16;
-        for (unsigned half=0;half<2;++half,pair>>=8)
-            __builtin_memcpy(tile+32*half,entries+32*starts[bank+(pair&255)],64);
+        if (bank<bodyBase[0]) {
+            for (unsigned half=0;half<2;++half,pair>>=8)
+                __builtin_memcpy(tile+32*half,entries+32*starts[bank+(pair&255)],64);
+            return;
+        }
+        expandBody(tile,bank);
     }
 };
 
 #if defined(SYS_GBA) && defined(TURN_CODE)
-TURN_CODE __attribute__((noinline,target("thumb")))
+TURN_CODE __attribute__((noinline))
 #endif
-GBA_OPTIMIZE("Os") static inline void unpack(unsigned key,volatile uint16_t* dest) {
+GBA_OPTIMIZE("O2") static inline void unpack(unsigned key,volatile uint16_t* dest) {
+    constexpr unsigned raw=sizeof(direct)/32;
+    if (key>=raw) {
+        key-=raw;
+        auto* src=tileBytes+tilePages[key>>10]+tileOffsets[key];
+        for (unsigned y=0;y<8;++y) {
+            unsigned k=*src++;
+            if (k==255) {
+                dest[2*y]=src[0]|(src[1]<<8);
+                dest[2*y+1]=src[2]|(src[3]<<8);
+                src+=4;
+            } else {
+                if (k>=223) k=223+(k-223)*256+*src++;
+                const auto row=tileRows[k];
+                dest[2*y]=row;
+                dest[2*y+1]=row>>16;
+            }
+        }
+        return;
+    }
+    if (!key) {
+#pragma GCC unroll 16
+        for (unsigned i=0;i<16;++i) dest[i]=0;
+        return;
+    }
     const auto* src=direct+16*key;
+#pragma GCC unroll 4
     for (unsigned i=0;i<16;i+=4) {
         dest[i]=src[i];
         dest[i+1]=src[i+1];
@@ -192,6 +335,7 @@ static void mirrorHalf(uint16_t* dst) {
 // can be selected in any order without reference to prior animation.
 struct Pose {
     uint16_t tile[64];
+    unsigned key(unsigned i) const { return tile[i]; }
     explicit Pose(unsigned pair) {
         const unsigned bank=pair>>16;
         for (unsigned half=0;half<2;++half,pair>>=8) {
@@ -240,8 +384,8 @@ TURN_CODE __attribute__((noinline,target("thumb")))
 GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
 #ifdef SHOP_LONGPLAY
     if (offset&32768) return reflect(offset&32767,dest);
-    if (offset>=0x5000) {
-        const auto* src=dense+2*(offset-0x5000);
+    if (offset>=0x4800) {
+        const auto* src=dense+2*(offset-0x4800);
         for (unsigned i=0;i<16;i+=4) {
             dest[i]=groups[src[i]];
             dest[i+1]=groups[src[i+1]];

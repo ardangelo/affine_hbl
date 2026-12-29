@@ -4,6 +4,7 @@ import json
 from math import cos, exp, pi, sin, sqrt, tau, tanh
 from pathlib import Path
 
+from . import fire
 from .score import (FPS, KIT, STEPS, LENGTH, compile_song, dictionary, waves)
 from .effects import ASSETS, rng, spoken_effects
 
@@ -155,8 +156,18 @@ def build(folder):
     foley = json.loads((ASSETS/'foley.json').read_text())
     assert set(foley) == FOLEY
     original = sources()
-    for name in KIT:
-        if name in foley:
+    hits = [*KIT, 'subgun', *fire.RELOADS]
+    for name in hits:
+        if name in fire.GUNS:
+            data = list(quantize(fire.gba(name),7,.42))
+            assert len(data) == RATE*fire.GUNS[name][0]
+            assert data[-1] == 0 and max(map(abs,data)) == 7
+        elif name in fire.RELOADS:
+            gun,kind,frames = fire.RELOADS[name]
+            peak = 4 if kind=='pull' and gun=='shot' else 5 if kind=='out' else 6
+            data = list(quantize(fire.gba(name),peak,.42))
+            assert len(data)==RATE*frames and data[-1]==0 and max(map(abs,data))==peak
+        elif name in foley:
             data = foley[name]
             assert len(data) == RATE*DURATION[name]
             assert all(type(x) is int for x in data)
@@ -171,7 +182,7 @@ def build(folder):
     emit('uint16_t','offset',offset)
     emit('uint16_t','size',size)
     emit('uint32_t','pcm',packed_words(pcm))
-    out.append('enum Hit { none, '+', '.join(KIT)+' };\n}')
+    out.append('enum Hit { none, '+', '.join(hits)+' };\n}')
     (folder/'bank.hpp').write_text('\n'.join(out)+'\n')
     print(len(pcm),'PCM bytes,',len(dictionary)*4,'dictionary bytes,',len(waves)*16,'wave bytes')
 

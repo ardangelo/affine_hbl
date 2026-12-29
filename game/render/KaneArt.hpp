@@ -106,12 +106,22 @@ Result zoomKane(Writer& w,int x,int y,const uint16_t* upper,const uint16_t* lowe
             o.attr1=(left&511) | (1<<14);
             o.attr2=w.nextTile() | (w.palette<<12) | 0x400;
             auto* dst=w.dst();
-            const auto* tile=runner64::kaneZoom+64*(key-1);
+            // Expand only visible tiles. The four 8x8 quadrants of
+            // the 16x16 OBJ each read four source groups vertically.
+            if (key<=sizeof(runner64::zoomStill)/64) {
+                const auto* src=runner64::zoomStill+64*(key-1);
 #pragma GCC unroll 16
-            for (int i=0;i<16;++i) {
-                unsigned v;
-                __builtin_memcpy(&v,tile+4*i,4);
-                dst[2*i]=dst[2*i+1]=v;
+                for (int i=0;i<16;++i) {
+                    unsigned v;
+                    __builtin_memcpy(&v,src+4*i,4);
+                    dst[2*i]=dst[2*i+1]=v;
+                }
+            } else {
+                const auto* tile=runner64::direct+16*key;
+                for (int j=0;j<16;++j) {
+                    const auto v=runner64::doublePixels(tile[(j&8)+((j&4)>>2)+2*(j&3)]);
+                    dst[2*j]=dst[2*j+1]=v;
+                }
             }
             w.out.fragmentWords+=32;
         }
@@ -130,7 +140,7 @@ __attribute__((target("thumb")))
 GBA_COLD_CODE GBA_OPTIMIZE("O2")
 Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     const int a=max(128,2*c.transform.pa), d=max(128,2*c.transform.pd);
-    const int x=c.cx;
+    int x=c.cx;
     // Keep the projected feet planted when an extreme close-up reaches
     // the 2x limit of a doubled affine OBJ.
     const int y=c.cy+(d==2*c.transform.pd ? 0 :
@@ -144,17 +154,23 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
         const bool flip=plan.partnerAimX<x;
         runner64::Sight ray{__builtin_abs(plan.partnerAimX-x)*a,(plan.partnerAimY-y)*d};
         const unsigned key=ray.closest(runner64::eyes[first+4]);
-        ray.align(runner64::eyes[first+key],runner64::sockets[first+key]);
-        turn=flip ? -ray.turn : ray.turn;
         // Leave room between the muzzle and a nearby target. Measure
         // distance from the glove in source texels, including diagonals.
         const int u=__builtin_abs(ray.x-runner64::Sight::u(runner64::sockets[first+key]));
         const int v=__builtin_abs(ray.y-runner64::Sight::v(runner64::sockets[first+key]));
         const int distance=max(u,v)+(min(u,v)*3>>3);
         const int reach=distance<14*256 ? 2 : distance<19*256 ? 1 : 0;
+        if (!reach) {
+            // The full rifle uses the same eye and bore as the player.
+            const unsigned start=108+9*(plan.kaneAction==6);
+            ray.align(runner64::aimOrigins[start+key],runner64::muzzles[start+key]);
+        } else ray.align(runner64::eyes[first+key],runner64::sockets[first+key]);
+        turn=flip ? -ray.turn : ray.turn;
         cell=80+36*reach+18*(plan.kaneAction==6)+2*key+flip;
     }
     if (plan.playingKane) cell+=runner64::supportLayout[0];
+    const int offset=int8_t(runner64::supportOffset[cell]);
+    if (offset) x+=sdiv(offset*256+(offset<0 ? -a/2 : a/2),a);
     const auto* box=runner64::kaneBounds+4*cell;
     const int left=max(0,x+sdiv((box[0]-32)*256,a));
     const int right=min(240,x+sdiv((box[2]-32)*256,a)+1);
@@ -191,11 +207,10 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     // The shared packer promotes these half maps and tiles to native
     // storage. Read the two maps directly, applying the scenery cut
     // while writing the DMA page. A tile with no ink is still explicit.
-    const unsigned pair=runner64::kane[cell+1];
-    const unsigned base=plan.playingKane ? runner64::supportLayout[1] : 0;
-    const unsigned bank=runner64::kane[0]+base;
-    const auto* upper=runner64::entries+32*runner64::starts[bank+(pair&255)];
-    const auto* lower=runner64::entries+32*runner64::starts[bank+(pair>>8)];
+    const unsigned base=2*cell;
+    const unsigned bank=runner64::supportLayout[1]+base;
+    const auto* upper=runner64::entries+32*runner64::starts[bank];
+    const auto* lower=runner64::entries+32*runner64::starts[bank+1];
     const bool narrow=box[0]>=16 && box[2]<=48;
     // At 2x, shift by whole tiles if the entire visible portion
     // (including the weapon) fits in four columns at a screen edge.
@@ -213,11 +228,10 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     if (cut || shift || (a==128 && d==128)) turn=0;
     if (!turn && !cut && a==128 && d==128 && (y>=160 || (!narrow && !shift))) {
         const int first=w.out.actorCount;
-        const auto result=zoomKane(w,x,y,runner64::kaneZoomMap+32*(base+(pair&255)),
-                                    runner64::kaneZoomMap+32*(base+(pair>>8)));
+        const auto result=zoomKane(w,x,y,upper,lower);
         if (result!=Result::Ok || first==w.out.actorCount) return result;
     } else {
-        const bool split=!turn && !narrow && !shift && a<256 && d<256 && plan.kaneAction!=8;
+        const bool split=!turn && !narrow && !shift && a<256 && d<256 && runner64::supportSplit[cell];
         const int wing=!split ? 0 : box[0]<8 ? -2 : box[0]<16 ? -1 : box[2]>56 ? 2 : 1;
         const bool tall=(!turn && narrow) || shift || split;
         const int extra=__builtin_abs(wing);
@@ -255,6 +269,7 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     // Keep the marker at the same depth as the actor. Its tile uses
     // the unlit HUD bank and gets its own scanline and entry charge.
     // Writer already includes the HUD reservation in entryCount.
+    x=c.cx;
     if (unsigned(x)<240 && head>=10) {
         const auto span=turns::elbow::opening(w.out,x/2,c.z,edge);
         if (head>=span.top*2+10 && head<span.bottom*2) {

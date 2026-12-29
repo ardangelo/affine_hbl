@@ -5,6 +5,10 @@
 
 #include "game/render/SoftwareRenderer.hpp"
 #include "game/World.hpp"
+#ifdef SHOP_GAME
+#include "build/sdl/fire.hpp"
+#include "game/shop/Encounter.hpp"
+#endif
 
 namespace {
 bool translate(SDL_Scancode code, event::Key& key) {
@@ -27,6 +31,18 @@ bool translate(SDL_Scancode code, event::Key& key) {
 SDL::SDL()
     : nextVBlank_(std::chrono::steady_clock::now() + std::chrono::nanoseconds(16666667)) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return;
+#ifdef SHOP_GAME
+    // Audio is optional on machines with a display but no output device.
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)==0) {
+        SDL_AudioSpec spec{};
+        spec.freq=fire::rate;
+        spec.format=AUDIO_S16SYS;
+        spec.channels=1;
+        spec.samples=256;
+        audio_=SDL_OpenAudioDevice(nullptr,0,&spec,nullptr,0);
+        if (audio_) SDL_PauseAudioDevice(audio_,0);
+    }
+#endif
     window_ = SDL_CreateWindow("Last Copy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                720, 480, SDL_WINDOW_RESIZABLE);
     if (!window_) return;
@@ -36,11 +52,33 @@ SDL::SDL()
         SDL_TEXTUREACCESS_STREAMING, screenWidth, screenHeight);
 }
 SDL::~SDL() {
+    if (audio_) SDL_CloseAudioDevice(audio_);
     if (texture_) SDL_DestroyTexture(texture_);
     if (renderer_) SDL_DestroyRenderer(renderer_);
     if (window_) SDL_DestroyWindow(window_);
     SDL_Quit();
 }
+#ifdef SHOP_GAME
+void SDL::weaponAudio(const shop::Session& session) {
+    if (!audio_) return;
+    const auto& s=session.viewed();
+    if (session.mode!=shop::Running || s.ticks<tick_) SDL_ClearQueuedAudio(audio_);
+    // Pause and resume can redraw the very same contact several times.
+    if (s.ticks>tick_ && session.mode==shop::Running) {
+        unsigned clip=s.shots>shots_ ? unsigned(s.weapon) : 0;
+        if (const auto cue=shop::reloadCue(s.weapon,s.reload))
+            clip=4*s.weapon+cue; // Four reports followed by four contacts per weapon.
+        if (clip) {
+            const unsigned start=fire::offset[clip];
+            const unsigned length=fire::offset[clip+1]-start;
+            SDL_ClearQueuedAudio(audio_);
+            SDL_QueueAudio(audio_,fire::pcm+start,length*sizeof(int16_t));
+        }
+    }
+    tick_=s.ticks;
+    shots_=s.shots;
+}
+#endif
 void SDL::VBlankIntrWait() {
     std::this_thread::sleep_until(nextVBlank_);
     nextVBlank_ += std::chrono::nanoseconds(16666667);

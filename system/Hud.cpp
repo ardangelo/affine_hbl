@@ -23,7 +23,7 @@ constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548,0x04
 static_assert(palette[beamInk]==beamRamp[0]);
 enum Icon {
     Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
-    Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count
+    Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count, Strike=Progress, Fade=Progress+1
 };
 #ifdef SHOP_TEAM
 // The blank glyph is unused. Give its tile and the dim-pip ink to the
@@ -58,7 +58,7 @@ struct Tiles {
                     int c = Ink;
                     if (t<Blank && x>=1 && x<=5 && (font[t][x-1] & (1<<y))) c = Cream;
                     if (t==Health && x>0 && x<7 && y>0 && y<7) c = Red;
-                    if (t==Round && x>=2 && x<=5 && y<7) c = Gold;
+                    if (t==Round && x>=2 && x<=5 && y<7 && (y || x==3 || x==4)) c = Gold;
                     if (t==Empty && x>0 && x<7 && y>0 && y<7) c = Dim;
                     if (t==Alert && x>=2 && x<=5) c = Red;
                     if (t==Accent && x>=2 && x<=5) c = Ice;
@@ -92,6 +92,11 @@ struct Tiles {
                         c=y==u+2 || y==u+3 ? Dim : y>=u+1 && y<=u+4 ? Ink : ClearPixel;
                     }
 #endif
+                    if (t==Strike || t==Fade) {
+                        // Four single-pixel tips. Keep the contact itself visible.
+                        const bool tip=(x==1 || x==5) && (y==1 || y==5);
+                        c=tip ? (t==Strike ? Cream : Dim) : ClearPixel;
+                    }
                     dot(t,x,y,c);
                 }
     }
@@ -105,7 +110,7 @@ struct HudRows {
 #if defined(SHOP_ELBOW) && !defined(SHOP_TEAM)
     static constexpr int bits=6;
     uint32_t rows[64]{};
-    uint8_t runs[320]{};
+    uint8_t runs[336]{};
 #else
     static constexpr int bits=7;
     uint32_t rows[80]{};
@@ -195,7 +200,7 @@ struct Overlay {
     }
     GBA_OPTIMIZE("Os") __attribute__((noinline)) void bar(int x, int y, int kind, int amount, int width) {
         for (int i=0; i<width; ++i, amount-=8)
-            put(x+8*i,y,kind + (amount<0 ? 0 : amount>8 ? 8 : amount));
+            put(x+8*i,y,amount<=0 ? Timer : kind==Progress && amount==1 ? Progress+2 : kind+(amount>8 ? 8 : amount));
     }
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
     IWRAM_CODE __attribute__((noipa))
@@ -311,7 +316,7 @@ static void banners(Overlay& h, const Session& session) {
         h.tag(101,"START RETRY");
     } else {
         if (mode==Paused) {
-            constexpr const char* names[]={"UNARMED","PISTOL","RIFLE","SHOTGUN"};
+            constexpr const char* names[]={"UNARMED","PISTOL","RIFLE","SHOTGUN","SUBGUN"};
             h.tag(89,names[s.weapon]);
             h.tag(76,"LEFT RIGHT");
         } else h.tag(89,"LAST COPY");
@@ -338,7 +343,11 @@ static void reticle(Overlay& h,const Status& s) {
 // resident IWRAM alongside the menu, impact arc and guard markers.
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void prompt(Overlay& h,const Status& s,bool danger) {
-    if (s.cover.down) h.tag(135,"A GET UP",true);
+    if (s.reload) {
+        h.tag(137,"RELOADING");
+        const unsigned duration=reloadTime(s.weapon);
+        h.bar(100,146,Progress,udiv(40*(duration-s.reload),duration),5);
+    } else if (s.cover.down) h.tag(135,"A GET UP",true);
     else if (s.cover.rising) h.tag(135,"RECOVER");
 #ifdef SHOP_ELBOW
     else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,s.arrived ? "COURT END" : "MARKET END");
@@ -348,15 +357,12 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
              (s.cover.attached ? s.cover.panel : s.cover.nearbyPanel)<=turns::elbow::carCount &&
              (s.cover.attached || s.cover.near))
         h.tag(140,s.cover.crossing ? "MOVING" : !s.cover.attached ? "A COVER" :
-                  !s.ammo ? "B RELOAD" : "A BLIND");
+                  !s.ammo ? "R B RELOAD" : "A BLIND");
 #endif
     else if (s.turnHint==TurnRight) h.tag(140,"B RIGHT");
     else if (s.turnHint==TurnLeft) h.tag(140,"B LEFT");
     else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");
-    else if (s.reload) {
-        h.tag(137,"RELOADING");
-        h.bar(100,146,Progress,40*(reloadTime-s.reload)/reloadTime,5);
-    } else if (s.runner.motion==Vault) h.tag(140,"VAULT");
+    else if (s.runner.motion==Vault) h.tag(140,"VAULT");
 #ifdef SHOP_TEAM
     else if (s.teamEnabled && s.teammate.down) h.tag(140,s.playingKane ? "LYNCH DOWN" : "KANE DOWN",true);
     else if (s.teamEnabled && s.teammate.hurt) h.tag(140,s.playingKane ? "LYNCH HIT" : "KANE HIT",true);
@@ -365,7 +371,7 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     else if (s.block) h.tag(140,"BLOCKED");
     else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
     else if (s.cover.crossing) h.tag(140,"MOVING");
-    else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"B RELOAD",true);
+    else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"R B RELOAD",true);
     else if (s.cover.attached>=LeftJamb && !s.runner.aiming)
         h.tag(140,s.cover.panel ? "A BLIND" : s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
     else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
@@ -381,7 +387,7 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     }
 #endif
     else if (s.runner.motion==Run) h.tag(140,"SPRINT");
-    else if (s.weapon && !s.ammo) h.tag(140,"RELOAD",true);
+    else if (s.weapon && !s.ammo) h.tag(140,"R B RELOAD",true);
     else if (s.lock>=0) h.tag(140,"ON TARGET");
 }
 
@@ -392,8 +398,8 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     const auto& s = session.viewed();
     const auto mode = session.mode;
 #ifdef SHOP_TEAM
-    // Progress at zero width is a solid ink tile, leaving Dim free.
-    const auto empty=s.teamEnabled ? Progress : Empty;
+    // Timer at zero width is a solid ink tile, leaving Dim free.
+    const auto empty=s.teamEnabled ? Timer : Empty;
 #ifdef SYS_GBA
     const uint16_t ink=s.teamEnabled ? allyGreen : palette[Dim];
     if (GBA::objPalette()[Dim]!=ink) GBA::objPalette()[Dim]=ink;
@@ -403,10 +409,16 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     constexpr auto empty=Empty;
     if (mode!=Ready) h.text(6,5,"HP");
 #endif
-    if (s.weapon) h.text(189,5,"MAG");
-    for (int i=0; i<3; ++i) {
-        if (mode!=Ready) h.put(20+8*i,5,i<s.health ? Health : empty);
-        if (s.weapon) h.put(210+8*i,5,i<s.ammo ? Round : empty);
+    if (mode!=Ready) for (int i=0;i<3;++i) h.put(20+8*i,5,i<s.health ? Health : empty);
+    if (s.weapon) {
+        // Keep the six top-right slots even at 30 rounds. The compass
+        // and health meter share the same scanlines on the tightest turns.
+        static constexpr char kits[][4]={"","PST","RFL","SGN","SMG"};
+        h.text(191,5,kits[s.weapon]);
+        h.put(212,5,s.ammo ? Round : Alert);
+        const int tens=(s.ammo*26)>>8; // Exact for 0..30.
+        h.put(219,5,26+tens);
+        h.put(226,5,26+s.ammo-10*tens);
     }
 #ifdef SHOP_TEAM
     if (s.teamEnabled && mode==Running) {
@@ -446,8 +458,8 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 }
 
 #ifdef SHOP_ELBOW
-// The barrel and beam share the line from the front glove to the hit.
-// Advance through the opaque muzzle before switching to translucent ink.
+// Project the bore from the front glove toward the hit. The laser
+// leaves a separate socket just underneath the last opaque slice.
 // Use major/minor coordinates. Only the minor axis can skip a step.
 struct SightLine {
     int u,v,major,minor,du,dv,err;
@@ -545,16 +557,18 @@ static uint32_t* fragment(Overlay& h,ObjFrame& page,int x,int y,unsigned bank) {
 constexpr int stockLength=12;
 template<unsigned N> struct Barrel {
     uint32_t ink[2][stockLength+N+5]{};
-    constexpr Barrel(const uint32_t (&art)[N],unsigned accent) {
+    constexpr Barrel(const uint32_t (&art)[N],unsigned accent,bool wire=false) {
         auto* front=ink[0]+stockLength;
         // Dark butt, steel rail and a raised rear sight over the grip.
         for (int i=-stockLength;i<-4;++i)
-            front[i]=i<-10 ? 0x0123310 : 0x0012310;
+            front[i]=wire ? 0x0100100 : i<-9 ? 0x1123410 : 0x0123410;
         front[-4]=0x0013410;
         front[-3]=0x01234f5;
         front[-2]=front[-1]=accent;
         for (unsigned i=0;i<N;++i) front[i]=art[i];
-        constexpr unsigned flash[]={0x0096900,0x0b9669b,0x0066600,0x00b6b00,0x000b000};
+        // Opaque OBJ ink wins over the translucent laser. Keep the
+        // white core rimmed in gold down to the socket two pixels below.
+        constexpr unsigned flash[]={0x0bafab0,0xbafffab,0x0bafab0,0x00bfb00,0x000b000};
         for (int i=0;i<5;++i) front[N+i]=flash[i];
         for (unsigned i=0;i<stockLength+N+5;++i)
             for (int j=0;j<7;++j)
@@ -564,6 +578,16 @@ template<unsigned N> struct Barrel {
 constexpr Barrel sidearm{runner64::pistol,0x012de10};
 constexpr Barrel carbine{runner64::rifle,0x0124510};
 constexpr Barrel pump{runner64::shotgun,0x017ba10};
+constexpr Barrel compact{runner64::subgun,0x012de51,true};
+
+struct Profile {
+    const uint32_t* ink[2];
+    int count;
+    template<unsigned N> constexpr Profile(const Barrel<N>& b)
+        : ink{b.ink[0]+stockLength,b.ink[1]+stockLength}, count(N) {}
+};
+constexpr Profile profiles[]={sidearm,carbine,pump,compact};
+static_assert(sizeof(profiles)/sizeof(*profiles)==WeaponCount-1);
 
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
 IWRAM_CODE __attribute__((noinline))
@@ -573,12 +597,11 @@ GBA_COLD_CODE
 GBA_OPTIMIZE("Os")
 static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,unsigned bank,int scale,bool vertical) {
     const int major=line.major,minor=line.minor;
-    if (major<=1 || !scale) return;
+    if (major<=1 || !scale || !s.weapon) return;
     const bool flip=vertical && line.du==line.dv;
-    const auto* art=(s.weapon==Pistol ? sidearm.ink[flip] : s.weapon==Rifle ?
-                     carbine.ink[flip] : pump.ink[flip])+stockLength;
-    const int count=(s.weapon==Pistol ? sizeof(runner64::pistol) : s.weapon==Rifle ?
-                     sizeof(runner64::rifle) : sizeof(runner64::shotgun))/sizeof(*art);
+    const auto& profile=profiles[s.weapon-Pistol];
+    const auto* art=profile.ink[flip];
+    const int count=profile.count;
     // Shorten the projection on diagonals. Leave room for the contact
     // even when the target is closer than a full weapon length.
     const int slope=fixedRatioQ16(minor,major)>>8;
@@ -593,7 +616,7 @@ static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,uns
 
     // Extend the receiver back over the glove. Rewind the accumulated
     // error as well so the bore still passes through the exact socket.
-    const int stock=s.weapon==Rifle ? (reach*3+4)>>3 : (reach+2)>>2;
+    const int stock=s.weapon==Rifle ? (reach+1)>>1 : s.weapon==Subgun ? (reach*5+4)>>3 : 2;
     const int heel=stock<2 ? 2 : stock>stockLength ? stockLength : stock;
     const int across=(slope*heel+128)>>8;
     auto cursor=line;
@@ -621,7 +644,7 @@ static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,uns
                 for (auto* row=strip+offset;slice;slice>>=4) *row++|=(slice&15)<<shift;
             }
             cursor.step();
-            ++i;
+            if (++i==length) line=cursor;
         } while (i<end && unsigned(cursor.u-left)<8);
         for (int j=0;j<16;j+=8) {
             unsigned any=0;
@@ -632,7 +655,7 @@ static void barrel(Overlay& h,ObjFrame& page,SightLine& line,const Status& s,uns
             if (tile) for (int k=0;k<8;++k) tile[k]=strip[j+k];
         }
     }
-    line=cursor;
+
 }
 
 #ifdef SYS_GBA
@@ -686,24 +709,36 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os") static void beam(Overlay& h,ObjFrame& page,cons
         if (!page.gripUV) return;
         const auto* m=page.oam+4*((o.attr1>>9)&31);
         const int a=m[0].affine, b=m[1].affine, c=m[2].affine, d=m[3].affine;
-        // Invert the published OBJ matrix at the glove socket, including
+        // Invert the published OBJ matrix at the selected socket, including
         // the sign change when the runner aims over the other shoulder.
-        const int u=2*(page.gripUV&255)-63, v=2*(page.gripUV>>8)-63;
+        const int u=2*(page.gripUV&255)-63, v=2*((page.gripUV>>8)&63)-63;
         const int det=a*d-b*c;
         if (!det) return;
         const int x0=o.attr1&511,y0=o.attr0&255;
         const int x=x0+64-(x0>=256 ? 512 : 0)+((fixedRatioQ16(u*d-v*b,det)+256)>>9);
         const int y=y0+64-(y0>128 ? 256 : 0)+((fixedRatioQ16(v*a-u*c,det)+256)>>9);
         const int dx=__builtin_abs(x-s.aimX),dy=__builtin_abs(y-s.aimY);
-        const int sx=x<s.aimX ? 1 : -1, sy=y<s.aimY ? 1 : -1;
+        // On a vertical shot the runner's facing picks the underside.
+        const int sx=x<s.aimX || (x==s.aimX && a>0) ? 1 : -1, sy=y<s.aimY ? 1 : -1;
         const bool vertical=dy>dx;
         SightLine line=vertical ? SightLine{y,x,dy,dx,sy,sx,dy/2}
                                 : SightLine{x,y,dx,dy,sx,sy,dx/2};
-        barrel(h,page,line,s,o.attr2&0xf000,__builtin_abs(a),vertical);
+        const bool complete=page.gripUV&0x8000;
+        if (!complete) barrel(h,page,line,s,o.attr2&0xf000,__builtin_abs(a),vertical);
         h.first=h.end=h.size;
         const auto& scene=bend::laserView;
         const int hit=displayed.relative({s.aim.x,s.aim.z}).z;
-        const int length=__builtin_abs(line.u-(vertical ? s.aimY : s.aimX));
+        // Start immediately beyond the muzzle, even during a flash.
+        // Mirror the offset with the steep barrel profile. Leave a
+        // point-blank contact alone when there's no room for a beam.
+        if (!complete && __builtin_abs(line.u-(vertical ? s.aimY : s.aimX))>1)
+            line.v+=vertical && line.du==line.dv ? -2 : 2;
+        const int px=vertical ? line.v : line.u, py=vertical ? line.u : line.v;
+        // Converge on the unchanged hit. A short or diagonal stroke
+        // can change its major axis or reverse its minor direction.
+        const int width=__builtin_abs(s.aimX-px), height=__builtin_abs(s.aimY-py);
+        const bool steep=height>width;
+        const int length=steep ? height : width;
         // A sky miss keeps the projected ray but has no contact glyph.
         // Spread all four ink levels across it, as for a distant wall.
         // With p < length, the last tile always starts below 16 units.
@@ -716,8 +751,8 @@ GBA_COLD_CODE GBA_OPTIMIZE("Os") static void beam(Overlay& h,ObjFrame& page,cons
         const int step=length ? udiv(range*8,length) : 0;
         const bool dot=s.beamRange && clearPixel(s.aimX,s.aimY,farInv);
         const int icon=s.lock>=0 ? Hit : s.beamRange<10*256 ? Lock : Aim;
-        Stroke stroke{vertical ? line.v : line.u, vertical ? line.u : line.v,
-                      sx,sy,line.major,line.minor,line.err,nearInv*256+128,slope,vertical};
+        Stroke stroke{px,py,px<s.aimX ? 1 : -1,py<s.aimY ? 1 : -1,
+                      length,steep ? width : height,length/2,nearInv*256+128,slope,steep};
         trace(h,page,s,stroke,farInv,step,dot,icon,length);
         return;
     }
@@ -751,7 +786,7 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     if (session && session->hideHud && session->mode==Running && s.phase!=Lost) session=nullptr;
 #ifdef SHOP_ELBOW
     const bool sight=s.laser && s.phase!=Lost && (!session || session->mode==Running || session->mode==Paused);
-    if (!session && !sight && s.recovery<=s.recoveryDelay-s.arcLife) return;
+    if (!session && !sight && !s.hit && s.recovery<=s.recoveryDelay-s.arcLife) return;
 #else
     if (!session) return;
 #endif
@@ -771,6 +806,8 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     }
     h.first=h.end=0;
     if (sight) beam(h,page,s);
+    if (s.hit) for (const auto& mark:s.marks) if (mark.life && mark.x>=0)
+        h.put(mark.x-3,mark.y-3,mark.life<=(mark.lethal ? 2 : 4) ? Fade : Strike);
     if (s.recovery>s.recoveryDelay-s.arcLife) arc(h,s);
 #endif
     if (session) labels(h,*session);

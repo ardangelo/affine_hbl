@@ -62,9 +62,26 @@ static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerCl
     auto* words=actorFragments(page);
     unsigned lastTile=~0u;
     uint16_t source[16];
+    // Reject a whole source strip when all its nonempty tiles are inside
+    // the aperture. At a rail, usually only the hand or foot needs repair.
+    unsigned clipped=0;
+    for (unsigned col=0;col<8;++col) {
+        unsigned lo=0, hi=64;
+        for (unsigned i=8*col;i<8*col+8;++i) {
+            if (clip.top[i]>lo) lo=clip.top[i];
+            if (clip.bottom[i]<hi) hi=clip.bottom[i];
+        }
+        for (unsigned row=0;row<64;row+=8) {
+            if ((row<lo || row+8>hi) && map.key(row+col)) {
+                clipped|=1u<<col;
+                break;
+            }
+        }
+    }
+    if (!clipped) return;
     for (int sx=x<64 ? 0 : x-64; sx<x+64 && sx<240; sx+=step) {
         const int u=32+(((sx-x)*a)>>8);
-        if (unsigned(u)>=64) continue;
+        if (unsigned(u)>=64 || !(clipped & (1u<<(u/8)))) continue;
         const auto span=turns::elbow::runner[sx/2];
         int first=2*span.top, end=2*span.bottom;
         if (first<y-64) first=y-64;
@@ -76,7 +93,7 @@ static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerCl
                 const int v=32+(((sy-y)*d)>>8);
                 if (edge ? v<clip.bottom[u] : v>=clip.top[u]) break;
                 if (unsigned(v)>=64) continue;
-                const auto tile=map.tile[(v/8)*8+u/8];
+                const auto tile=map.key((v/8)*8+u/8);
                 if (!tile) continue;
                 if (tile!=lastTile) {
                     runner64::unpack(tile,source);

@@ -46,6 +46,8 @@ int main() {
         game.Render();
 #ifdef SHOP_AUDIO
         audio::listen(game.session.view(game.world), game.session, game.heldKeys());
+#elif defined(SYS_SDL) && defined(SHOP_GAME)
+        sys.weaponAudio(game.session);
 #endif
 #if defined(RENDER_BENCHMARK) && defined(SYS_GBA)
         frameCost[0] = sys.timer2Data.read() - start;

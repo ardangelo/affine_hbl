@@ -26,27 +26,32 @@ def main():
         subprocess.run([OUT/name], cwd=OUT, check=True)
     data = (OUT / 'decoded.raw').read_bytes()
     assert len(data) == 376*2048
-    with Image.open(GFX / 'kane/kane.png') as sheet, Image.open(GFX / 'kane/kane-cover.png') as cover:
-        for n in range(80):
-            x, y = n%8*64, (n%72)//8*64
-            cell = (sheet if n<72 else cover).crop((x, y, x+64, y+64))
-            for k in range(64):
-                tile = data[32*(n*64+k):32*(n*64+k+1)]
-                ink = bytes(v for b in tile for v in (b & 15, b >> 4))
-                u, v = k%8*8, k//8*8
-                assert cell.crop((u, v, u+8, v+8)).tobytes() == ink, (n, k)
-    print('376 support cells checked at 2x, all original 80 cells match the indexed sheets')
+    from tools.runner_team import support_cells, COMPOSED
+    cells = (cell for actor in ('kane', '') for cell in support_cells(GFX, actor))
+    for n,cell in enumerate(cells):
+        left,_,right,_ = cell.getbbox()
+        if n%188<80 and right-left<=32:
+            shift = min(0,left-16) or max(0,right-48)
+            cell = cell.crop((shift,0,shift+64,64))
+        for k in range(64):
+            tile = data[32*(n*64+k):32*(n*64+k+1)]
+            ink = bytes(v for b in tile for v in (b & 15, b >> 4))
+            u, v = k%8*8, k//8*8
+            assert cell.crop((u, v, u+8, v+8)).tobytes() == ink, (n, k)
+    print('376 support cells checked at 2x, both costumes match the sheets')
     data = (OUT / 'aim.raw').read_bytes()
-    assert len(data) == 546*2048
+    assert len(data) == 864*2048
     for actor, folder in enumerate(('', 'kane')):
-        with Image.open(GFX/folder/'aim.png') as sheet:
-            for n in range(273):
-                for k in range(64):
-                    start = ((actor*273+n)*64+k)*32
-                    ink = bytes(v for b in data[start:start+32] for v in (b & 15, b >> 4))
-                    x, y = n%16*64+k%8*8, n//16*64+k//8*8
-                    assert sheet.crop((x,y,x+8,y+8)).tobytes() == ink, (actor,n,k)
-    print('All 546 player aim poses, including recoil and rise, match the original sheets')
+        for gun in range(4):
+            with Image.open(COMPOSED/folder/f'kit{gun+1}.png') as sheet:
+                for n in range(108):
+                    cell=148*13+n
+                    for k in range(64):
+                        start = ((actor*432+gun*108+n)*64+k)*32
+                        ink = bytes(v for b in data[start:start+32] for v in (b & 15, b >> 4))
+                        x, y = cell%13*64+k%8*8, cell//13*64+k//8*8
+                        assert sheet.crop((x,y,x+8,y+8)).tobytes()==ink, (actor,gun,n,k)
+    print('All 864 player aim poses including recoil and rise match the indexed sheets')
     for tic in (0, 1, 16, 26, 36, 46, 60, 70, 90):
         capture = OUT / f'frame-{tic}.raw'
         image = Image.frombytes('RGBA', (240, 160), capture.read_bytes())

@@ -40,6 +40,16 @@ struct SpritePlan {
     bool partnerSight{};
     uint8_t kaneAction{}, kaneView{};
     bool playingKane{};
+    bool fullBody{};
+    // One-based environmental exposure. Zero uses the free movement bank.
+    static constexpr unsigned shelterCount=246, sceneCount=shelterCount+83;
+    // Load and land follow the downed poses to preserve all existing pose numbers.
+    static constexpr unsigned vaultLoad=sceneCount-1, vaultLand=sceneCount;
+    static constexpr unsigned vaultPlant=shelterCount+1;
+    uint16_t scene{};
+    uint8_t vaultTic{};
+    bool reflected{};
+    unsigned sceneIndex() const { return (weapon-1)*sceneCount+scene-1; }
 #endif
     MobjId subject = InvalidMobjId, focus = InvalidMobjId;
     uint8_t overlayEntries = 0;
@@ -56,10 +66,10 @@ struct SpritePlan {
 #endif
     uint8_t zoom = 0, runnerView = 0;
     int16_t yaw{}, pitch{};
-    int8_t swayX{}, swayY{};
     uint8_t raise{};
     int8_t aimBlend{4};
-    // The weapon, beam and HUD use a single projection of the traced hit.
+    int16_t shoulderQ8{}; // Framing correction for a planted shoulder change.
+    // The illustrated bearing stays planted through breathing.
     int16_t hitX{}, hitY{}, hitZ{};
     bool sightActive{};
     bool vendorHiding{};
@@ -84,6 +94,10 @@ struct SpritePlan {
     }
 #endif
     bool foreground = false; // Opaque turn has already resolved room visibility.
+#ifdef SHOP_TEAM
+    uint8_t bodyKey{}, sightKey{}; // Carry, nine reloads and three discharge poses.
+    bool sprinting{};
+#endif
 #endif
     int16_t subjectLiftQ8 = 0; // Bottom of a cropped pose relative to the feet.
 #ifdef TURN_CROWD

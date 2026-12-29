@@ -319,6 +319,37 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
     return list(tiles), ids, legs, actions
 
 
+def footprint(cell, *, stride=None, prone=False, mirror=False):
+    if not cell.getbbox():
+        raise ValueError("empty support pose")
+    bottom = cell.getbbox()[3]
+    def band(rows):
+        return cell.crop((0, bottom-rows, 64, bottom)).getbbox()[::2]
+    left, right = band(5)
+    # Keep a broad base under the pelvis even on a one-boot plant.
+    # Trailing limbs contribute to length, not the full contact offset.
+    a, b = band(20 if stride or prone else 10)
+    center = (left+right-64)//2
+    x = (2*center+a+b-64)//4
+    y = min(5, max(1, 63-bottom))
+    rx = min(17, max(8, (right-left+3)//2, (b-a+4)//2))
+    ry = 3
+    if stride:
+        # Bound the measured spread by projected stride. Arms and
+        # bent knees can otherwise double the width on a rear view.
+        angle, phase = stride
+        side = abs(sin(radians(angle)))
+        reach = round(6 + (12 if phase % 2 == 0 else 7)*side)
+        rx = min(17, reach+1, max(reach-1, (b-a+1)//2))
+        ry = round(7-4*side)
+        x = (center+a+b-64)//3
+    if prone:
+        rx = min(17, max(10, (b-a+2)//2))
+        ry = max(3, 9-rx//3)
+    if not (-24 <= x <= 24 and 0 < rx <= 17 and 0 < ry <= 8):
+        raise ValueError("support outside pose bounds")
+    return (((-x if mirror else x) & 255, y, rx, ry))
+
 def footprints(art, *, grades=False, manifests=None):
     """Fit a contact to the support band of each logical pose, before tile reduction.
 
@@ -327,36 +358,8 @@ def footprints(art, *, grades=False, manifests=None):
     """
     result = []
 
-    def fit(cell, *, stride=None, prone=False, mirror=False):
-        if not cell.getbbox():
-            raise ValueError("empty support pose")
-        bottom = cell.getbbox()[3]
-        def band(rows):
-            return cell.crop((0, bottom-rows, 64, bottom)).getbbox()[::2]
-        left, right = band(5)
-        # Keep a broad base under the pelvis even on a one-boot plant.
-        # Trailing limbs contribute to length, not the full contact offset.
-        a, b = band(20 if stride or prone else 10)
-        center = (left+right-64)//2
-        x = (2*center+a+b-64)//4
-        y = min(5, max(1, 63-bottom))
-        rx = min(17, max(8, (right-left+3)//2, (b-a+4)//2))
-        ry = 3
-        if stride:
-            # Bound the measured spread by projected stride. Arms and
-            # bent knees can otherwise double the width on a rear view.
-            angle, phase = stride
-            side = abs(sin(radians(angle)))
-            reach = round(6 + (12 if phase % 2 == 0 else 7)*side)
-            rx = min(17, reach+1, max(reach-1, (b-a+1)//2))
-            ry = round(7-4*side)
-            x = (center+a+b-64)//3
-        if prone:
-            rx = min(17, max(10, (b-a+2)//2))
-            ry = max(3, 9-rx//3)
-        if not (-24 <= x <= 24 and 0 < rx <= 17 and 0 < ry <= 8):
-            raise ValueError("support outside pose bounds")
-        result.extend(((-x if mirror else x) & 255, y, rx, ry))
+    def fit(cell, **options):
+        result.extend(footprint(cell, **options))
 
     def cell(sheet, x, y):
         return sheet.crop((64*x, 64*y, 64*(x+1), 64*(y+1)))
@@ -446,14 +449,20 @@ def pack_maps(maps, *, dense=()):
 
 HALFWORDS = {
     'groups', 'direct', 'masks', 'entries', 'starts', 'actions', 'cover', 'aimed',
-    'sockets', 'eyes', 'sprint', 'kane', 'kaneZoomMap', 'supportLayout',
-    'partnerBase', 'partnerAimed', 'partnerCover', 'partnerSprint', 'partnerActions',
+    'sockets', 'eyes', 'sprint', 'smallBase', 'zoomPairs', 'tileOffsets', 'supportLayout',
+    'sceneEye', 'sceneMuzzle', 'sceneEmitter',
+    'bodyBase', 'bodyKeys', 'aimOrigins', 'muzzles', 'emitters', 'partnerBase', 'partnerAimed', 'partnerCover', 'partnerSprint', 'partnerActions',
 }
 
 
+def width(name):
+    # A global tile base spans multiple local 16-bit dictionaries.
+    return 32 if name in ('tilePages','tileRows','bodyMaps') else 16 if name in HALFWORDS else 8
+
+
 def sizes(data):
-    tiles = {'direct', 'groups', 'masks', 'prefixes', 'dense', 'stream', 'kaneZoom'}
-    sizes = {k: len(v) * (2 if k in HALFWORDS else 1) for k, v in data.items()}
+    tiles = {'direct', 'groups', 'masks', 'prefixes', 'dense', 'stream', 'tileRows', 'tileBytes', 'tileOffsets', 'tilePages', 'zoomPairs', 'zoomStill'}
+    sizes = {k: len(v) * (width(k)//8) for k, v in data.items()}
     dictionary = sum(size for name, size in sizes.items() if name in tiles)
     return dictionary, sum(sizes.values()) - dictionary
 
@@ -466,7 +475,7 @@ def emit(data, out):
             print('#define RUNNER_DUAL_ART 1', file=header)
         alignment = 'alignas(4) ' if native else ''
         for name, values in data.items():
-            bits = 16 if name in HALFWORDS else 8
+            bits = width(name)
             if min(values) < 0 or max(values) >= 1 << bits:
                 raise ValueError(f'{name} exceeds {bits}-bit storage')
             print(f'{alignment}inline constexpr uint{bits}_t {name}[] = {{', file=header)

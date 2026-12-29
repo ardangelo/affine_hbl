@@ -163,8 +163,8 @@ GBA_OPTIMIZE("Os") void Kane::tick(Status& s,World& w) {
         return;
     }
     if (recoil) --recoil;
-    if (reload && !--reload) rounds=3;
-    if (!rounds && !recoil && !reload) reload=reloadTime;
+    if (reload && !--reload) rounds=weapons[Rifle].capacity;
+    if (!rounds && !recoil && !reload) reload=reloadTime(Rifle);
 
     // Let the player take the first step or raise a weapon before the
     // teammate opens fire. Turning the camera alone is not a command.

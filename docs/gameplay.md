@@ -10,29 +10,30 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 `shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Longplay omits inspection. Start resets the encounter. All guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. Follow the [two corners](camera.md#turning-into-the-gallery), descend to the DVD shop and continue through the market to the courtyard.
 
-B + Left or Right requests an [eight-tic quarter-turn](turns.md). B alone reloads on release. B + Down requests a [12-tic about-face](camera.md#about-face). A turn, vault, reload or recoil finishes first. Release B and repeat the chord to cancel a queued request. During the orbit the same chord queues a return.
+B + Left or Right requests an [eight-tic quarter-turn](turns.md). Hold R and press B to reload. B alone has no action. B + Down requests a [12-tic about-face](camera.md#about-face). A turn, vault, reload or recoil finishes first. Release B and repeat the chord to cancel a queued request. During the orbit the same chord queues a return.
 
-The runner stays planted during a turn. Movement, aim, fire and reload resume on the next tic. Guards and combat timers keep running. Select pauses the orbit and Start clears both the orbit and any queued return.
+The runner stays planted during a turn. Movement, aim, fire and reload resume on the next tic. Guards and combat timers keep running. B + Select pauses the orbit and Start clears both the orbit and any queued return.
 
 On a straight, the body follows actual movement after collision. Holding Down turns the runner toward the camera without reversing the view. Sideways and diagonal movement work at either speed. Letting go freezes the current angle, even partway through a reversal. The next step turns along the shorter arc, by up to 22.5° per walk tic or 45° per sprint tic. An exact half-turn continues the last turn direction. Aim and its zoom blend, cover, vault, recoil, reload, turns and explicit about-faces take over from free facing. Lowering the weapon at rest leaves the runner facing down the aisle. As the camera settles, it can reveal a different side of the same stationary pose.
 
 ## Equipment
 
-Start resets the runner to a pistol. In pause, each Left or Right press selects one of four loadouts. A change refreshes the pose without advancing the simulation. [Status](../game/shop/Encounter.hpp) keeps the equipped magazine in the existing replay field and saves its remaining rounds when switching. Each gun starts with three rounds. Unarmed suppresses aiming, lock, firing, ammunition and reload while preserving the vault and B + Down reversal.
+Start resets the runner to a pistol. Select cycles weapons. B + Select pauses. While paused, use Left or Right to change equipment. Switching cancels an unfinished reload without granting ammunition.
 
-| Weapon | Tics between shots while holding Aim and Fire | GBA effect |
-| --- | ---: | --- |
-| Pistol | 10 | Shot |
-| Rifle | 6 | Rifle |
-| Shotgun | 18 | Scatter |
+| Weapon | Capacity | Tics between shots | Reload tics |
+| --- | ---: | ---: | ---: |
+| M9 pistol | 15 | 5 | 50 |
+| AK-74 rifle | 30 | 6 | 71 |
+| Hawk shotgun | 5 | 12 | 60 |
+| MPi-69 subgun | 30 | 1.5 | 41 |
 
-For an aimed shot, hold R until the muzzle rises and press A. Blind fire from cover uses the extended arm and alternates wide and centered shots. Both require ammunition and an unobstructed trace. Reload and cooldown timers must both be clear. Only an accepted shot triggers the flash and four-tic recoil. The three guns use the same muzzle trace and damage. Release B to reload. The 36-tic action divides into reach, lift and seat, with 12 tics per pose. The magazine refills on completion. Pausing freezes the action. Equipping another weapon cancels the reload and retains the cooldown.
+Hold R to aim, then press A to fire. The rifle and subgun repeat automatically. Hip fire follows the body heading while standing or walking. Sprinting blocks hip fire. L + A while stationary bypasses the cover prompt. Blind fire reaches around cover. Breathing moves the sight and the impact together while the stance stays planted.
 
-The two high bits of the 1,024-unit stride select four leg poses per pace. Walking advances 64 units per tic and sprinting advances 112. The weapon-specific upper body stays fixed within each carry view. Aiming, firing, reload, cover and vault use dedicated poses.
+Hold R and press B to reload. The camera pulls out and the D-pad controls movement even if R stays held. Walk at 40 units per tic during the reload, compared with 64 walking and 112 sprinting. Sprint is unavailable during a reload. The downed player must stay still to reload and can interrupt it by releasing R and pressing A to get up. The magazine refills on completion. Hold R to raise the weapon again automatically.
 
 ## Combat
 
-Start with three rounds behind the rail. Holding aim raises the muzzle. Tap A at the vent to enter cover. Release A and then press Up+A to vault. A alone in cover blind fires, and Left or Right with A crosses a short doorway gap. Down leaves cover. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Reloading takes 36 tics. Defeating all guards leaves the shop open for exploration.
+Start with a full pistol magazine behind the rail. Holding aim raises the muzzle. Tap A at the vent to enter cover. Release A and then press Up+A to vault. A alone in cover blind fires, and Left or Right with A crosses a short doorway gap. Down leaves cover. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. The Lookout and Mechanic take two hits each and the Chief takes three. Defeating all guards leaves the shop open for exploration.
 
 For [parked cars](../trials/streets/Cars.md), face an accessible side or bumper within two units. Release R and tap A when **A COVER** appears. The runner moves to a free shoulder and crouches. Hold R to lean out and aim, or tap A again after settling to blind fire. Down detaches. The hood and trunk stop low shots. A standing runner can still be hit above them.
 

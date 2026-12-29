@@ -73,7 +73,16 @@ int main() {
         assert((radioCommand>>28)==0);
     }
     activeOwner=2;
-    tick(20,0,0);
+    status.weapon=shop::Subgun;
+    status.recoil=4;
+    status.hurt=10;
+    status.enemies[0].untilShot=shop::cycle;
+    tick(19,11,0);
+    status.hurt=0;
+    tick(20,11,0); // Recoil can still be four when the next round lands.
+    status.recoil=0;
+    status.weapon=shop::Pistol;
+    tick(20,5,1);
     status.hurt=10;
     status.enemies[0].untilShot=shop::cycle;
     assert(tick(21,5,1)==0x17);
@@ -112,7 +121,7 @@ int main() {
     status.block=9;
     assert(tick(30,6,3)==leftStep);
     status.block=0;
-    status.reload=shop::reloadTime;
+    status.reload=shop::reloadTime(status.weapon)-shop::reloadKeys[status.weapon][2];
     tick(31,4,0);
     status.reload=0;
     status.runner.motion=play::Walk;
@@ -223,5 +232,33 @@ int main() {
         }
         assert(steps>=10 && low<=2 && high>=4);
         status.runner.motion=play::Stand;
+    }
+
+    // Step through every key on each weapon, holding the frame through
+    // pause and resume. No second trigger on a redraw of the same tic.
+    activeOwner=0;
+    game.world.heading.leg=0;
+    status.phase=shop::Clear;
+    for (unsigned w=1;w<shop::WeaponCount;++w) {
+        status.weapon=shop::Weapon(w);
+        unsigned heard=0;
+        for (int left=shop::reloadTime(status.weapon);left>=0;--left) {
+            status.reload=left;
+            status.ticks=++tic;
+            listen(game.world,game.session,0);
+            const unsigned event=(radioCommand>>8)&15;
+            const unsigned cue=shop::reloadCue(status.weapon,left);
+            assert((event==4)==bool(cue));
+            if (!cue) continue;
+            assert(cue==++heard && (radioCommand>>28)==(w-1)*4+cue-1);
+            assert(((radioCommand>>18)&3)==0);
+            game.session.mode=shop::Paused;
+            listen(game.world,game.session,0);
+            assert(radioCommand==128);
+            game.session.mode=shop::Running;
+            listen(game.world,game.session,0);
+            assert(!(radioCommand&0xf00));
+        }
+        assert(heard==4);
     }
 }
