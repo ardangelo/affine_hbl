@@ -10,7 +10,7 @@ CHARACTER_TOOLS := tools/character_art.py tools/character_reduce.cpp
 $(CHARACTER_ART) &: $(CHARACTER_SOURCES) $(CHARACTER_TOOLS)
 	python3 -m tools.character_art
 
-ASSET_INPUTS := $(CHARACTER_ART) tools/character_poses.py tools/character_pack.py game/render/Barrels.hpp maps/doorway.json maps/actors.json maps/surfaces.json \
+ASSET_INPUTS := $(CHARACTER_ART) tools/aim_art.py tools/character_poses.py tools/character_pack.py game/render/Barrels.hpp maps/doorway.json maps/actors.json maps/surfaces.json \
     $(wildcard $(ART)/*.png $(ART)/*.json $(ART)/*/*.png $(ART)/*/*.json) \
     assets/catalog.json maps/dressing.json tools/asset_catalog.py \
     $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
@@ -30,7 +30,7 @@ $(CANONICAL) &: $(ASSET_INPUTS) $(if $(filter generate,$(MAKECMDGOALS)),force-as
 .PHONY: force-assets
 $(EXPOSURE_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS)
 	python3 -m tools.build_assets exposure
-$(LONGPLAY_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS) tools/longplay.py tools/runner_longplay.py tools/reduction.py assets/profiles/multiboot.json
+$(LONGPLAY_ASSETS) &: $(CANONICAL) $(ASSET_INPUTS) tools/longplay.py tools/runner_longplay.py tools/character_selection.py tools/reduction.py assets/profiles/multiboot.json
 	python3 -m tools.build_assets multiboot
 
 # Order the first clean build before the compiler has written dependency files.

@@ -3,6 +3,7 @@ from pathlib import Path
 from PIL import Image
 
 COMPOSED = Path(__file__).resolve().parents[1] / 'build/characters'
+SPRINT_END = (72+76)*13
 WEAPONS = ('pistol', 'rifle', 'shotgun', 'subgun')
 # Order follows the camera angles in runner_poses.WALK_ANGLES. Sprint adds
 # the straight-ahead view between the two side views.

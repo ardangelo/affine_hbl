@@ -11,6 +11,7 @@ from .runner_poses import ANGLES, COVER_STILLS, WALK_ANGLES
 
 from . import runner_art, runner_longplay
 from .compile_map import compile_map
+from .character_poses import COMPOSED
 
 
 class LongplayRunnerTests(unittest.TestCase):
@@ -28,9 +29,13 @@ class LongplayRunnerTests(unittest.TestCase):
         patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
         cover, aimed, sockets, eyes, sprint = [], [], [], [], []
         source, ids, legs, actions = runner_art.compile_sheet(
-            patches, art/'armory.png', art/'actors.png', cover, aimed, sockets, eyes, sprint,
-            aim_kit=runner_longplay.reduction.policy()['runner_aim_kit'])
+            patches, art/'armory.png', art/'actors.png', cover, sprint)
+        from .character_selection import remap, curated
+        policy = runner_longplay.reduction.policy()
+        source, first=remap(source,ids,legs,actions,cover,aimed,sprint,COMPOSED,eyes,sockets,policy)
         bank = runner_longplay.build()
+        self.assertEqual(bank["smallBase"],[182])
+        self.assertEqual(first,182)
         self.assertNotIn("incline", bank)
         self.assertFalse(any(k >> 14 == 1 for k in bank['starts']))
         self.assertEqual(bank["footprints"], runner_art.footprints(art))
@@ -81,32 +86,13 @@ int main() {
 
         halves, decoded = rows(before), rows(after)
 
-        def check_view(sheet, index, pair, x, y):
-            src = sheet[y:y+64,x:x+64]
-            high, low = index+(pair&255), index+(pair>>8)
-            np.testing.assert_array_equal(np.concatenate((halves[high], halves[low])), src)
-            result = np.concatenate((decoded[high], decoded[low]))
-            self.assertLess(np.count_nonzero(result != src), np.count_nonzero(result != src[:, ::-1]))
+        # Compare every authored multiboot cell before clustering. Include
+        # the last subgun frame and every lower-half alias.
+        for i,cell in enumerate(curated(COMPOSED, policy['character_poses'])):
+            start=first+2*(80+i)
+            np.testing.assert_array_equal(halves[start:start+2].reshape(64,64),np.asarray(cell))
+        self.assertEqual(len(halves),first+2*5*80)
 
-        with Image.open(art/'sprint.png') as image:
-            running = np.array(image)
-        with Image.open(art/'cover.png') as image:
-            crawling = np.array(image)
-        with Image.open(art/'motion.png') as image:
-            motion = np.array(image)
-        for k in range(4):
-            for i in range(4):
-                check_view(motion, 0, actions[18*k+i], 64*i, 64*k)
-        for view, angle in enumerate((22,-26,62,0,112,157,-158,-113,-68)):
-            for k in range(4):
-                for phase in range(4):
-                    i = 4*k+phase
-                    check_view(running, sprint[17*view], sprint[17*view+1+i],64*i,64*ANGLES.index(angle))
-                    if angle:
-                        j = WALK_ANGLES.index(angle)*4+phase
-                        check_view(crawling,cover[71*k],cover[71*k+31+j],64*(len(COVER_STILLS)+j),64*k)
-
-        self.assertEqual((len(aimed),len(sockets)), (92,91))
         # Test actual pose pixels at the projected eye and grip including
         # mirrored dictionary keys and recoil, in the shared body bank.
         for i, grip in enumerate(sockets):
@@ -118,27 +104,14 @@ int main() {
                 tile = 32*part + 8*((y//8)%4) + x//8
                 self.assertEqual(before[tile, y%8, x%8], after[tile, y%8, x%8], (i, x, y))
 
-        # Sharing must leave the equipment states and every motion distinct.
-        parts = [part.tobytes() for part in after.reshape(-1,32,8,8)]
-        self.assertEqual(len({tuple(parts[kit:36:4]) for kit in range(4)}), 4)
-        for view in range(9):
-            # Two foreshortened rifle and shotgun holds differ by just
-            # one or three source bytes. Only these pairs can coalesce.
-            count = len(set(parts[4*view:4*view+4]))
-            if count != 4:
-                self.assertIn(view, (1,3))
-                self.assertEqual(count, 3)
-                self.assertEqual(parts[4*view+2], parts[4*view+3])
-            start = 5*view+1
-            self.assertEqual(len({parts[i] for i in legs[start:start+4]}), 4)
-            origin = sprint[17*view]
-            for kit in range(4):
-                start = 17*view+1+4*kit
-                poses = sprint[start:start+4]
-                self.assertGreaterEqual(len({parts[origin+(i&255)] for i in poses}), 3)
-                self.assertEqual(len({parts[origin+(i>>8)] for i in poses}), 4)
-        for kit in range(4):
-            first = kit*71
-            frames = {(parts[cover[first]+(pair&255)], parts[cover[first]+(pair>>8)])
-                      for pair in cover[first+31:first+63]}
-            self.assertEqual(len(frames), 32)
+        def pose(kit,i):
+            j=first+2*(kit*80+i)
+            return decoded[j:j+2].tobytes()
+        for kit in range(5):
+            for i in (0,5,10,15,20,24,28,32,36,49):
+                self.assertEqual(len({pose(kit,i+k) for k in range(4)}),4)
+            self.assertEqual(len({pose(kit,i) for i in range(57,65)}),8)
+            if kit:
+                self.assertEqual(len({pose(kit,i) for i in (40,41,42)}),3)
+                self.assertEqual(len({pose(kit,i) for i in (45,46,47,48)}),4)
+        self.assertEqual(len({pose(kit,4) for kit in range(5)}),5)

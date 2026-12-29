@@ -148,9 +148,8 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     unsigned cell=8*plan.kaneAction+plan.kaneView;
     int turn=0;
     if (plan.partnerSight) {
-        // Match aimPose's standing rifle bank. Both characters use the
-        // same bone sockets. Mirror the target before selecting elevation.
-        const unsigned first=91+18+9*(plan.kaneAction==6);
+        // The other actor is the companion. Each has two standing stages.
+        const unsigned first=18*(!plan.playingKane)+9*(plan.kaneAction==6);
         const bool flip=plan.partnerAimX<x;
         runner64::Sight ray{__builtin_abs(plan.partnerAimX-x)*a,(plan.partnerAimY-y)*d};
         const unsigned key=ray.closest(runner64::eyes[first+4]);

@@ -2,6 +2,14 @@
   "cover": {"width_divisor": 4, "rows": 32, "top_size": 16},
   "runner_error_limit": 4200,
   "runner_aim_kit": 2,
+  "character_poses": {
+    "walk_views": ["forward", "right", "back_right", "back"],
+    "sprint_views": ["forward", "right", "back_right", "back", "straight"],
+    "reload": ["reach", "transfer", "seat"],
+    "vault": ["plant", "lift", "cross", "land"],
+    "crawl": ["plant_left", "plant_right"],
+    "ground_reload": ["reach", "transfer", "seat"]
+  },
   "wall_columns": {"near": 114, "far": 296},
   "side_pairs": {
     "roof": ["plant", "rail"],

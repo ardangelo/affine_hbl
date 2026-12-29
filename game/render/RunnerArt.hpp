@@ -43,17 +43,12 @@ struct Sight {
     }
 };
 
+#ifdef SHOP_LONGPLAY
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static unsigned aimPose(unsigned base,const SpritePlan& plan,uint16_t* gripUV,Sight* sight) {
-#ifdef SHOP_LONGPLAY
-    constexpr unsigned kit=0, banks=1;
-#else
-    constexpr unsigned banks=3;
-    const unsigned kit=plan.weapon-1;
-#endif
     constexpr unsigned count=5*2*9+1;
-    static_assert(sizeof(aimed)/sizeof(aimed[0])==banks*(count+1));
-    static_assert(sizeof(sockets)/sizeof(sockets[0])==banks*count);
+    static_assert(sizeof(aimed)/sizeof(*aimed)==count+1);
+    static_assert(sizeof(sockets)/sizeof(*sockets)==count);
     static_assert(sizeof(eyes)==sizeof(sockets));
     const unsigned pose=plan.coverPose;
     const bool rail=pose>=25 && pose<=30;
@@ -61,17 +56,17 @@ static unsigned aimPose(unsigned base,const SpritePlan& plan,uint16_t* gripUV,Si
     const bool close=base==14 || base==15;
     const unsigned view=close ? 0 : rail ? 2 : side==2 || side==3 ? 3 : side==9 || side==10 ? 4 : 1;
     const unsigned first=18*view+9*plan.actionBeat;
-    const unsigned slot=kit*count+first;
+    const unsigned slot=first;
     const unsigned angle=sight ? sight->closest(eyes[slot+4]) : 4;
     const unsigned index=!close && side==25 ? count-1 : first+angle;
-    const auto* bank=RUNNER_TABLE(aimed, partnerAimed)+kit*(count+1);
-    const unsigned cell=kit*count+index;
+    const auto* bank=aimed;
+    const unsigned cell=index;
     if (gripUV) *gripUV=sockets[cell];
     if (sight) sight->align(eyes[cell],sockets[cell]);
     return (bank[0]<<16) | bank[1+index];
 }
 
-#ifndef SHOP_LONGPLAY
+#else
 inline static unsigned gaitPose(unsigned base, const SpritePlan& plan) {
 #ifndef SHOP_LONGPLAY
     if (const int cell=plan.inclineCell(base); cell>=0) {
@@ -206,11 +201,12 @@ static unsigned selectLocal(
 inline unsigned select(
 #endif
     unsigned base, const SpritePlan& plan,uint16_t* gripUV=nullptr,Sight* sight=nullptr) {
-    const unsigned beat=plan.actionBeat;
-    if (plan.raise && plan.weapon && beat<2) return aimPose(base,plan,gripUV,sight);
 #ifdef SHOP_LONGPLAY
+    if (plan.raise && plan.weapon && plan.actionBeat<2) return aimPose(base,plan,gripUV,sight);
     return smallPose(base,plan);
 #else
+    (void)gripUV; (void)sight;
+    const unsigned beat=plan.actionBeat;
     if (plan.coverPose) {
         // Each weapon has a part-bank base, 62 full poses, five left
         // shoulder poses and three left standing reloads.

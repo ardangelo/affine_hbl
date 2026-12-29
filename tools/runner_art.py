@@ -1,15 +1,15 @@
 """Build the shop's 4bpp tile dictionary from the indexed Runner atlas."""
 import json
-from math import atan2, degrees, radians, sin
+from math import radians, sin
 from collections import Counter
 from PIL import Image
 
 if __package__:
     from .runner_poses import (ANGLES, layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
-                               aim_layout, cover_available, cover_layout)
+                               cover_available, cover_layout)
 else:
     from runner_poses import (ANGLES, layout as pose_layout, CLOSE, COVER_NAMES, COVER_FLASH,
-                               aim_layout, cover_available, cover_layout)
+                               cover_available, cover_layout)
 
 
 NAMES = 'idle stepL passL stepR passR runL runR left right cover rise plant tuck raise sight recoil magazine'.split()
@@ -76,7 +76,7 @@ def sprint_legs(cell, free, carried):
     return result
 
 
-def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=None, eyes=None, sprint=None, *, aim_kit=None, incline=None, manifests=None):
+def compile_sheet(patches, sheet_path, actors, cover=None, sprint=None, *, incline=None, manifests=None):
     if [p['id'] for p in patches[16:]] != NAMES or any(
             (p['tile_index'], p['width'], p['height'], p['pivot_x'], p['pivot_y']) !=
             (256 + i*16, 32, 32, 16, 32) for i, p in enumerate(patches[16:])):
@@ -234,50 +234,6 @@ def compile_sheet(patches, sheet_path, actors, cover=None, aimed=None, sockets=N
                         cover.append(0)
                 if len(ids)//32-first > 256:
                     raise ValueError("cover part ID overflow")
-    if aimed is not None:
-        manifest = json.loads((manifests / 'aim.json').read_text())
-        expected = list(aim_layout())
-        if not isinstance(manifest, list) or len(manifest) != len(expected):
-            raise ValueError('missing directional poses')
-        with Image.open(sheet_path.with_name('aim.png')) as art:
-            if (art.size != (1024, 64*((len(expected)+15)//16)) or art.mode != 'P' or
-                    art.getextrema()[1] > 15 or art.info.get('transparency') != 0 or
-                    art.getpalette()[:48] != cells[22,1,0].getpalette()[:48]):
-                raise ValueError('expected indexed aim sheet with the armory palette')
-            weapon = None
-            for i, (row, key) in enumerate(zip(manifest, expected)):
-                if (not isinstance(row, list) or len(row) != 8 or tuple(row[:4]) != key or
-                        any(type(n) is not int for n in row[:1]+row[2:])):
-                    raise ValueError(f'unexpected aim pose {key}')
-                u, v, ex, ey = row[4:]
-                x, y = i%16*64, i//16*64
-                cell = art.crop((x, y, x+64, y+64))
-                if not (0 <= u < 64 and 0 <= v < 64 and 7 <= cell.getpixel((u, v)) <= 10):
-                    raise ValueError(f'disconnected grip {key}')
-                l, t, r, b = cell.getbbox()
-                if l == 0 or t == 0 or r == 64 or (b == 64 and key[1] != 'shoulder'):
-                    raise ValueError(f'clipped aim pose {key}')
-                if not (0 <= ex < 64 and 0 <= ey < 64 and cell.getpixel((ex, ey)) and (ex, ey) != (u, v)):
-                    raise ValueError(f'invalid sighting eye {key}')
-                if key[1] == 'shoulder' and (ex, ey) != (32, 26):
-                    raise ValueError(f'unstable shoulder eye {key}')
-                measured = degrees(atan2(ey-v, u-ex))
-                if abs(measured-key[3]) > 6:
-                    raise ValueError(f'misaligned sight {key}')
-                # The sight renderer supplies the equipped weapon separately.
-                # Keep the chosen body's eye and grip with its silhouette.
-                if aim_kit and key[0] != aim_kit:
-                    continue
-                sockets.append(u | v<<8)
-                eyes.append(ex | ey<<8)
-                if key[0] != weapon:
-                    weapon = key[0]
-                    parts.clear()
-                    first = len(ids)//32
-                    aimed.append(first)
-                aimed.append((half(cell)-first) | (half(cell, True)-first)<<8)
-                if len(ids)//32-first > 256:
-                    raise ValueError('aim part ID overflow')
     if sprint is not None:
         # Wrists and barrels cross the waist. Intern both halves independently
         # and allow sparse tile patches across all poses in the same dictionary.

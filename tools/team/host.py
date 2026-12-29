@@ -27,7 +27,7 @@ def main():
     data = (OUT / 'decoded.raw').read_bytes()
     assert len(data) == 376*2048
     from tools.runner_team import support_cells, COMPOSED
-    cells = (cell for actor in ('kane', '') for cell in support_cells(GFX, actor))
+    cells = (cell for actor in ('kane', '') for cell in support_cells(actor))
     for n,cell in enumerate(cells):
         left,_,right,_ = cell.getbbox()
         if n%188<80 and right-left<=32:

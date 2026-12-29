@@ -7,6 +7,7 @@ from PIL import Image
 
 from . import runner_art, reduction
 from .compile_map import compile_map
+from .character_poses import COMPOSED
 
 ART = Path('gfx/lava-castle')
 
@@ -131,7 +132,7 @@ def compact_maps(maps):
             for i in range(len(maps))], entries
 
 
-def build(limit=None, *, patches=None):
+def build(limit=None, *, patches=None, folder=COMPOSED):
     policy = reduction.policy()
     if limit is None:
         limit = policy["runner_error_limit"]
@@ -139,8 +140,9 @@ def build(limit=None, *, patches=None):
     if patches is None:
         patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
     source, ids, legs, actions = runner_art.compile_sheet(
-        patches, ART/'armory.png', ART/'actors.png', cover, aimed, sockets, eyes, sprint,
-        aim_kit=policy["runner_aim_kit"])
+        patches, ART/'armory.png', ART/'actors.png', cover, sprint)
+    from .character_selection import remap
+    source,pose_base=remap(source,ids,legs,actions,cover,aimed,sprint,folder,eyes,sockets,policy)
     with Image.open(ART/'armory.png') as image:
         colors = np.array(image.getpalette()[:48]).reshape(16, 3)
     distance = ((colors[:,None]-colors[None,:])**2).sum(axis=2)//100
@@ -187,10 +189,11 @@ def build(limit=None, *, patches=None):
     # Low keys address byte-packed sparse records. Dense keys index
     # halfwords. Bit 15 mirrors, and 0xffff cannot be cached as key+1.
     starts, dense = pack_dense(raw)
-    if len(stream) > 0x5000 or max(starts, default=0) >= 0x2fff:
+    print("MB sizes",len(raw),len(stream),len(dense),len(ids)//32)
+    if len(stream) > 0x4800 or max(starts, default=0) >= 0x37ff:
         raise ValueError('Longplay runner dictionary exceeds 15-bit offsets')
     positions = iter(starts)
-    offsets = [0x5000+next(positions) if v is None else v for v in offsets]
+    offsets = [0x4800+next(positions) if v is None else v for v in offsets]
     codes = [keys[ref&32767] ^ (ref&32768) for ref in refs]
     if offsets[0] or any(packed[0]):
         raise ValueError('Longplay Runner tile zero must be blank')
@@ -198,5 +201,5 @@ def build(limit=None, *, patches=None):
     maps = [tuple(codes[k] for k in ids[pos:pos+32]) for pos in range(0,len(ids),32)]
     starts, entries = compact_maps(maps)
     words = groups.dot([1,16,256,4096]).tolist()
-    return dict(footprints=runner_art.footprints(ART), groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
+    return dict(smallBase=[pose_base],footprints=runner_art.footprints(ART), groups=words,stream=stream, dense=dense, starts=starts, entries=entries,
                 legs=legs, actions=actions, cover=cover, aimed=aimed, sockets=sockets, eyes=eyes, sprint=sprint)

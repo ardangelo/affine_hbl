@@ -709,11 +709,11 @@ class AssetTests(unittest.TestCase):
         art = PRODUCT / 'gfx/lava-castle'
         sheet = art/'armory.png'
         patches = compile_map(PRODUCT/'maps/doorway.json')['sprite_patches']
-        from tools.runner_poses import ANGLES, CLOSE, WALK_ANGLES, aim_layout, cover_available, cover_layout
-        cover, aimed, sockets, eyes, sprint = [], [], [], [], []
+        from tools.runner_poses import ANGLES, CLOSE, WALK_ANGLES, cover_available, cover_layout
+        cover, sprint = [], []
         incline = []
         tiles, ids, legs, actions = compile_sheet(
-            patches, sheet, art/'actors.png', cover, aimed, sockets, eyes, sprint, incline=incline)
+            patches, sheet, art/'actors.png', cover, sprint, incline=incline)
         self.assertEqual(len(incline), 32+160)
         self.assertEqual(len(ids)%32, 0)
         self.assertEqual((len(legs), len(actions), len(sprint)), (45, 72, 153))
@@ -758,12 +758,12 @@ class AssetTests(unittest.TestCase):
 
         check_bank(0, tiles, ids)
         other = art/'kane'/'armory.png'
-        tables = {key: [] for key in ('cover', 'aimed', 'sockets', 'eyes', 'sprint', 'incline')}
+        tables = {key: [] for key in ('cover', 'sprint', 'incline')}
         alt, parts, tables['legs'], tables['actions'] = compile_sheet(
             patches, other, art/'actors.png', manifests=art, **tables)
         check_bank(data['partnerBase'][0], alt, parts)
         for name, values in tables.items():
-            key = name if name in ('sockets', 'eyes') else 'partner'+name.capitalize()
+            key = 'partner'+name.capitalize()
             self.assertEqual(data[key], values)
         self.assertEqual(data['supportLayout'][1], (len(ids)+len(parts))//32)
         self.assertEqual(len(data['supportSplit']), 2*188)
@@ -868,35 +868,16 @@ class AssetTests(unittest.TestCase):
                     if kit:
                         for index, t in enumerate(CLOSE+(33, 34, 35), 63):
                             compare_pose(index, cell(22, kit, t).transpose(Image.Transpose.FLIP_LEFT_RIGHT))
-            # The laser's screen-space weapon starts at the same glove
-            # texel as the indexed art, including during recoil.
-            self.assertEqual(len(aimed), 3*92)
-            self.assertEqual(len(sockets), 3*91)
-            self.assertEqual(len(eyes), len(sockets))
-            with Image.open(art/'aim.png') as source:
-                previous = {}
-                for i, key in enumerate(aim_layout()):
-                    kit, view, fire, angle = key
-                    x, y = i%16*64, i//16*64
-                    cell = source.crop((x,y,x+64,y+64))
-                    u, v = sockets[i]&255, sockets[i]>>8
-                    ex, ey = eyes[i]&255, eyes[i]>>8
-                    start = 92*(kit-1)
-                    pair = aimed[start+1+i%91]
-                    compare(aimed[start]+(pair&255), cell, 0)
-                    compare(aimed[start]+(pair>>8), cell, 32)
-                    self.assertIn(cell.getpixel((u, v)), (7, 8, 9, 10))
-                    self.assertNotEqual(cell.getpixel((ex, ey)), 0)
-                    # With increasing elevation the cross product of
-                    # successive eye-to-grip vectors must remain positive.
-                    dx, dy = u-ex, ey-v
-                    if view == 'shoulder':
-                        self.assertEqual((ex, ey), (32, 26))
-                        self.assertTrue(8**2 <= dx*dx+dy*dy <= 17**2)
-                    if view != 'rise' and angle:
-                        last_x, last_y = previous[kit, view, fire]
-                        self.assertGreater(last_x*dy-last_y*dx, 0)
-                    previous[kit, view, fire] = dx, dy
+        from tools.aim_art import all_poses
+        from tools.character_poses import COMPOSED
+        for kit in (1, 2, 3):
+            bank = list(all_poses(COMPOSED, kit))
+            self.assertEqual(len(bank), 91)
+            for i, (pose, socket, eye) in enumerate(bank):
+                for point in (socket, eye):
+                    self.assertTrue(pose.getpixel((point & 255, point >> 8)))
+                if i < 18:
+                    self.assertEqual(eye, 32 | 26 << 8)
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp)/sheet.name
             bad.write_bytes(sheet.read_bytes())

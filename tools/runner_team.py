@@ -1,59 +1,20 @@
 """Share a native Armature dictionary between both players and support sprites."""
 import json
-import math
 from pathlib import Path
-import re
-from struct import unpack
 
 from PIL import Image
 
 if __package__:
     from . import runner_art as arm
+    from .aim_art import rifle_cells, standing
     from .character_poses import COMPOSED, SCENES, WALK, Poses, cell as crop
 else:
     import runner_art as arm
+    from aim_art import rifle_cells, standing
     from character_poses import COMPOSED, SCENES, WALK, Poses, cell as crop
 
 
-def rifle_cells(folder, reach_limit, manifests):
-    """Project the player's carbine onto the standing gloves for the actor pass.
-
-    The foreground gun uses HUD fragments. A companion needs depth-tested
-    ink instead, including the flash. Keep each barrel inside the clipped
-    source cell, foreshortening it as it turns toward the vanishing point.
-    """
-    source = (Path(__file__).resolve().parents[1]/'game/render/Barrels.hpp').read_text().split('rifle[] = {')[1].split('}')[0]
-    gun = [int(word, 16) for word in re.findall(r'0x[\da-f]+', source)]
-    stock = [0x0123310, 0x0012310, 0x0013410, 0x01234f5, 0x0124510, 0x0124510]
-    manifest = json.loads((manifests/'aim.json').read_text())
-    with Image.open(folder/'aim.png') as sheet:
-        for i, (kit, view, fire, _, u, v, ex, ey) in enumerate(manifest):
-            if kit != 2 or view != 'standing':
-                continue
-            x, y = 64*(i%16), 64*(i//16)
-            cell = sheet.crop((x,y,x+64,y+64))
-            length = math.hypot(u-ex, v-ey)
-            co, si = (u-ex)/length, (ey-v)/length
-            # Reserve three pixels beyond the muzzle for the flash.
-            reach = min(reach_limit, int((60-u)/max(.01,co)), int((v-4)/max(.01,si)))
-            for y in range(1,31):
-                for x in range(1,63):
-                    along = round((x-u)*co-(y-v)*si)
-                    cross = round((x-u)*si+(y-v)*co)
-                    if fire and 0 <= along-reach <= 2 and abs(cross) <= 2-along+reach:
-                        ink = 6 if abs(cross)+along-reach < 2 else 11
-                    elif -len(stock) <= along < reach and -2 <= cross <= 2:
-                        column = stock[along] if along<0 else gun[round(along*(len(gun)-1)/(reach-1))]
-                        ink = column >> (4*(3+cross)) & 15
-                    else:
-                        continue
-                    if ink:
-                        cell.putpixel((x,y), ink)
-            yield cell
-            yield cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-
-
-def support_cells(cast, actor, folder=COMPOSED):
+def support_cells(actor, folder=COMPOSED):
     """Select the same equipped poses when swapping the controlled player."""
     poses = Poses(folder / actor, 'rifle')
     for phase, beat in ((4,'carry'), (0,'carry'), (1,'carry'), (2,'carry'), (3,'carry'),
@@ -71,10 +32,10 @@ def support_cells(cast, actor, folder=COMPOSED):
         yield cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     # A short target needs a separate hand layer for the foreshortened barrel.
     for reach in (10, 6):
-        yield from rifle_cells(cast / actor, reach, cast)
+        yield from rifle_cells(folder, actor, reach)
 
 
-def extend(tiles, ids, cast, palette, folder):
+def extend(tiles, ids, palette, folder):
     bank = len(ids)//32
     bounds, split, offsets = [], [], []
     lookup = {tile:i for i,tile in enumerate(tiles)}
@@ -111,7 +72,7 @@ def extend(tiles, ids, cast, palette, folder):
 
     for actor in ('kane', ''):
         start = len(split)
-        for cell in support_cells(cast, actor, folder):
+        for cell in support_cells(actor, folder):
             append(cell)
         if len(split) - start != 188:
             raise ValueError('Incomplete companion bank')
@@ -119,7 +80,7 @@ def extend(tiles, ids, cast, palette, folder):
 
 
 def player(patches, path, actors, manifests):
-    tables = {k: [] for k in ('cover', 'aimed', 'sockets', 'eyes', 'sprint', 'incline')}
+    tables = {k: [] for k in ('cover', 'sprint', 'incline')}
     tiles, ids, tables['legs'], tables['actions'] = arm.compile_sheet(patches, path, actors, manifests=manifests, **tables)
     tables['footprints'] = arm.footprints(path.parent, grades=True, manifests=manifests)
     return tiles, ids, tables
@@ -129,9 +90,12 @@ def compile_art(patches, sheet_path, actors, folder=COMPOSED):
     tiles, ids, data = player(patches, sheet_path, actors, sheet_path.parent)
     other = sheet_path.parent/'kane'/sheet_path.name
     alt, parts, tables = player(patches, other, actors, sheet_path.parent)
-    if tables['sockets'] != data['sockets'] or tables['eyes'] != data['eyes']:
-        raise ValueError('Both actors must share aim bones')
-    del tables['sockets'], tables['eyes']
+    # Shortened rifles use just the two standing stages on each costume.
+    data['sockets'], data['eyes'] = [], []
+    for actor in ('', 'kane'):
+        for _, grip, eye in standing(folder, 2, actor):
+            data['sockets'].append(grip)
+            data['eyes'].append(eye)
     data['partnerBase'] = [len(ids)//32]
     for name, values in tables.items():
         data['partner'+name.capitalize()] = values
@@ -143,7 +107,7 @@ def compile_art(patches, sheet_path, actors, folder=COMPOSED):
     ids.extend(lookup[alt[i]] for i in parts)
     with Image.open(sheet_path) as lynch:
         palette = lynch.getpalette()[:48]
-        bank, bounds, split, offsets = extend(tiles, ids, sheet_path.parent, palette, folder)
+        bank, bounds, split, offsets = extend(tiles, ids, palette, folder)
     # A native key is the tile number itself. Both players, both support
     # actors and both VRAM cache pages see exactly the same key space.
     support_end = len(ids)
