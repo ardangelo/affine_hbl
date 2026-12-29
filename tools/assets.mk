@@ -1,7 +1,16 @@
 # Canonical assets include the shared map, collision, actor states and viewer data.
 # Alternate layouts shadow only the three headers that vary between targets.
 ART := gfx/lava-castle
-ASSET_INPUTS := game/render/Barrels.hpp maps/doorway.json maps/actors.json maps/surfaces.json \
+# The full pose library is composed once, before either profile selects poses.
+COSTUME := $(foreach group,kit shelter traverse,$(foreach gun,1 2 3 4,$(group)$(gun).png))
+CHARACTER_FILES := contacts.json environment.json $(COSTUME) $(addprefix kane/,$(COSTUME))
+CHARACTER_SOURCES := $(addprefix $(ART)/characters/,$(CHARACTER_FILES))
+CHARACTER_ART := $(addprefix build/characters/,$(CHARACTER_FILES))
+CHARACTER_TOOLS := tools/character_art.py tools/character_reduce.cpp
+$(CHARACTER_ART) &: $(CHARACTER_SOURCES) $(CHARACTER_TOOLS)
+	python3 -m tools.character_art
+
+ASSET_INPUTS := $(CHARACTER_ART) tools/character_poses.py tools/character_pack.py game/render/Barrels.hpp maps/doorway.json maps/actors.json maps/surfaces.json \
     $(wildcard $(ART)/*.png $(ART)/*.json $(ART)/*/*.png $(ART)/*/*.json) \
     assets/catalog.json maps/dressing.json tools/asset_catalog.py \
     $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
