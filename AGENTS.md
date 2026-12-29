@@ -18,6 +18,8 @@ Maintain the freestanding C++17 GBA engine and its SDL and browser mirrors. Fix 
 
 ## Content
 
+Read the [character sprite guide](docs/sprite-art.md) before designing, rendering or reviewing character animation. Approve each complete silhouette at play size before planning reuse.
+
 Author `maps/doorway.json`, `maps/surfaces.json`, `maps/actors.json`, `maps/dressing.json`, `assets/catalog.json` and the indexed sheets under `gfx/lava-castle/`. Keep multiboot reductions in `assets/profiles/multiboot.json`. Preserve transparent index zero, material bounds, texel density and layer widths. Keep Python validation strict and retain the generated `bsp::validateMap` assertion.
 
 Run `make generate` after authoring or generator changes. Never hand-edit `game/generated/`. Commit all regenerated maps, atlas, sheets, palette, analysis, headers and viewer definitions together. Keep derived target outputs out of Git. Compare the packs with `make asset-report` and `make asset-compare`. See [maps](docs/maps.md).

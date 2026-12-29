@@ -2,6 +2,8 @@
 
 Doorway has one map, collision model, encounter script and set of pose IDs. The GBA builds differ in how they encode and render that content. Start with full artwork, check both builds, and add a multiboot override only where it helps the image or the budget.
 
+For character work, start with the [sprite art philosophy and workflow](sprite-art.md). It covers posing, lighting, PhotoCraft, indexing and in-game review.
+
 ## Rebuild and inspect
 
 Run from the repository root. Use GNU Make 4.3+, Python 3.10+, Pillow, NumPy, the GBA toolchain and the [project mGBA setup](testing.md). A normal build uses the exported PNGs. Blender is only needed to change 3D sources.
