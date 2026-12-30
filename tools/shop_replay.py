@@ -61,7 +61,7 @@ local upload = {table.get("runnerUpload", "nil")}
 local out = {json.dumps(str(out))}
 """ + Path(__file__).with_suffix(".lua").read_text()
     lines = run(SimpleNamespace(rom=rom), script)
-    expected = "PROFILE|FORK" if fork else "PROFILE|CHAIN" if chain else "PROFILE|END|4|3|7|356"
+    expected = "PROFILE|FORK" if fork else "PROFILE|CHAIN" if chain else "PROFILE|END|4|3|7|376"
     assert lines[-1] == expected, lines[-1]
     groups = {}
     uploads = []
@@ -133,21 +133,38 @@ def check_holdout():
                     "--rom", rom, "--elf", rom.with_suffix(".elf")], check=True)
 
 
+def check_ammo(image, expected, name):
+    """Read both decimal glyphs on the published HUD, including a dry magazine."""
+    digits = [(62,81,73,69,62), (0,66,127,64,0), (98,81,73,73,70), (34,65,73,73,54),
+              (24,20,18,127,16), (39,69,69,69,57), (62,73,73,73,48), (1,113,9,5,3),
+              (54,73,73,73,54), (6,73,73,73,62)]
+    def glyph(start):
+        return tuple(sum(1 << y for y in range(7)
+                         if image.getpixel((x,5+y)) == (255,239,222))
+                     for x in range(start,start+5))
+    observed = glyph(220), glyph(227)
+    if expected is None:
+        assert all(value not in digits for value in observed), (name, observed)
+    else:
+        assert observed == tuple(digits[d] for d in divmod(expected,10)), (name, observed, expected)
+    assert (image.getpixel((215,8)) == (255,189,90)) == bool(expected), name
+
+
 def measure(handheld, *, root=target.root, release=target.release,
             timer=Path(f"build/gba-bench{suffix}/main.gba")):
     mode = "handicam" if handheld else "steady"
     out = (root/mode).resolve()
     out.mkdir(parents=True, exist_ok=True)
     frames = replay(release, out, handheld)
-    for name, hp, ammo in [("ready",0,3), ("stockroom",2,3), ("hit",2,3), ("survive",1,3), ("block",3,3),
-                           ("fire",3,2), ("gate",3,3), ("clear",3,0), ("clean",0,0)]:
+    for name, hp, ammo in [("ready",0,15), ("stockroom",2,15), ("hit",2,15), ("survive",1,15), ("block",3,15),
+                           ("fire",3,14), ("gate",3,15), ("clear",3,12), ("clean",0,None)]:
         with Image.open(out / (name+".png")) as capture:
             assert capture.size == (240,160)
             image = capture.convert("RGB")
         def count(x, color):
             return sum(image.getpixel((x+i*8,8)) == color for i in range(3))
         assert count(23,(255,74,99)) == hp, name
-        assert count(213,(255,189,90)) == ammo, name
+        check_ammo(image, ammo, name)
     timing = replay(timer, out, handheld)
     cold = out / "direct"
     cold.mkdir(exist_ok=True)

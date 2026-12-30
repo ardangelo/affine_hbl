@@ -77,10 +77,10 @@ def pack(tiles,ids,data,bank):
     used=retained(data,bank,first)
     index={0:0}
     # Covering the stationary teammate during a vault can coincide with
-    # the portal handoff. Reserve native zoom rows only for forward idle views.
+    # the portal handoff. The level rifle can also fill the screen during a simultaneous raise.
     zoom=[]
     for actor in (0,188):
-        for cell in (actor, actor+1):
+        for cell in (actor, actor+1, actor+80, actor+81):
             start=32*bank+64*cell
             for key in ids[start:start+64]:
                 if key in index: continue

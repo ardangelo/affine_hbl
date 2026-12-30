@@ -260,7 +260,7 @@ test-multiboot: longplay-test
 	LONGPLAY=1 CART=0 AUDIO=0 python3 -m tools.shop_replay
 	LONGPLAY=1 CART=0 AUDIO=0 python3 -m tools.runner.verify
 test-parity: cartridge multiboot
-	python3 tools/verify_status.py main.gba build/gba-silent-longplay/main.gba $(PANORAMA_ROUTES)
+	python3 tools/verify_status.py --baseline tests/baseline/shop.json main.gba build/gba-silent-longplay/main.gba $(PANORAMA_ROUTES)
 
 # Capture the actual release ROM with mGBA. Never substitute a host sampler.
 ROUTE ?= wayfinding/avenue
@@ -290,7 +290,7 @@ pocket-test: pocket
 
 PANORAMA_ROUTES := manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
 	wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
-	geometry/retrace geometry/kiosk laser/gallery laser/sweep laser/sky sight/rifle sight/pistol sight/shotgun \
+	geometry/retrace geometry/kiosk laser/gallery laser/sweep laser/sky sight/rifle sight/pistol sight/shotgun sight/subgun \
 	streets/row streets/park streets/front streets/east produce/lean produce/sweep \
 	stride/poses stride2/poses stride2/recovery stride2/arms
 
@@ -313,6 +313,8 @@ team-mgba: cartridge
 check: team-test
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_catalog.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
+	tests/renderer_tests.exe illustrations
+	python3 -m tools.verify_character_art
 	python3 trials/laser/verify.py
 
 viewer:
@@ -402,3 +404,7 @@ play-test: play
 	tests/renderer_tests.exe handheld
 	bun tools/play/replay.mjs --study
 	bun trials/cover/replay.mjs
+
+.PHONY: character-test
+character-test: $(CANONICAL) $(LONGPLAY_ASSETS)
+	python3 -m unittest tools.test_character_pipeline tools.test_runner_longplay

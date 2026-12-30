@@ -1,7 +1,10 @@
 -- Uses the same symbol bindings, publication sampler and OAM audit as shop_replay.
 local A,B,Select,Start,Right,Left,Up,R,L = 1,2,4,8,16,32,64,256,512
-local names = {[0]="unarmed", "pistol", "rifle", "shotgun"}
-local interval = {10, 6, 18}
+local names = {[0]="unarmed", "pistol", "rifle", "shotgun", "subgun"}
+local capacity = {[0]=0,15,30,5,30}
+local duration = {50,71,60,41}
+local beats = {{7,19,36},{11,32,50},{12,30,47},{8,23,34}}
+local period = {10,12,24,3}
 local function kit() return emu:read8(weapon) end
 local function ammo() return word(2) end
 local function reload() return word(4) end
@@ -40,13 +43,13 @@ local function cycle(key,id,rounds)
 end
 local function start(id,showPause)
     tic(Start)
-    assert(ticks()==0 and kit()==1 and ammo()==3 and shots()==0 and recoil()==0 and reload()==0,
+    assert(ticks()==0 and kit()==1 and ammo()==15 and shots()==0 and recoil()==0 and reload()==0,
            "default pistol on reset")
     tic(0)
-    tic(Select)
+    tic(B+Select)
     tic(0)
     if id==0 then cycle(Left,0,0) end
-    for i=2,id do cycle(Right,i,3) end
+    for i=2,id do cycle(Right,i,capacity[i]) end
     if showPause then capture(names[id].."-pause") end
     tic(Select)
     assert(ticks()==1 and kit()==id, "pause advanced simulation")
@@ -71,50 +74,53 @@ local function fight(id,cancel)
         tic(0)
         return
     end
-    assert(word(8)==0 and word(28)==8 and ammo()==3 and shots()==0, "lock "..name)
+    local size=capacity[id]
+    assert(word(8)==0 and word(28)==8 and ammo()==size and shots()==0, "lock "..name)
     if not cancel then capture(name.."-aim") end
     tic(R+A)
-    assert(shots()==1 and ammo()==2 and word(17)==1 and recoil()==4, "missed shot "..name)
+    assert(shots()==1 and ammo()==size-1 and word(17)<2 and recoil()==4, "missed shot "..name)
     if not cancel then capture(name.."-fire") end
     for i=3,0,-1 do
         tic(R)
         assert(recoil()==i, "recoil "..name)
     end
+    tic(B)
+    tic(0)
+    assert(reload()==0, "B alone reloaded "..name)
     tic(R+B)
-    assert(reload()==0, "reload before B release")
-    tic(R)
-    assert(reload()==36 and ammo()==2, "reload start "..name)
+    local n=duration[id]
+    assert(reload()==n and ammo()==size-1, "reload start "..name)
     if cancel then
-        tic(Select)
+        tic(B+Select)
         tic(0)
-        assert(reload()==36, "reload advanced in pause")
-        cycle(Right,2,3)
-        cycle(Right,3,3)
+        assert(reload()==n, "reload advanced in pause")
+        for i=2,4 do cycle(Right,i,capacity[i]) end
         cycle(Right,0,0)
-        cycle(Right,1,2)
+        cycle(Right,1,14)
         tic(Select)
-        for i=1,37 do tic(0) end
-        assert(ammo()==2 and reload()==0 and shots()==1, "free refill on switch")
-        tic(Select)
+        for i=1,n+1 do tic(0) end
+        assert(ammo()==14 and reload()==0 and shots()==1, "free refill on switch")
+        tic(B+Select)
         cycle(Left,0,0)
-        return -- next Start must restore the depleted pistol from pause
+        return
     end
-    for i=35,0,-1 do
+    for i=1,n do
         tic(R)
-        assert(reload()==i and ammo()==(i==0 and 3 or 2) and shots()==1, "reload "..name)
-        if i==30 or i==18 or i==6 then capture(name.."-reload-"..i) end
+        assert(reload()==n-i and ammo()==(i==n and size or size-1) and shots()==1, "reload "..name)
+        for j,t in ipairs(beats[id]) do
+            if i==t then capture(name.."-reload-"..j) end
+        end
     end
-    -- Let the muzzle rise back to the level pose after reloading.
     for i=1,12 do tic(R) end
+    assert(word(28)==8, "resume sight "..name)
     capture(name.."-ready")
-    -- Hold the trigger through the zoom threshold, all three accepted
-    -- shots, and a dry trigger past the slowest weapon's cooldown.
-    for i=1,10 do tic(0) end
-    for i=1,4 do tic(R) end
-    for i=0,63 do
-        tic(R+A)
-        local spent=math.min(3,1+i//interval[id])
-        assert(shots()==1+spent and ammo()==3-spent, "fire interval "..name)
+    -- Hold automatic weapons and tap the semi-autos at their exact cadence.
+    local delay=period[id]
+    for i=0,(size*delay)//2+16 do
+        local pressed=id==2 or id==4 or i%(delay//2)==0
+        tic(pressed and R+A or R)
+        local spent=math.min(size,1+(2*i)//delay)
+        assert(shots()==1+spent and ammo()==size-spent, "fire interval "..name.." "..i.." "..shots())
     end
     assert(recoil()==0, "dry fire "..name)
     capture(name.."-empty")
@@ -161,7 +167,7 @@ local function gait(id,sprint)
 end
 
 fight(1,true)
-for id=0,3 do
+for id=0,4 do
     fight(id,false)
     gait(id,false)
     gait(id,true)

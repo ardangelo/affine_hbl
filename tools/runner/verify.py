@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from tools import audio_budget, runner_art
-from tools.compile_map import compile_map
+from tools import audio_budget
+from tools.shop_replay import check_ammo
 from tools.profile_renderer import run, symbols
 
 from tools import replay_target as target
@@ -57,8 +57,7 @@ local handheld = {json.dumps(handheld)}
 
 
 def check_captures(out, poses):
-    # Check the real pixels including suppression of the empty magazine slots.
-    gold, dim = (255, 189, 90), (66, 82, 107)
+    sizes = dict(unarmed=None, pistol=15, rifle=30, shotgun=5, subgun=30)
     for name in poses:
         with Image.open(out / (name + ".png")) as image:
             assert image.size == (240, 160)
@@ -74,52 +73,35 @@ def check_captures(out, poses):
                         x = left + 7*i
                         assert any(rgb.getpixel((x+dx, y+dy)) == (255, 239, 222)
                                    for dx in range(1, 6) for dy in range(7)), (name, text, i)
-        slots = [rgb.getpixel((x, 8)) for x in (213, 221, 229)]
-        if name.startswith("unarmed"):
-            assert all(color not in (gold, dim) for color in slots), (name, slots)
-        else:
-            count = 2 if "-fire" in name or "-reload-" in name else 3
-            if name.endswith("-empty"):
-                count = 0
-            assert slots == [gold]*count + [dim]*(3-count), (name, slots)
+        rounds = sizes[name.split("-")[0]]
+        if "-fire" in name or "-reload-" in name:
+            rounds -= 1
+        if name.endswith("-empty"):
+            rounds = 0
+        check_ammo(rgb, rounds, name)
 
-    # The live target can move or fall during a reload. Validate the
-    # actual hand and recoil banks against the indexed source art.
-    art = Path('gfx/lava-castle')
-    aimed = []
-    patches = compile_map(Path('maps/doorway.json'))['sprite_patches']
-    sprint = []
-    aim_kit = None
-    if target.longplay:
-        from tools import reduction
-        aim_kit = reduction.policy()["runner_aim_kit"]
-    runner_art.compile_sheet(patches, art/'armory.png', art/'actors.png', [], aimed, [], [],
-                             sprint, aim_kit=aim_kit)
-    stride = 0 if aim_kit else len(aimed)//3
-    for id_, kit in enumerate(("unarmed", "pistol", "rifle", "shotgun")):
+    # Compare logical maps. Distinct physical tiles can be shared between
+    # poses, while the authored ordering must survive either packing pass.
+    for index, kit in enumerate(sizes):
+        idle = poses[kit+"-pause"]
         for pace in ("walk", "sprint"):
             ids = [poses[f"{kit}-{pace}-{i}"] for i in range(4)]
-            # Turning in place uses the idle hold of another view.
-            corner = poses[f"{kit}-{pace}-corner"] & 255
-            assert corner % 4 == id_ and corner != id_, (kit, pace, corner)
-            if pace == "sprint":
-                # The timing probe records both local half IDs (16 bits).
-                offset = 1+4*id_
-                assert ids == sprint[offset:offset+4], (kit, pace, ids)
-                assert (ids[0]&255) != (ids[2]&255)
-                continue
-            assert len({pose & 255 for pose in ids}) == 1 and ids[0] % 4 == id_, (kit, pace, ids)
-            assert len({pose >> 8 for pose in ids}) == 4, (kit, pace, ids)
-        if id_:
-            actions = [poses[f"{kit}-{key}"] for key in ("aim", "fire", "reload-30", "reload-18", "reload-6")]
-            assert len(set(actions)) == 5, (kit, actions)
-            first = (id_-1)*stride+1
-            steady = set(aimed[first:first+9])
-            recoil = set(aimed[first+9:first+18])
-            assert steady.isdisjoint(recoil)
-            assert actions[1] in recoil, (kit, "missing recoil", actions[1])
-            for key in ("aim", "ready", "empty"):
-                assert poses[f"{kit}-{key}"] in steady, (kit, key, "expected steady aim")
+            corner = poses[f"{kit}-{pace}-corner"]
+            assert len(set(ids)) == 4 and corner not in ids, (kit, pace, ids, corner)
+            if target.longplay:
+                base = 2*(91+80*index)
+                start = base + (40 if pace == "sprint" else 0)
+                assert sorted(ids) == list(range(start,start+8,2)), (kit, pace, ids)
+            elif index:
+                step = 2 if pace == "sprint" else 26
+                start = idle + (2*(72*13-52) if pace == "sprint" else -2*52)
+                assert sorted(ids) == list(range(start,start+4*step,step)), (kit, pace, ids)
+        if index:
+            aim, fire, ready, empty = (poses[f"{kit}-{k}"] for k in ("aim","fire","ready","empty"))
+            assert fire == aim+18 and ready == empty, (kit, aim, fire, ready, empty)
+            load = [poses[f"{kit}-reload-{i}"] for i in (1,2,3)]
+            expected = [72,74,76] if target.longplay else [4,8,14]
+            assert load == [idle+n for n in expected], (kit, load)
 
 
 def transitions(rom):

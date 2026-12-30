@@ -100,11 +100,8 @@ struct Status {
         int x,y,z,dx,dy;
         unsigned body{}; // Hip fire follows the displayed body in sixteenths of a turn.
         void horizontal(int length,int& side,int& ahead) const;
-        int cast(World&,const Status&,turns::elbow::Contact&
-#ifdef SHOP_TEAM
-                 ,const turns::elbow::Fan* fan=nullptr
-#endif
-                 ) const;
+        int cast(World&,const Status&,turns::elbow::Contact&,
+                 const turns::elbow::Fan* fan=nullptr) const;
     };
     struct Mark {
         turns::elbow::Contact point;

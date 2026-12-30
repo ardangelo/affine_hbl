@@ -113,7 +113,15 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
 #ifdef RENDER_BENCHMARK
     runnerUpload[0]=written;
     runnerUpload[1]=sys.timer2Data.read()-start;
+    // Record the selected upper map for full bodies. Split unarmed
+    // cartridge poses still use both bytes of the local half pair.
+#ifdef RUNNER_DUAL_ART
+    runnerUpload[2]=(pose>>16)>=bodyBase[0] ? pose>>16 : pose;
+#elif defined(SHOP_LONGPLAY)
+    runnerUpload[2]=(pose>>16)+(pose&255);
+#else
     runnerUpload[2]=pose;
+#endif
 #endif
     return first+64*front;
 #else

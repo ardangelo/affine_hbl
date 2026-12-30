@@ -1413,6 +1413,13 @@ ELBOW_CODE void finishRunner(ObjFrame& page,SpriteDiagnostics& diag,const Sprite
         if (!clip.clear) {
             const int step=(o.attr0&tonc::ObjMosaic::mask) ? 2 : 1;
             const unsigned previous=page.entryCount;
+#ifdef SHOP_TEAM
+            const unsigned vault=plan.scene-SpritePlan::vaultPlant;
+            if (vault<4 && plan.fullBody && plan.weapon) {
+                const unsigned gun=4*plan.playingKane+plan.weapon-1;
+                clip.silhouette=runner64::vaultBottom+64*(4*gun+vault);
+            }
+#endif
             repairRunner(page,map,clip,x,y,a,d,step,plan.overlayEntries);
             if (page.entryCount!=previous) publishRunnerEdges(page,diag,i,previous);
         }

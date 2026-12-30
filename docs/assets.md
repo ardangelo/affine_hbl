@@ -6,11 +6,12 @@ For character work, start with the [sprite art philosophy and workflow](sprite-a
 
 ## Rebuild and inspect
 
-Run from the repository root. Use GNU Make 4.3+, Python 3.10+, Pillow, NumPy, the GBA toolchain and the [project mGBA setup](testing.md). A normal build uses the exported PNGs. Blender is only needed to change 3D sources.
+Run from the repository root. Use GNU Make 4.3+, a host C++17 compiler (`g++`), Python 3.10+, Pillow, NumPy, the GBA toolchain and the [project mGBA setup](testing.md). A normal build uses the exported PNGs. Blender is only needed to change 3D sources.
 
 ```sh
 make generate
 make longplay-assets
+make character-test
 make cartridge multiboot
 make asset-report
 make asset-compare
@@ -27,6 +28,18 @@ When the toolchain container lacks NumPy, run the first two commands on the host
 | `build/assets/comparison.png` | Paired mGBA frames from the roof to the exit, including the effects of wall reuse and quantization |
 
 The symbol list includes buffers and shared storage. Use the audited totals for memory decisions. A prop composited into a wall has no independent ROM allocation. Its cost depends on the other columns in the dictionary. Compare two reports across a single edit. Check the final frames even when the source sheets match.
+
+## Character artwork
+
+Edit the [indexed masters](../gfx/lava-castle/characters/) and their eye, muzzle, flash and contact guides together. The [sheet layout](sprite-art.md) describes the two costumes and the [pose names](../tools/character_poses.py) identify cells. Keep the complete pose readable at game size before reducing it.
+
+1. [The shared Make rules](../tools/assets.mk) run [composition](../tools/character_art.py) once for all 24 sheets. The compiler validates transparency, palette and cell bounds, protects contact pixels, aligns strides and reuses compatible parts. Its output in `build/characters/` is disposable.
+2. [Cartridge](../tools/runner_team.py) keeps 11,664 equipped poses across Lynch and Kane. The same rifle drawings supply the companion. [The packer](../tools/character_pack.py) preserves every pixel of the composed drawings, including separate weapon silhouettes at the shoulder.
+3. [Multiboot selection](../tools/character_selection.py) reads the composed drawings before [tile reduction](../tools/runner_longplay.py). The [policy](../assets/profiles/multiboot.json) names walk and sprint views, reload beats, vault keys and crawl contacts in `character_poses`. Each weapon gets 80 slots, plus 80 for unarmed and 91 shared aiming keys. The rifle selected by `runner_aim_kit` supplies the aiming body. The compiler locates the grip and the renderer adds the equipped barrel. The reduced pack omits Kane.
+
+An edit to a selected Lynch pose flows to both targets. A cartridge-only beat or costume has no multiboot slot. To change a reduced reload, choose another ordered beat in the policy. To change its drawing, edit the shared sheet. Never maintain a second set of reduced PNGs. The size and pixels can differ after quantization.
+
+Run `make character-test` on the host. It puts a temporary mark on a master, rebuilds both banks and reads the pixels through the production C++ selectors and tile decoders. It also verifies that multiboot can pack with the Kane folder absent. Use `make -n -W gfx/lava-castle/characters/kit1.png longplay-assets` to inspect the rebuild path without touching the master. A change to `assets/profiles/multiboot.json` alone should run only the multiboot packer.
 
 ## Cartridge scenery
 
@@ -99,7 +112,8 @@ Substitution resolves one original source by ID. This also permits a hand-drawn 
 Keep the near and far column limits within the fixed VRAM slots. Lowering a limit can remove details even when file size changes little. The packer checks the decoded shutter arrows and EXIT mask. The runner error limit may be lowered for closer matches, at the cost of more storage. Test the compiled decoder and inspect aiming, cover, crawling and recovery.
 
 ```sh
-python3 -m unittest tools.test_catalog tools.test_runner_longplay
+python3 -m unittest tools.test_catalog
+make character-test
 make preview PROFILE=cartridge ROUTE=laser/gallery
 make preview PROFILE=multiboot ROUTE=laser/gallery
 make test-cartridge

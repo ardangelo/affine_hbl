@@ -20,6 +20,12 @@ Run `make generate`, inspect the [asset comparison](../../docs/assets.md), then 
 
 ## Gameplay Runner
 
+Use [characters/](characters/) for all equipped poses. Read the [art direction](../../docs/sprite-art.md) before posing and follow the [shared workflow](../../docs/assets.md#character-artwork) to inspect both packs. The root contains Lynch and [characters/kane/](characters/kane/) holds Kane. Both use the same guides. Cartridge uses each weapon’s full drawings. Longplay selects its poses from the same composition.
+
+### Base rig and unarmed sheets
+
+The following base assets support the authoring rig, unarmed poses and inspection. The base bake does not update the equipped masters.
+
 [armory.png](armory.png) and [armory.json](armory.json) supply carry and action poses. Keep [cover.png](cover.png) and the [directional aim assets](#directional-aim) in sync. The 512×1,280 indexed sheet contains 157 cells of 64×64 pixels. Index zero stays transparent. Keep the actor palette, the 17 original patch bindings and the inspection cover at tile 400. Run `make generate` after editing. Commit inputs and regenerated assets together.
 
 [sprint.png](sprint.png) has 16 columns per view in [ANGLES order](../../tools/runner_poses.py). Each kit has four full-body phases. The wrists can cross the belt, so the pose bank selects both halves on each step. Walking reuses the carry torso. Both targets use all nine sprint and eight crawl views. Reflecting whole poses here would switch the weapon hand.
@@ -27,8 +33,6 @@ Run `make generate`, inspect the [asset comparison](../../docs/assets.md), then 
 [motion.png](motion.png) has one row per kit and four columns each for vaulting, stepping left and stepping right. All kits share the legs of each phase. Each lateral cycle also shares a hold. The [bake](../../tools/runner/motion.py) checks silhouettes before sharing either half. The vault plants the left palm and keeps the weapon in the right hand. The vault and blind-fire exporters measure arm lengths against the rest pose and reject locked elbows.
 
 Run `make runner-stride` after a base cover or aim bake. It renders sprint and crouch, then calls `make runner-motion` for the vault, side steps, cover actions and crawl. The full `make runner-bake` includes both passes. Set `PHOTOCRAFT` to the PhotoCraft CLI path if needed. Save manual edits separately because these recipes recreate the Blender scenes and PhotoCraft documents in `build/runner`. To index edited PhotoCraft documents, run `python3 tools/runner/stride.py --edited` and then `python3 tools/runner/motion.py --edited`. Finish with `make generate longplay-assets`.
-
-Armature packs both players and support sprites losslessly on cartridge. Longplay packs Lynch alone, reduces shading and shares the rifle aiming body across all firearms. The [multiboot profile](../../assets/profiles/multiboot.json) selects this body with `runner_aim_kit`. Its eye and grip travel together. The HUD draws each weapon separately. Check shoulder switches, cover, backward vaults and the pistol grip with [the action replays](../../docs/testing.md#compare-the-two-targets).
 
 ### Build and edit the rig
 
@@ -67,6 +71,8 @@ For a reproducible change to the poses, update [rig.py](../../tools/runner/rig.p
 
 ### Directional aim
 
+The following reference sheet is for the base rig. Production aiming reads the equipped masters. [Aim extraction](../../tools/aim_art.py) derives the Longplay body and companion rifle views from those same masters.
+
 [aim.png](aim.png) contains 273 indexed 64×64 poses, 16 per row. [aim.json](aim.json) records each cell as `[kit, view, fire, angle, grip_x, grip_y, eye_x, eye_y]`. Each shoulder, standing, rail, lean and ground view has nine sight angles from 0° to 88° in 11° steps, then nine matching recoil frames. The angle runs upward from screen right before mirroring. A separate 33° rail rise bridges the transition from cover.
 
 The [exporter](../../tools/runner/aim.py) poses the sighting eye, cheek, shoulders and both arms in 3D. The [rig](../../tools/runner/rig.py) places the right eye at `(.055, .187, .194)` in Head bone coordinates. The skinned eyelashes span 1.737–1.751 m in the rest pose, behind the sunglass lens. Their center is 0.194 m above the 1.55 m head pivot. Applying the evaluated Head matrix keeps this eye position attached as the head turns. The close camera centers the projected eye on texel (32, 26).
@@ -101,7 +107,7 @@ The shared [pose layout](../../tools/runner_poses.py) enumerates each manifest r
 - [The bake](../../tools/runner/bake.py) box-filters 160-pixel renders with alpha cutoff 110. Tiles can share a previous tile at the same coordinate and framing if silhouettes and accent colors match and total squared RGB error stays within 30,000. Only indices 1–5 and 13 can change.
 - The reference bake used Blender 5.2.4 CPU Cycles, 16 samples and seed zero. This workstation uses `OCIO="$PWD/build/kl2/L01/native.ocio" make runner-bake` to load a compatible Blender configuration with OpenColorIO 2.4. Compare indexed colors and packed size after changing color management or renderer versions.
 
-## Incline
+## Base rig incline
 
 The [incline sheet](incline.png) has 64-pixel cells at 22°, −26°, 0°, 157° and −158° in row order. Each row has four walk-up, four walk-down, four run-up and four run-down phases. Leave the first eight cells of the sprint-only 0° row transparent. The bake preserves the original first 40 rows. To rerender the sheet with the packed rig and PhotoCraft, run `make runner-incline` after `make runner-motion`, then `make generate longplay-assets`.
 
@@ -111,9 +117,7 @@ Use `python3 -m unittest tools.test_runner_longplay` for the reduced decoder che
 
 ## Kane and Lynch
 
-The cartridge and Exposure builds load the six indexed [Kane sheets](kane/) and the original Lynch sheets. Both use [armory.json](armory.json) and [aim.json](aim.json). The [team compiler](../../tools/runner_team.py) checks player bones, deduplicates tiles across both players, then shares matching 32-tile rows. A cache key always identifies the same native 4bpp tile across character switches.
-
-The [Kane support sheet](kane/kane.png) has eight columns in `WALK_ANGLES` order. Its nine rows are ready, four walking phases, sight, recoil, reload and down. [Kane cover](kane/kane-cover.png) adds crouch. [Lynch support](lynch-support.png) supplies his reload, down and crouch rows. The other support poses come from the player sheets. At compile time, the standing rifle poses receive a depth-tested barrel from [Barrels.hpp](../../game/render/Barrels.hpp) in three projected lengths. Keep all sheets in the common actor palette with transparent index zero.
+[The team compiler](../../tools/runner_team.py) selects both active characters and their companion rifle poses from the [shared composition](../../docs/assets.md#character-artwork). The older base rig commands below prepare the unarmed and reference sheets. They do not regenerate the equipped masters.
 
 ### Rebuild from the rig
 

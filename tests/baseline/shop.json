@@ -1,6 +1,6 @@
 {
   "name": "Last Copy",
-  "romSha256": "f916841d16d6f12e3beca88c8524f679e07da3385888d1b5a8c97f77754b08e4",
+  "romSha256": "b8d6dd10011e7c400b6fe94d64752ac19735d8ce40fc51bff394df42ae45cb1c",
   "fps": {
     "level": 29.86,
     "pitch": 29.86,
@@ -12,5 +12,14 @@
     "2": 20884
   },
   "pixel-probe": "21bbb21d74c1aae790da9cbe12e9cab8d617a3b5889dbcbdb16d2352e0f66f63",
-  "sprite-probe": "a5a3028f0d069983a9a1341ed5ca78e4f8a50bd103645c37c895888efa06eb7b"
+  "sprite-probe": "cd9d3a50ed8978255d368b59c7b0cb17aea6d76cab0c2181762f59ae48428815",
+  "guardHudVisibility": {
+    "manual/turnwalk": [
+      [
+        1759,
+        2,
+        "cartridge"
+      ]
+    ]
+  }
 }

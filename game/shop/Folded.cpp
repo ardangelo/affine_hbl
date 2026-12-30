@@ -31,6 +31,11 @@ struct Segment {
         return !exit.before(entry);
     }
 
+    // Keep each slab test behind a complete call boundary. On ARM7
+    // GCC otherwise reuses registers across successive kitchen boxes.
+#ifdef SYS_GBA
+    __attribute__((noipa))
+#endif
     GBA_OPTIMIZE("Os") void test(const Box& box,bool ramp=false) {
         if ((a.x<box.x0 && b.x<box.x0) || (a.x>box.x1 && b.x>box.x1) ||
             (a.z<box.z0 && b.z<box.z0) || (a.z>box.z1 && b.z>box.z1) ||
@@ -246,7 +251,6 @@ int finishTrace(Segment& ray,Contact& impact,const Contact* targets,int count) {
 }
 }
 
-#ifdef SHOP_TEAM
 bool Fan::prepare(Contact from,Contact to,int pad) {
     count=0;
     if (from.y<=floorY || to.y-pad<=floorY ||
@@ -271,9 +275,12 @@ bool Fan::prepare(Contact from,Contact to,int pad) {
 int Fan::trace(Contact from,Contact to,Contact& impact,const Contact* targets) const {
     Segment ray{from,to};
     for (unsigned i=0;i<count;++i) ray.test(*boxes[i]);
+#ifdef SHOP_TEAM
     return finishTrace(ray,impact,targets,4);
-}
+#else
+    return finishTrace(ray,impact,targets,3);
 #endif
+}
 
 GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Contact* targets
 #ifdef SHOP_TEAM
@@ -289,6 +296,19 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
         impact=from;
         return -1;
     }
+#ifdef SHOP_TEAM
+    // A finite sight segment wholly inside the open part of a flat room
+    // cannot meet its enclosure. A blocked burst can need four of these.
+    auto inside=[](Contact p) {
+        return p.x>wall && p.x<east && p.z>aisle && p.z<north &&
+               p.y>floorY && p.y<ceilingY;
+    };
+    if (inside(from) && inside(to)) {
+        if (from.y<=railY || to.y<=railY)
+            for (unsigned i=2;i<sizeof(counters)/sizeof(*counters);++i) ray.test(counters[i]);
+        return finishTrace(ray,impact,targets,count);
+    }
+#endif
     if (to.y>=ceilingY) ray.first={ceilingY-from.y,to.y-from.y};
     // Resolve the Arcade enclosure first. A shot stopped before the
     // arch cannot reach a Gallery display or a lower aisle floor.

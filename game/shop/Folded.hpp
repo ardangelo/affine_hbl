@@ -213,7 +213,6 @@ constexpr int guardHead=970;
 bool screened(Contact from,Contact to);
 // Return the nearest obstruction, including a muzzle starting in cover.
 bool blocked(Contact from,Contact to,Contact& impact);
-#ifdef SHOP_TEAM
 // Shared broad phase for pellets in the flat rooms. Saturation or
 // intersection with other geometry falls back to the complete room trace.
 struct Fan {
@@ -222,7 +221,6 @@ struct Fan {
     bool prepare(Contact from,Contact to,int pad);
     int trace(Contact from,Contact to,Contact& impact,const Contact* targets) const;
 };
-#endif
 // As for blocked(), with live actors competing for the same first contact.
 // A zero contact in targets is inactive. The room wins coplanar ties.
 int trace(Contact from,Contact to,Contact& impact,const Contact* targets

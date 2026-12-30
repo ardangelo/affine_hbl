@@ -105,20 +105,20 @@ def main():
         })
 
     hashes = {
-        "shop": "20c1b47ece8216b90fd16495f0ba2500bc403b2da26480f888e200e9b0828d33",
-        "aim": "3554ec2735d96778e9f033a0e9a739cd21ce1c7492c27e76ca6427297e3f35cd",
-        "turn": "af7adf409d79df7e6ba01c39f392aaf825ff0806700ed3a2eaf09545c60de0f9",
-        "gate": "d393a7cf86a14259df617941adaf2f69aa6d7ea5cbd2c2524cbef33a0a3e5e44",
-        "clear": "399058270073638b6793502ce89b96123150536b79535ea1438140284c62348f"
+        "shop": "a9992a0cf5cd70221b2f7a1bbf595e2e04f99b25fab8e5a01bf29629b90fe2af",
+        "aim": "339645d2ad8c58f62b2adf17224e8aacc2b542911cadb19021666c54cfea7729",
+        "turn": "d395f9ee2c56a50b028ac4e35f4a1580c29eb9212e49a739b492f5cecdcea5ee",
+        "gate": "ed3219aafc9555b66a8fcde0150454e42b26e1ef5ccf29b0a6596bcc7ec33fb3",
+        "clear": "bace4c62e6adc126bac8354f169a8928ddb7ba00c7409192112cacb839b2d4d0"
     }
     # Press Start for one tic. Each movement and combat tic takes two refreshes.
     approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), hold(1, 2), idle(86), hold(256, 16)]
     scenario("doorway", [*approach, shot("aim")], 0, 0)
     scenario("portals", [
-        *approach, hold(257, 22), hold(1, 8), hold(258, 2), hold(256, 18), hold(16, 50), idle(6),
+        *approach, hold(257, 2), hold(256, 18), hold(257, 2), hold(1, 8), hold(258, 2), hold(256, 18), hold(16, 80), idle(4),
         hold(65, 20), idle(20), hold(64, 8), hold(576, 28), hold(18, 2), idle(6), shot("turn"),
         idle(8), hold(576, 12), idle(14), shot("gate"), hold(576, 24), hold(16, 26), hold(1, 2), idle(72), hold(256, 16),
-        hold(257, 22), hold(32, 48), hold(2, 2), idle(90), hold(256, 16), hold(257, 42),
+        hold(257, 2), hold(256, 18), hold(257, 2), hold(32, 48), hold(258, 2), idle(102), hold(256, 16), hold(257, 2), hold(256, 18), hold(257, 2), hold(256, 18), hold(257, 2),
         idle(8), shot("clear"),
         # Move the follow camera through the arch after clearing the guards.
         hold(65, 40), hold(576, 10),

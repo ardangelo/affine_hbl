@@ -29,7 +29,17 @@ def report(folder, multiboot):
             continue
         arrays.append(dict(symbol=parts[3], bytes=int(parts[1], 16)))
     runner = sum(a["bytes"] for a in arrays if a["symbol"].startswith("runner64::"))
-    return dict(image=rom.stat().st_size, memory=memory, runnerDataBytes=runner, data=arrays[::-1])
+    sizes = {a["symbol"]:a["bytes"] for a in arrays}
+    # Each logical body references two half maps. The cartridge bank
+    # begins after the unarmed and support maps, multiboot starts at zero.
+    first = 0
+    if not multiboot:
+        header = Path("game/generated/runner_art.gen.hpp").read_text()
+        first = int(re.search(r"bodyBase\[\] = \{\s*(\d+)", header)[1])
+    halves = sizes["runner64::starts"]//2 - first
+    assert halves > 0 and halves % 2 == 0
+    return dict(image=rom.stat().st_size, memory=memory, runnerDataBytes=runner,
+                runnerPoseSlots=halves//2, data=arrays[::-1])
 
 
 def main():
@@ -42,6 +52,8 @@ def main():
         print(f"{profile}   {item['image']:,} bytes")
         print(f"  EWRAM {mem['ewramBytes']:,}   IWRAM peak {mem['iwramPeakBytes']:,}")
         print(f"  Runner data symbols {item['runnerDataBytes']:,}")
+        print(f"  Body slots {item['runnerPoseSlots']:,}" +
+              (" including unarmed and shared aim" if mb else " equipped, both costumes"))
         if mb:
             print(f"  After audio reserves   EWRAM {mem['afterReserve']:,}   IWRAM {mem['iwramAfterReserve']:,}")
         for entry in item['data'][:6]:

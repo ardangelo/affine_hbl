@@ -125,7 +125,7 @@ def compile_art(patches, sheet_path, actors, folder=COMPOSED):
     for name,cols,count in layouts:
         if len(scenes[name])!=4 or any(len(kit)!=count for kit in scenes[name]):
             raise ValueError(f'Incomplete {name} contacts')
-    data.update(bodyBase=[], bodyBias=[], sceneEye=[], sceneMuzzle=[], sceneEmitter=[])
+    data.update(vaultBottom=[], bodyBase=[], bodyBias=[], sceneEye=[], sceneMuzzle=[], sceneEmitter=[])
     # Local 16-bit tile references. Keep both pages independent of the
     # previously selected gun, including across alternating OBJ uploads.
     def store(cell):
@@ -206,6 +206,13 @@ def compile_art(patches, sheet_path, actors, folder=COMPOSED):
                                 raise ValueError(f'Invalid {name} {gun+1}/{i} {socket}')
                             if not actor and socket!='grip':
                                 data['scene'+socket.title()].append(u+256*v)
+                        if name == 'traverse' and i < 4:
+                            # Only a few texels at the palm or boot can need
+                            # edge repair when the hand crosses the rail.
+                            pixels = cell.load()
+                            for x in range(64):
+                                data['vaultBottom'].append(next((y+1 for y in range(63, -1, -1)
+                                                                 if pixels[x, y]), 0))
                         prone=name=='traverse' and (i==10 or 13<=i<81)
                         support.extend(arm.footprint(cell,prone=prone))
                         store(cell)

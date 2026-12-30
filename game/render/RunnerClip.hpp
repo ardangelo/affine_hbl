@@ -10,6 +10,9 @@
 struct RunnerClip {
     uint8_t top[64], bottom[64];
     bool clear;
+#ifdef SHOP_TEAM
+    const uint8_t* silhouette = nullptr;
+#endif
 };
 #if defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
 __attribute__((target("thumb")))
@@ -65,6 +68,10 @@ static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerCl
     // Reject a whole source strip when all its nonempty tiles are inside
     // the aperture. At a rail, usually only the hand or foot needs repair.
     unsigned clipped=0;
+#ifdef SHOP_TEAM
+    if (clip.silhouette) clipped=255;
+    else
+#endif
     for (unsigned col=0;col<8;++col) {
         unsigned lo=0, hi=64;
         for (unsigned i=8*col;i<8*col+8;++i) {
@@ -82,6 +89,9 @@ static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerCl
     for (int sx=x<64 ? 0 : x-64; sx<x+64 && sx<240; sx+=step) {
         const int u=32+(((sx-x)*a)>>8);
         if (unsigned(u)>=64 || !(clipped & (1u<<(u/8)))) continue;
+#ifdef SHOP_TEAM
+        if (clip.silhouette && !clip.top[u] && clip.bottom[u]>=clip.silhouette[u]) continue;
+#endif
         const auto span=turns::elbow::runner[sx/2];
         int first=2*span.top, end=2*span.bottom;
         if (first<y-64) first=y-64;

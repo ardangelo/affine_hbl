@@ -18,7 +18,7 @@ Maintain the freestanding C++17 GBA engine and its SDL and browser mirrors. Fix 
 
 ## Content
 
-Read the [character sprite guide](docs/sprite-art.md) before designing, rendering or reviewing character animation. Approve each complete silhouette at play size before planning reuse.
+Read the [character sprite guide](docs/sprite-art.md) before designing, rendering or reviewing character animation. Approve each complete silhouette at play size before planning reuse. Edit equipped character masters and contact guides only in `gfx/lava-castle/characters/`. Select reduced beats in `assets/profiles/multiboot.json`. Both packs consume the same derived drawings in `build/characters/`. Run `make character-test` to verify source propagation and decoding.
 
 Author `maps/doorway.json`, `maps/surfaces.json`, `maps/actors.json`, `maps/dressing.json`, `assets/catalog.json` and the indexed sheets under `gfx/lava-castle/`. Keep multiboot reductions in `assets/profiles/multiboot.json`. Preserve transparent index zero, material bounds, texel density and layer widths. Keep Python validation strict and retain the generated `bsp::validateMap` assertion.
 

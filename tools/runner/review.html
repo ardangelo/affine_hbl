@@ -30,10 +30,10 @@ footer{margin-top:19px;color:#adbed0;font-size:14px}p{margin:0;max-width:640px}
 </main>
 <script>
 const captures=__CAPTURES__;
-const kits=['unarmed','pistol','rifle','shotgun'];
+const kits=['unarmed','pistol','rifle','shotgun','subgun'];
 const sets={walk:[0,1,2,3].map(i=>'walk-'+i),sprint:[0,1,2,3].map(i=>'sprint-'+i),
-corner:['walk-corner','sprint-corner'],fire:['aim','fire','empty'],reload:['reload-30','reload-18','reload-6','ready'],pause:['pause']};
-const labels={fire:'Shot',empty:'Dry fire','reload-30':'Reach','reload-18':'Lift','reload-6':'Seat',ready:'Ready',trigger:'No shot',pause:'Paused','walk-corner':'Walk','sprint-corner':'Sprint'};
+corner:['walk-corner','sprint-corner'],fire:['aim','fire','empty'],reload:['reload-1','reload-2','reload-3','ready'],pause:['pause']};
+const labels={fire:'Shot',empty:'Dry fire','reload-1':'Reach','reload-2':'Lift','reload-3':'Seat',ready:'Ready',trigger:'No shot',pause:'Paused','walk-corner':'Walk','sprint-corner':'Sprint'};
 const find=s=>document.querySelector(s), controls=[...document.querySelectorAll('[data-mode]')];
 let mode='fire',index=1,timer;
 const panels=kits.map(kit=>{

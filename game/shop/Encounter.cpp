@@ -323,11 +323,8 @@ void Status::Line::horizontal(int length,int& side,int& forward) const {
 
 // Sight, point shooting and pellets all compete against identical walls
 // and bodies. Keep the central sight ray on the firing tic, before kick.
-int Status::Line::cast(World& w,const Status& s,bend::Contact& end
-#ifdef SHOP_TEAM
-        ,const bend::Fan* fan
-#endif
-        ) const {
+int Status::Line::cast(World& w,const Status& s,bend::Contact& end,
+                       const bend::Fan* fan) const {
     const auto& h=w.heading;
     const auto from=bend::contact(h.leg,x,y,z);
     int side,forward;
@@ -351,7 +348,7 @@ int Status::Line::cast(World& w,const Status& s,bend::Contact& end
                          bend::trace(from,to,end,targets,4);
     return hit==0 ? -3 : hit<0 ? hit : hit-1;
 #else
-    return bend::trace(from,to,end,targets);
+    return fan ? fan->trace(from,to,end,targets) : bend::trace(from,to,end,targets);
 #endif
 }
 
@@ -431,7 +428,6 @@ static int pelletRange(World& w,const Status& s,const Status::Line& line) {
     return reach;
 }
 
-#ifdef SHOP_TEAM
 // Enclose the cone through the farthest possible guard. Rounding up
 // keeps the entire body inside the broad phase, even on a grazing hit.
 static bool prepareFan(World& w,const Status::Line& line,int reach,bend::Fan& fan) {
@@ -444,17 +440,14 @@ static bool prepareFan(World& w,const Status::Line& line,int reach,bend::Fan& fa
                                 line.z+h.right(span,dx));
     return fan.prepare(from,to,length*Spread::radius);
 }
-#endif
 
 void Status::discharge(World& w,Line line,bool loose) {
     int hits[3]{};
     bend::Contact first[3];
     const int range=weapon==Shotgun ? pelletRange(w,*this,line) : 0;
     if (range) {
-#ifdef SHOP_TEAM
         bend::Fan fan;
         const auto* bounds=prepareFan(w,line,range,fan) ? &fan : nullptr;
-#endif
         // Freeze the target set until every pellet has resolved. A kill
         // cannot expose a second actor to later pellets from this shell.
         Spread cone(shots+317);
@@ -465,11 +458,7 @@ void Status::discharge(World& w,Line line,bool loose) {
             ray.dx+=d.x;
             ray.dy+=d.y;
             bend::Contact point;
-            const int i=ray.cast(w,*this,point
-#ifdef SHOP_TEAM
-                ,bounds
-#endif
-                );
+            const int i=ray.cast(w,*this,point,bounds);
             if (i>=0 && !hits[i]++) first[i]=point;
         }
     } else if (weapon!=Shotgun && lock>=0) {
