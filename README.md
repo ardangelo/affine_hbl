@@ -74,6 +74,8 @@ The live view works in both directions along the route. Walls and counters use 1
 
 Try sprinting sideways, stopping, then moving diagonally toward the camera. The runner holds his facing at rest and turns from there on restart. Aiming plants your feet. The camera follows your aim slightly while the weapon changes direction. Switch to Steady to compare the same movement without [Handicam’s lag, sway and recoil](docs/camera.md#handicam).
 
+At the cartridge title, tap **Select** to cycle through **Menu → Caught Brady → L01 → Menu**. During play the [L01 ambience](audio/L01.md) gives way to the shelf radio in the second shop. Reaching P11 starts [Caught Brady](audio/README.md#caught-brady).
+
 Handicam starts enabled. Hold Select and press Start for free inspection on cartridge, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
 ## Revisit the street and car cover

@@ -18,4 +18,4 @@ The mix, the isolated upper instruments, the singer and the drum stem were audit
 
 The two pulse channels carry the low line and shared pluck/upper-string part. The wave channel prioritizes the voice when lines overlap. Within each lead or vocal event, the compiler follows a pitch contour. The flute uses two cycles. The singer uses 54 cycles clustered from measured harmonic strengths. These preserve changing vowel color, pitch ornaments and some vibrato. The syllables have limited intelligibility. No external singer or soundbank is used.
 
-The chart checks covered bounds and monophonic releases. A second extraction produced an identical bank. Each of the 797 contour steps stayed within 1.5 semitones of its scored anchor, including intentional slides. All 80 instrumental and sung attacks survived score compilation, with at most three commands per refresh in the reviewed arrangement.
+The compiler tests check all 53 vocal entrances, one continuous flute turn and 45 percussion strikes. The densest refresh has three commands.

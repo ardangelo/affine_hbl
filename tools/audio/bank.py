@@ -4,7 +4,7 @@ import json
 from math import cos, exp, pi, sin, sqrt, tau, tanh
 from pathlib import Path
 
-from . import fire
+from . import ambient, fire
 from .score import (FPS, KIT, STEPS, LENGTH, compile_song, dictionary, waves)
 from .effects import ASSETS, rng, spoken_effects
 
@@ -17,7 +17,7 @@ DURATION = dict(**DRUMS, kick=4, clap=4, rim=2, shot=6, rifle=6, scatter=11, fly
                 echo=13, rail=5, swell=10, chime=6, halt=20, hurry=18,
                 tom=4, both=4, airkick=4, airclap=4, airtom=4, **dict.fromkeys(STEPS, 3))
 SOURCE_FRAMES = dict(kick=5, clap=5, flyby=7, echo=17, rail=6, chime=7, halt=22, hurry=20)
-FOLEY = {*DRUMS, *STEPS, 'shot', 'rifle', 'scatter'}
+FOLEY = {*ambient.SAMPLES, *DRUMS, *STEPS, 'shot', 'rifle', 'scatter'}
 CALLS = ('halt','hurry')
 # Centered material can use every code even for quiet instruments.
 LEVEL = dict(kick=5, clap=2, tom=6, both=6, airkick=3, airclap=1, airtom=2,
@@ -159,6 +159,8 @@ def build(folder):
     kit = json.loads((ASSETS/'caught-kit.json').read_text())
     assert set(kit)==DRUMS.keys() and not kit.keys() & foley.keys()
     foley.update(kit)
+    assert not ambient.SAMPLES.keys() & foley.keys()
+    foley.update(ambient.SAMPLES)
     assert set(foley) == FOLEY
     original = sources()
     hits = [*KIT, 'subgun', *fire.RELOADS]
@@ -174,7 +176,10 @@ def build(folder):
             assert len(data)==RATE*frames and data[-1]==0 and max(map(abs,data))==peak
         elif name in foley:
             data = foley[name]
-            assert len(data) == RATE*DURATION[name]
+            if name in ambient.SAMPLES:
+                assert len(data)%RATE==0 and len(data)//4<=65535
+            else:
+                assert len(data) == RATE*DURATION[name]
             assert all(type(x) is int for x in data)
             assert data[-1] == 0 and 0 < max(map(abs,data)) <= (4 if name in STEPS else 7)
         else:

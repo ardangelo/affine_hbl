@@ -85,7 +85,7 @@ def fields(elf):
                             for n in body.split(',') if n.strip())
         assert data[start:start+len(expected)] == expected, f'Bank mismatch for {name}'
         checked.add(name)
-    assert checked == {'menu','radio','commands','waves','pcm','offset','size'}
+    assert checked == {*bank.LENGTH,'commands','waves','pcm','offset','size'}
     names = re.search(r'enum Hit\s*\{([^}]+)', header)[1].replace(' ', '').split(',')
     def array(name):
         start = bank_offset(addresses['bank::'+name])
@@ -211,7 +211,7 @@ def voices(row,ends):
         if not getattr(row,slot+'priority'):
             continue
         owner = getattr(row,slot+'owner')
-        if owner==4:  # music or ambient
+        if owner in (4,5):  # percussion or room texture
             continue
         assert owner not in active
         gain = getattr(row,slot+'left'),getattr(row,slot+'right')
@@ -229,7 +229,12 @@ def verify(name,rows,ends,pans,tiers,cues):
         active = voices(hw,ends)
         if active:
             # A feeds only the left speaker, B only the right.
-            assert hw.sound&0x330c==0x120c, (name,hw.frame,hex(hw.sound))
+            # Room refills halve both FIFOs together and double the actor
+            # gains. A source transition takes effect at the next refill.
+            room = any(r.Aowner==5 and r.Apriority or r.Bowner==5 and r.Bpriority
+                       for r in (row,hw))
+            assert hw.sound&0x330c in ((0x1200,0x120c) if room else (0x120c,)), (
+                name,hw.frame,hex(hw.sound))
             assert hw.guard==sum(1<<i for i in active), (name,hw.frame,active,hw.guard)
             counts['overlap'] += len(active)==2
             counts['two guards'] += set(active)=={2,3}

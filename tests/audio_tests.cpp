@@ -263,4 +263,30 @@ int main() {
         }
         assert(heard==4);
     }
+    status.arrived=true;
+    activeOwner=1;
+    const auto pos=room::position(game.world.heading.leg,player.x.raw(),player.z.raw());
+    shop::displayed={pos.x+1024,pos.z,4096,0,384,128,80};
+    listen(game.world, game.session, 0);
+    assert((radioCommand&MusicMask)==Caught);
+    assert(((radioCommand>>20)&255)==0x81);
+    shop::displayed.x=pos.x-1024;
+    listen(game.world, game.session, 0);
+    assert(((radioCommand>>20)&255)==0x18);
+    activeOwner=0;
+    listen(game.world, game.session, 0);
+    assert(radioCommand==(Caught|((unsigned(status.ticks)&3)<<16)));
+    status.arrived=false;
+    listen(game.world, game.session, 0);
+    assert((radioCommand&MusicMask)==WorldMusic);
+    game.session.mode=shop::Ready;
+    for (auto key : {4u,4u,0u}) {
+        listen(game.world, game.session, key);
+        assert((radioCommand&MusicMask)==Caught);
+    }
+    listen(game.world, game.session, 4);
+    assert((radioCommand&(MusicMask|0xf00f))==WorldMusic);
+    listen(game.world, game.session, 0);
+    listen(game.world, game.session, 4);
+    assert((radioCommand&MusicMask)==Menu);
 }

@@ -22,13 +22,13 @@ def check(release, silent):
     base = usage(silent, True)
     current = usage(release)
     symbols = subprocess.check_output(['arm-none-eabi-objdump','-tC',release/'main.elf'],text=True)
-    # The timed tick inlines update. Keep the entire hot path in IWRAM.
+    # The release stepper times the full tick. Keep the hot path in IWRAM.
     placements = {
         '.iwram': ('pearl::tick','pearl::refill','pearl::play'),
-        '.ewram.slow': ('pearl::stop','pearl::activate','pearl::effects','pearl::fade','pearl::room')
+        '.ewram.slow': ('pearl::stop','pearl::activate','pearl::fade','pearl::room')
     }
     code = '.text' if re.search(r'^0*8000000\s+.*\s_start$', symbols, re.M) else '.ewram.slow'
-    placements[code] = (*placements.get(code, ()), 'audio::listen', 'pearl::phrase', 'pearl::prime')
+    placements[code] = (*placements.get(code, ()), 'audio::listen', 'pearl::phrase', 'pearl::prime', 'pearl::effects')
     for section, names in placements.items():
         for name in names:
             if not re.search(rf'\s{re.escape(section)}\s+[0-9a-fA-F]+ {re.escape(name)}\(', symbols):

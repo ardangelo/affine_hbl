@@ -42,6 +42,10 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 `make character-test` checks both encoders. It includes `make guard-test`, which compares streamed and resident guard selectors with the indexed source. Run `make visibility-sweep` for the six recorded routes and 178 camera and movement variations. The native selector also compares all 11,664 cartridge drawings with their composed sheets during `make check`. See [the earlier game](../assets/library/README.md) for the street and car checks.
 
+## Audio budget checks
+
+Run `make cartridge` to audit the default build against the silent control. Set `MGBA_SRC` to the mGBA 0.10.5 source directory (default `../mgba`) and run `python3 -m tools.audio.profile`. Each trace under `build/audio/release/` has a JSON report containing the tested ROM hash and the busiest adjacent refreshes. Use `python3 -m tools.audio.profile crossfire shopback caught l01` for a focused rerun. Keep `make shop-mgba` separate for display cadence. See [release checks](audio.md#release-checks) for the measured limits.
+
 ## Blender Stage Designer
 
 Run `make stage-test` with the [editor prerequisites](stage-designer.md). The test runs Blender in the background on a disposable checkout. It checks engine pixels and guide meshes, camera changes, actor and geometry edits, undo and redo, stale drafts, save conflicts and deterministic regeneration. It also opens a fork and a single room with their own art packs and checks that saving them leaves the product outputs unchanged.

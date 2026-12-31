@@ -12,20 +12,23 @@ struct Previous {
     unsigned pending;
     uint8_t step[4];
 };
-EWRAM_BSS Previous last;
+Previous last;
 
 // Title audition. Leave the game's actual input and combat rules intact.
 EWRAM_BSS unsigned held, serial;
+EWRAM_BSS unsigned preview;
 GBA_COLD_CODE void audition(unsigned keys) {
     const unsigned pressed=keys&~held;
     held=keys;
+    if ((pressed&4) && ++preview==3) preview=0;
+    const unsigned music=preview==0 ? Menu : preview==1 ? Caught : WorldMusic;
     unsigned event=0;
     if (pressed&32) event=3;
     if (pressed&64) event=9;
     if (pressed&16) event=10;
     if (pressed&128) event=keys&256 ? 11 : 6;
     if (pressed&1) event=keys&256 ? 8 : 7;
-    radioCommand=(0x66u<<20)|64|((++serial&3)<<16)|(event<<8)|((keys&512) ? 32 : 0);
+    radioCommand=(0x66u<<20)|music|((++serial&3)<<16)|(event<<8)|((keys&512) ? 32 : 0);
 }
 // One stereo update per tic. Attacks publish the new owner's gain
 // immediately. Rotate held sounds with three of four turns for guards.
@@ -47,7 +50,7 @@ struct Station {
     unsigned mix, phase;
     int range;
 };
-EWRAM_BSS Station station;
+Station station;
 // Separating the spatial calculations from event selection reduces Thumb
 // register spills. A player-only mask already selects owner zero on every tic.
 __attribute__((noinline)) unsigned spatialMix(World& world,unsigned cue,int tic) {
@@ -165,7 +168,7 @@ GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigne
     }
     if (session.mode==shop::Inspect || session.mode==shop::Paused) {
         // Inspect the full arrangement at the center of the stereo field.
-        radioCommand=session.mode==shop::Inspect ? 0x5005 : 128;
+        radioCommand=session.mode==shop::Inspect ? 0x5005u : Silent;
         return;
     }
     const auto& s=session.viewed();
@@ -184,7 +187,22 @@ GBA_OPTIMIZE("O3") void listen(World& world,const shop::Session& session,unsigne
     last.gait=gait;
     last.tick=s.ticks;
     const unsigned word=((unsigned(s.ticks)&3)<<16)|cue;
-    radioCommand=word|spatialMix(world,cue,s.ticks);
+    // Once the arrival song takes over there is no station to track.
+    // Keep panning a held player sound directly from the rendered eye.
+    if (s.arrived && !cue) {
+        const unsigned active=activeOwner;
+        if (!(active&14)) {
+            unsigned mix=0;
+            if (active) {
+                const auto& p=world.actor(shop::playerSlot);
+                const auto pos=room::position(world.heading.leg,p.x.raw(),p.z.raw());
+                mix=gain(lateral(shop::displayed,pos),0)<<20;
+            }
+            radioCommand=word|mix|Caught;
+            return;
+        }
+    }
+    radioCommand=word|spatialMix(world,cue,s.ticks)|(s.arrived ? Caught : WorldMusic);
 }
 } // namespace audio
 #endif

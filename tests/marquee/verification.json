@@ -161,20 +161,20 @@
   },
   "builds": {
     "cartridge": {
-      "sha256": "8936e9c881b6a234318fc699a033905ce8782c9ed5f9f7bacff3a68a9dc95e76",
+      "sha256": "68663f7b42ddc66792441eaaf74f4bc0220527c353cfe6d40cf3d2181c66d156",
       "memory": {
-        "iwramPeakBytes": 28504,
-        "iwramFree": 168,
-        "turnCode": 9200,
-        "payloadBytes": 2552280,
-        "paddedBytes": 2552288,
-        "zeroFillBytes": 46196,
-        "residentCode": 13384,
+        "iwramPeakBytes": 28624,
+        "iwramFree": 48,
+        "turnCode": 9196,
+        "payloadBytes": 2617348,
+        "paddedBytes": 2617360,
+        "zeroFillBytes": 46168,
+        "residentCode": 13456,
         "geometryCode": 14016,
-        "spriteCode": 13736,
-        "ewramBytes": 122292,
-        "ewramFree": 139852,
-        "iwramBytes": 28240
+        "spriteCode": 13740,
+        "ewramBytes": 122232,
+        "ewramFree": 139912,
+        "iwramBytes": 28308
       },
       "routes": {
         "enemies/bodies": {
@@ -188,7 +188,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 505600,
+            "peakCycles": 505472,
             "samples": 361,
             "peakAt": 220
           }
@@ -204,7 +204,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 513216,
+            "peakCycles": 512896,
             "samples": 564,
             "peakAt": 553
           }
@@ -220,7 +220,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 508992,
+            "peakCycles": 508800,
             "samples": 579,
             "peakAt": 531
           }
@@ -236,7 +236,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 531904,
+            "peakCycles": 531712,
             "samples": 570,
             "peakAt": 542
           }
@@ -252,7 +252,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 523136,
+            "peakCycles": 522880,
             "samples": 308,
             "peakAt": 244
           }
@@ -268,7 +268,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 525440,
+            "peakCycles": 525312,
             "samples": 453,
             "peakAt": 333
           }
@@ -284,7 +284,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 497536,
+            "peakCycles": 497344,
             "samples": 485,
             "peakAt": 13
           }
@@ -300,7 +300,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 507520,
+            "peakCycles": 507328,
             "samples": 296,
             "peakAt": 239
           }
@@ -316,7 +316,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 524544,
+            "peakCycles": 524352,
             "samples": 355,
             "peakAt": 273
           }
@@ -332,7 +332,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 524288,
+            "peakCycles": 524224,
             "samples": 359,
             "peakAt": 275
           }
@@ -348,7 +348,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 522432,
+            "peakCycles": 522176,
             "samples": 1222,
             "peakAt": 420
           }
@@ -364,7 +364,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 513024,
+            "peakCycles": 512832,
             "samples": 564,
             "peakAt": 370
           }
@@ -380,7 +380,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 482176,
+            "peakCycles": 482048,
             "samples": 394,
             "peakAt": 303
           }
@@ -396,7 +396,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 505600,
+            "peakCycles": 505472,
             "samples": 390,
             "peakAt": 220
           }
@@ -412,7 +412,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 466816,
+            "peakCycles": 466688,
             "samples": 364,
             "peakAt": 12
           }
@@ -428,7 +428,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 513024,
+            "peakCycles": 512832,
             "samples": 428,
             "peakAt": 370
           }
@@ -444,7 +444,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 466624,
+            "peakCycles": 466496,
             "samples": 326,
             "peakAt": 14
           }
@@ -460,7 +460,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 513024,
+            "peakCycles": 512832,
             "samples": 1016,
             "peakAt": 370
           }
@@ -476,7 +476,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 513024,
+            "peakCycles": 512832,
             "samples": 1027,
             "peakAt": 370
           }
@@ -492,7 +492,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 466624,
+            "peakCycles": 466496,
             "samples": 424,
             "peakAt": 14
           }
@@ -508,7 +508,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 505600,
+            "peakCycles": 505472,
             "samples": 438,
             "peakAt": 220
           }
@@ -524,7 +524,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515264,
+            "peakCycles": 515072,
             "samples": 499,
             "peakAt": 420
           }
@@ -540,7 +540,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515520,
+            "peakCycles": 515456,
             "samples": 628,
             "peakAt": 560
           }
@@ -556,7 +556,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515264,
+            "peakCycles": 515072,
             "samples": 1110,
             "peakAt": 420
           }
@@ -572,7 +572,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 518720,
+            "peakCycles": 518592,
             "samples": 1137,
             "peakAt": 418
           }
@@ -588,7 +588,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 505600,
+            "peakCycles": 505472,
             "samples": 715,
             "peakAt": 220
           }
@@ -604,7 +604,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 535552,
+            "peakCycles": 535488,
             "samples": 1937,
             "peakAt": 1871
           }
@@ -620,7 +620,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 476864,
+            "peakCycles": 476800,
             "samples": 297,
             "peakAt": 122
           }
@@ -636,7 +636,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 465728,
+            "peakCycles": 465664,
             "samples": 342,
             "peakAt": 71
           }
@@ -650,24 +650,24 @@
       }
     },
     "multiboot": {
-      "sha256": "f3b083bbd80428e860e0fcba4d773fd74bcefb4d78b3734ba2611eab9925238e",
+      "sha256": "2773a390f28944b6c1082f77bf83d33d0c935c2b29eaa37a53933760106f44b9",
       "memory": {
-        "iwramPeakBytes": 27432,
-        "iwramFree": 1240,
+        "iwramPeakBytes": 27408,
+        "iwramFree": 1264,
         "iwramReserve": 1152,
-        "iwramAfterReserve": 88,
+        "iwramAfterReserve": 112,
         "turnCode": 8124,
-        "payloadBytes": 225616,
-        "paddedBytes": 225616,
+        "payloadBytes": 225592,
+        "paddedBytes": 225600,
         "zeroFillBytes": 4108,
-        "residentCode": 14400,
+        "residentCode": 14376,
         "geometryCode": 0,
         "spriteCode": 8972,
-        "ewramBytes": 229724,
-        "ewramFree": 32420,
+        "ewramBytes": 229700,
+        "ewramFree": 32444,
         "ewramReserve": 24576,
-        "afterReserve": 7844,
-        "iwramBytes": 27252
+        "afterReserve": 7868,
+        "iwramBytes": 27228
       },
       "routes": {
         "enemies/bodies": {
@@ -681,7 +681,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 511552,
+            "peakCycles": 511360,
             "samples": 361,
             "peakAt": 220
           }
@@ -697,7 +697,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 535744,
+            "peakCycles": 535616,
             "samples": 308,
             "peakAt": 240
           }
@@ -713,7 +713,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 530304,
+            "peakCycles": 530112,
             "samples": 453,
             "peakAt": 333
           }
@@ -729,7 +729,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 511552,
+            "peakCycles": 511360,
             "samples": 296,
             "peakAt": 220
           }
@@ -745,7 +745,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 527616,
+            "peakCycles": 527488,
             "samples": 355,
             "peakAt": 269
           }
@@ -761,7 +761,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 520768,
+            "peakCycles": 520576,
             "samples": 359,
             "peakAt": 270
           }
@@ -777,7 +777,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515712,
+            "peakCycles": 515648,
             "samples": 564,
             "peakAt": 370
           }
@@ -793,7 +793,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 521280,
+            "peakCycles": 520192,
             "samples": 394,
             "peakAt": 303
           }
@@ -809,7 +809,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 511552,
+            "peakCycles": 511360,
             "samples": 390,
             "peakAt": 220
           }
@@ -841,7 +841,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515712,
+            "peakCycles": 515648,
             "samples": 428,
             "peakAt": 370
           }
@@ -857,7 +857,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 470272,
+            "peakCycles": 470144,
             "samples": 326,
             "peakAt": 14
           }
@@ -873,7 +873,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515712,
+            "peakCycles": 515648,
             "samples": 1016,
             "peakAt": 370
           }
@@ -889,7 +889,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 515712,
+            "peakCycles": 515648,
             "samples": 1027,
             "peakAt": 370
           }
@@ -905,7 +905,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 470272,
+            "peakCycles": 470144,
             "samples": 424,
             "peakAt": 14
           }
@@ -921,7 +921,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 511552,
+            "peakCycles": 511360,
             "samples": 438,
             "peakAt": 220
           }
@@ -937,7 +937,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 517568,
+            "peakCycles": 517504,
             "samples": 499,
             "peakAt": 420
           }
@@ -953,7 +953,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 521856,
+            "peakCycles": 521664,
             "samples": 628,
             "peakAt": 560
           }
@@ -969,7 +969,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 517568,
+            "peakCycles": 517504,
             "samples": 1110,
             "peakAt": 420
           }
@@ -985,7 +985,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 511552,
+            "peakCycles": 511360,
             "samples": 715,
             "peakAt": 220
           }
@@ -1001,7 +1001,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 538688,
+            "peakCycles": 538624,
             "samples": 1937,
             "peakAt": 1871
           }
@@ -1017,7 +1017,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 477952,
+            "peakCycles": 477888,
             "samples": 297,
             "peakAt": 142
           }

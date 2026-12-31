@@ -1,10 +1,12 @@
 # Audio on GBA
 
-The default Last Copy cartridge plays **Menu** at the title and **Radio** from the blue shelf unit in the Stockroom. Both are tracked arrangements of the supplied recordings. The [audio inputs](../audio/README.md) build offline. Longplay, SDL, the browser mirrors and the timing controls remain silent.
+The default Last Copy cartridge plays **Menu** at the title, **L01** during the approach, **Radio** near the shelf and **Caught Brady** upon arrival at P11. The [audio inputs](../audio/README.md) build offline. Longplay, SDL, the browser mirrors and the timing controls remain silent.
 
 ## Hear it
 
-Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press **Start**, take cover with A and vault with Up + A. Turn with B + Right at the first opening. Vault the next vent and turn with B + Left at the landing. Listen as you pass the shutter, then press **B + Down** to turn away from the shelf. The music keeps its place as you move out of range. Pause mutes playback and resume restarts the station.
+Build with `make cartridge` and use stereo output in mGBA. Tap **Select** at the title for Caught Brady, tap again for L01 and once more to return to Menu. Start still begins the game. Hold Select and press Start for the centered station.
+
+In the second shop, the shelf radio fades into range and takes over the four hardware music channels. The quieter [L01 soundscape](../audio/L01.md) pauses until the radio fades out. The station clock continues whenever it is out of earshot. Ambient PSG level is 1/8 and Caught Brady is centered at 5/8. Pause mutes playback and resume restarts the cue. The ambient texture can use one spare sampled voice. Two simultaneous gameplay sounds take priority.
 
 | Start combination | Encounter |
 | --- | --- |
@@ -12,7 +14,7 @@ Build with `make main.gba check-gba-link` and use stereo output in mGBA. Press *
 | B + Start | Start with patrolling guards |
 | Select + Start | Inspection with the station centered |
 
-At the title, **Left**, **Up** and **Right** audition the pistol, rifle and shotgun. For gameplay, change equipment with Left or Right in pause. The listener selects the sound of the equipped gun only on an accepted shot. Hold **L** with a selection for an echo. **A** and **R + A** audition the two guard calls. **Down** plays a stereo pass.
+At the title, **Left**, **Up** and **Right** audition the pistol, rifle and shotgun. During play, tap Select to cycle weapons and B + Select to pause. The listener selects the sound of the equipped gun only on an accepted shot. Hold **L** with a selection for an echo. **A** and **R + A** audition the two guard calls. **Down** plays a stereo pass.
 
 ## Footsteps and gunfire
 
@@ -34,9 +36,13 @@ The release audio allowance is 24,576 bytes of EWRAM, 1,152 bytes of peak IWRAM 
 
 The [link audit](../tools/audio/audit.py) compares the release with a silent build from the same sources. It checks both physical limits, the [silent reserves](gba.md#audio-reserves), the added memory and player placement. Use `make AUDIO=0 main.gba` to play the control. Run the default build again before profiling.
 
-The cartridge keeps the VBlank tick, voice selection and FIFO refill in IWRAM. The tick includes the score update. The listener, phrase decoder and FIFO priming routine run from ROM. When playback starts, priming queues 28 silent samples per ear before the first voice is assigned. The first refill interrupt arrives after 26 sample clocks. Score loops rewind without resetting the hardware or interrupting active effects.
+The cartridge keeps the VBlank tick, voice selection and FIFO refill in IWRAM. The tick includes the score update. The listener, phrase decoder, effect dispatcher and FIFO priming routine run from ROM. When playback starts, priming queues 28 silent samples per ear before the first voice is assigned. The first refill interrupt arrives after 26 sample clocks. Score loops rewind without resetting the hardware or interrupting active effects.
 
-Follow the [testing guide](testing.md#audio-budget-checks) to measure the current release. The stepper counts the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
+With the mGBA 0.10.5 sources available in `../mgba` or `MGBA_SRC`, run `python3 -m tools.audio.profile menu radio caught l01 walk combat pause p11`. Omit the route names for the full suite. Inspect the stereo WAVs and JSON under `build/audio/release/`. The L01 check compares the opening waveform across the 13,440-refresh repeat and checks every texture trigger across the repeat. The P11 check follows the [release route](../trials/marquee/early.json) through station handoffs and arrival.
+
+The release stepper measures tick entry through return, listener time and FIFO service externally. The cartridge leaves the two historical timer fields of `radioInfo` reserved. The 37-route suite includes the return sprint in `shopback` and two 1,920-shot replays. The Undertint integration measured 892 bytes of added EWRAM, 1,136 bytes of peak IWRAM and a maximum of 3,920 cycles on the coincident gunfire route.
+
+The stepper sums the listener, VBlank player and refill service time. It can count an interrupt inside the listener twice and omits initial interrupt entry latency. The measurements cover the recorded routes. Hardware timing remains unverified.
 
 ## Earlier Pearl FM trial
 

@@ -97,7 +97,7 @@ GBA_OBJS := $(filter-out $(AUDIO_TAIL),$(GBA_OBJS)) $(AUDIO_TAIL)
 $(GB)/system/Audio.gba.o: GBA_CXXFLAGS += -Os
 $(GB)/system/Audio.gba.o: $(GB)/audio/bank.hpp
 $(GB)/game/render/Turn.iwram.gba.o: $(GB)/audio/RadioShelf.hpp
-$(GB)/audio/bank.hpp: tools/audio/bank.py tools/audio/fire.py tools/audio/effects.py tools/audio/score.py $(wildcard audio/*.json) audio/guards.pcm
+$(GB)/audio/bank.hpp: tools/audio/bank.py tools/audio/fire.py tools/audio/effects.py tools/audio/score.py tools/audio/ambient.py $(wildcard audio/*.json) audio/guards.pcm
 	@mkdir -p $(@D)
 	python3 -m tools.audio.bank $(@D)
 $(GB)/audio/RadioShelf.hpp: tools/audio/shelf.py tools/shopfront.py tools/shop_walls.py game/generated/demo_assets.gen.hpp

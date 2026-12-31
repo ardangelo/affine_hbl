@@ -22,6 +22,24 @@ class AudioBudgetTests(unittest.TestCase):
                                       for hit in ('head','edge','skin','tap')})
         self.assertLessEqual(max(map(len, events.values())), 3)
 
+    def test_undertint(self):
+        events = score.arrange('l01')
+        self.assertEqual(events, score.arrange('l01'))
+        times = sorted(events)
+        self.assertEqual(times[0], 0)
+        samples = score.ambient.SAMPLES
+        self.assertLessEqual(sum(map(len,samples.values())),48*1024)
+        hits = []
+        for t,end in zip(times,times[1:]+[score.LENGTH['l01']]):
+            self.assertGreaterEqual(end-t,2)
+            word, = events[t]
+            if word >> 27 == score.DRUM >> 27:
+                hits.append([t,score.KIT[(word & 255)-1]])
+            if word >> 27 == score.WAVE >> 27:
+                self.assertLess((word & 255)+1, len(score.waves))
+        self.assertEqual(hits,score.ambient.EVENTS)
+        self.assertEqual(len(hits),1453)
+
     def test_score_end_delays(self):
         # The ambience cursor loops on the final delay. No other command
         # may advance it past the end or change the period.

@@ -21,7 +21,10 @@ from array import array
 from concurrent.futures import ThreadPoolExecutor
 
 from tools import audio_budget as budget
-from .routes import RETURN, SCENARIOS, TO_SHELF
+from tools.capture_route import KEYS
+from .score import LENGTH
+from .ambient import EVENTS
+from .routes import SCENARIOS
 
 BUILD = Path("build/audio")
 OUT = BUILD / "release"
@@ -30,14 +33,38 @@ RATE = 32768
 CYCLES = budget.FRAME_CYCLES // 2
 # mGBA 0.10.5 without BIOS starts on line 126. The first frame ends at VBlank.
 FIRST = 117 + 224 + (160 - 127) * 1232
-PERIOD = {"menu": 4025, "radio": 3762}
+PERIOD = {name: LENGTH[name] for name in ("menu", "radio", "caught")}
+
+
+def tape(name="early", count=None):
+    route = json.loads(Path(f"trials/marquee/{name}.json").read_text())
+    return "".join(f"{sum(KEYS[k] for k in keys.split('+'))} {ticks*2}\n"
+                   for keys, ticks in route[:count])
+
+
+# Follow the P11 route to the last cross aisle. Turn towards the shelf,
+# reverse beside the speaker, then sidestep the partition on the way back.
+PASS = (tape(count=25) + "576 80\n18 2\n0 20\n576 106\n0 38\n130 2\n0 50\n"
+        "576 68\n544 80\n576 124\n0 50\n")
+CAUGHT = "0 80\n4 6\n"
+AMBIENT = CAUGHT + "0 20\n4 6\n"
+FIRE = "0 20\n" + "544 2\n576 2\n"*960 + "0 12\n"
 ROUTES = {
     **SCENARIOS,
     "menu": "0 4210\n",
     "radio": "0 60\n12 8\n0 3930\n",
+    "caught": CAUGHT + "0 3970\n",
+    "l01": AMBIENT + "0 13640\n",
+    "brady-fire": CAUGHT + FIRE,
+    "ambient-fire": AMBIENT + FIRE,
+    "p11": "0 84\n" + tape() + "0 400\n",
+    # Match the release cadence test, including the post-arrival sprint.
+    "shopback": "0 82\n" + tape("shopback"),
     "effects": (PEARL / "vox/test.txt").read_text(),
-    "walk": "0 255\n8 4\n0 25\n" + TO_SHELF + RETURN + "0 168\n",
-    "pause": "0 60\n8 8\n" + TO_SHELF + "0 80\n4 6\n0 60\n4 6\n0 120\n",
+    "walk": "0 84\n" + PASS,
+    "pause": "0 84\n" + tape(count=26) + "0 70\n6 6\n0 60\n4 6\n0 120\n",
+    # The current route fires on each of the eight trigger presses.
+    "combat": "0 84\n" + tape(count=15) + "0 12\n" + "256 24\n257 2\n"*8 + "0 38\n",
     # Walk left, then sprint right through the bank's gait transition.
     "stride": "0 80\n8 2\n32 62\n528 94\n0 10\n",
     # During the vocal, alternate weapon auditions each simulation step, then
@@ -53,9 +80,7 @@ ROUTES = {
 BURST = "576 2\n0 6\n"
 for phase in range(4):
     # Run past moving guards and back at four different music alignments.
-    ROUTES[f"sprint{phase}"] = (
-        f"0 {80 + 2*phase}\n10 2\n" + TO_SHELF + RETURN + "0 60\n"
-    )
+    ROUTES[f"sprint{phase}"] = f"0 {86 + 2*phase}\n" + PASS
     ROUTES[f"stress{phase}"] = (
         f"0 {1440 + phase * 2}\n" + BURST * 30 + "0 16\n1 4\n0 76\n" +
         BURST * 130 + "0 16\n257 4\n0 76\n" + BURST * 128
@@ -180,9 +205,27 @@ def measure(binary, route, args, digest):
     require(worst <= budget.CYCLES, f"{worst} > {budget.CYCLES} cycles")
     require(0 < listener and 0 < tick, "missing listener or tick timing")
     require(500 < peak < 32767, "silent or clipped output")
-    require(hits and queued and min(queued) > 0 and irq > 0, "missing or empty FIFO")
+    require(hits and queued and min(queued)>0 and irq>0, "missing or empty FIFO")
+    if route == "caught":
+        require(hits==45, "incomplete hand drum part")
+    if route == "p11":
+        world = [f for f in frames if f[10] == 2]
+        levels = [f[3] for f in world]
+        require(0x11 in levels and 0x22 in levels and levels[-1] == 0, "missing radio handoff")
+        require(world and all(f[9] == i for i, f in enumerate(world)), "lost station clock")
+        require(frames[-1][10] == 3 and frames[-1][2] & 192 == 192
+                and frames[-1][3] == 0x55 and frames[-1][9] >= 380, "missing arrival cue")
+    if route == "shopback":
+        arrival = [f for f in frames if f[10] == 3]
+        require(shots==12 and calls==2 and len(arrival)>1400, "incomplete backtrack")
+        require(all(f[3]==0x55 and f[9]==i for i,f in enumerate(arrival)),
+                "interrupted arrival song")
     if route in ("effects", "combat"):
-        require(shots == (6 if route == "effects" else 7) and calls == 2, f"recorded {shots} shots and {calls} calls")
+        require(shots == (6 if route == "effects" else 8) and calls == 2, f"recorded {shots} shots and {calls} calls")
+    if route in ("brady-fire", "ambient-fire"):
+        mix = 0x55 if route == "brady-fire" else 0
+        require(shots == 1920 and all(f[3] == mix for f in frames[120:]),
+                "missing effects or wrong music during sustained fire")
     if route == "effects":
         first_pass = 506
         for frame, side in [(first_pass, 0), (first_pass+3, 1)]:
@@ -217,7 +260,7 @@ def measure(binary, route, args, digest):
                lane_min=[min(q,default=None) for q in lanes])
     if route in PERIOD:
         starts = [f[0] for prev, f in zip(frames, frames[1:]) if f[10] != prev[10]]
-        if route == "radio":
+        if route in ("radio", "caught"):
             starts = [f for f in starts if f >= 60]
         period = PERIOD[route]
         require(len(starts) == 2 and starts[1] - starts[0] == period, f"loop boundaries {starts}")
@@ -230,6 +273,25 @@ def measure(binary, route, args, digest):
             row.update(start_frame=start, start_sample=offset, start_seconds=offset / RATE,
                        loop_samples=length, loop_frames=period)
             write_wav(prefix.with_name(route + "-loop.wav"), pcm[offset*4:(offset+length)*4])
+    if route == "l01":
+        # The debug clock follows the inaudible station, so check the bed
+        # itself by matching its first two seconds across the loop boundary.
+        start = next(f[0] for f in frames if f[10] == 3)
+        require(all(f[3] == 0 and f[9] == i % PERIOD["radio"]
+                    for i,f in enumerate(frames[start:])), "station leaked or lost time")
+        actual = [i for i,f in enumerate(frames) if f[6] != (frames[i-1][6] if i else 0)]
+        expected = [base+frame for base in range(start,len(frames),LENGTH[route])
+                    for frame,_ in EVENTS if base+frame < len(frames)]
+        require(actual==expected and hits==len(expected), "room sample timing mismatch")
+        offset = sample_index(start)
+        length = round(LENGTH[route] * CYCLES / 512)
+        a, b = (samples[i*2:(i+RATE*2)*2:2] for i in (offset, offset+length))
+        norm = (sum(x*x for x in a) * sum(x*x for x in b))**.5
+        match = sum(x*y for x,y in zip(a,b)) / max(1, norm)
+        require(len(a) == len(b) == RATE*2 and match > .8, "ambience did not repeat")
+        row.update(start_frame=start, start_sample=offset, start_seconds=offset/RATE,
+                   loop_samples=length, loop_frames=LENGTH[route], correlation=match)
+        write_wav(prefix.with_name("l01-loop.wav"), pcm[offset*4:(offset+length)*4])
     dump(prefix.with_suffix(".json"), row)
     print(f"{route}: {worst} cycles @ {first}, {costs[first:first+2]}, "
           f"FIFO {row['min_fifo']}–{row['max_fifo']} ({len(queued)}), "
