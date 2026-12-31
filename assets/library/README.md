@@ -1,14 +1,15 @@
 # Asset library
 
-## L01 character references
+## Character references
 
 These Blender 5.2 files use the meshes, textures and skin weights from the PC version of *Kane & Lynch 2: Dog Days*. Each opens in Pose Mode with packed textures. To reuse a rig in another scene, append its numbered character collection. The game builds do not read these files.
 
 | Characters | Blender files |
 | --- | --- |
-| Chase | [Brady](characters/L01/Brady.blend) · [Girlfriend](characters/L01/Girlfriend.blend) |
-| Civilians | [F04](characters/L01/Civilian-F-04.blend) · [M03](characters/L01/Civilian-M-03.blend) · [F03](characters/L01/Civilian-F-03.blend) |
-| Enemies | [Apartment 04](characters/L01/Apartment-04.blend) · [Street 02](characters/L01/Street-02.blend) |
+| L01 chase | [Brady](characters/L01/Brady.blend) · [Girlfriend](characters/L01/Girlfriend.blend) |
+| L01 civilians | [F04](characters/L01/Civilian-F-04.blend) · [M03](characters/L01/Civilian-M-03.blend) · [F03](characters/L01/Civilian-F-03.blend) |
+| L01 enemies | [Apartment 04](characters/L01/Apartment-04.blend) · [Street 02](characters/L01/Street-02.blend) |
+| L02 | [Glazer in the double-breasted suit](characters/L02/Glazer.blend) |
 
 Move the wrist rings and foot boxes with **G**. Rotate controls with **R**. Enable **Fingers** or **Face** in Bone Collections for finer adjustments. Frames 1–5 show the full figure and frames 6–9 show the head.
 
