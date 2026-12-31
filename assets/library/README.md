@@ -6,12 +6,15 @@ These Blender 5.2 files use the meshes, textures and skin weights from the PC ve
 
 | Characters | Blender files |
 | --- | --- |
+| L01 leads | [Kane](characters/L01/Kane.blend) · [Lynch](characters/L01/Lynch.blend) |
 | L01 chase | [Brady](characters/L01/Brady.blend) · [Girlfriend](characters/L01/Girlfriend.blend) |
 | L01 civilians | [F04](characters/L01/Civilian-F-04.blend) · [M03](characters/L01/Civilian-M-03.blend) · [F03](characters/L01/Civilian-F-03.blend) |
 | L01 enemies | [Apartment 04](characters/L01/Apartment-04.blend) · [Street 02](characters/L01/Street-02.blend) |
 | L02 | [Glazer in the double-breasted suit](characters/L02/Glazer.blend) |
 
 Move the wrist rings and foot boxes with **G**. Rotate controls with **R**. Enable **Fingers** or **Face** in Bone Collections for finer adjustments. Frames 1–5 show the full figure and frames 6–9 show the head.
+
+Kane and Lynch each have an independent reference rig. The [sprite workflow](../../gfx/lava-castle/README.md#build-and-edit-the-rig) uses shared Runner controls for weapon alignment and keyed poses.
 
 The girlfriend's white shorts replace the in-game censor effect. F03's skirt follows her legs, so check the hem in wide stances.
 
