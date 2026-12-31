@@ -1,4 +1,20 @@
-# Reusing the earlier scenery
+# Asset library
+
+## L01 character references
+
+These Blender 5.2 files use the meshes, textures and skin weights from the PC version of *Kane & Lynch 2: Dog Days*. Each opens in Pose Mode with packed textures. To reuse a rig in another scene, append its numbered character collection. The game builds do not read these files.
+
+| Characters | Blender files |
+| --- | --- |
+| Chase | [Brady](characters/L01/Brady.blend) · [Girlfriend](characters/L01/Girlfriend.blend) |
+| Civilians | [F04](characters/L01/Civilian-F-04.blend) · [M03](characters/L01/Civilian-M-03.blend) · [F03](characters/L01/Civilian-F-03.blend) |
+| Enemies | [Apartment 04](characters/L01/Apartment-04.blend) · [Street 02](characters/L01/Street-02.blend) |
+
+Move the wrist rings and foot boxes with **G**. Rotate controls with **R**. Enable **Fingers** or **Face** in Bone Collections for finer adjustments. Frames 1–5 show the full figure and frames 6–9 show the head.
+
+The girlfriend's white shorts replace the in-game censor effect. F03's skirt follows her legs, so check the hem in wide stances.
+
+## Reusing the earlier scenery
 
 The previous game, its renderer and its tests are pinned at `0710fbbd3c823dde564db249ca6da514ba657715`. The local branch `codex/last-copy-archive` points there. The Makefile uses the commit directly, so a full clone of `astra` can build it without that branch name.
 
@@ -11,7 +27,7 @@ The previous game, its renderer and its tests are pinned at `0710fbbd3c823dde564
 
 The export is a build directory. Keep source edits in version control. To work on the complete original implementation separately, use `git worktree add -b codex/car-work ../last-copy 0710fbb`.
 
-## Where the work lives
+### Where the work lives
 
 - The [source sheets](../../gfx/lava-castle/scenery/), [catalog](../catalog.json), [cover packer](../../tools/side_art.py), [street renderer](../../game/render/StreetCover.hpp) and [car study](../../trials/streets/Cars.md) remain on this branch. The pinned version includes the matching car collision, navigation, line-of-sight, cover and rendering code.
 - [Bays](bays.json) holds the placement fixtures for the previous shop, market and street. The [dressing list](../../maps/dressing.json) addresses these fixtures. The asset tests compile them separately. Marquee loads its gameplay geometry from `sales_floor` in [doorway.json](../../maps/doorway.json).
