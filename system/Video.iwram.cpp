@@ -48,36 +48,30 @@ IWRAM_CODE void programFrameStart(const RenderFrame& frame, const PaletteFrame& 
     sys.blendY.writeRaw(effect.blendY);
 }
 
+// DMA3 is idle between the last visible row and the next window stream.
+// Keep this burst bounded to the live objects and completed tile streams.
+IWRAM_CODE __attribute__((noinline)) void upload(volatile void* dst,const void* src,unsigned count) {
+    if (!count) return;
+    sys.dma3Control.writeRaw(0);
+    sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(src));
+    sys.dma3Destination.writeRaw(reinterpret_cast<uintptr_t>(dst));
+    sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | count);
+}
+
 IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (!displayReady) return;
     const uint8_t displayIndex = frames::displayIndex;
     if (programmedObjIndex != displayIndex) {
         const auto& objects = frames::storage.live.objects[displayIndex];
-        uploadOam(GBA::oam(), objects, previousCount);
-        // DMA3 is idle during VBlank. Upload the completed page before
-        // rearming the window stream. A repeated frame needs no copy.
-        const auto stream = reinterpret_cast<uintptr_t>(GBA::objVram()) +
-                            sizeof(generated::assets::objTiles);
-        const auto upload = [&](const uint32_t* src, unsigned offset, unsigned count) {
-            if (!count) return;
-            sys.dma3Control.writeRaw(0);
-            sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(src));
-            sys.dma3Destination.writeRaw(stream + offset * 4);
-            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (count * 2));
-        };
-        upload(objects.words, 0, objects.wallWordCount);
-        upload(frames::storage.live.fragments, objects.wallWordCount, objects.fragmentWords);
+        uploadOam(GBA::oam(), objects, previousCount, upload);
+        auto* stream = GBA::objVram() + sizeof(generated::assets::objTiles)/2;
+        upload(stream,objects.words,objects.wallWordCount*2);
+        upload(stream+objects.wallWordCount*2,frames::storage.live.fragments,objects.fragmentWords*2);
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
         video::publishColors(objects);
 #endif
         const auto& portal = objects.portal;
-        if (portal.tileCount()) {
-            sys.dma3Control.writeRaw(0);
-            sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(portal.words)));
-            sys.dma3Destination.writeRaw(
-                uint32_t(reinterpret_cast<uintptr_t>(GBA::charBase0() + portal.firstTile * 32)));
-            sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | (portal.tileCount() * 32));
-        }
+        upload(GBA::charBase0()+portal.firstTile*32,portal.words,portal.tileCount()*32);
 #if !defined(SHOP_GAME) || !defined(SHOP_ELBOW)
         const auto& shades = frames::storage.live.palettes[frames::paletteDisplayIndex];
         for (unsigned i = 0; i < profile::dynamicBanks; ++i) {

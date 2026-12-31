@@ -155,15 +155,21 @@ __attribute__((always_inline)) inline unsigned internMatrix(ObjFrame& frame, Obj
     return id;
 }
 
-inline void uploadOam(volatile uint16_t* dst, const ObjFrame& frame, unsigned previous) {
+template<class Copy>
+inline void uploadOam(volatile uint16_t* dst, const ObjFrame& frame, unsigned previous, Copy copy) {
     const auto* src = reinterpret_cast<const uint16_t*>(frame.oam);
     const unsigned end = 4u * frame.entryCount;
-    for (unsigned h = 0; h < end; ++h)
-        dst[h] = src[h];
+    if (end) copy(dst,src,end);
     for (unsigned h = end + 3; h < 16u * frame.matrixCount; h += 4)
         dst[h] = src[h];
     for (unsigned i = frame.entryCount; i < previous; ++i)
         dst[i * 4] = 0x0200;
+}
+
+inline void uploadOam(volatile uint16_t* dst, const ObjFrame& frame, unsigned previous) {
+    uploadOam(dst,frame,previous,[](volatile uint16_t* to,const uint16_t* from,unsigned count) {
+        for (unsigned h=0;h<count;++h) to[h]=from[h];
+    });
 }
 
 static_assert(sizeof(OamEntry) == 8);
