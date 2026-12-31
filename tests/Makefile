@@ -3,12 +3,20 @@ BUILD := ../build/tests
 CXXFLAGS := -g -O2 -std=c++17 -Wall -Wextra -fsanitize=address -I.. -DSYS_SDL -DSHOP_GAME \
 	$(shell sdl2-config --cflags)
 CORE := $(shell cat ../game/core.sources) game/render/SoftwareRenderer.cpp system/Hud.cpp
-PROGRAMS := audio_tests.exe math_tests.exe register_tests.exe renderer_tests.exe sales_floor.exe
+ENEMY_TESTS := enemies_combat.exe enemies_stream.exe enemies_motion.exe enemies_accuracy.exe enemies_pressure.exe enemies_tactics.exe
+PROGRAMS := enemies_visibility.exe $(ENEMY_TESTS) audio_tests.exe math_tests.exe register_tests.exe renderer_tests.exe sales_floor.exe
 
 check: $(PROGRAMS) castle_tests.exe
 	./audio_tests.exe
 	./math_tests.exe
 	./register_tests.exe
+	./enemies_combat.exe
+	./enemies_stream.exe
+	./enemies_motion.exe
+	./enemies_accuracy.exe
+	./enemies_pressure.exe
+	./enemies_tactics.exe
+	cd .. && python3 -m tools.check_visibility
 	./castle_tests.exe
 	cd .. && mkdir -p build/shop && tests/renderer_tests.exe
 	cd .. && tests/sales_floor.exe
@@ -22,7 +30,28 @@ $(BUILD)/tests/Listener.o: ../game/audio/Listener.cpp Makefile
 
 math_tests.exe: $(BUILD)/tests/math_tests.o $(BUILD)/math/division.iwram.o
 register_tests.exe: $(BUILD)/tests/register_tests.o
-renderer_tests.exe sales_floor.exe: %.exe: $(BUILD)/tests/%.o $(CORE:%.cpp=$(BUILD)/%.o)
+.PHONY: enemies
+enemies: $(ENEMY_TESTS) sales_floor.exe enemies_visibility.exe
+	./enemies_combat.exe
+	./enemies_stream.exe
+	./enemies_motion.exe
+	./enemies_accuracy.exe
+	./enemies_pressure.exe
+	./enemies_tactics.exe
+	cd .. && python3 -m tools.check_visibility
+	cd .. && tests/sales_floor.exe
+
+# Direct make -C tests invocations also need the cartridge selector before
+# the first compile, when the compiler has not emitted its dependencies.
+.PHONY: force-guard-check
+../build/guard_art.hpp: force-guard-check
+	$(MAKE) -C .. build/guard_art.hpp
+$(BUILD)/game/shop/Corner.o $(BUILD)/tests/enemies_stream.o $(BUILD)/tests/enemies_motion.o: ../build/guard_art.hpp
+
+$(BUILD)/tests/enemies_visibility.o $(BUILD)/game/shop/Corner.o \
+$(BUILD)/game/render/Contacts.o $(BUILD)/game/render/Sprites.o: CXXFLAGS += -DSHOP_VISIBILITY_TRACE
+
+enemies_visibility.exe $(ENEMY_TESTS) renderer_tests.exe sales_floor.exe: %.exe: $(BUILD)/tests/%.o $(CORE:%.cpp=$(BUILD)/%.o)
 $(PROGRAMS):
 	$(CXX) $(CXXFLAGS) $^ -o $@
 

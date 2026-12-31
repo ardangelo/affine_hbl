@@ -84,7 +84,9 @@ def audit(args: argparse.Namespace) -> list[str]:
     longplay = getattr(args, "longplay", False)
     if longplay:
         lma = next((addr for addr, _, name in sym if name == "__iwram_lma"), None)
-        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140)):
+        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140),
+                              ("hallInk", 0x0600c000), ("caseInk", 0x06004bc0),
+                              ("rackInk", 0x060051c0), ("salesInk", 0x060057c0)):
             if not any(n == name and a == address for a, _, n in sym):
                 errors.append(f"wrong VRAM slot for {name}")
         reused = sections.get(".reused", 0)
@@ -95,8 +97,17 @@ def audit(args: argparse.Namespace) -> list[str]:
                 errors.append(f"reused object outside resident load range: {name}")
         if any(0x08000000 <= addr < 0x0a000000 and section != "*ABS*" for addr, section, _ in sym):
             errors.append("Longplay has cartridge dependencies")
+        # Slab clipping is inlined into the resident queries. Both
+        # oversized sprites and cut edges still need the fast actor overlay.
+        if any("::Segment::clip(" in name for _, _, name in sym):
+            errors.append("expected inline segment clipping")
+        for fn, target in (("projectWorldPoint(", ".ewram.slow"),
+                           ("::stretch(", ".iwram1"),
+                           ("::piece(", ".iwram1"), ("::boundary(", ".iwram1")):
+            if not any(section == target and fn in name for _, section, name in sym):
+                errors.append(f"expected {fn} in {target}")
         for fn in ("::finishRunner(", "hud::fragment(", "hud::barrel(",
-                   "::Segment::clip(", "::Segment::test(", "::Segment::partitions(",
+                   "::Segment::test(", "::Segment::partitions(",
                    "elbow::inLane(", "elbow::constrainBoom(", "elbow::screened("):
             if not any(section == ".iwram" and fn in name for _, section, name in sym):
                 errors.append(f"expected {fn} in resident IWRAM")
@@ -131,7 +142,23 @@ def audit(args: argparse.Namespace) -> list[str]:
             expected.add(".iwram2")
         tails = {".iwram3", ".iwram6"} if any(n.startswith("turns::elbow::draw(") for _, _, n in sym) else set()
         if tails and cartridge:
-            expected.add(".iwram8")
+            expected.update((".iwram8", ".iwram9"))
+            labels = {name: addr for addr, _, name in sym if name.startswith("__")}
+            actors = labels.get("__play_actors", 0)
+            contacts = labels.get("__contacts_start", 0)
+            start = addresses.get(".iwram1", 0)
+            if not start < contacts <= start + sections.get(".iwram9", 0) <= actors:
+                errors.append("invalid partner, contact or inspection overlay boundary")
+            for addr, section, name in sym:
+                if section == ".iwram9" and any(f in name for f in ("copyKane(", "drawKane(", "clipPartner(")):
+                    if addr >= contacts:
+                        errors.append(f"partner helper outside partner prefix: {name}")
+                if section == ".iwram9" and any(f in name for f in ("::clipRays(", "::Mask::")):
+                    if addr < contacts:
+                        errors.append(f"contact helper not loaded in solo: {name}")
+                if section == ".iwram1" and name.startswith(("emitActors(", "billboardRotation(")):
+                    if addr < actors:
+                        errors.append(f"shared actor helper in inspection prefix: {name}")
             if not any(section == ".iwram8" and n.startswith("buildLightingOutputImpl(")
                        for _, section, n in sym):
                 errors.append("expected inspection palette pass in .iwram8")
@@ -188,17 +215,32 @@ def audit(args: argparse.Namespace) -> list[str]:
                     if not any(section == ".iwram" and name.startswith("hud::" + fn)
                                for _, section, name in sym):
                         errors.append(f"expected hud::{fn} in resident IWRAM")
-                if not any(section == ".iwram" and "::classify(" in name
-                           and "operator()" in name for _, section, name in sym):
+                if longplay:
+                    for fn in ("::Geometry::clip(", "::classify(", "::clipProduct("):
+                        if any(fn in name for _, _, name in sym):
+                            errors.append(f"unexpected inspection clipper {fn} in Longplay")
+                elif not any(section == ".iwram" and "::classify(" in name
+                             and "operator()" in name for _, section, name in sym):
                     errors.append("inspection sprite row loop must be resident")
+                if not any(section == ".iwram" and name.startswith("foldedLighting(")
+                           for _, section, name in sym):
+                    errors.append("folded lighting must be resident")
+                if not longplay and not any(section == ".iwram1" and "::project(" in name
+                                            and "operator()" in name for _, section, name in sym):
+                    errors.append("expected pitched sprite projection in .iwram1")
                 if any("shop::Session::step(" in name for _, _, name in sym):
-                    if not any(section == ".iwram1" and "drawKane(" in name
+                    if not any(section == ".iwram9" and "copyKane(" in name
+                               for _, section, name in sym):
+                        errors.append("expected copyKane in the actor overlay")
+                    if not any(section == ".iwram9" and "drawKane(" in name
                                for _, section, name in sym):
                         errors.append("expected drawKane in the actor overlay")
-                    if not any(section == ".iwram1" and "clipPartner(" in name for _, section, name in sym):
+                    if not any(section == ".iwram9" and "clipPartner(" in name for _, section, name in sym):
                         errors.append("expected clipPartner in the actor overlay")
                 if not longplay:
                     for fn, target in (("World::renderInspection(", ".ewram.slow"),
+                                       ("::classify(", ".ewram.slow"),
+                                       ("::clipProduct(", ".iwram"),
                                        ("::finishWindows(", ".iwram0")):
                         if not any(section == target and fn in name for _, section, name in sym):
                             errors.append(f"expected {fn} in {target}")
@@ -215,12 +257,13 @@ def audit(args: argparse.Namespace) -> list[str]:
                                    ("hud::guards(", ".ewram.slow"),
                                    ("hud::labels(", ".ewram.slow"),
                                    ("hud::barrel(", ".iwram" if longplay else ".ewram.slow"),
+                                   ("::clipRays(", ".iwram1" if longplay else ".iwram9"),
+                                   ("::Mask::clip(", ".iwram" if longplay else ".iwram9"),
+                                   ("::Mask::write(", ".iwram" if longplay else ".iwram9"),
                                    ("::floorContacts(", ".ewram.slow"),
                                    ("chargeContact(", ".ewram.slow"),
                                    ("::repairOverhang(", ".ewram.slow"),
-                                   ("::classify(", ".ewram.slow"),
                                    ("::range(", ".iwram"),
-                                   ("::clipProduct(", ".iwram"),
                                    ("elbow::counterEdge(", ".iwram2"),
                                    ("::cutGuard(", ".iwram"),
                                    ("chargeHudEdges(", ".iwram"),
@@ -265,6 +308,14 @@ def audit(args: argparse.Namespace) -> list[str]:
     if not any(section == ".rodata" and name == "trig_lut" for _, section, name in sym):
         errors.append("trig table missing from read-only data")
     shop = any(name.startswith("shop::prepareCorner(") for _, _, name in sym)
+    if shop and cartridge:
+        for fn, target in (("::Geometry::clip(", ".iwram1"),
+                           ("::shadow(", ".iwram1"),
+                           ("projectWorldPoint(", ".iwram1"),
+                           ("::stretch(", ".iwram1"), ("::boundary(", ".iwram1"),
+                           ("::piece(", ".iwram1")):
+            if not any(section == target and fn in name for _, section, name in sym):
+                errors.append(f"expected {fn} in {target}")
     if shop and not longplay and not any(section == ".iwram" and name.startswith("appendWalls(")
                         for _, section, name in sym):
         errors.append("shop wall planning must be resident in IWRAM")

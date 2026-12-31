@@ -25,6 +25,17 @@ def adapt(script):
         if script.count(old) != 1:
             raise ValueError(f"unsupported devkitARM gba_cart.ld at {old}")
         script = script.replace(old, new)
+    # Inspection-only projection code precedes the shared actor code.
+    # Gameplay can leave the prefix untouched on each overlay reload.
+    actors = ".iwram1 { *(.iwram1) . = ALIGN(4);}"
+    if script.count(actors) != 1:
+        raise ValueError("unsupported actor overlay")
+    script = script.replace(actors, """.iwram1 {
+            *(.iwram1.inspect) . = ALIGN(4); __play_actors = .;
+            *(.iwram1) . = ALIGN(4);
+        }""").replace("__iwram_overlay_end =", """
+    __load_play_actors = LOADADDR(.iwram1) + (__play_actors - ADDR(.iwram1));
+    __iwram_overlay_end =""")
     # Inspection resolves palette rows after the actor pass. Give that
     # phase the full overlay base before the turn prefix and its banks.
     lighting = ".iwram8 { *(.iwram8) . = ALIGN(4);}"
@@ -42,7 +53,25 @@ def adapt(script):
         }""").replace("__iwram_overlay_end =", """
     __load_flat_end = LOADADDR(.iwram6) + (__flat_end - ADDR(.iwram6));
     __iwram_overlay_end =""")
-    return cover_overlays(script)
+    # The partner and contacts occupy the inspection prefix during play.
+    # Keep the shared actor suffix live across both configurations.
+    play = ".iwram9 { *(.iwram9) . = ALIGN(4);}"
+    if script.count(play) != 1:
+        raise ValueError("unsupported partner overlay")
+    script = script.replace(play, "")
+    script = cover_overlays(script)
+    return script.replace("NOCROSSREFS AT (LOADADDR(.iwram2) + SIZEOF(.iwram2))",
+                          "NOCROSSREFS AT (LOADADDR(.iwram9) + SIZEOF(.iwram9))").replace(
+        "    __cover_start =", """    OVERLAY ADDR(.iwram1) : AT (LOADADDR(.iwram2) + SIZEOF(.iwram2))
+    {
+        .iwram9 {
+            *(.iwram9.partner) . = ALIGN(4); __contacts_start = .;
+            *(.iwram9) . = ALIGN(4);
+        }
+    } >iwram = 0xff
+    __load_contacts = LOADADDR(.iwram9) + (__contacts_start - ADDR(.iwram9));
+    ASSERT(SIZEOF(.iwram9) <= __play_actors - ADDR(.iwram1), "Partner overlay crosses actor code")
+    __cover_start =""")
 
 
 def cover_overlays(script):

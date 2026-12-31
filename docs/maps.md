@@ -152,7 +152,7 @@ The shop Runner uses a separate [64×64 gameplay atlas and manifest](../gfx/lava
 
 ## Place an existing actor
 
-The shop encounter binds Lookout, Mechanic, Chief and Runner in that order. Three guard slots rotate through the eleven persistent opponents. Update the encounter bindings and tests together when changing that roster. The old four-room profile lives in `tests/fixtures/castle` and only builds for tests.
+The shop encounter binds Lookout, Mechanic, Chief and Runner in that order. Three guard slots rotate through the six persistent opponents. Update the encounter bindings and tests together when changing that roster. The old four-room profile lives in `tests/fixtures/castle` and only builds for tests.
 
 1. In the `things` layer, duplicate an object such as `Lookout` and give it a unique name. Preserve the Tiled property structure.
 2. Set its `type` to an existing name in `thing-types`. Tiled object X becomes world Z, negative Tiled Y becomes world Y and the custom property `x` supplies lateral X. The pivot must belong to exactly one sector.

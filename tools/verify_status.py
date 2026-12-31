@@ -1,8 +1,9 @@
-"""Replay the same keys on two release builds and compare shop::Status at every tic."""
+"""Compare solo cartridge and multiboot simulation at every published tic."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -12,111 +13,215 @@ from tools.capture_route import KEYS
 from tools.profile_renderer import run, symbols
 
 
-FIELDS = {
-    **{f"{who}.{axis}":f"world.mobjs_[{index}].{axis}"
-       for who,index in (("front",0),("rear",1),("hall",2),("player",3)) for axis in "xyz"},
-    **{f"camera.{axis}":f"world.camera.{axis}" for axis in "xyz"},
-    **{f"reserve{i}.{field}":f"session.status.dormant[{i}].{field}"
-       for i in range(3) for field in ("actor.x","actor.y","actor.z","actor.active","guard.health",
-                                       "guard.untilShot","tactic.bursts","tactic.rush","tactic.duck",
-                                       "tactic.aimX","tactic.aimZ","tactic.moving")},
-    **{field:"session.status."+field for field in
-       ("eastMask","arrived","district","cover.panel","cover.attached","enemies[0].health","enemies[1].health","enemies[2].health","shots","health")},
-}
+def shared_fields():
+    # Address every scalar independently. The two profiles pack Cover,
+    # Tactic and Reserve differently, even within the shared state.
+    fields = {}
+
+    def add(prefix, names, alias=None):
+        for name in names.split():
+            fields[(prefix if alias is None else alias) + name] = "session.status." + prefix + name
+
+    add("", """phase health ammo obstructed reload recoil hurt hit lock shots ticks drops rejects
+               conflicts block cooldown weapon press triggerHeld waiting halfTic turnHint bearing
+               bHeld chord flipped resumeSight planted aimX aimY yaw pitch raise laser aimLeft
+               aimBlend alerted beamRange ceaseFire recovery fallTicks plantTicks source.x source.z
+               lateral forward district locationTicks routeHint lamps delivered arrived shade emerge
+               eastMask""")
+    add("", " ".join(f"rounds[{i}]" for i in range(5)))
+    add("runner.", """zoom aiming motion travel stride cover canVault crouch launch landing ground
+                      lift side held slot bound close""")
+    add("camera.", "x y z vx vy vz", "follow.")
+    add("handicam.", "gait.gain landing hitSide resume panGain approach carry coast")
+    for lag in ("side", "forward", "effort"):
+        add(f"handicam.{lag}.", "filtered offset velocity")
+    add("kick.", "x y cameraX cameraY vx vy pan tilt active spread")
+    add("cover.", """near attached crossing held blind vault down blindRecoil left consumed crawlView
+                     nearbyPanel panel falling rising atEnd""")
+    for point in ("aim", "poseAim"):
+        add(point+".", "x y z")
+
+    # Compare both physical contacts and the projected impact positions.
+    impact = "blocked surface point.x point.y point.z x y inv"
+    add("outgoing.", impact)
+    add("", "surfaceLife surfaceLeg aimSurface")
+    guard = "health untilShot x y"
+    tactic = """aimX aimY aimZ duck vault rush bursts moving underCover reaction collapse discharge
+                death stride running pressure immunity memory order lastX lastZ"""
+    actor = "x y z facing active sector velocityX velocityY velocityZ"
+    for i, label in enumerate(("front", "rear", "hall")):
+        add(f"enemies[{i}].", guard)
+        add(f"tactics[{i}].", tactic)
+        add(f"incoming[{i}].", impact)
+        add(f"marks[{i}].", "point.x point.y point.z x y life lethal")
+        for part, names in (("guard", guard), ("tactic", tactic), ("actor", actor), ("impact", impact)):
+            add(f"dormant[{i}].{part}.", names, f"reserve{i}.{part}.")
+        for name in actor.split():
+            fields[f"{label}.{name}"] = f"world.mobjs_[{i}].{name}"
+    for name in actor.split():
+        fields[f"player.{name}"] = f"world.mobjs_[3].{name}"
+    for name in ("mode", "handheld", "hideHud"):
+        fields[name] = "session." + name
+    for name in ("x", "y", "z"):
+        fields["camera."+name] = "world.camera." + name
+    for name in "leg elapsed duration backward pendingFlip body spin gait orbit sideways pan pending".split():
+        fields["heading."+name] = "world.heading." + name
+    return fields
 
 
-def describe(rom, ai=False):
+FIELDS = shared_fields()
+TEAM = {name: "session.status."+name for name in ("teamEnabled", "independent")}
+TEAM.update({name: "session.status.teammate."+name for name in
+             ("actor.x", "actor.z", "fired", "kills", "flank", "waypoint", "covers", "retreats")})
+
+
+def describe(rom, cartridge):
     elf = rom.with_suffix(".elf")
-    raw = subprocess.check_output([
-        "arm-none-eabi-gdb", "-nx", "-batch", "-ex",
-        'printf "%u %u\\n", &((Game*)gameStorage)->session.status, '
-        'sizeof(((Game*)gameStorage)->session.status)', str(elf)
-    ], text=True)
-    address, size = map(int, raw.splitlines()[-1].split())
-    # Locate the shared prefix and verify both ARM layouts. Only
-    # cartridge has the illustration state and a co-op target byte.
-    fields = ["cover.atEnd","incoming","tactics","tactics[1]","ceaseFire","source","emerge"]
-    command = 'printf "' + ' %u'*len(fields) + '\n", ' + ', '.join(
-        '(char*)&$s->'+field+'-(char*)$s' for field in fields)
-    layout = subprocess.check_output([
-        "arm-none-eabi-gdb", "-nx", "-batch", "-ex",
-        'set $s=&((Game*)gameStorage)->session.status', '-ex',command,str(elf)
-    ], text=True)
-    offsets = tuple(map(int, layout.splitlines()[-1].split()))
-    assert offsets in ((317,320,500,512,536,540,559),(314,316,496,506,526,532,551)), offsets
-    fields=dict(FIELDS)
-    if ai:
-        for key in ("actor.x","actor.z","fired","kills","flank","waypoint","covers","retreats"):
-            fields[key]="session.status.teammate."+key
-    args = ["((Game*)gameStorage)->"+f for f in fields.values()]
-    query = 'printf "' + '%u %u '*len(args) + '\n", '+', '.join(f'&{p},sizeof({p})' for p in args)
-    addresses = subprocess.check_output(["arm-none-eabi-gdb","-nx","-batch","-ex",query,str(elf)],text=True)
-    pairs = list(map(int,addresses.splitlines()[-1].split()))
-    assert len(pairs)==2*len(args)
-    extra = ','.join(f'emu:read{8*n}({a})' for a,n in zip(pairs[::2],pairs[1::2]))
-    return rom, symbols(elf)["frames::displayIndex"], address, extra, offsets[-1]+1
+    table = symbols(elf)
+    if table["_start"] != (0x08000000 if cartridge else 0x02000000) or ("coopInput" in table) != cartridge:
+        raise ValueError(f"{elf} expected {'team cartridge' if cartridge else 'solo multiboot'}")
+    fields = FIELDS | TEAM if cartridge else FIELDS
+    # Keep GDB expressions and Lua register usage bounded independently
+    # of the number of fields. A missing field must fail on either ELF.
+    command = [shutil.which("arm-none-eabi-gdb") or shutil.which("gdb-multiarch") or "gdb",
+               "-nx", "-batch", str(elf), "-ex", "set $game=(Game*)gameStorage"]
+    paths = ["$game->" + path for path in fields.values()]
+    for start in range(0, len(paths), 32):
+        chunk = paths[start:start+32]
+        query = 'printf "FIELDS|' + '%u %u '*len(chunk) + '\\n", ' + ', '.join(
+            f'&{path},sizeof({path})' for path in chunk)
+        command.extend(["-ex", query])
+    raw = subprocess.check_output(command, text=True)
+    pairs = [int(v) for line in raw.splitlines() if line.startswith("FIELDS|") for v in line[7:].split()]
+    if len(pairs) != 2*len(fields):
+        raise ValueError(f"{elf} incomplete GDB layout: {raw}")
+    addresses = {}
+    for name, address, size in zip(fields, pairs[::2], pairs[1::2], strict=True):
+        if size not in (1, 2, 4) or address % size or not 0x02000000 <= address < 0x02040000:
+            raise ValueError(f"{elf} invalid {name} address {address:#x}, size {size}")
+        addresses[name] = (address, size)
+    return SimpleNamespace(rom=rom, display=table["frames::displayIndex"],
+                           addresses=addresses, cartridge=cartridge)
 
 
-def trace(build, keys):
-    rom, display, address, extra, size = build
+def publications(build, keys, route, sampler):
+    """Sample either simulation fields or the published render page on each flip."""
     script = f"""
-local display = {display}
+local display = {build.display}
+{sampler}
 local function hold(keys,n)
     emu:setKeys(keys)
     for i=1,n do emu:runFrame() end
 end
 hold(0,80)
 local initial=emu:read8(display)
-repeat hold(0,1) until initial ~= emu:read8(display)
+for i=1,6 do
+    hold(0,1)
+    if initial ~= emu:read8(display) then break end
+end
+assert(initial ~= emu:read8(display), "no initial publication")
 hold(0,1)
+local tic=0
 local function play(keys, duration)
     for i=1,duration do
         local prev=emu:read8(display)
         hold(keys,2)
-        assert(prev~=emu:read8(display), "missed publication")
-        local state={{}}
-        for off=0,{size-4},4 do
-            local value=emu:read32({address}+off)
-            state[#state+1]=string.format("%08x",value)
-        end
-        print("PROFILE|"..table.concat(state).."|"..table.concat({{{extra}}}," "))
+        assert(prev~=emu:read8(display), "missed publication at tic "..tic)
+        tic=tic+1
+        local state=sample()
+        print("PROFILE|"..table.concat(state," "))
     end
 end
 """
     for buttons, duration in keys:
+        assert isinstance(duration, int) and duration > 0
         mask = sum(KEYS[key] for key in set(buttons.split("+")))
         script += f"play({mask},{duration})\n"
-    rows = run(SimpleNamespace(rom=rom), script)
-    assert len(rows) == sum(n for _, n in keys)
-    def normalize(line):
-        hexdata,values=line[8:].split('|')
-        raw = bytes.fromhex(hexdata)
-        data = b''.join(raw[i:i+4][::-1] for i in range(0,len(raw),4))
-        assert len(data)==size
-        # Only the illustration crop thresholds differ at partial zoom.
-        zoom = int.from_bytes(data[112:116], 'little')
-        assert data[167] in (0,1) and (not data[167] or zoom >= (5 if size==560 else 6))
-        if zoom in (5,6):
-            data = data[:167]+bytes(1)+data[168:]
-        if size==560:
-            data = (data[:314]+data[317:318]+data[320:510]+data[512:522]+
-                    data[524:534]+data[536:])
-        else:
-            data = data[:315]+data[316:530]+data[532:]
-        return data,tuple(map(int,values.split()))
-    return [normalize(row) for row in rows]
+    try:
+        rows = run(build, script)
+    except SystemExit as exc:
+        # mGBA prints its full DMA log and the preceding trace on a Lua error.
+        tail = str(exc).splitlines()[-2:]
+        raise ValueError(f"{route} {build.rom} replay failed: {' '.join(tail)}") from None
+    expected = sum(n for _, n in keys)
+    if len(rows) != expected:
+        raise ValueError(f"{route} {build.rom} stopped at tic {len(rows)} of {expected}, check publication")
+    return [list(map(int, line[8:].split())) for line in rows]
 
 
-def outcomes(route, rows, ai=False):
-    keys=list(FIELDS)+(["actor.x","actor.z","fired","kills","flank","waypoint","covers","retreats"] if ai else [])
-    states=[dict(zip(keys,row[1],strict=True)) for row in rows]
+def trace(build, keys, route):
+    reads = ",".join(f"{{{address},{size}}}" for address, size in build.addresses.values())
+    sampler = f"""
+local fields = {{{reads}}}
+local function sample()
+    local state={{}}
+    for j,field in ipairs(fields) do
+        local a,n=field[1],field[2]
+        if n==1 then state[j]=emu:read8(a)
+        elseif n==2 then state[j]=emu:read16(a)
+        else state[j]=emu:read32(a) end
+    end
+    return state
+end
+"""
+    states = []
+    for tic, row in enumerate(publications(build, keys, route, sampler)):
+        state = dict(zip(build.addresses, row, strict=True))
+        # The illustrated shoulder has a different partial-zoom threshold.
+        close, zoom = state["runner.close"], state["runner.zoom"]
+        assert close in (0, 1) and (not close or zoom >= (5 if build.cartridge else 6)), (route, tic, close, zoom)
+        if zoom in (5, 6):
+            state["runner.close"] = 0
+        states.append(state)
+    return states
+
+
+def roster(route, states):
+    # eastMask swaps the identities occupying the three live slots. Follow
+    # each post, including its collapse countdown while offscreen.
+    for post in range(6):
+        half, i = divmod(post, 3)
+        hp, remaining = 2, 0
+        for tic, row in enumerate(states):
+            live = (row["eastMask"] >> i) & 1 == half
+            current = row[f"enemies[{i}].health" if live else f"reserve{i}.guard.health"]
+            collapse = row[f"tactics[{i}].collapse" if live else f"reserve{i}.tactic.collapse"]
+            assert current <= hp, (route, tic, post, "resurrection", hp, current)
+            if hp and not current:
+                remaining = 18
+            elif remaining and row["ticks"] != states[tic-1]["ticks"]:
+                remaining -= 1
+            assert collapse == remaining, (route, tic, post, "collapse", collapse, remaining)
+            hp = current
+
+
+def outcomes(route, states, ai=False):
+    roster(route, states)
     last=states[-1]
+    if route in ("enemies/suppress", "enemies/wound"):
+        duration, hp = (14, 2) if route.endswith("suppress") else (22, 1)
+        rows = states[226:227+duration]
+        assert [r["tactics[0].pressure"] for r in rows] == list(range(duration, -1, -1))
+        assert all(r["enemies[0].health"] == hp and r["enemies[0].untilShot"] == 27 for r in rows[:-1])
+        assert rows[0]["tactics[0].memory"] == 60 and rows[0]["tactics[0].reaction"] == (6 if hp == 1 else 0)
+        return
+    if route in ("enemies/bodies", "enemies/pass", "enemies/pursuit"):
+        tic, death = (239, 1) if route.endswith("pursuit") else (237, 0)
+        assert states[tic]["tactics[0].collapse"] == 18 and last["tactics[0].death"] == death
+        assert not last["enemies[0].health"] and not last["front.active"] and not last["tactics[0].collapse"]
+        return
+    if route == "enemies/impact":
+        assert last["health"] == 1 and last["shots"] == 2 and last["enemies[0].health"] == 2
+        assert any(r["hurt"] and r["recovery"] for r in states)
+        surfaces = [r["surfaceLife"] for r in states if r["surfaceLife"]]
+        assert surfaces == list(range(6, 0, -1))*2, (route, "impact lifetime", surfaces)
+        return
     if route=="marquee/cover":
         assert {r["cover.panel"] for r in states if r["cover.attached"]}=={2,3}
         assert last["shots"]==2
         return
     def signed(value):
-        return (value+32768)%65536-32768
+        return (value + 2**31) % 2**32 - 2**31
     if route in ("marquee/approach","marquee/stairwalk","marquee/side"):
         path=[]
         for row in states:
@@ -164,13 +269,6 @@ def outcomes(route, rows, ai=False):
         assert max(signed(r["player.z"]) for r in states)>=117*256+128
         assert last["district"]==6 and last["shots"]==12 and last["eastMask"]==0
         assert all(last[f"reserve{i}.guard.health"]==last[f"enemies[{i}].health"]==0 for i in range(3))
-    for i in range(3):
-        for half in range(2):
-            hp=2
-            for r in states:
-                field=f"enemies[{i}].health" if (r["eastMask"]>>i)&1==half else f"reserve{i}.guard.health"
-                assert r[field]<=hp,(route,i,half,"resurrection")
-                hp=r[field]
     if extended:
         heights = [-768+128*i for i in range(6)]
         path = []
@@ -215,6 +313,7 @@ def outcomes(route, rows, ai=False):
     if route=="marquee/flank":
         assert any(8*256<signed(r["player.x"])<16*256 and -12*256<signed(r["player.z"])<5*256 for r in states)
     if ai:
+        assert last["teamEnabled"] and not last["independent"]
         assert any(r["flank"]==1 and 9*256<signed(r["actor.x"])<13*256 and
                    75*256<signed(r["actor.z"])<84*256 for r in states)
         assert signed(last["actor.x"])<=-122*256-128
@@ -223,30 +322,62 @@ def outcomes(route, rows, ai=False):
         print("Kane", {k:last[k] for k in ("fired","kills","flank","waypoint","covers","retreats")})
 
 
+def differences(a, b):
+    changed = {key for key in FIELDS if a[key] != b[key]}
+    if not changed:
+        return []
+    # Status::project suppresses a HUD marker when that profile's sprite
+    # failed OBJ admission. Keep both coordinates when both markers exist.
+    # The world position, facing, aim and impact contacts always compare.
+    hidden = (-256 & 0xffffffff,) * 2
+    for i in range(3):
+        for guard in (f"enemies[{i}]", f"reserve{i}.guard"):
+            x, y = guard+".x", guard+".y"
+            if (a[x], a[y]) == hidden or (b[x], b[y]) == hidden:
+                changed.difference_update((x, y))
+    return [f"{key}={a[key]}/{b[key]}" for key in sorted(changed)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, help="Write completed route counts for the release check")
     parser.add_argument("control", type=Path)
     parser.add_argument("trial", type=Path)
     parser.add_argument("routes", nargs="+")
     args = parser.parse_args()
-    first, second = describe(args.control), describe(args.trial)
-    assert (first[-1],second[-1])==(560,552)
+    first, second = describe(args.control, True), describe(args.trial, False)
+    for name in FIELDS:
+        if first.addresses[name][1] != second.addresses[name][1]:
+            raise ValueError(f"{name} size mismatch between cartridge and multiboot")
+
     def check(route):
         keys = json.loads((Path("trials")/(route+".json")).read_text())
-        left, right = trace(first, keys), trace(second, keys)
-        outcomes(route,left)
-        for i, (a,b) in enumerate(zip(left,right,strict=True)):
-            if a!=b:
-                changes = [(j,x,y) for j,(x,y) in enumerate(zip((*a[0],*a[1]),(*b[0],*b[1]),strict=True)) if x!=y]
-                raise ValueError(f"{route} frame {i} differs (offset, cart, multiboot) {changes}")
-        print(f"{route} {len(left)} matched, {len(left[0][0])} status bytes and {len(FIELDS)} fields per tic", flush=True)
+        left = trace(first, keys, route)
+        right = trace(second, keys, route)
+        inputs = (buttons for buttons, count in keys for _ in range(count))
+        for tic, (a, b, buttons) in enumerate(zip(left, right, inputs, strict=True)):
+            if a["teamEnabled"] or a["independent"]:
+                raise ValueError(f"{route} tic {tic} cartridge entered team play, use Start+Right for solo")
+            changes = differences(a, b)
+            if changes:
+                raise ValueError(f"{route} tic {tic} input {buttons} eastMask={a['eastMask']} "
+                                 f"cartridge/multiboot {', '.join(changes)}")
+        outcomes(route, left)
+        print(f"{route} {len(left)} matched, {len(FIELDS)} shared fields per tic", flush=True)
         return len(left)
 
-    keys=json.loads(Path("trials/marquee/ai.json").read_text())
-    outcomes("marquee/ai",trace(describe(args.control,True),keys),True)
+    # This separate cartridge-only regression may start with Kane.
+    keys = json.loads(Path("trials/marquee/ai.json").read_text())
+    outcomes("marquee/ai", trace(first, keys, "marquee/ai"), True)
     print("AI partner used the second crosscut, fired and followed to the exit")
     with ThreadPoolExecutor(max_workers=3) as pool:
-        print(f"Matched {sum(pool.map(check, args.routes))} tics")
+        counts = dict(zip(args.routes, pool.map(check, args.routes), strict=True))
+    if len(counts) != len(args.routes):
+        raise ValueError("Duplicate parity route")
+    if args.report:
+        report = dict(shared_fields=len(FIELDS), tics=counts, differences=0)
+        args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    print(f"Matched {sum(counts.values())} tics")
 
 
 if __name__ == "__main__":

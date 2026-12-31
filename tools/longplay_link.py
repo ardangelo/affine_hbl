@@ -16,6 +16,10 @@ def adapt(script):
     return cover_overlays(script).replace(anchor, anchor + '''
     longplayPatches = 0x06000040;
     longplayScale = 0x0600a140;
+    hallInk = 0x0600c000;
+    caseInk = 0x06004bc0;
+    rackInk = 0x060051c0;
+    salesInk = 0x060057c0;
     .reused __iwram_lma (NOLOAD) : {
         *(.reused)
     } >ewram

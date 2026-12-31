@@ -10,6 +10,8 @@
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
 #include "system/RenderCode.hpp"
 extern "C" const unsigned __load_start_iwram8[], __load_stop_iwram8[];
+#endif
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA)
 void foldedLighting(const LightingFrame&,PaletteFrame&);
 #endif
 namespace {
@@ -94,8 +96,13 @@ void Game::updatePalette(const LightingFrame& lighting) {
         pendingPaletteIndex_ = frames::paletteDisplayIndex;
     } else {
         pendingPaletteIndex_ = uint8_t(frames::paletteDisplayIndex ^ 1u);
-        const uint8_t paletteBit = uint8_t(1u << pendingPaletteIndex_);
         auto& palette = frames::storage.live.palettes[pendingPaletteIndex_];
+#if defined(SHOP_LONGPLAY) && defined(SYS_GBA)
+        // The folded landings are the only Longplay receivers. Keep the
+        // display-page reuse above, and resolve dirty pages in one pass.
+        foldedLighting(lighting,palette);
+#else
+        const uint8_t paletteBit = uint8_t(1u << pendingPaletteIndex_);
         static_assert(sizeof(palette.reserved) >= sizeof(LightingFrame) + alignof(LightingFrame) - 1);
         auto* bytes = palette.reserved;
         auto* aligned = bytes + (-reinterpret_cast<uintptr_t>(bytes) & (alignof(LightingFrame) - 1));
@@ -114,6 +121,7 @@ void Game::updatePalette(const LightingFrame& lighting) {
         }
         copyLightingFrame(*history, lighting);
         frames::paletteLightingReadyMask |= paletteBit;
+#endif
     }
 }
 

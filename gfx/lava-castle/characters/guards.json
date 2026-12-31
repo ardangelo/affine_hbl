@@ -1,0 +1,2689 @@
+{
+  "size": 32,
+  "pivot": [
+    16,
+    30
+  ],
+  "cells": [
+    {
+      "frame": 1,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "ready",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Roof-01_ready_front.png",
+      "contacts": {
+        "Grip": [
+          15.0,
+          9.26
+        ],
+        "Left glove": [
+          16.77,
+          8.89
+        ],
+        "Foot.L": [
+          20.42,
+          28.1
+        ],
+        "Foot.R": [
+          11.58,
+          27.8
+        ],
+        "Knee.L": [
+          20.62,
+          22.9
+        ],
+        "Knee.R": [
+          12.46,
+          22.76
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          14.61,
+          6.36
+        ],
+        "Muzzle": [
+          17.55,
+          8.73
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          20.81,
+          29.67
+        ],
+        "Sole.R": [
+          11.96,
+          29.38
+        ]
+      },
+      "x": 0,
+      "y": 0,
+      "bounds": [
+        10,
+        3,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 2,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "flinch",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Roof-01_flinch_front.png",
+      "contacts": {
+        "Grip": [
+          12.0,
+          10.73
+        ],
+        "Left glove": [
+          16.26,
+          8.42
+        ],
+        "Foot.L": [
+          20.42,
+          28.1
+        ],
+        "Foot.R": [
+          11.58,
+          27.8
+        ],
+        "Knee.L": [
+          21.0,
+          23.28
+        ],
+        "Knee.R": [
+          11.34,
+          23.27
+        ],
+        "Pelvis": [
+          15.15,
+          16.91
+        ],
+        "Eye": [
+          9.94,
+          4.88
+        ],
+        "Muzzle": [
+          20.37,
+          5.65
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          20.81,
+          29.67
+        ],
+        "Sole.R": [
+          11.96,
+          29.38
+        ]
+      },
+      "x": 1,
+      "y": 0,
+      "bounds": [
+        7,
+        3,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 3,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "kneel",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Roof-01_kneel_front.png",
+      "contacts": {
+        "Grip": [
+          13.99,
+          18.66
+        ],
+        "Left glove": [
+          16.47,
+          21.4
+        ],
+        "Foot.L": [
+          20.42,
+          28.1
+        ],
+        "Foot.R": [
+          11.58,
+          25.75
+        ],
+        "Knee.L": [
+          22.31,
+          24.06
+        ],
+        "Knee.R": [
+          12.63,
+          28.34
+        ],
+        "Pelvis": [
+          14.69,
+          22.31
+        ],
+        "Eye": [
+          19.34,
+          14.67
+        ],
+        "Muzzle": [
+          18.15,
+          24.38
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          20.81,
+          29.67
+        ],
+        "Sole.R": [
+          11.36,
+          27.49
+        ]
+      },
+      "x": 2,
+      "y": 0,
+      "bounds": [
+        10,
+        11,
+        23,
+        30
+      ]
+    },
+    {
+      "frame": 4,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "fall",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Roof-01_fall_front.png",
+      "contacts": {
+        "Grip": [
+          10.76,
+          26.64
+        ],
+        "Left glove": [
+          26.54,
+          28.58
+        ],
+        "Foot.L": [
+          20.08,
+          25.46
+        ],
+        "Foot.R": [
+          11.58,
+          25.75
+        ],
+        "Knee.L": [
+          20.04,
+          28.0
+        ],
+        "Knee.R": [
+          12.63,
+          28.34
+        ],
+        "Pelvis": [
+          14.73,
+          25.0
+        ],
+        "Eye": [
+          16.25,
+          26.91
+        ],
+        "Muzzle": [
+          21.3,
+          27.53
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.87,
+          27.2
+        ],
+        "Sole.R": [
+          11.36,
+          27.49
+        ]
+      },
+      "x": 3,
+      "y": 0,
+      "bounds": [
+        7,
+        22,
+        28,
+        29
+      ]
+    },
+    {
+      "frame": 1,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "ready",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Roof-01_ready_quarter.png",
+      "contacts": {
+        "Grip": [
+          18.4,
+          9.21
+        ],
+        "Left glove": [
+          21.92,
+          8.66
+        ],
+        "Foot.L": [
+          20.02,
+          27.82
+        ],
+        "Foot.R": [
+          11.98,
+          28.07
+        ],
+        "Knee.L": [
+          20.82,
+          22.59
+        ],
+        "Knee.R": [
+          13.99,
+          22.94
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          17.37,
+          6.35
+        ],
+        "Muzzle": [
+          25.07,
+          8.37
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          21.02,
+          29.35
+        ],
+        "Sole.R": [
+          12.99,
+          29.6
+        ]
+      },
+      "x": 0,
+      "y": 1,
+      "bounds": [
+        10,
+        3,
+        24,
+        30
+      ]
+    },
+    {
+      "frame": 2,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "flinch",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Roof-01_flinch_quarter.png",
+      "contacts": {
+        "Grip": [
+          13.99,
+          10.93
+        ],
+        "Left glove": [
+          17.64,
+          8.36
+        ],
+        "Foot.L": [
+          20.02,
+          27.82
+        ],
+        "Foot.R": [
+          11.98,
+          28.07
+        ],
+        "Knee.L": [
+          21.52,
+          22.94
+        ],
+        "Knee.R": [
+          13.49,
+          23.5
+        ],
+        "Pelvis": [
+          15.15,
+          16.96
+        ],
+        "Eye": [
+          10.08,
+          5.27
+        ],
+        "Muzzle": [
+          21.7,
+          5.32
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          21.02,
+          29.35
+        ],
+        "Sole.R": [
+          12.99,
+          29.6
+        ]
+      },
+      "x": 1,
+      "y": 1,
+      "bounds": [
+        8,
+        3,
+        23,
+        30
+      ]
+    },
+    {
+      "frame": 3,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "kneel",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Roof-01_kneel_quarter.png",
+      "contacts": {
+        "Grip": [
+          18.01,
+          18.65
+        ],
+        "Left glove": [
+          21.57,
+          21.2
+        ],
+        "Foot.L": [
+          20.02,
+          27.82
+        ],
+        "Foot.R": [
+          11.98,
+          26.03
+        ],
+        "Knee.L": [
+          23.13,
+          23.62
+        ],
+        "Knee.R": [
+          15.35,
+          28.47
+        ],
+        "Pelvis": [
+          14.39,
+          22.4
+        ],
+        "Eye": [
+          21.62,
+          14.37
+        ],
+        "Muzzle": [
+          25.0,
+          24.01
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          21.02,
+          29.35
+        ],
+        "Sole.R": [
+          11.43,
+          27.79
+        ]
+      },
+      "x": 2,
+      "y": 1,
+      "bounds": [
+        10,
+        11,
+        25,
+        30
+      ]
+    },
+    {
+      "frame": 4,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "fall",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Roof-01_fall_quarter.png",
+      "contacts": {
+        "Grip": [
+          16.8,
+          26.77
+        ],
+        "Left glove": [
+          29.05,
+          27.81
+        ],
+        "Foot.L": [
+          17.31,
+          25.29
+        ],
+        "Foot.R": [
+          11.98,
+          26.03
+        ],
+        "Knee.L": [
+          19.91,
+          27.74
+        ],
+        "Knee.R": [
+          15.35,
+          28.47
+        ],
+        "Pelvis": [
+          13.89,
+          25.11
+        ],
+        "Eye": [
+          21.18,
+          26.73
+        ],
+        "Muzzle": [
+          25.7,
+          27.04
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.75,
+          27.06
+        ],
+        "Sole.R": [
+          11.43,
+          27.79
+        ]
+      },
+      "x": 3,
+      "y": 1,
+      "bounds": [
+        10,
+        22,
+        30,
+        30
+      ]
+    },
+    {
+      "frame": 1,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "ready",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Roof-01_ready_profile.png",
+      "contacts": {
+        "Grip": [
+          21.75,
+          8.8
+        ],
+        "Left glove": [
+          26.21,
+          7.83
+        ],
+        "Foot.L": [
+          18.13,
+          27.51
+        ],
+        "Foot.R": [
+          13.87,
+          28.39
+        ],
+        "Knee.L": [
+          19.41,
+          22.17
+        ],
+        "Knee.R": [
+          16.57,
+          23.02
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          20.3,
+          6.06
+        ],
+        "Muzzle": [
+          31.19,
+          7.13
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.55,
+          28.91
+        ],
+        "Sole.R": [
+          15.29,
+          29.79
+        ]
+      },
+      "x": 0,
+      "y": 2,
+      "bounds": [
+        13,
+        3,
+        29,
+        30
+      ]
+    },
+    {
+      "frame": 2,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "flinch",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Roof-01_flinch_profile.png",
+      "contacts": {
+        "Grip": [
+          17.14,
+          10.97
+        ],
+        "Left glove": [
+          18.78,
+          8.13
+        ],
+        "Foot.L": [
+          18.13,
+          27.51
+        ],
+        "Foot.R": [
+          13.87,
+          28.39
+        ],
+        "Knee.L": [
+          20.26,
+          22.43
+        ],
+        "Knee.R": [
+          16.99,
+          23.58
+        ],
+        "Pelvis": [
+          15.43,
+          17.04
+        ],
+        "Eye": [
+          12.29,
+          5.76
+        ],
+        "Muzzle": [
+          21.37,
+          4.75
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.55,
+          28.91
+        ],
+        "Sole.R": [
+          15.29,
+          29.79
+        ]
+      },
+      "x": 1,
+      "y": 2,
+      "bounds": [
+        9,
+        4,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 3,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "kneel",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Roof-01_kneel_profile.png",
+      "contacts": {
+        "Grip": [
+          22.25,
+          18.23
+        ],
+        "Left glove": [
+          25.92,
+          20.4
+        ],
+        "Foot.L": [
+          18.13,
+          27.51
+        ],
+        "Foot.R": [
+          13.87,
+          26.34
+        ],
+        "Knee.L": [
+          21.68,
+          22.96
+        ],
+        "Knee.R": [
+          18.91,
+          28.35
+        ],
+        "Pelvis": [
+          14.58,
+          22.56
+        ],
+        "Eye": [
+          22.48,
+          13.75
+        ],
+        "Muzzle": [
+          30.32,
+          22.81
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.55,
+          28.91
+        ],
+        "Sole.R": [
+          13.09,
+          28.18
+        ]
+      },
+      "x": 2,
+      "y": 2,
+      "bounds": [
+        12,
+        10,
+        30,
+        30
+      ]
+    },
+    {
+      "frame": 4,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "fall",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Roof-01_fall_profile.png",
+      "contacts": {
+        "Grip": [
+          23.95,
+          26.33
+        ],
+        "Left glove": [
+          27.64,
+          26.54
+        ],
+        "Foot.L": [
+          13.44,
+          25.36
+        ],
+        "Foot.R": [
+          13.87,
+          26.34
+        ],
+        "Knee.L": [
+          18.41,
+          27.42
+        ],
+        "Knee.R": [
+          18.91,
+          28.35
+        ],
+        "Pelvis": [
+          13.59,
+          25.34
+        ],
+        "Eye": [
+          25.45,
+          25.98
+        ],
+        "Muzzle": [
+          27.76,
+          25.94
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.66,
+          27.19
+        ],
+        "Sole.R": [
+          13.09,
+          28.18
+        ]
+      },
+      "x": 3,
+      "y": 2,
+      "bounds": [
+        12,
+        22,
+        28,
+        30
+      ]
+    },
+    {
+      "frame": 1,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "ready",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Roof-01_ready_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          22.41,
+          8.21
+        ],
+        "Left glove": [
+          25.51,
+          6.87
+        ],
+        "Foot.L": [
+          14.88,
+          27.45
+        ],
+        "Foot.R": [
+          17.12,
+          28.44
+        ],
+        "Knee.L": [
+          16.0,
+          22.0
+        ],
+        "Knee.R": [
+          19.14,
+          22.84
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          21.26,
+          5.6
+        ],
+        "Muzzle": [
+          29.87,
+          5.71
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.0,
+          28.73
+        ],
+        "Sole.R": [
+          18.24,
+          29.73
+        ]
+      },
+      "x": 0,
+      "y": 3,
+      "bounds": [
+        12,
+        3,
+        30,
+        30
+      ]
+    },
+    {
+      "frame": 2,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "flinch",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Roof-01_flinch_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          20.04,
+          10.73
+        ],
+        "Left glove": [
+          18.55,
+          7.87
+        ],
+        "Foot.L": [
+          14.88,
+          27.45
+        ],
+        "Foot.R": [
+          17.12,
+          28.44
+        ],
+        "Knee.L": [
+          16.56,
+          22.19
+        ],
+        "Knee.R": [
+          20.38,
+          23.33
+        ],
+        "Pelvis": [
+          16.06,
+          17.06
+        ],
+        "Eye": [
+          16.76,
+          5.92
+        ],
+        "Muzzle": [
+          18.11,
+          4.38
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.0,
+          28.73
+        ],
+        "Sole.R": [
+          18.24,
+          29.73
+        ]
+      },
+      "x": 1,
+      "y": 3,
+      "bounds": [
+        11,
+        4,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 3,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "kneel",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Roof-01_kneel_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          23.63,
+          17.55
+        ],
+        "Left glove": [
+          25.45,
+          19.46
+        ],
+        "Foot.L": [
+          14.88,
+          27.45
+        ],
+        "Foot.R": [
+          17.12,
+          26.4
+        ],
+        "Knee.L": [
+          17.01,
+          22.63
+        ],
+        "Knee.R": [
+          21.33,
+          27.96
+        ],
+        "Pelvis": [
+          15.55,
+          22.65
+        ],
+        "Eye": [
+          19.96,
+          13.24
+        ],
+        "Muzzle": [
+          28.57,
+          21.5
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.0,
+          28.73
+        ],
+        "Sole.R": [
+          16.5,
+          28.3
+        ]
+      },
+      "x": 2,
+      "y": 3,
+      "bounds": [
+        12,
+        10,
+        29,
+        30
+      ]
+    },
+    {
+      "frame": 4,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "fall",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Roof-01_fall_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          27.67,
+          25.38
+        ],
+        "Left glove": [
+          19.81,
+          25.77
+        ],
+        "Foot.L": [
+          10.5,
+          25.74
+        ],
+        "Foot.R": [
+          17.12,
+          26.4
+        ],
+        "Knee.L": [
+          15.44,
+          27.32
+        ],
+        "Knee.R": [
+          21.33,
+          27.96
+        ],
+        "Pelvis": [
+          14.54,
+          25.53
+        ],
+        "Eye": [
+          25.15,
+          25.07
+        ],
+        "Muzzle": [
+          23.75,
+          24.98
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          9.88,
+          27.64
+        ],
+        "Sole.R": [
+          16.5,
+          28.3
+        ]
+      },
+      "x": 3,
+      "y": 3,
+      "bounds": [
+        9,
+        21,
+        30,
+        30
+      ]
+    },
+    {
+      "frame": 1,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "ready",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Roof-01_ready_rear.png",
+      "contacts": {
+        "Grip": [
+          18.63,
+          7.79
+        ],
+        "Left glove": [
+          18.05,
+          6.34
+        ],
+        "Foot.L": [
+          12.03,
+          27.68
+        ],
+        "Foot.R": [
+          19.97,
+          28.21
+        ],
+        "Knee.L": [
+          12.19,
+          22.17
+        ],
+        "Knee.R": [
+          19.81,
+          22.52
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          18.63,
+          5.24
+        ],
+        "Muzzle": [
+          18.63,
+          4.95
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.03,
+          28.91
+        ],
+        "Sole.R": [
+          19.97,
+          29.44
+        ]
+      },
+      "x": 0,
+      "y": 4,
+      "bounds": [
+        10,
+        3,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 2,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "flinch",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Roof-01_flinch_rear.png",
+      "contacts": {
+        "Grip": [
+          20.44,
+          10.34
+        ],
+        "Left glove": [
+          16.51,
+          7.73
+        ],
+        "Foot.L": [
+          12.03,
+          27.68
+        ],
+        "Foot.R": [
+          19.97,
+          28.21
+        ],
+        "Knee.L": [
+          12.03,
+          22.35
+        ],
+        "Knee.R": [
+          21.08,
+          22.89
+        ],
+        "Pelvis": [
+          16.71,
+          17.03
+        ],
+        "Eye": [
+          21.21,
+          5.64
+        ],
+        "Muzzle": [
+          12.99,
+          4.42
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.03,
+          28.91
+        ],
+        "Sole.R": [
+          19.97,
+          29.44
+        ]
+      },
+      "x": 1,
+      "y": 4,
+      "bounds": [
+        10,
+        4,
+        24,
+        30
+      ]
+    },
+    {
+      "frame": 3,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "kneel",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Roof-01_kneel_rear.png",
+      "contacts": {
+        "Grip": [
+          19.81,
+          17.03
+        ],
+        "Left glove": [
+          18.28,
+          18.92
+        ],
+        "Foot.L": [
+          12.03,
+          27.68
+        ],
+        "Foot.R": [
+          19.97,
+          26.17
+        ],
+        "Knee.L": [
+          11.08,
+          22.8
+        ],
+        "Knee.R": [
+          20.28,
+          27.51
+        ],
+        "Pelvis": [
+          16.95,
+          22.63
+        ],
+        "Eye": [
+          14.36,
+          13.13
+        ],
+        "Muzzle": [
+          17.78,
+          20.84
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.03,
+          28.91
+        ],
+        "Sole.R": [
+          19.97,
+          28.1
+        ]
+      },
+      "x": 2,
+      "y": 4,
+      "bounds": [
+        10,
+        10,
+        23,
+        30
+      ]
+    },
+    {
+      "frame": 4,
+      "model": "Roof-01",
+      "kit": 2,
+      "action": "fall",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Roof-01_fall_rear.png",
+      "contacts": {
+        "Grip": [
+          23.62,
+          24.5
+        ],
+        "Left glove": [
+          8.38,
+          25.94
+        ],
+        "Foot.L": [
+          11.08,
+          26.22
+        ],
+        "Foot.R": [
+          19.97,
+          26.17
+        ],
+        "Knee.L": [
+          12.51,
+          27.51
+        ],
+        "Knee.R": [
+          20.28,
+          27.51
+        ],
+        "Pelvis": [
+          16.63,
+          25.57
+        ],
+        "Eye": [
+          18.37,
+          24.54
+        ],
+        "Muzzle": [
+          13.81,
+          24.72
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          11.08,
+          28.15
+        ],
+        "Sole.R": [
+          19.97,
+          28.1
+        ]
+      },
+      "x": 3,
+      "y": 4,
+      "bounds": [
+        6,
+        20,
+        28,
+        30
+      ]
+    },
+    {
+      "frame": 5,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "ready",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Electro-04_ready_front.png",
+      "contacts": {
+        "Grip": [
+          17.13,
+          8.53
+        ],
+        "Left glove": [
+          18.33,
+          7.82
+        ],
+        "Foot.L": [
+          20.42,
+          28.1
+        ],
+        "Foot.R": [
+          11.58,
+          27.8
+        ],
+        "Knee.L": [
+          20.62,
+          22.9
+        ],
+        "Knee.R": [
+          12.46,
+          22.76
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          16.05,
+          5.63
+        ],
+        "Muzzle": [
+          18.41,
+          7.68
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          20.81,
+          29.67
+        ],
+        "Sole.R": [
+          11.96,
+          29.38
+        ]
+      },
+      "x": 0,
+      "y": 5,
+      "bounds": [
+        10,
+        2,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 6,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "flinch",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Electro-04_flinch_front.png",
+      "contacts": {
+        "Grip": [
+          12.0,
+          10.73
+        ],
+        "Left glove": [
+          14.46,
+          9.05
+        ],
+        "Foot.L": [
+          20.42,
+          28.1
+        ],
+        "Foot.R": [
+          11.58,
+          27.8
+        ],
+        "Knee.L": [
+          21.0,
+          23.28
+        ],
+        "Knee.R": [
+          11.34,
+          23.27
+        ],
+        "Pelvis": [
+          15.15,
+          16.91
+        ],
+        "Eye": [
+          10.03,
+          5.02
+        ],
+        "Muzzle": [
+          16.1,
+          7.68
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          20.81,
+          29.67
+        ],
+        "Sole.R": [
+          11.96,
+          29.38
+        ]
+      },
+      "x": 1,
+      "y": 5,
+      "bounds": [
+        7,
+        3,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 7,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "kneel",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Electro-04_kneel_front.png",
+      "contacts": {
+        "Grip": [
+          13.99,
+          18.66
+        ],
+        "Left glove": [
+          15.87,
+          19.94
+        ],
+        "Foot.L": [
+          20.42,
+          28.1
+        ],
+        "Foot.R": [
+          11.58,
+          25.75
+        ],
+        "Knee.L": [
+          22.31,
+          24.06
+        ],
+        "Knee.R": [
+          12.63,
+          28.34
+        ],
+        "Pelvis": [
+          14.69,
+          22.31
+        ],
+        "Eye": [
+          19.26,
+          14.57
+        ],
+        "Muzzle": [
+          16.45,
+          21.14
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          20.81,
+          29.67
+        ],
+        "Sole.R": [
+          11.36,
+          27.49
+        ]
+      },
+      "x": 2,
+      "y": 5,
+      "bounds": [
+        10,
+        11,
+        24,
+        30
+      ]
+    },
+    {
+      "frame": 8,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "fall",
+      "view": "front",
+      "angle": 166,
+      "file": "cells/Electro-04_fall_front.png",
+      "contacts": {
+        "Grip": [
+          10.76,
+          26.64
+        ],
+        "Left glove": [
+          26.54,
+          28.58
+        ],
+        "Foot.L": [
+          20.08,
+          25.46
+        ],
+        "Foot.R": [
+          11.58,
+          25.75
+        ],
+        "Knee.L": [
+          20.04,
+          28.0
+        ],
+        "Knee.R": [
+          12.63,
+          28.34
+        ],
+        "Pelvis": [
+          14.73,
+          25.0
+        ],
+        "Eye": [
+          16.25,
+          26.72
+        ],
+        "Muzzle": [
+          16.14,
+          26.65
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.87,
+          27.2
+        ],
+        "Sole.R": [
+          11.36,
+          27.49
+        ]
+      },
+      "x": 3,
+      "y": 5,
+      "bounds": [
+        7,
+        22,
+        28,
+        29
+      ]
+    },
+    {
+      "frame": 5,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "ready",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Electro-04_ready_quarter.png",
+      "contacts": {
+        "Grip": [
+          21.03,
+          8.32
+        ],
+        "Left glove": [
+          23.17,
+          7.5
+        ],
+        "Foot.L": [
+          20.02,
+          27.82
+        ],
+        "Foot.R": [
+          11.98,
+          28.07
+        ],
+        "Knee.L": [
+          20.82,
+          22.59
+        ],
+        "Knee.R": [
+          13.99,
+          22.94
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          18.2,
+          5.55
+        ],
+        "Muzzle": [
+          24.38,
+          7.32
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          21.02,
+          29.35
+        ],
+        "Sole.R": [
+          12.99,
+          29.6
+        ]
+      },
+      "x": 0,
+      "y": 6,
+      "bounds": [
+        10,
+        2,
+        24,
+        30
+      ]
+    },
+    {
+      "frame": 6,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "flinch",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Electro-04_flinch_quarter.png",
+      "contacts": {
+        "Grip": [
+          13.99,
+          10.93
+        ],
+        "Left glove": [
+          15.88,
+          9.1
+        ],
+        "Foot.L": [
+          20.02,
+          27.82
+        ],
+        "Foot.R": [
+          11.98,
+          28.07
+        ],
+        "Knee.L": [
+          21.52,
+          22.94
+        ],
+        "Knee.R": [
+          13.49,
+          23.5
+        ],
+        "Pelvis": [
+          15.15,
+          16.96
+        ],
+        "Eye": [
+          10.09,
+          5.41
+        ],
+        "Muzzle": [
+          17.6,
+          7.63
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          21.02,
+          29.35
+        ],
+        "Sole.R": [
+          12.99,
+          29.6
+        ]
+      },
+      "x": 1,
+      "y": 6,
+      "bounds": [
+        8,
+        3,
+        23,
+        30
+      ]
+    },
+    {
+      "frame": 7,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "kneel",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Electro-04_kneel_quarter.png",
+      "contacts": {
+        "Grip": [
+          18.01,
+          18.65
+        ],
+        "Left glove": [
+          20.45,
+          19.79
+        ],
+        "Foot.L": [
+          20.02,
+          27.82
+        ],
+        "Foot.R": [
+          11.98,
+          26.03
+        ],
+        "Knee.L": [
+          23.13,
+          23.62
+        ],
+        "Knee.R": [
+          15.35,
+          28.47
+        ],
+        "Pelvis": [
+          14.39,
+          22.4
+        ],
+        "Eye": [
+          21.46,
+          14.29
+        ],
+        "Muzzle": [
+          21.92,
+          20.92
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          21.02,
+          29.35
+        ],
+        "Sole.R": [
+          11.43,
+          27.79
+        ]
+      },
+      "x": 2,
+      "y": 6,
+      "bounds": [
+        10,
+        11,
+        24,
+        30
+      ]
+    },
+    {
+      "frame": 8,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "fall",
+      "view": "quarter",
+      "angle": 135,
+      "file": "cells/Electro-04_fall_quarter.png",
+      "contacts": {
+        "Grip": [
+          16.8,
+          26.77
+        ],
+        "Left glove": [
+          29.05,
+          27.81
+        ],
+        "Foot.L": [
+          17.31,
+          25.29
+        ],
+        "Foot.R": [
+          11.98,
+          26.03
+        ],
+        "Knee.L": [
+          19.91,
+          27.74
+        ],
+        "Knee.R": [
+          15.35,
+          28.47
+        ],
+        "Pelvis": [
+          13.89,
+          25.11
+        ],
+        "Eye": [
+          21.11,
+          26.54
+        ],
+        "Muzzle": [
+          21.5,
+          26.45
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.75,
+          27.06
+        ],
+        "Sole.R": [
+          11.43,
+          27.79
+        ]
+      },
+      "x": 3,
+      "y": 6,
+      "bounds": [
+        10,
+        22,
+        30,
+        30
+      ]
+    },
+    {
+      "frame": 5,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "ready",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Electro-04_ready_profile.png",
+      "contacts": {
+        "Grip": [
+          24.09,
+          7.65
+        ],
+        "Left glove": [
+          26.64,
+          6.59
+        ],
+        "Foot.L": [
+          18.13,
+          27.51
+        ],
+        "Foot.R": [
+          13.87,
+          28.39
+        ],
+        "Knee.L": [
+          19.41,
+          22.17
+        ],
+        "Knee.R": [
+          16.57,
+          23.02
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          20.08,
+          5.23
+        ],
+        "Muzzle": [
+          28.82,
+          6.23
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.55,
+          28.91
+        ],
+        "Sole.R": [
+          15.29,
+          29.79
+        ]
+      },
+      "x": 0,
+      "y": 7,
+      "bounds": [
+        12,
+        2,
+        28,
+        30
+      ]
+    },
+    {
+      "frame": 6,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "flinch",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Electro-04_flinch_profile.png",
+      "contacts": {
+        "Grip": [
+          17.14,
+          10.97
+        ],
+        "Left glove": [
+          17.68,
+          9.02
+        ],
+        "Foot.L": [
+          18.13,
+          27.51
+        ],
+        "Foot.R": [
+          13.87,
+          28.39
+        ],
+        "Knee.L": [
+          20.26,
+          22.43
+        ],
+        "Knee.R": [
+          16.99,
+          23.58
+        ],
+        "Pelvis": [
+          15.43,
+          17.04
+        ],
+        "Eye": [
+          12.2,
+          5.91
+        ],
+        "Muzzle": [
+          18.89,
+          7.4
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.55,
+          28.91
+        ],
+        "Sole.R": [
+          15.29,
+          29.79
+        ]
+      },
+      "x": 1,
+      "y": 7,
+      "bounds": [
+        9,
+        4,
+        21,
+        30
+      ]
+    },
+    {
+      "frame": 7,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "kneel",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Electro-04_kneel_profile.png",
+      "contacts": {
+        "Grip": [
+          22.25,
+          18.23
+        ],
+        "Left glove": [
+          24.54,
+          19.13
+        ],
+        "Foot.L": [
+          18.13,
+          27.51
+        ],
+        "Foot.R": [
+          13.87,
+          26.34
+        ],
+        "Knee.L": [
+          21.68,
+          22.96
+        ],
+        "Knee.R": [
+          18.91,
+          28.35
+        ],
+        "Pelvis": [
+          14.58,
+          22.56
+        ],
+        "Eye": [
+          22.28,
+          13.68
+        ],
+        "Muzzle": [
+          26.6,
+          20.08
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          19.55,
+          28.91
+        ],
+        "Sole.R": [
+          13.09,
+          28.18
+        ]
+      },
+      "x": 2,
+      "y": 7,
+      "bounds": [
+        12,
+        10,
+        26,
+        29
+      ]
+    },
+    {
+      "frame": 8,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "fall",
+      "view": "profile",
+      "angle": 90,
+      "file": "cells/Electro-04_fall_profile.png",
+      "contacts": {
+        "Grip": [
+          23.95,
+          26.33
+        ],
+        "Left glove": [
+          27.64,
+          26.54
+        ],
+        "Foot.L": [
+          13.44,
+          25.36
+        ],
+        "Foot.R": [
+          13.87,
+          26.34
+        ],
+        "Knee.L": [
+          18.41,
+          27.42
+        ],
+        "Knee.R": [
+          18.91,
+          28.35
+        ],
+        "Pelvis": [
+          13.59,
+          25.34
+        ],
+        "Eye": [
+          25.32,
+          25.8
+        ],
+        "Muzzle": [
+          26.19,
+          25.65
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.66,
+          27.19
+        ],
+        "Sole.R": [
+          13.09,
+          28.18
+        ]
+      },
+      "x": 3,
+      "y": 7,
+      "bounds": [
+        12,
+        21,
+        28,
+        29
+      ]
+    },
+    {
+      "frame": 5,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "ready",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Electro-04_ready_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          23.16,
+          6.9
+        ],
+        "Left glove": [
+          24.81,
+          5.64
+        ],
+        "Foot.L": [
+          14.88,
+          27.45
+        ],
+        "Foot.R": [
+          17.12,
+          28.44
+        ],
+        "Knee.L": [
+          16.0,
+          22.0
+        ],
+        "Knee.R": [
+          19.14,
+          22.84
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          20.0,
+          4.84
+        ],
+        "Muzzle": [
+          26.9,
+          5.07
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.0,
+          28.73
+        ],
+        "Sole.R": [
+          18.24,
+          29.73
+        ]
+      },
+      "x": 0,
+      "y": 8,
+      "bounds": [
+        12,
+        2,
+        26,
+        30
+      ]
+    },
+    {
+      "frame": 6,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "flinch",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Electro-04_flinch_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          20.04,
+          10.73
+        ],
+        "Left glove": [
+          18.78,
+          8.81
+        ],
+        "Foot.L": [
+          14.88,
+          27.45
+        ],
+        "Foot.R": [
+          17.12,
+          28.44
+        ],
+        "Knee.L": [
+          16.56,
+          22.19
+        ],
+        "Knee.R": [
+          20.38,
+          23.33
+        ],
+        "Pelvis": [
+          16.06,
+          17.06
+        ],
+        "Eye": [
+          16.59,
+          6.08
+        ],
+        "Muzzle": [
+          18.79,
+          7.12
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.0,
+          28.73
+        ],
+        "Sole.R": [
+          18.24,
+          29.73
+        ]
+      },
+      "x": 1,
+      "y": 8,
+      "bounds": [
+        11,
+        4,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 7,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "kneel",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Electro-04_kneel_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          23.63,
+          17.55
+        ],
+        "Left glove": [
+          24.53,
+          18.3
+        ],
+        "Foot.L": [
+          14.88,
+          27.45
+        ],
+        "Foot.R": [
+          17.12,
+          26.4
+        ],
+        "Knee.L": [
+          17.01,
+          22.63
+        ],
+        "Knee.R": [
+          21.33,
+          27.96
+        ],
+        "Pelvis": [
+          15.55,
+          22.65
+        ],
+        "Eye": [
+          19.83,
+          13.18
+        ],
+        "Muzzle": [
+          26.14,
+          19.07
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          16.0,
+          28.73
+        ],
+        "Sole.R": [
+          16.5,
+          28.3
+        ]
+      },
+      "x": 2,
+      "y": 8,
+      "bounds": [
+        12,
+        10,
+        26,
+        30
+      ]
+    },
+    {
+      "frame": 8,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "fall",
+      "view": "rear-quarter",
+      "angle": 45,
+      "file": "cells/Electro-04_fall_rear-quarter.png",
+      "contacts": {
+        "Grip": [
+          27.67,
+          25.38
+        ],
+        "Left glove": [
+          19.81,
+          25.77
+        ],
+        "Foot.L": [
+          10.5,
+          25.74
+        ],
+        "Foot.R": [
+          17.12,
+          26.4
+        ],
+        "Knee.L": [
+          15.44,
+          27.32
+        ],
+        "Knee.R": [
+          21.33,
+          27.96
+        ],
+        "Pelvis": [
+          14.54,
+          25.53
+        ],
+        "Eye": [
+          25.02,
+          24.91
+        ],
+        "Muzzle": [
+          25.95,
+          24.67
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          9.88,
+          27.64
+        ],
+        "Sole.R": [
+          16.5,
+          28.3
+        ]
+      },
+      "x": 3,
+      "y": 8,
+      "bounds": [
+        9,
+        21,
+        30,
+        30
+      ]
+    },
+    {
+      "frame": 5,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "ready",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Electro-04_ready_rear.png",
+      "contacts": {
+        "Grip": [
+          17.09,
+          6.52
+        ],
+        "Left glove": [
+          16.56,
+          5.21
+        ],
+        "Foot.L": [
+          12.03,
+          27.68
+        ],
+        "Foot.R": [
+          19.97,
+          28.21
+        ],
+        "Knee.L": [
+          12.19,
+          22.17
+        ],
+        "Knee.R": [
+          19.81,
+          22.52
+        ],
+        "Pelvis": [
+          16.0,
+          16.11
+        ],
+        "Eye": [
+          17.09,
+          4.6
+        ],
+        "Muzzle": [
+          17.09,
+          4.52
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.03,
+          28.91
+        ],
+        "Sole.R": [
+          19.97,
+          29.44
+        ]
+      },
+      "x": 0,
+      "y": 9,
+      "bounds": [
+        10,
+        2,
+        22,
+        30
+      ]
+    },
+    {
+      "frame": 6,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "flinch",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Electro-04_flinch_rear.png",
+      "contacts": {
+        "Grip": [
+          20.44,
+          10.34
+        ],
+        "Left glove": [
+          18.05,
+          8.59
+        ],
+        "Foot.L": [
+          12.03,
+          27.68
+        ],
+        "Foot.R": [
+          19.97,
+          28.21
+        ],
+        "Knee.L": [
+          12.03,
+          22.35
+        ],
+        "Knee.R": [
+          21.08,
+          22.89
+        ],
+        "Pelvis": [
+          16.71,
+          17.03
+        ],
+        "Eye": [
+          21.09,
+          5.81
+        ],
+        "Muzzle": [
+          16.7,
+          6.96
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.03,
+          28.91
+        ],
+        "Sole.R": [
+          19.97,
+          29.44
+        ]
+      },
+      "x": 1,
+      "y": 9,
+      "bounds": [
+        10,
+        4,
+        24,
+        30
+      ]
+    },
+    {
+      "frame": 7,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "kneel",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Electro-04_kneel_rear.png",
+      "contacts": {
+        "Grip": [
+          19.81,
+          17.03
+        ],
+        "Left glove": [
+          18.51,
+          17.79
+        ],
+        "Foot.L": [
+          12.03,
+          27.68
+        ],
+        "Foot.R": [
+          19.97,
+          26.17
+        ],
+        "Knee.L": [
+          11.08,
+          22.8
+        ],
+        "Knee.R": [
+          20.28,
+          27.51
+        ],
+        "Pelvis": [
+          16.95,
+          22.63
+        ],
+        "Eye": [
+          14.4,
+          13.08
+        ],
+        "Muzzle": [
+          18.49,
+          18.49
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          12.03,
+          28.91
+        ],
+        "Sole.R": [
+          19.97,
+          28.1
+        ]
+      },
+      "x": 2,
+      "y": 9,
+      "bounds": [
+        9,
+        10,
+        23,
+        30
+      ]
+    },
+    {
+      "frame": 8,
+      "model": "Electro-04",
+      "kit": 4,
+      "action": "fall",
+      "view": "rear",
+      "angle": 0,
+      "file": "cells/Electro-04_fall_rear.png",
+      "contacts": {
+        "Grip": [
+          23.62,
+          24.5
+        ],
+        "Left glove": [
+          8.38,
+          25.94
+        ],
+        "Foot.L": [
+          11.08,
+          26.22
+        ],
+        "Foot.R": [
+          19.97,
+          26.17
+        ],
+        "Knee.L": [
+          12.51,
+          27.51
+        ],
+        "Knee.R": [
+          20.28,
+          27.51
+        ],
+        "Pelvis": [
+          16.63,
+          25.57
+        ],
+        "Eye": [
+          18.34,
+          24.39
+        ],
+        "Muzzle": [
+          18.69,
+          24.09
+        ],
+        "Ground": [
+          16.0,
+          29.35
+        ],
+        "Sole.L": [
+          11.08,
+          28.15
+        ],
+        "Sole.R": [
+          19.97,
+          28.1
+        ]
+      },
+      "x": 3,
+      "y": 9,
+      "bounds": [
+        6,
+        20,
+        27,
+        30
+      ]
+    }
+  ]
+}

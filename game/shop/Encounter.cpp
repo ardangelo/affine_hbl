@@ -1,6 +1,10 @@
 #ifdef SHOP_GAME
 #include "Encounter.hpp"
 #include "Spread.hpp"
+#ifdef SHOP_ELBOW
+#include "Pressure.hpp"
+#include "Accuracy.hpp"
+#endif
 #include "Itinerary.hpp"
 #if defined(SHOP_AUDIO) || defined(SHOP_LONGPLAY)
 #include "Patrol.hpp"
@@ -10,6 +14,7 @@
 #include "game/render/Elbow.hpp"
 #include "Corner.hpp"
 #include "math/division.hpp"
+#include "math/trig.hpp"
 #include "game/play/PlayerAnimation.hpp"
 #include <initializer_list>
 
@@ -32,19 +37,17 @@ GBA_OPTIMIZE("Os") bool exposed(bend::Contact from,const Mobj& target,int leg,in
                                 int lift,bend::Contact* point,int lean=0,bool end=false) {
     constexpr int shoulder=movement.body.radius;
     const int offsets[]={0,0,-shoulder,shoulder};
-    // Windup checks the same body samples against the scenery. Actual
-    // shots also need the room trace and a contact for hit feedback.
+    // Windup and commitment sample the same sightlines. Only
+    // commitment stores the exact exposed sample for the later shot.
     for (int sample=0;sample<4;++sample) {
         const int side=lean+offsets[sample];
-        const auto to=bend::contact(leg,target.x.raw()+(end ? 0 : side),
-                        target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw()-(end ? side : 0));
-        bend::Contact obstruction;
-        // Only the central ray needs the exact obstruction for a miss.
-        if (point && !sample ? !bend::blocked(from,to,obstruction) : !bend::screened(from,to)) {
-            if (point) *point=to;
+        const int x=target.x.raw()+(end ? 0 : side), z=target.z.raw()-(end ? side : 0);
+        const int y=target.y.raw()+height+(sample==1 ? lift : 0);
+        const auto to=bend::contact(leg,x,y,z);
+        if (!bend::screened(from,to)) {
+            if (point) *point={x,y,z}; // Preserve the exposed sample in the guard's chart.
             return true;
         }
-        if (point && !sample) *point=obstruction;
     }
     return false;
 }
@@ -87,6 +90,9 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
             mark.y=y;
         }
     }
+    outgoing.inv=0;
+    if (surfaceLife && !shade && world.heading.leg==surfaceLeg)
+        projectContact(outgoing.point,outgoing.x,outgoing.y,&outgoing.inv);
     // Project the actual impact independently of the planted illustration.
     if (!laser || !projectContact(aim,aimX,aimY)) aimX=aimY=-256;
     // A solid kiosk can hide the whole guard even when the projected
@@ -96,16 +102,16 @@ GBA_OPTIMIZE("Os") void Status::project(World& world) {
     for (int i=0;i<3;++i) {
         auto& g=enemies[i];
         g.x=g.y=-256;
+#ifdef SHOP_ELBOW
+        auto& end=incoming[i];
+        end.x=end.y=-256;
+        end.inv=0;
+        if (!shade && tactics[i].discharge && end.surface && world.actor(i).sector==world.heading.leg)
+            projectContact(end.point,end.x,end.y,&end.inv);
+#endif
         if (!engaged(i) && lock!=i) continue;
 #ifdef SHOP_ELBOW
         if (!(shown&(1u<<i)) || tactics[i].duck==rise || world.actor(i).sector!=world.heading.leg) continue;
-#endif
-#ifdef SHOP_ELBOW
-        if (g.untilShot>cycle-6) {
-            auto& end=incoming[i];
-            end.x=end.y=-256;
-            projectContact(end.point,end.x,end.y);
-        }
 #endif
         int x, y;
         if (guardPoint(world,i,x,y)) { g.x=x; g.y=y; }
@@ -383,6 +389,7 @@ void Status::looseAim(World& w,Line& line,bool blind) {
     line.dx+=kick.x+grip.error(spec.hipWidth*gain/4);
     line.dy+=kick.y+grip.error(spec.hipHeight*gain/4);
     const int contact=line.cast(w,*this,aim);
+    aimSurface=contact==-1 && h.leg==2;
     if (contact==-3) obstructed=1;
     lock=contact>=0 ? contact : -1;
     if (contact==-1 && blind) {
@@ -442,7 +449,81 @@ static bool prepareFan(World& w,const Status::Line& line,int reach,bend::Fan& fa
     return fan.prepare(from,to,length*Spread::radius);
 }
 
+GBA_OPTIMIZE("Os") GuardBeat Status::Tactic::beat(int untilShot) const {
+    using B=GuardBeat;
+    if (collapse) {
+        const int age=collapseTicks-collapse;
+        if (death==GuardDeath::Covered)
+            return age<3 ? B::Kneel : age<9 ? B::Slump1 : B::Slump2;
+        if (death==GuardDeath::Advancing)
+            return age<4 ? B::Stagger : age<10 ? B::Buckle : B::Fall;
+        return age<3 ? B::Flinch : age<9 ? B::Back1 : B::Back2;
+    }
+    // The first round of a pair restarts at 22, the second at cycle.
+    // Neither countdown tells us the age of a discharge during a turn.
+    if (discharge>dischargeTicks-2) return B::Fire;
+    if (reaction) return duck ? B::Kneel : B::Flinch;
+    if (discharge) return B::Recoil;
+    if (duck) {
+        if (!underCover) return B::Peek;
+        return duck<rise ? B::Dip : B::Crouch;
+    }
+    if (untilShot<=12) return untilShot>8 ? B::Lift : B::Aim;
+    if (moving) return B(unsigned(running ? B::Run0 : B::Walk0)+(stride>>8));
+    // A fresh spawn can also have a long countdown. Only reload after
+    // a real shot, once both feet have stopped.
+    if (bursts && untilShot>cycle-40)
+        return untilShot>cycle-16 ? B::Reload1 : untilShot>cycle-30 ? B::Reload2 : B::Reload3;
+    return untilShot<27 ? B::Peek : B::Low;
+}
+
+// Every shooter (including the peer's copy of a hit) retires the same
+// combat body immediately. Its last transform survives for the drawing.
+bool Status::damageGuard(World& w,int i,int damage) {
+    auto& hp=enemies[i].health;
+    if (!hp || damage<=0) return false;
+    auto& t=tactics[i];
+    if (damage<hp) {
+        hp-=damage;
+        pressure::hit(*this,i);
+        t.reaction=reactionTicks;
+        return false;
+    }
+    hp=0;
+    t.reaction=0;
+    t.pressure=t.immunity=t.memory=t.order=0;
+    t.collapse=collapseTicks;
+    t.death=t.duck || t.underCover ? GuardDeath::Covered :
+            t.moving ? GuardDeath::Advancing : GuardDeath::Standing;
+    t.moving=t.running=false;
+    auto& a=w.actor(i);
+    play::RemoveMobj(a);
+    if (lock==i) lock=-1;
+#ifdef SHOP_TEAM
+    if (teammate.target==i) {
+        teammate.target=-1;
+        teammate.aimTime=0;
+    }
+    // A partner can finish a target while our earlier mark is still
+    // following it. Pin that contact to the last living pose.
+    auto& mark=marks[i];
+    if (mark.life && !mark.lethal) {
+        const auto base=bend::contact(a.sector,a.x.raw(),a.y.raw()-t.duck*duckStep,a.z.raw());
+        auto& at=mark.point;
+        at={at.x+base.x,at.y+base.y,at.z+base.z};
+        mark.lethal=true;
+    }
+    if (!independent && defeated()==rosterSize) phase=Won;
+#else
+    if (defeated()==rosterSize) phase=Won;
+#endif
+    else if (!i) phase=w.actor(playerSlot).z.raw()>firstRail ? Crossing : Clear;
+    return true;
+}
+
 void Status::discharge(World& w,Line line,bool loose) {
+    // One acoustic event and one suppression corridor per trigger pull.
+    pressure::shot(*this,w,bend::contact(w.heading.leg,line.x,line.y,line.z),aim,lock);
     int hits[3]{};
     bend::Contact first[3];
     const int range=weapon==Shotgun ? pelletRange(w,*this,line) : 0;
@@ -470,7 +551,8 @@ void Status::discharge(World& w,Line line,bool loose) {
     for (int i=0;i<3;++i) if (hits[i]) {
         auto& hp=enemies[i].health;
         const int damage=(hits[i]+2)/3;
-        hp=hp>damage ? hp-damage : 0;
+        if (!hp) continue;
+        damageGuard(w,i,damage);
         hit=8;
         auto at=first[i];
         if (hp) {
@@ -479,12 +561,6 @@ void Status::discharge(World& w,Line line,bool loose) {
             at={at.x-base.x,at.y-base.y,at.z-base.z};
         }
         marks[i]={at,-256,-256,8,!hp};
-        if (!hp) {
-            play::RemoveMobj(w.actor(i));
-            if (defeated()==rosterSize) phase=Won;
-            else if (!i) phase=w.actor(playerSlot).z.raw()>firstRail ? Crossing : Clear;
-            if (lock==i) lock=-1;
-        }
     }
 }
 
@@ -588,6 +664,7 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys,Line& line) {
             bend::lintelY : bend::parapetY;
         if (aim.y>top) beamRange=0;
     }
+    aimSurface=contact==-1 && beamRange;
     // Prone shots cannot pass through the counter at the runner's feet.
     if (cover.down && contact==-1 && __builtin_abs(aim.x-from.x)<3*256 && __builtin_abs(aim.z-from.z)<3*256)
         obstructed=1;
@@ -618,7 +695,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     finish(world);
 }
 
-GBA_OPTIMIZE("Os") void Status::travel(World& world,unsigned keys) {
+GBA_OPTIMIZE("Os") void Status::travel(World& world,unsigned keys,const Reserve* posts) {
 #else
 
 GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
@@ -631,6 +708,13 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     if (!triggerHeld) waiting=halfTic=false;
 #ifdef SHOP_ELBOW
     for (auto& mark:marks) if (mark.life) --mark.life;
+    if (surfaceLife) --surfaceLife;
+#ifndef SHOP_TEAM
+    constexpr const Reserve* posts=nullptr;
+#endif
+    // Age each identity once, even while its slot shows the other post.
+    for (auto& t:tactics) t.age();
+    if (!posts) for (auto& post:dormant) post.tactic.age();
 #endif
     // A downed runner still sees the last shot's arc expire. Hold the
     // final color ramp and HP gain until the runner is back on foot.
@@ -690,7 +774,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 
     move(world,keys);
 #ifdef SHOP_ELBOW
-    selectPosts(world);
+    selectPosts(world,posts);
 #endif
     const auto& p=world.actor(playerSlot);
     if (phase!=Won)
@@ -795,6 +879,13 @@ GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
         cooldown=period/2+halfTic;
         recoil=4;
 #ifdef SHOP_ELBOW
+        if (aimSurface) {
+            // Keep the fired center ray through kick and subsequent aim changes.
+            outgoing.point=aim;
+            outgoing.surface=true;
+            surfaceLife=dischargeTicks;
+            surfaceLeg=h.leg;
+        }
         discharge(world,line,loose);
 #else
         kick.fire(weapon,shots,false);
@@ -890,31 +981,34 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto& a=w.actor(i);
         auto& t=tactics[i];
         if (t.rush) --t.rush;
+        // A longer reload may run down while pinned. Recognition starts
+        // afresh after recovery, followed by the full committed aim.
+        if ((t.pressure || Order(t.order)==Order::Withdraw) && g.untilShot<=27) continue;
         if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
         // Keep posture and lean consistent between windup and impact.
         const auto from=bend::contact(a.sector,a.x.raw(),a.y.raw()+targetHeight,a.z.raw());
+        const int height=cover.down ? 224 : 832-runner.crouch*92;
+        const int lift=cover.down ? 64 : 128-runner.crouch*12;
+        const int lean=runner.aiming ? cover.lean() : 0;
         auto visible=[&](bend::Contact* point) {
-            const int height=cover.down ? 224 : 832-runner.crouch*92;
-            const int lift=cover.down ? 64 : 128-runner.crouch*12;
-            const int lean=runner.aiming ? cover.lean() : 0;
             return exposed(from,p,h.leg,height,lift,point,lean,h.sideways && cover.inward());
         };
 #ifdef SHOP_TEAM
         // Independent players are scored by Session. For AI play compare
         // exposure in the current chart before committing to either body.
+        const bool available=withAI && partner.active && teammate.health &&
+                             partner.sector==a.sector && !teammate.nav.vault;
         auto partnerVisible=[&](bend::Contact* point) {
-            if (!withAI || !teammate.health || partner.sector!=a.sector || teammate.nav.vault)
-                return false;
+            if (!available) return false;
             const int chest=teammate.action==9 ? Kane::lowChest : targetHeight;
             // Check one sample to begin a windup across the aisle.
-            // Resolve head and shoulder exposure at commitment and impact.
+            // Resolve head and shoulder exposure once at commitment.
             if (!point) return !bend::screened(from,bend::contact(a.sector,
                 partner.x.raw(),partner.y.raw()+chest,partner.z.raw()));
             return exposed(from,partner,a.sector,chest,120,point);
         };
-        auto chooseKane=[&]() {
-            if (!withAI || !teammate.health || partner.sector!=a.sector || teammate.nav.vault)
-                return false;
+        auto preferKane=[&]() {
+            if (!available) return false;
             auto range=[&](const Mobj& target) {
                 return __builtin_abs(a.z.raw()-target.z.raw())+
                        __builtin_abs(a.x.raw()-target.x.raw());
@@ -923,37 +1017,69 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
             // concealed opponent while the other is in the open.
             const int threat=teammate.recoil ? 768 : teammate.action==5 ? 384 : 0;
             const int penalty=teammate.action==9 ? 512 : 0;
-            const bool nearer=range(partner)+penalty-threat<range(p);
-            bend::Contact contact;
-            if (!nearer && visible(&contact)) return false;
-            return partnerVisible(&contact);
+            return range(partner)+penalty-threat<range(p);
         };
 #else
+        // Compile out the second target without changing solo acquisition.
+        const auto& partner=p;
         auto partnerVisible=[](bend::Contact*) { return false; };
+        auto preferKane=[] { return false; };
 #endif
         if (g.untilShot<=27) {
             if (!alerted || h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
-                ceaseFire>26 ||
-                (h.leg==2 && g.untilShot>12 && !visible(nullptr) && !partnerVisible(nullptr))) {
+                ceaseFire>26) {
                 g.untilShot=27;
                 continue;
+            }
+            // Fifteen tics of continuous exposure to acquire. Never update
+            // the remembered position from a target hidden by a partition.
+            // The 13-to-12 transition performs its own full exposure test.
+            if (h.leg==2 && g.untilShot>13) {
+                const bool onPlayer=visible(nullptr);
+                if (!onPlayer && !partnerVisible(nullptr)) {
+                    g.untilShot=27;
+                    continue;
+                }
+                const auto& observed=onPlayer ? p : partner;
+                t.lastX=observed.x.raw();
+                t.lastZ=observed.z.raw();
+                t.memory=pressure::memoryTicks;
             }
             if (h.ahead(a.x.raw()-p.x.raw(),a.z.raw()-p.z.raw())<0)
                 turnHint=AboutFace;
         }
         if (--g.untilShot==12) {
+            bend::Contact point;
+            const bool prefer=preferKane();
+            bool atPartner=prefer && partnerVisible(&point);
+            if (!atPartner && !visible(&point)) {
+                if (prefer || !partnerVisible(&point)) {
+                    g.untilShot=27;
+                    continue;
+                }
+                atPartner=true;
+            }
 #ifdef SHOP_TEAM
-            t.aimKane=independent ? playingKane : chooseKane();
-            const auto& focus=withAI && t.aimKane ? partner : p;
+            t.aimKane=independent ? playingKane : atPartner;
+#endif
+            const auto& observed=atPartner ? partner : p;
+            t.lastX=observed.x.raw();
+            t.lastZ=observed.z.raw();
+            t.memory=pressure::memoryTicks;
+            accuracy::spread(point,a,postId(i),ticks,t,g.health,
+                             !atPartner && runner.motion==play::Run);
+            t.aimX=point.x;
+            t.aimY=point.y;
+            t.aimZ=point.z;
+            // Hold this exact bearing through discharge, even if the
+            // target sidesteps or ownership changes after the shot.
+            a.facing=cordicAtan2(point.x-a.x.raw(),point.z-a.z.raw());
+#ifdef SHOP_TEAM
             if (withAI) {
                 if (t.aimKane) ++teammate.aimedAt;
                 else ++teammate.aimedLynch;
             }
-#else
-            const auto& focus=p;
 #endif
-            t.aimX=focus.x.raw();
-            t.aimZ=focus.z.raw();
         }
         if (g.untilShot) {
 #ifdef SHOP_TEAM
@@ -972,20 +1098,41 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         const bool atPartner=withAI && t.aimKane;
         const auto& focus=atPartner ? partner : p;
         const bool leftArea=(independent && t.aimKane!=playingKane) ||
-            (atPartner && (!teammate.health || partner.sector!=a.sector || teammate.nav.vault));
+            (atPartner && !available);
+        const int top=atPartner ? (teammate.action==9 ? Kane::lowHead : bend::guardHead) : height+lift;
 #else
         constexpr bool atPartner=false, leftArea=false;
         const auto& focus=p;
+        const int top=height+lift;
 #endif
-        const bool evaded=leftArea || __builtin_abs(t.aimX-focus.x.raw())>320 ||
-            __builtin_abs(t.aimZ-focus.z.raw())>512;
+        // Keep the existing lateral and depth allowances, but test the
+        // frozen sample against the body's current stance and elevation.
+        const int side=atPartner ? 0 : lean;
+        const bool endLean=h.sideways && cover.inward();
+        const bool evaded=leftArea || t.aimY<focus.y.raw() || t.aimY>focus.y.raw()+top ||
+            __builtin_abs(t.aimX-focus.x.raw()-(endLean ? 0 : side))>320 ||
+            __builtin_abs(t.aimZ-focus.z.raw()+(endLean ? side : 0))>512;
+        const auto point=bend::contact(a.sector,t.aimX,t.aimY,t.aimZ);
+        // Resolve the scenery once. On a dodge the same ray continues
+        // beyond the empty sample, with no additional actor hit test.
+        auto stop=point;
         if (evaded) {
-            const int level=h.leg==2 ? bend::groundAt(t.aimX,t.aimZ) : bend::floorY;
-            end.point=bend::contact(h.leg,t.aimX,level+832,t.aimZ);
-            bend::Contact impact;
-            if (bend::blocked(from,end.point,impact)) end.point=impact;
-            end.blocked=true;
-        } else end.blocked=!(atPartner ? partnerVisible(&end.point) : visible(&end.point));
+            int dx=point.x-from.x,dy=point.y-from.y,dz=point.z-from.z;
+            // Power-of-two extension preserves bearing exactly and keeps
+            // each slab delta below 96 units on the active engagement path.
+            if (dx || dy || dz) {
+                while (__builtin_abs(dx)<12288 && __builtin_abs(dy)<12288 && __builtin_abs(dz)<12288) {
+                    dx*=2;
+                    dy*=2;
+                    dz*=2;
+                }
+                stop={from.x+dx,from.y+dy,from.z+dz};
+            }
+        }
+        end.surface=bend::blocked(from,stop,end.point);
+        end.blocked=end.surface || evaded;
+        if (!end.surface) end.point=point;
+        t.discharge=dischargeTicks;
         ++t.bursts;
         g.untilShot=i!=1 && (t.bursts&1) ? 22 : cycle;
         ceaseFire=g.untilShot==cycle ? 42 : 12;
@@ -1443,6 +1590,27 @@ void Status::animate(World& w) {
         const bool ahead = guard.z.raw()-p.z.raw()>clearance;
 #endif
         guard.active=enemies[i].health && ahead && (!i || phase!=Arcade || preview);
+    }
+#endif
+#ifdef SHOP_ELBOW
+    w.spritePlan.surfaceImpact=surfaceLife!=0;
+    w.spritePlan.guardBodies=0;
+    for (int i=0;i<slots;++i) {
+        const auto& t=tactics[i];
+        auto beat=t.beat(enemies[i].untilShot);
+        if (!enemies[i].health) {
+            // Keep the original post transform and last silhouette until reset.
+            // Only the camera copy can be active after the lethal simulation tic.
+            w.spritePlan.guardBodies|=1u<<i;
+            if (!t.collapse) beat=t.death==GuardDeath::Covered ? GuardBeat::Slump2 :
+                t.death==GuardDeath::Advancing ? GuardBeat::Fall : GuardBeat::Back2;
+        }
+        w.spritePlan.guardBeat[i]=uint8_t(beat);
+        if (t.discharge && incoming[i].surface) w.spritePlan.surfaceImpact=true;
+#ifdef SHOP_TEAM
+        w.spritePlan.guardReaction[i]=t.reaction;
+        w.spritePlan.guardCollapse[i]=t.collapse;
+#endif
     }
 #endif
 #ifdef SHOP_TEAM

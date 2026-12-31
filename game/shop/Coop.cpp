@@ -36,6 +36,18 @@ struct PlayerView {
         s.incoming[i]=from.s.incoming[i];
         w.spritePlan.guardDrop[i]=from.w.spritePlan.guardDrop[i];
     }
+    // Replay damage for local hit marks, then share the fired round's
+    // pressure and interrupted aim even when the round missed both bodies.
+    void receive(const PlayerView& from) {
+        if (from.s.recoil!=4) return;
+        for (int i=0;i<Status::slots;++i) {
+            if (s.postId(i)!=from.s.postId(i)) continue;
+            const int damage=s.enemies[i].health-from.s.enemies[i].health;
+            if (damage>0) s.damageGuard(w,i,damage);
+            s.tactics[i]=from.s.tactics[i];
+            s.enemies[i].untilShot=from.s.enemies[i].untilShot;
+        }
+    }
     int score(const Mobj& guard) const {
         const auto& h=w.heading;
         const int distance=__builtin_abs(guard.z.raw()-body().z.raw())+
@@ -98,9 +110,10 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
     PlayerView a{first,status}, b{second,kane};
     // Movement and doorway changes finish before either player can fire.
     a.select();
-    status.travel(first,lynchKeys);
+    for (auto& post:posts) post.tactic.age();
+    status.travel(first,lynchKeys,posts);
     b.select();
-    kane.travel(second,kaneKeys);
+    kane.travel(second,kaneKeys,posts);
     status.alerted=kane.alerted=status.alerted || kane.alerted;
     // Behind the CRT throat neither player nor any guard has a
     // sightline. Preserve the encounter until the pair reaches P08.
@@ -127,9 +140,14 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
             continue;
         }
         const unsigned bit=1u<<i;
-        // A committed shot stays with its target through the final 12 tics.
-        const bool target=!post.guard.health || post.guard.untilShot<=12 ? post.tactic.aimKane :
-                          b.score(post.actor)<a.score(post.actor);
+        // Stagger expensive visibility checks while searching. Stick
+        // with the same target through recognition and aim. Losing
+        // exposure resets the timer to 27 and reopens selection.
+        bool target=post.tactic.aimKane;
+        if (post.guard.health && post.guard.untilShot>=27 && !((status.ticks+i)&3)) {
+            target=b.score(post.actor)<a.score(post.actor);
+            status.tactics[i].aimKane=kane.tactics[i].aimKane=target;
+        }
         (target ? kane : status).owners|=bit;
         auto& body=(target ? second : first).actor(i);
         if (body.active) play::TickMobj(level::runtime,body);
@@ -156,22 +174,11 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
     if (aim) { a.partner(b); b.partner(a); }
     a.select();
     status.shoot(first);
-    for (int i=0;i<Status::slots;++i) {
-        if (status.postId(i)!=kane.postId(i)) continue;
-        if (kane.enemies[i].health==status.enemies[i].health) continue;
-        kane.enemies[i].health=status.enemies[i].health;
-        if (!status.enemies[i].health) play::RemoveMobj(second.actor(i));
-    }
+    b.receive(a);
     b.select();
     kane.shoot(second);
     status.alerted=kane.alerted=status.alerted || kane.alerted;
-    for (int i=0;i<Status::slots;++i) if (status.postId(i)==kane.postId(i) && status.enemies[i].health!=kane.enemies[i].health) {
-        status.enemies[i].health=kane.enemies[i].health;
-        if (!kane.enemies[i].health) {
-            play::RemoveMobj(first.actor(i));
-            if (status.lock==i) status.lock=-1;
-        }
-    }
+    a.receive(b);
     kane.counterattack(second);
     a.select();
     status.counterattack(first);
@@ -179,14 +186,8 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
         if (status.postId(i)!=kane.postId(i)) {
             auto& lead=posts[status.postId(i)];
             auto& peer=posts[kane.postId(i)];
-            if (lead.guard.health) {
-                a.store(i,lead);
-                kane.dormant[i]=lead;
-            }
-            if (peer.guard.health) {
-                b.store(i,peer);
-                status.dormant[i]=peer;
-            }
+            if (lead.guard.health) a.store(i,lead);
+            if (peer.guard.health) b.store(i,peer);
         } else if (!posts[status.postId(i)].guard.health) continue;
         else if (status.owners&(1<<i)) {
             a.store(i,posts[status.postId(i)]);

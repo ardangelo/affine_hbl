@@ -1,6 +1,6 @@
 // Called only while the actor overlay owns IWRAM.
 #ifdef SYS_GBA
-__attribute__((section(".iwram1"),noinline))
+__attribute__((section(".iwram9.partner"),noinline))
 #endif
 GBA_OPTIMIZE("Os")
 static void drawKane(uint32_t* dst,const uint16_t* upper,const uint16_t* lower,
@@ -35,6 +35,28 @@ static void drawKane(uint32_t* dst,const uint16_t* upper,const uint16_t* lower,
     }
 }
 
+// The two tile maps and the 32-byte tile dictionary live in ROM.
+// Run the clear-region copy in the same overlay as its clipped sibling.
+#ifdef SYS_GBA
+__attribute__((section(".iwram9.partner"),target("thumb"),noinline))
+#endif
+GBA_OPTIMIZE("O2")
+static void copyKane(uint32_t* dst,const uint16_t* upper,const uint16_t* lower,
+                     int start,int cols,int rows) {
+    for (int row=0;row<rows;row+=8) {
+        const auto* keys=row<32 ? upper+row : lower+(row-32);
+        for (int col=start;col<start+cols;++col) {
+            const unsigned key=keys[col];
+            if (key) __builtin_memcpy(dst,__builtin_assume_aligned(runner64::direct+16*key,4),32);
+            else {
+#pragma GCC unroll 8
+                for (int j=0;j<8;++j) dst[j]=0;
+            }
+            dst+=8;
+        }
+    }
+}
+
 // A central 32x64 region holds all the ink in most quarter views.
 // Stream those four tile columns at the same scale as a full cell.
 #ifdef SYS_GBA
@@ -48,11 +70,11 @@ Result addKane(Writer& w,int x,int y,int a,int d,bool narrow,int wing,bool low,i
     const int cost=objCycles(width);
     const int top=y-h/2;
     if (w.out.entryCount+bool(wing)>=MaxObjEntries) return Result::Entries;
-    if (!charge(top,h,cost)) return Result::Line;
+    if (!w.charge(top,h,cost)) return Result::Line;
     const int b=(-d*turn+128)>>8, c=(a*turn+128)>>8;
     const auto id=internMatrix(w.out,{int16_t(a),int16_t(b),int16_t(c),int16_t(d)});
     if (id==MaxObjAffineMatrices) {
-        uncharge(top,h,cost);
+        w.uncharge(top,h,cost);
         return Result::Matrices;
     }
     // The crouched rifle uses the lower half of its cell.
@@ -60,8 +82,8 @@ Result addKane(Writer& w,int x,int y,int a,int d,bool narrow,int wing,bool low,i
     const int gunTop=wing ? y-32+(low ? 1 : -1)*sdiv(4096+d/2,d) : 0;
     const bool small=__builtin_abs(wing)==1;
     const int gunWidth=small ? 16 : 32;
-    if (wing && !charge(gunTop,64,objCycles(gunWidth))) {
-        uncharge(top,h,cost);
+    if (wing && !w.charge(gunTop,64,objCycles(gunWidth))) {
+        w.uncharge(top,h,cost);
         return Result::Line;
     }
     auto& o=w.out.oam[w.out.actorCount++];
@@ -99,7 +121,7 @@ Result zoomKane(Writer& w,int x,int y,const uint16_t* upper,const uint16_t* lowe
             const int left=x-64+16*col;
             const unsigned key=keys[col];
             if (!key || left>=240 || left<=-16) continue;
-            if (w.out.fragmentWords+32u>FragmentWords) return Result::Tiles;
+            if (w.out.fragmentWords+32u>ActorFragmentWords) return Result::Tiles;
             if (w.out.entryCount+count>=MaxObjEntries) return Result::Entries;
             auto& o=w.out.oam[w.out.actorCount+count++];
             o.attr0=top&255;
@@ -125,7 +147,7 @@ Result zoomKane(Writer& w,int x,int y,const uint16_t* upper,const uint16_t* lowe
             }
             w.out.fragmentWords+=32;
         }
-        if (count && !charge(top,16,count*16)) return Result::Line;
+        if (count && !w.charge(top,16,count*16)) return Result::Line;
         w.out.actorCount+=count;
         w.out.entryCount+=count;
     }
@@ -136,7 +158,7 @@ Result zoomKane(Writer& w,int x,int y,const uint16_t* upper,const uint16_t* lowe
 // Armature decoder but uses page-owned DMA fragments for his 64x64 OBJ.
 // The per-ray visibility walk runs while the actor overlay is live.
 #ifdef SYS_GBA
-__attribute__((target("thumb"),section(".iwram1"),noinline))
+__attribute__((target("thumb"),section(".iwram9.partner"),noinline))
 #endif
 GBA_OPTIMIZE("Os") static bool clipPartner(const ObjFrame& page,int depth,int edge,
         int x,int y,int a,int d,int left,int right,int head,int foot,
@@ -247,7 +269,7 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
         const bool tall=(!turn && narrow) || shift || split;
         const int extra=__builtin_abs(wing);
         const unsigned words=tall ? 256+32*extra : 512;
-        if (w.out.fragmentWords+words>FragmentWords) return Result::Tiles;
+        if (w.out.fragmentWords+words>ActorFragmentWords) return Result::Tiles;
         const int offset=shift && a!=128 ? shift*sdiv(2048+a/2,a) : 16*shift;
         const auto result=addKane(w,x+offset,y,a,d,tall,wing,plan.kaneAction==9,turn);
         if (result!=Result::Ok) return result;
@@ -263,15 +285,7 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
                 drawKane(dst,low ? lower : upper,lower,top,bottom,start,cols,rows);
                 return;
             }
-            for (int row=0;row<rows;row+=8) {
-                const auto* keys=row<32 ? (low ? lower : upper)+row : lower+(row-32);
-                for (int col=start;col<start+cols;++col) {
-                    const unsigned key=keys[col];
-                    if (key) __builtin_memcpy(dst,runner64::direct+16*key,32);
-                    else __builtin_memset(dst,0,32);
-                    dst+=8;
-                }
-            }
+            copyKane(dst,low ? lower : upper,lower,start,cols,rows);
         };
         stream(w.dst(),tall ? 2+shift : 0,tall ? 4 : 8,64);
         if (wing) stream(w.dst()+256,wing<0 ? 2-extra : 6,extra,32);

@@ -23,6 +23,22 @@ enum TurnHint { TurnRight=1, AboutFace=2, TurnLeft=3 };
 constexpr int elbowHudCycles = (ObjScanlineCycles-8*objCycles(64)) & ~7;
 // A hit at the floor causes knockdown and leaves the encounter live.
 inline constexpr int healthFloor = 1;
+#ifdef SHOP_ELBOW
+inline constexpr int reactionTicks=6, collapseTicks=18, dischargeTicks=6;
+// Column order of the two guard sheets. The original reaction cells keep
+// their indices, including the kneeling contact and the prone hold.
+enum class GuardBeat : uint8_t {
+    Flinch, Kneel, Fall, Low, Lift, Aim, Fire, Recoil, Reload1, Reload2, Reload3,
+    Dip, Crouch, Peek, Walk0, Walk1, Walk2, Walk3, Run0, Run1, Run2, Run3,
+    Stagger, Buckle, Back1, Back2, Slump1, Slump2
+};
+enum class GuardDeath : uint8_t { Standing, Advancing, Covered };
+// Both angles are measured from world +Z towards +X. Front is column
+// zero and the unreflected profile looks to the right.
+constexpr unsigned guardDirection(Angle facing,Angle toEye) {
+    return ((unsigned(toEye.raw())-facing.raw()+4096)>>13)&7;
+}
+#endif
 enum Phase { Arcade, Clear, Crossing, Gallery, Won, Lost };
 inline constexpr play::Movement movement{};
 using play::Vault;
@@ -85,8 +101,12 @@ struct Status {
     struct Impact {
         turns::elbow::Contact point;
         int x,y;
-        bool blocked;
+        bool blocked, surface;
+        unsigned inv;
     } incoming[3];
+    Impact outgoing{};
+    uint8_t surfaceLife{}, surfaceLeg{};
+    bool aimSurface{};
     turns::elbow::Contact aim, poseAim;
     bool resumeSight{}, planted{};
     int aimX,aimY;
@@ -123,10 +143,28 @@ struct Status {
         // Relative to the player in AI mode, absolute in independent play.
         bool aimKane;
 #endif
+        int16_t aimY;
+        uint8_t reaction, collapse, discharge;
+        GuardDeath death;
+        uint16_t stride;
+        bool running;
+        uint8_t pressure, immunity, memory, order;
+        int16_t lastX, lastZ;
+        GuardBeat beat(int untilShot) const;
+        void age() {
+            moving=running=false;
+            if (pressure) --pressure;
+            if (immunity) --immunity;
+            if (memory) --memory;
+            if (discharge) --discharge;
+            if (reaction) --reaction;
+            if (collapse) --collapse;
+        }
     } tactics[3];
     uint8_t ceaseFire;
     void maneuver(World&);
     void counterattack(World&);
+    bool damageGuard(World&,int slot,int damage);
 
 #endif
     // A single countdown drives the hit arc, color ramp and healing.
@@ -152,7 +190,7 @@ struct Status {
     static constexpr int slots=3, rosterSize=6;
     // One dormant counterpart per live actor. Keep the original
     // simulation prefix layout for cartridge and multiboot.
-    void selectPosts(World&);
+    void selectPosts(World&,const Reserve* posts=nullptr);
     int postId(int i) const { return i+((eastMask>>i)&1)*slots; }
     int defeated() const;
     uint8_t district{}, locationTicks{}, routeHint{}, lamps{1};
@@ -182,7 +220,7 @@ struct Status {
     turns::elbow::Bank bank{};
     uint8_t owners{7}, casualties{}, danger{};
     unsigned stick{}, command{};
-    void travel(World&,unsigned keys);
+    void travel(World&,unsigned keys,const Reserve* posts=nullptr);
     void shoot(World&);
     bool cameraSkipped{};
     void finish(World&,bool visible=true);

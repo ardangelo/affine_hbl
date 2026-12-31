@@ -23,7 +23,27 @@ struct CrowdHistory {
 
 struct Camera;
 
-#ifdef SHOP_TEAM
+// Same 64-pixel pose coordinates as the controlled character.
+// Fits the existing padding after GuardArt::mirror on both targets.
+struct GuardSupport { int8_t x; uint8_t rx, ry; };
+
+#ifdef SHOP_LONGPLAY
+// Reduced drawings already occupy immutable OBJ slots after video boot.
+struct GuardArt {
+    const bsp::SpritePatch* patch;
+    bool mirror;
+    GuardSupport support{0,8,3};
+};
+#elif defined(SHOP_TEAM)
+// The patch supplies bounds, pivot and mask. Pixels are a complete 32x32
+// 4bpp image in OBJ tile order, in ROM through the lifetime of the page.
+struct GuardArt {
+    const bsp::SpritePatch* patch;
+    const uint16_t* pixels;
+    bool mirror;
+    GuardSupport support{0,8,3};
+};
+
 // The fourth actor is the controlled player. The fifth shows the other
 // character, without displacing a guard from the working set.
 inline constexpr MobjId KaneSlot=4;
@@ -61,8 +81,18 @@ struct SpritePlan {
     const uint8_t* counterEdges = nullptr;
 #ifdef SHOP_TEAM
     uint16_t guardDrop[KaneSlot+1]{};
+    uint8_t guardReaction[GuardStream::slots]{}, guardCollapse[GuardStream::slots]{};
+    uint8_t guardBeat[GuardStream::slots]{};
+    uint8_t guardBodies{}; // Render-only actors, including settled bodies.
+    bool surfaceImpact{};
+    GuardArt guardArt[GuardStream::slots]{};
 #else
     uint16_t guardDrop[3]{};
+#ifdef SHOP_LONGPLAY
+    uint8_t guardBeat[3]{}, guardBodies{};
+    bool surfaceImpact{};
+    GuardArt guardArt[3]{};
+#endif
 #endif
     uint8_t zoom = 0, runnerView = 0;
     int16_t yaw{}, pitch{};
@@ -118,7 +148,7 @@ bool projectWorldPoint(const Camera&, WorldX x, MapCoord y, MapCoord z, Projecte
 uint8_t billboardRotation(const Camera&, const Mobj&);
 void emitActors(const bsp::MapData&, const Camera&, const Mobj (&)[MaxMobjs], const RenderFrame&,
                 const LightingFrame&, const MapDepthFrame&, ObjFrame&, SpriteDiagnostics&,
-                bool shadows = true, SpritePlan plan = {});
+                bool shadows = true, const SpritePlan& plan = {});
 
 #ifdef SHOP_GAME
 // Before the next draw, report the actors that survived clipping and OBJ admission.

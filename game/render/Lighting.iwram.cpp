@@ -91,7 +91,7 @@ void updateLightingOutput(const LightingFrame& lighting, const LightingFrame& pr
     buildLightingOutputImpl(lighting, &previousLighting, palette);
 }
 
-#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA)
 namespace {
 struct FoldedEffects {
     EffectLine rows[32]{};

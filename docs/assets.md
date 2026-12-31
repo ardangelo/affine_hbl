@@ -41,6 +41,15 @@ An edit to a selected Lynch pose flows to both targets. A cartridge-only beat or
 
 Run `make character-test` on the host. It puts a temporary mark on a master, rebuilds both banks and reads the pixels through the production C++ selectors and tile decoders. It also verifies that multiboot can pack with the Kane folder absent. Use `make -n -W gfx/lava-castle/characters/kit1.png longplay-assets` to inspect the rebuild path without touching the master. A change to `assets/profiles/multiboot.json` alone should run only the multiboot packer.
 
+## Guard artwork
+
+Keep [guards.png](../gfx/lava-castle/characters/guards.png) and [combat.png](../gfx/lava-castle/characters/combat.png) in the indexed cast palette with transparent index zero. Update the matching JSON cell bounds when a silhouette changes. Each 32 × 32 cell has a foot pivot at (16, 30). The [packer](../tools/guard_art.py) checks the drawing, builds its coverage mask and measures the contact footprint.
+
+- Spectrum, cartridge Exposure, SDL and browser play share `build/guard_art.hpp`. The two costumes each have five views and 28 beats. Each changed drawing streams 512 bytes into one of three guard slots.
+- Longplay bakes the `guards` selection from the [multiboot policy](../assets/profiles/multiboot.json) into the boot assets and writes `build/longplay/guard_art.hpp` alongside them. The current selection keeps 25 Roof-01 drawings in OBJ tiles 0–255 and 384–527. BG0 holds the masks and a 140-entry lookup. Each alias names a retained beat. Ties between the nearest views use the first listed view.
+
+Run `make guard-test` to compare both C++ selectors, pixels, coverage, pivots and contacts with the masters. Both `make check` and `make character-test` include this test. For mGBA readback, `make verify-guards` checks cartridge uploads and writes `build/guard_uploads.json`. `make verify-resident` checks the Longplay banks before and after a camera pan past a fallen guard. The corresponding release tests include these checks.
+
 ## Marquee scenery
 
 The [scenery directory](../gfx/lava-castle/scenery/) holds the indexed Marquee, Middle Hall, second shop and approach sheets. Both builds retain the canopy hem, sign silhouette, case geometry and tread shading. Multiboot uses 48 × 32 display faces, packs the fabric in pairs and reuses wall materials. Cartridge packs both orientations of the neon and stock walls at full and filtered resolution.

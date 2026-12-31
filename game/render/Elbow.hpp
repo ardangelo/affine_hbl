@@ -24,7 +24,7 @@ struct View {
     uint16_t endInset=0;
     uint8_t rayEdge=0;
     bool climbing=false;
-    bool sales=false,header=false;
+    bool fastStock=false,header=false;
     int deck=0,apron=0,split=0,roof=0;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
@@ -95,7 +95,8 @@ extern LaserView laserView;
 int counterEdge(const View&, int depth);
 void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
 void finishActors(ObjFrame&, SpriteDiagnostics&, const SpritePlan&, const View&,
-                  const Mobj* foreground, const Mobj& player);
+                  const Mobj* foreground, const Mobj& player,
+                  const RenderFrame&, const MapDepthFrame&);
 void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

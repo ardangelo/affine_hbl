@@ -20,7 +20,7 @@ extern turns::elbow::View displayed;
 // Direction of the last displayed Runner relative to the drawing eye.
 unsigned runnerView(World&);
 void threatDirection(World&,turns::elbow::Point source,int16_t& lateral,int16_t& forward);
-bool projectContact(turns::elbow::Contact point,int& x,int& y);
+bool projectContact(turns::elbow::Contact point,int& x,int& y,unsigned* inv=nullptr);
 #endif
 bool guardPoint(World&, int slot, int& x, int& y);
 }

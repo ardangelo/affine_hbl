@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include "game/level/Map.hpp"
+#ifdef SHOP_GAME
+#include "game/level/Level.hpp"
+#endif
 #include "game/generated/profile.gen.hpp"
 #include "game/generated/demo_assets.gen.hpp"
 
@@ -71,11 +74,34 @@ struct PortalFrame {
                   generated::profile::terminal.tiles() <= capacity);
 };
 
+#ifdef SHOP_TEAM
+// Each folded guard owns one 32-square destination in the old guard bank.
+// Keep immutable sources with the OAM page until publication. Null means
+// this slot has no direct OBJ on the page (clipped fragments carry pixels).
+struct GuardStream {
+    static constexpr unsigned slots=3, tiles=16, halfwords=tiles*16;
+    const uint16_t* source[slots];
+    static_assert(slots*tiles<=RunnerTile);
+};
+#endif
+
 // Pitch and field of view change the BG3 lookup, not the software
 // rays through a fixed gate. Track completed rows on each build page.
 struct GraphPage : PortalFrame {
     struct Mask { uint32_t bits[2]; };
+#ifdef SHOP_TEAM
+    // This profile never draws graph pages. Reuse its row mask reservation.
+    static_assert(!generated::profile::compact && generated::profile::pageTiles==0);
+    union {
+        GuardStream guards{};
+        Mask rows[generated::profile::gates];
+    };
+#ifdef SYS_GBA
+    static_assert(sizeof(guards)<=sizeof(rows));
+#endif
+#else
     Mask rows[generated::profile::gates ? generated::profile::gates : 1];
+#endif
     int x, y, z;
     bsp::SectorId root;
     bool valid{};

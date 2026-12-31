@@ -31,13 +31,27 @@ __attribute__((noipa, optimize("Os"))) inline void copy(const unsigned* first,
     while (first != end)
         *dst++ = *first++;
 }
+inline const unsigned* current;
 __attribute__((noipa, optimize("Os"))) inline void load(const unsigned* first,
                                                         const unsigned* end) {
-    static const unsigned* current;
     if (current == first) return;
     current = first;
     copy(first, end, __iwram_overlay_start);
 }
+#if defined(SHOP_CARTRIDGE) && defined(SHOP_GAME)
+extern "C" unsigned __play_actors[], __contacts_start[];
+extern "C" const unsigned __load_play_actors[], __load_contacts[];
+extern "C" const unsigned __load_start_iwram9[], __load_stop_iwram9[];
+// The inspection projection and gameplay helpers share the prefix.
+// Solo skips the partner and still loads the contact code and stubs.
+inline void playActors(bool partner) {
+    const auto* first = partner ? __load_start_iwram9 : __load_contacts;
+    if (current == first) return;
+    current = first;
+    copy(first, __load_stop_iwram9, partner ? __iwram_overlay_start : __contacts_start);
+    copy(__load_play_actors, __load_stop_iwram1, __play_actors);
+}
+#endif
 inline void geometry() { load(__load_start_iwram0, __load_stop_iwram0); }
 inline void actors() { load(__load_start_iwram1, __load_stop_iwram1); }
 #else

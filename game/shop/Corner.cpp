@@ -3,6 +3,7 @@
 #include "system/Optimize.hpp"
 #include "register.hpp"
 #include "game/render/Elbow.hpp"
+#include "game/render/VisibilityTrace.hpp"
 #ifdef SHOP_ELBOW
 #include "game/render/RoomLighting.hpp"
 #include "game/render/Workspace.hpp"
@@ -11,6 +12,11 @@ namespace turns::elbow { EWRAM_BSS LaserView laserView; }
 #include "game/level/Reverse.hpp"
 #include "Encounter.hpp"
 #include "Layout.hpp"
+#ifdef SHOP_LONGPLAY
+#include "build/longplay/guard_art.hpp"
+#elif defined(SHOP_TEAM)
+#include "build/guard_art.hpp"
+#endif
 #include "game/play/PlayerAnimation.hpp"
 #include "system/RenderCode.hpp"
 #include "math/division.hpp"
@@ -297,9 +303,10 @@ GBA_COLD_CODE void threatDirection(World& w,turns::elbow::Point source,int16_t& 
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
 __attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
 #endif
-__attribute__((noinline)) bool projectContact(turns::elbow::Contact point,int& x,int& y) {
+__attribute__((noinline)) bool projectContact(turns::elbow::Contact point,int& x,int& y,unsigned* inv) {
     const auto p=displayed.relative({point.x,point.z});
     if (p.z<=ObjNearDepthQ8) return false;
+    if (inv) *inv=udiv(1u<<22,p.z);
     x=120+sdiv(p.x*displayed.focal,p.z);
     y=displayed.horizon+sdiv((displayed.y-point.y)*displayed.focal,p.z);
     return true;
@@ -455,6 +462,9 @@ bend::View localEye(World& w, bool turning) {
     const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-support)*view.focal,distance);
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
+#ifdef SHOP_LONGPLAY
+    view.fastStock=w.spritePlan.zoom>0;
+#endif
     if (h.orbit) orbitEye(view,feet,h,p.x.raw(),ground);
     const int depth=view.relative(feet).z;
     if (depth<viewConfig.minimum) cutaway(view,feet,depth,true);
@@ -468,7 +478,7 @@ constexpr int lastActor=playerSlot;
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
 __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
-void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uint8_t* banks) {
+void transformActors(World& w,SpritePlan& plan,const bend::View& v,Camera& eye,uint8_t* edges,uint8_t* banks) {
     eye.x=WorldX{};
     eye.z=MapCoord{};
     eye.reverse=false;
@@ -480,14 +490,33 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
     for (int i=0;i<=lastActor;++i) {
         auto& m=foreground[i];
         m=w.actor(i);
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+        if (i<Status::slots) {
+            plan.guardArt[i]={};
+            // Only this camera copy may outlive combat. Never revive the post.
+            if (plan.guardBodies&(1u<<i)) m.active=true;
+        }
+#endif
         if (!m.active) continue;
         const auto pt=bend::position(i==playerSlot ? w.heading.leg : m.sector,m.x.raw(),m.z.raw());
         auto a=v.relative(pt);
+#ifdef SHOP_VISIBILITY_TRACE
+        auto& trace=visibility::slots[i];
+        trace.x=a.x; trace.z=a.z;
+        trace.actor=i!=playerSlot && a.z<2*256 ? "near" : "offscreen";
+#endif
         if (i!=playerSlot) {
             // Only clip the camera copy. Leave the live body in the simulation.
             if (a.z<2*256 || a.z>32767 || __builtin_abs(a.x)>32767) { m.active=false; continue; }
-            m.y-=MapCoord::fromRaw(w.spritePlan.guardDrop[i]);
-            if (w.heading.backward) m.facing=Angle{uint16_t(m.facing.raw()+32768)};
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+            // Guard stance is drawn from the feet. Keep guardDrop only
+            // for body samples, marks and the projected target centre.
+            if (i>=Status::slots)
+#endif
+            {
+                m.y-=MapCoord::fromRaw(plan.guardDrop[i]);
+                if (w.heading.backward) m.facing+=angle180;
+            }
         } else if (v.climbing && a.z<viewConfig.minimum) {
             // Frame just the foreground pose at the normal near limit.
             // Occlusion still uses the runner's actual distance.
@@ -497,8 +526,27 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         banks[i]=bend::light::actor(pt.x,pt.z,a.z);
         m.x=WorldX::fromRaw(a.x);
         m.z=MapCoord::fromRaw(a.z);
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+        if (i<Status::slots) {
+            // A body rests on the floor. Changing the camera's lateral
+            // position must not flip the weapon or select another pose.
+            // A turn still shows the body from the new side of the room.
+            const Angle facing=m.sector==1 ? m.facing+angle90 : m.facing;
+            const bool fallen=plan.guardBodies&(1u<<i);
+            const auto bearing=fallen ? cordicAtan2(-v.sine,-v.cosine) :
+                                        cordicAtan2(v.x-pt.x,v.z-pt.z);
+            const unsigned dir=guardDirection(facing,bearing);
+            const unsigned view=dir>4 ? 8-dir : dir;
+            const auto ready=guardPose(m,false);
+            const bool electro=ready==level::thingTypes[level::mapThings[1].type].spawnState;
+            plan.guardArt[i]=enemyArt::drawing(electro,view,plan.guardBeat[i],dir>4);
+            // The discharge lights the shooter for the two fire tics.
+            // Keep the bright core readable beyond the room's fade range.
+            if (plan.guardBeat[i]==unsigned(GuardBeat::Fire)) banks[i]=15;
+        }
+#endif
         // Only deliberate motion and recoil move the player's silhouette.
-        const auto& pose=w.spritePlan;
+        const auto& pose=plan;
         if (i==playerSlot && pose.raise) {
             const int lift=pose.raise<8 ? (8-pose.raise)*12 : 0;
             // All close crops share the same sighting eye at the hinge.
@@ -651,6 +699,13 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     auto& player = foreground[playerSlot];
     player = w.actor(playerSlot);
     player.sector = page.root;
+    // billboardRotation lives in the actor overlay. Install it before
+    // projecting reaction art, after the final scenery call.
+#if defined(SYS_GBA) && defined(SHOP_CARTRIDGE) && defined(SHOP_TEAM)
+    renderCode::playActors(w.actor(KaneSlot).active);
+#else
+    renderCode::actors();
+#endif
     auto plan = w.spritePlan;
     plan.foreground = true;
 #ifdef SHOP_FOLDED
@@ -659,7 +714,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #ifdef SHOP_ELBOW
     uint8_t edges[lastActor+1]{};
     uint8_t banks[lastActor+1]{};
-    transformActors(w,view,eye,edges,banks);
+    transformActors(w,plan,view,eye,edges,banks);
 #ifdef SHOP_TEAM
     // Hold the load on the ground. The extended legs on release reach
     // below the old tuck, so begin the visual descent as the palm lifts.
@@ -707,7 +762,6 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #else
     const auto& eye = w.camera;
 #endif
-    renderCode::actors();
     emitActors(level::runtime,eye,foreground,frame,lights,depth,page,w.spriteDiagnostics,false,plan);
 #ifdef SHOP_ELBOW
     if (view.doubled) {
@@ -719,12 +773,13 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
             o.attr1&=~1u;
         }
     }
+    const bool depthNeeded=plan.sightActive || plan.surfaceImpact;
 #ifndef SYS_GBA
-    if (plan.sightActive)
+    if (depthNeeded)
         __builtin_memcpy(bend::laserView.rays,page.portal.words,sizeof(bend::laserView.rays));
 #endif
-    bend::finishActors(page,w.spriteDiagnostics,plan,view,foreground,p);
-    if (plan.sightActive) {
+    bend::finishActors(page,w.spriteDiagnostics,plan,view,foreground,p,frame,depth);
+    if (depthNeeded) {
         // Runner repair tiles were inserted immediately after its billboard.
         auto& sightView=bend::laserView;
         sightView.planes=&depth;

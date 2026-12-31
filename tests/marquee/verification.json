@@ -1,55 +1,375 @@
 {
+  "views": {
+    "cart-ai": [
+      458,
+      468,
+      480,
+      590,
+      731,
+      1111
+    ],
+    "cart-alcove": [
+      533,
+      545,
+      557
+    ],
+    "cart-approach": [
+      155,
+      166,
+      167,
+      172,
+      177,
+      182,
+      193,
+      295,
+      305,
+      320
+    ],
+    "cart-early": [
+      2,
+      31,
+      51,
+      109,
+      145,
+      148,
+      149,
+      150,
+      156,
+      162,
+      163,
+      171,
+      193,
+      218,
+      315,
+      350,
+      401,
+      410,
+      446,
+      452,
+      817,
+      824,
+      863,
+      967,
+      987,
+      1010
+    ],
+    "cart-exitturn": [
+      985,
+      987,
+      989,
+      991,
+      1006
+    ],
+    "cart-shopback": [
+      1655,
+      1669,
+      1750,
+      1834
+    ],
+    "cart-side": [
+      126,
+      130,
+      141,
+      153,
+      216,
+      240
+    ],
+    "cart-stairwalk": [
+      63,
+      100,
+      128,
+      282
+    ],
+    "kane": [
+      28,
+      170,
+      405,
+      555,
+      700,
+      1030,
+      1165
+    ],
+    "longplay-alcove": [
+      533,
+      545,
+      557
+    ],
+    "longplay-approach": [
+      155,
+      166,
+      167,
+      172,
+      177,
+      182,
+      193,
+      295,
+      305,
+      320
+    ],
+    "longplay-early": [
+      2,
+      31,
+      145,
+      148,
+      149,
+      150,
+      156,
+      162,
+      163,
+      171,
+      218,
+      350,
+      401,
+      410,
+      452,
+      824,
+      987,
+      1010
+    ],
+    "longplay-exitturn": [
+      985,
+      987,
+      989,
+      991,
+      1006
+    ],
+    "longplay-shopback": [
+      1655,
+      1669,
+      1750,
+      1834
+    ],
+    "longplay-side": [
+      126,
+      130,
+      141,
+      153,
+      216,
+      240
+    ],
+    "longplay-stairwalk": [
+      63,
+      100,
+      128,
+      282
+    ],
+    "partner": [
+      168,
+      184,
+      301
+    ]
+  },
   "builds": {
     "cartridge": {
-      "sha256": "de9696a19ec167cba0cfc821c5dbe27be47fbbb524fbaa7aabae73b0987770a9",
+      "sha256": "8936e9c881b6a234318fc699a033905ce8782c9ed5f9f7bacff3a68a9dc95e76",
       "memory": {
-        "iwramPeakBytes": 28280,
-        "iwramFree": 392,
+        "iwramPeakBytes": 28504,
+        "iwramFree": 168,
         "turnCode": 9200,
-        "payloadBytes": 2351536,
-        "paddedBytes": 2351536,
-        "zeroFillBytes": 45596,
-        "residentCode": 13160,
+        "payloadBytes": 2552280,
+        "paddedBytes": 2552288,
+        "zeroFillBytes": 46196,
+        "residentCode": 13384,
         "geometryCode": 14016,
-        "spriteCode": 14436,
-        "ewramBytes": 121652,
-        "ewramFree": 140492,
-        "iwramBytes": 28016
+        "spriteCode": 13736,
+        "ewramBytes": 122292,
+        "ewramFree": 139852,
+        "iwramBytes": 28240
       },
       "routes": {
-        "ai": {
+        "enemies/bodies": {
           "release": {
             "intervals": {
-              "2": 1221
+              "2": 360
             },
-            "maxRow": 1166,
-            "maxObjects": 64,
-            "flips": 1222,
+            "maxRow": 1050,
+            "maxObjects": 52,
+            "flips": 361,
             "late": []
           },
           "probe": {
-            "peakCycles": 524160,
-            "samples": 1222,
-            "peakAt": 420
+            "peakCycles": 505600,
+            "samples": 361,
+            "peakAt": 220
           }
         },
-        "alcove": {
+        "enemies/counter-backout": {
           "release": {
             "intervals": {
               "2": 563
             },
-            "maxRow": 1166,
+            "maxRow": 1158,
+            "maxObjects": 65,
+            "flips": 564,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 513216,
+            "samples": 564,
+            "peakAt": 553
+          }
+        },
+        "enemies/counter-sprint": {
+          "release": {
+            "intervals": {
+              "2": 578
+            },
+            "maxRow": 1158,
+            "maxObjects": 63,
+            "flips": 579,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 508992,
+            "samples": 579,
+            "peakAt": 531
+          }
+        },
+        "enemies/floorai": {
+          "release": {
+            "intervals": {
+              "2": 569
+            },
+            "maxRow": 1158,
+            "maxObjects": 64,
+            "flips": 570,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 531904,
+            "samples": 570,
+            "peakAt": 542
+          }
+        },
+        "enemies/impact": {
+          "release": {
+            "intervals": {
+              "2": 307
+            },
+            "maxRow": 1050,
+            "maxObjects": 52,
+            "flips": 308,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 523136,
+            "samples": 308,
+            "peakAt": 244
+          }
+        },
+        "enemies/pass": {
+          "release": {
+            "intervals": {
+              "2": 452
+            },
+            "maxRow": 1150,
+            "maxObjects": 52,
+            "flips": 453,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 525440,
+            "samples": 453,
+            "peakAt": 333
+          }
+        },
+        "enemies/passai": {
+          "release": {
+            "intervals": {
+              "2": 484
+            },
+            "maxRow": 1168,
+            "maxObjects": 52,
+            "flips": 485,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 497536,
+            "samples": 485,
+            "peakAt": 13
+          }
+        },
+        "enemies/pursuit": {
+          "release": {
+            "intervals": {
+              "2": 295
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 296,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 507520,
+            "samples": 296,
+            "peakAt": 239
+          }
+        },
+        "enemies/suppress": {
+          "release": {
+            "intervals": {
+              "2": 354
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 355,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 524544,
+            "samples": 355,
+            "peakAt": 273
+          }
+        },
+        "enemies/wound": {
+          "release": {
+            "intervals": {
+              "2": 358
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 359,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 524288,
+            "samples": 359,
+            "peakAt": 275
+          }
+        },
+        "marquee/ai": {
+          "release": {
+            "intervals": {
+              "2": 1221
+            },
+            "maxRow": 1168,
+            "maxObjects": 62,
+            "flips": 1222,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 522432,
+            "samples": 1222,
+            "peakAt": 420
+          }
+        },
+        "marquee/alcove": {
+          "release": {
+            "intervals": {
+              "2": 563
+            },
+            "maxRow": 1168,
             "maxObjects": 52,
             "flips": 564,
             "late": []
           },
           "probe": {
-            "peakCycles": 519360,
+            "peakCycles": 513024,
             "samples": 564,
             "peakAt": 370
           }
         },
-        "approach": {
+        "marquee/approach": {
           "release": {
             "intervals": {
               "2": 393
@@ -60,220 +380,236 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 481472,
+            "peakCycles": 482176,
             "samples": 394,
-            "peakAt": 304
+            "peakAt": 303
           }
         },
-        "clear": {
+        "marquee/clear": {
           "release": {
             "intervals": {
               "2": 389
             },
-            "maxRow": 1044,
+            "maxRow": 1158,
             "maxObjects": 52,
             "flips": 390,
             "late": []
           },
           "probe": {
-            "peakCycles": 512768,
+            "peakCycles": 505600,
             "samples": 390,
-            "peakAt": 227
+            "peakAt": 220
           }
         },
-        "cover": {
+        "marquee/cover": {
           "release": {
             "intervals": {
               "2": 363
             },
-            "maxRow": 1038,
-            "maxObjects": 57,
+            "maxRow": 1050,
+            "maxObjects": 52,
             "flips": 364,
             "late": []
           },
           "probe": {
-            "peakCycles": 458432,
+            "peakCycles": 466816,
             "samples": 364,
             "peakAt": 12
           }
         },
-        "cross": {
+        "marquee/cross": {
           "release": {
             "intervals": {
               "2": 427
             },
-            "maxRow": 1166,
+            "maxRow": 1168,
             "maxObjects": 52,
             "flips": 428,
             "late": []
           },
           "probe": {
-            "peakCycles": 519360,
+            "peakCycles": 513024,
             "samples": 428,
             "peakAt": 370
           }
         },
-        "direct": {
+        "marquee/direct": {
           "release": {
             "intervals": {
               "2": 325
             },
-            "maxRow": 1158,
+            "maxRow": 1168,
             "maxObjects": 52,
             "flips": 326,
             "late": []
           },
           "probe": {
-            "peakCycles": 458432,
+            "peakCycles": 466624,
             "samples": 326,
             "peakAt": 14
           }
         },
-        "early": {
+        "marquee/early": {
           "release": {
             "intervals": {
               "2": 1015
             },
-            "maxRow": 1166,
+            "maxRow": 1168,
             "maxObjects": 52,
             "flips": 1016,
             "late": []
           },
           "probe": {
-            "peakCycles": 519360,
+            "peakCycles": 513024,
             "samples": 1016,
             "peakAt": 370
           }
         },
-        "exitturn": {
+        "marquee/exitturn": {
           "release": {
             "intervals": {
               "2": 1026
             },
-            "maxRow": 1166,
+            "maxRow": 1168,
             "maxObjects": 52,
             "flips": 1027,
             "late": []
           },
           "probe": {
-            "peakCycles": 519360,
+            "peakCycles": 513024,
             "samples": 1027,
             "peakAt": 370
           }
         },
-        "flank": {
+        "marquee/flank": {
           "release": {
             "intervals": {
               "2": 423
             },
-            "maxRow": 1166,
+            "maxRow": 1168,
             "maxObjects": 52,
             "flips": 424,
             "late": []
           },
           "probe": {
-            "peakCycles": 458432,
+            "peakCycles": 466624,
             "samples": 424,
             "peakAt": 14
           }
         },
-        "glass": {
+        "marquee/glass": {
           "release": {
             "intervals": {
               "2": 437
             },
-            "maxRow": 1044,
+            "maxRow": 1158,
             "maxObjects": 52,
             "flips": 438,
             "late": []
           },
           "probe": {
-            "peakCycles": 512768,
+            "peakCycles": 505600,
             "samples": 438,
-            "peakAt": 227
+            "peakAt": 220
           }
         },
-        "hall": {
+        "marquee/hall": {
           "release": {
             "intervals": {
               "2": 498
             },
-            "maxRow": 1044,
-            "maxObjects": 61,
+            "maxRow": 1158,
+            "maxObjects": 52,
             "flips": 499,
             "late": []
           },
           "probe": {
-            "peakCycles": 514688,
+            "peakCycles": 515264,
             "samples": 499,
             "peakAt": 420
           }
         },
-        "hallback": {
+        "marquee/hallback": {
           "release": {
             "intervals": {
               "2": 627
             },
-            "maxRow": 1044,
-            "maxObjects": 61,
+            "maxRow": 1158,
+            "maxObjects": 52,
             "flips": 628,
             "late": []
           },
           "probe": {
-            "peakCycles": 514688,
+            "peakCycles": 515520,
             "samples": 628,
-            "peakAt": 420
+            "peakAt": 560
           }
         },
-        "late": {
+        "marquee/late": {
           "release": {
             "intervals": {
               "2": 1109
             },
-            "maxRow": 1166,
-            "maxObjects": 61,
+            "maxRow": 1168,
+            "maxObjects": 52,
             "flips": 1110,
             "late": []
           },
           "probe": {
-            "peakCycles": 514688,
+            "peakCycles": 515264,
             "samples": 1110,
             "peakAt": 420
           }
         },
-        "retreat": {
+        "marquee/lynch": {
+          "release": {
+            "intervals": {
+              "2": 1136
+            },
+            "maxRow": 1168,
+            "maxObjects": 61,
+            "flips": 1137,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 518720,
+            "samples": 1137,
+            "peakAt": 418
+          }
+        },
+        "marquee/retreat": {
           "release": {
             "intervals": {
               "2": 714
             },
-            "maxRow": 1044,
+            "maxRow": 1158,
             "maxObjects": 52,
             "flips": 715,
             "late": []
           },
           "probe": {
-            "peakCycles": 512768,
+            "peakCycles": 505600,
             "samples": 715,
-            "peakAt": 227
+            "peakAt": 220
           }
         },
-        "shopback": {
+        "marquee/shopback": {
           "release": {
             "intervals": {
               "2": 1936
             },
-            "maxRow": 1044,
-            "maxObjects": 61,
+            "maxRow": 1158,
+            "maxObjects": 54,
             "flips": 1937,
             "late": []
           },
           "probe": {
-            "peakCycles": 514688,
+            "peakCycles": 535552,
             "samples": 1937,
-            "peakAt": 420
+            "peakAt": 1871
           }
         },
-        "side": {
+        "marquee/side": {
           "release": {
             "intervals": {
               "2": 296
@@ -284,12 +620,12 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 479232,
+            "peakCycles": 476864,
             "samples": 297,
             "peakAt": 122
           }
         },
-        "stairwalk": {
+        "marquee/stairwalk": {
           "release": {
             "intervals": {
               "2": 341
@@ -300,7 +636,7 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 458880,
+            "peakCycles": 465728,
             "samples": 342,
             "peakAt": 71
           }
@@ -314,43 +650,139 @@
       }
     },
     "multiboot": {
-      "sha256": "882f4af3d4d1738b237351049ec5028d264a7ec429078e775343435a395c14ba",
+      "sha256": "f3b083bbd80428e860e0fcba4d773fd74bcefb4d78b3734ba2611eab9925238e",
       "memory": {
-        "iwramPeakBytes": 27460,
-        "iwramFree": 1212,
+        "iwramPeakBytes": 27432,
+        "iwramFree": 1240,
         "iwramReserve": 1152,
-        "iwramAfterReserve": 60,
-        "turnCode": 8252,
-        "payloadBytes": 232984,
-        "paddedBytes": 232992,
-        "zeroFillBytes": 3920,
-        "residentCode": 13640,
+        "iwramAfterReserve": 88,
+        "turnCode": 8124,
+        "payloadBytes": 225616,
+        "paddedBytes": 225616,
+        "zeroFillBytes": 4108,
+        "residentCode": 14400,
         "geometryCode": 0,
-        "spriteCode": 13640,
-        "ewramBytes": 236904,
-        "ewramFree": 25240,
+        "spriteCode": 8972,
+        "ewramBytes": 229724,
+        "ewramFree": 32420,
         "ewramReserve": 24576,
-        "afterReserve": 664,
-        "iwramBytes": 27280
+        "afterReserve": 7844,
+        "iwramBytes": 27252
       },
       "routes": {
-        "alcove": {
+        "enemies/bodies": {
+          "release": {
+            "intervals": {
+              "2": 360
+            },
+            "maxRow": 1050,
+            "maxObjects": 52,
+            "flips": 361,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 511552,
+            "samples": 361,
+            "peakAt": 220
+          }
+        },
+        "enemies/impact": {
+          "release": {
+            "intervals": {
+              "2": 307
+            },
+            "maxRow": 1050,
+            "maxObjects": 53,
+            "flips": 308,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 535744,
+            "samples": 308,
+            "peakAt": 240
+          }
+        },
+        "enemies/pass": {
+          "release": {
+            "intervals": {
+              "2": 452
+            },
+            "maxRow": 1150,
+            "maxObjects": 52,
+            "flips": 453,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 530304,
+            "samples": 453,
+            "peakAt": 333
+          }
+        },
+        "enemies/pursuit": {
+          "release": {
+            "intervals": {
+              "2": 295
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 296,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 511552,
+            "samples": 296,
+            "peakAt": 220
+          }
+        },
+        "enemies/suppress": {
+          "release": {
+            "intervals": {
+              "2": 354
+            },
+            "maxRow": 1020,
+            "maxObjects": 53,
+            "flips": 355,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 527616,
+            "samples": 355,
+            "peakAt": 269
+          }
+        },
+        "enemies/wound": {
+          "release": {
+            "intervals": {
+              "2": 358
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 359,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 520768,
+            "samples": 359,
+            "peakAt": 270
+          }
+        },
+        "marquee/alcove": {
           "release": {
             "intervals": {
               "2": 563
             },
-            "maxRow": 1166,
+            "maxRow": 1150,
             "maxObjects": 52,
             "flips": 564,
             "late": []
           },
           "probe": {
-            "peakCycles": 537024,
+            "peakCycles": 515712,
             "samples": 564,
             "peakAt": 370
           }
         },
-        "approach": {
+        "marquee/approach": {
           "release": {
             "intervals": {
               "2": 393
@@ -361,220 +793,220 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 521088,
+            "peakCycles": 521280,
             "samples": 394,
-            "peakAt": 296
+            "peakAt": 303
           }
         },
-        "clear": {
+        "marquee/clear": {
           "release": {
             "intervals": {
               "2": 389
             },
-            "maxRow": 1044,
-            "maxObjects": 57,
+            "maxRow": 1156,
+            "maxObjects": 52,
             "flips": 390,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 511552,
             "samples": 390,
             "peakAt": 220
           }
         },
-        "cover": {
+        "marquee/cover": {
           "release": {
             "intervals": {
               "2": 363
             },
-            "maxRow": 1038,
-            "maxObjects": 57,
+            "maxRow": 1050,
+            "maxObjects": 52,
             "flips": 364,
             "late": []
           },
           "probe": {
-            "peakCycles": 478976,
+            "peakCycles": 470464,
             "samples": 364,
             "peakAt": 12
           }
         },
-        "cross": {
+        "marquee/cross": {
           "release": {
             "intervals": {
               "2": 427
             },
-            "maxRow": 1166,
+            "maxRow": 1150,
             "maxObjects": 52,
             "flips": 428,
             "late": []
           },
           "probe": {
-            "peakCycles": 537024,
+            "peakCycles": 515712,
             "samples": 428,
             "peakAt": 370
           }
         },
-        "direct": {
+        "marquee/direct": {
           "release": {
             "intervals": {
               "2": 325
             },
-            "maxRow": 1158,
+            "maxRow": 1150,
             "maxObjects": 52,
             "flips": 326,
             "late": []
           },
           "probe": {
-            "peakCycles": 478784,
+            "peakCycles": 470272,
             "samples": 326,
             "peakAt": 14
           }
         },
-        "early": {
+        "marquee/early": {
           "release": {
             "intervals": {
               "2": 1015
             },
-            "maxRow": 1166,
+            "maxRow": 1150,
             "maxObjects": 52,
             "flips": 1016,
             "late": []
           },
           "probe": {
-            "peakCycles": 537024,
+            "peakCycles": 515712,
             "samples": 1016,
             "peakAt": 370
           }
         },
-        "exitturn": {
+        "marquee/exitturn": {
           "release": {
             "intervals": {
               "2": 1026
             },
-            "maxRow": 1166,
+            "maxRow": 1150,
             "maxObjects": 52,
             "flips": 1027,
             "late": []
           },
           "probe": {
-            "peakCycles": 537024,
+            "peakCycles": 515712,
             "samples": 1027,
             "peakAt": 370
           }
         },
-        "flank": {
+        "marquee/flank": {
           "release": {
             "intervals": {
               "2": 423
             },
-            "maxRow": 1166,
+            "maxRow": 1150,
             "maxObjects": 52,
             "flips": 424,
             "late": []
           },
           "probe": {
-            "peakCycles": 478784,
+            "peakCycles": 470272,
             "samples": 424,
             "peakAt": 14
           }
         },
-        "glass": {
+        "marquee/glass": {
           "release": {
             "intervals": {
               "2": 437
             },
-            "maxRow": 1044,
-            "maxObjects": 57,
+            "maxRow": 1156,
+            "maxObjects": 52,
             "flips": 438,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 511552,
             "samples": 438,
             "peakAt": 220
           }
         },
-        "hall": {
+        "marquee/hall": {
           "release": {
             "intervals": {
               "2": 498
             },
-            "maxRow": 1044,
-            "maxObjects": 67,
+            "maxRow": 1156,
+            "maxObjects": 52,
             "flips": 499,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 517568,
             "samples": 499,
-            "peakAt": 220
+            "peakAt": 420
           }
         },
-        "hallback": {
+        "marquee/hallback": {
           "release": {
             "intervals": {
               "2": 627
             },
-            "maxRow": 1044,
-            "maxObjects": 67,
+            "maxRow": 1156,
+            "maxObjects": 52,
             "flips": 628,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 521856,
             "samples": 628,
-            "peakAt": 220
+            "peakAt": 560
           }
         },
-        "late": {
+        "marquee/late": {
           "release": {
             "intervals": {
               "2": 1109
             },
-            "maxRow": 1166,
-            "maxObjects": 67,
+            "maxRow": 1156,
+            "maxObjects": 52,
             "flips": 1110,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 517568,
             "samples": 1110,
-            "peakAt": 220
+            "peakAt": 420
           }
         },
-        "retreat": {
+        "marquee/retreat": {
           "release": {
             "intervals": {
               "2": 714
             },
-            "maxRow": 1044,
-            "maxObjects": 57,
+            "maxRow": 1156,
+            "maxObjects": 53,
             "flips": 715,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 511552,
             "samples": 715,
             "peakAt": 220
           }
         },
-        "shopback": {
+        "marquee/shopback": {
           "release": {
             "intervals": {
               "2": 1936
             },
-            "maxRow": 1044,
-            "maxObjects": 67,
+            "maxRow": 1156,
+            "maxObjects": 57,
             "flips": 1937,
             "late": []
           },
           "probe": {
-            "peakCycles": 532032,
+            "peakCycles": 538688,
             "samples": 1937,
-            "peakAt": 220
+            "peakAt": 1871
           }
         },
-        "side": {
+        "marquee/side": {
           "release": {
             "intervals": {
               "2": 296
@@ -585,12 +1017,12 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 493184,
+            "peakCycles": 477952,
             "samples": 297,
-            "peakAt": 122
+            "peakAt": 142
           }
         },
-        "stairwalk": {
+        "marquee/stairwalk": {
           "release": {
             "intervals": {
               "2": 341
@@ -601,41 +1033,40 @@
             "late": []
           },
           "probe": {
-            "peakCycles": 472000,
+            "peakCycles": 460288,
             "samples": 342,
             "peakAt": 71
           }
-        }
-      },
-      "stress": {
-        "paths": 96,
-        "intervals": {
-          "2": 20884
         }
       }
     }
   },
   "parity": {
-    "status_bytes": 549,
-    "additional_fields": 61,
+    "shared_fields": 443,
     "tics": {
-      "alcove": 564,
-      "approach": 394,
-      "clear": 390,
-      "cover": 364,
-      "cross": 428,
-      "direct": 326,
-      "early": 1016,
-      "exitturn": 1027,
-      "flank": 424,
-      "glass": 438,
-      "hall": 499,
-      "hallback": 628,
-      "late": 1110,
-      "retreat": 715,
-      "shopback": 1937,
-      "side": 297,
-      "stairwalk": 342
+      "enemies/bodies": 361,
+      "enemies/impact": 308,
+      "enemies/pass": 453,
+      "enemies/pursuit": 296,
+      "enemies/suppress": 355,
+      "enemies/wound": 359,
+      "marquee/alcove": 564,
+      "marquee/approach": 394,
+      "marquee/clear": 390,
+      "marquee/cover": 364,
+      "marquee/cross": 428,
+      "marquee/direct": 326,
+      "marquee/early": 1016,
+      "marquee/exitturn": 1027,
+      "marquee/flank": 424,
+      "marquee/glass": 438,
+      "marquee/hall": 499,
+      "marquee/hallback": 628,
+      "marquee/late": 1110,
+      "marquee/retreat": 715,
+      "marquee/shopback": 1937,
+      "marquee/side": 297,
+      "marquee/stairwalk": 342
     },
     "differences": 0
   },
@@ -643,12 +1074,29 @@
     "release_samples": 3522,
     "late": 0,
     "drops": 0,
-    "peak_obj": 1172,
-    "peak_build_cycles": 524160,
+    "peak_obj": 1206,
+    "peak_build_cycles": 533504,
     "samples_per_focus": 1174,
-    "fields_compared": 74,
+    "fields_compared": 188,
     "differences": 0,
     "defeated": 3,
+    "samples": {
+      "lynch": 1174,
+      "kane": 1174,
+      "switch": 1174,
+      "bench": 1174
+    }
+  },
+  "coop_original": {
+    "release_samples": 3522,
+    "late": 0,
+    "drops": 0,
+    "peak_obj": 1206,
+    "peak_build_cycles": 533824,
+    "samples_per_focus": 1174,
+    "fields_compared": 188,
+    "differences": 0,
+    "defeated": 2,
     "samples": {
       "lynch": 1174,
       "kane": 1174,
@@ -660,10 +1108,10 @@
     "release_samples": 1182,
     "late": 0,
     "drops": 0,
-    "peak_obj": 1158,
-    "peak_build_cycles": 512128,
+    "peak_obj": 1168,
+    "peak_build_cycles": 521984,
     "samples_per_focus": 394,
-    "fields_compared": 74,
+    "fields_compared": 188,
     "differences": 0,
     "defeated": 0,
     "samples": {
@@ -673,5 +1121,5 @@
       "bench": 394
     }
   },
-  "browser_sha256": "d44809bff93401c5838e8e9a4a789f67a0bffa5c0a5b15923dba793e175922c8"
+  "browser_sha256": "517312278d7a5fe55755292bf88c60ad9d281e569d19fc4a7a7a9aa6f43161ae"
 }

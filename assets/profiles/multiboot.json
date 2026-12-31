@@ -2,6 +2,31 @@
   "cover": {"width_divisor": 4, "box_width_divisor": 8, "rows": 32, "top_size": 16},
   "runner_error_limit": 4200,
   "runner_aim_kit": 2,
+  "guards": {
+    "model": "Roof-01",
+    "poses": {
+      "low": ["front", "profile", "rear"],
+      "aim": ["front", "profile"],
+      "fire": ["front", "quarter", "profile"],
+      "recoil": ["quarter"],
+      "reload2": ["quarter"],
+      "crouch": ["quarter"],
+      "walk0": ["front", "profile", "rear"],
+      "walk1": ["front", "profile", "rear"],
+      "walk2": ["front", "profile", "rear"],
+      "flinch": ["front"],
+      "kneel": ["quarter"],
+      "fall": ["quarter"],
+      "back2": ["profile"],
+      "slump2": ["profile"]
+    },
+    "aliases": {
+      "lift": "low", "reload1": "low", "reload3": "low",
+      "dip": "kneel", "peek": "aim", "walk3": "walk1",
+      "run0": "walk0", "run1": "walk1", "run2": "walk2", "run3": "walk1",
+      "stagger": "flinch", "buckle": "kneel", "back1": "kneel", "slump1": "crouch"
+    }
+  },
   "character_poses": {
     "walk_views": ["forward", "right", "back_right", "back"],
     "sprint_views": ["forward", "right", "back_right", "back", "straight"],

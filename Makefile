@@ -254,19 +254,26 @@ asset-compare: cartridge multiboot
 cartridge: main.gba check-gba-link
 
 FLOOR_ROUTES := marquee/approach marquee/side marquee/alcove marquee/exitturn marquee/stairwalk marquee/direct marquee/flank marquee/cover marquee/clear marquee/retreat marquee/hall marquee/cross marquee/hallback marquee/glass marquee/early marquee/late marquee/shopback
+FLOOR_ROUTES += enemies/impact enemies/bodies enemies/wound enemies/suppress enemies/pursuit enemies/pass
 .PHONY: cartridge-probe
 cartridge-probe: cartridge
 	$(MAKE) BENCHMARK=1 build/gba-bench-cart/main.gba
 
-test-cartridge: cartridge-probe
-	python3 tools/check_routes.py --target cart $(FLOOR_ROUTES) marquee/ai
+.PHONY: visibility-sweep
+visibility-sweep: $(CANONICAL) build/guard_art.hpp
+	$(MAKE) -C tests enemies_visibility.exe
+	python3 -m tools.check_visibility --sweep
 
-test-multiboot: multiboot
+test-cartridge: cartridge-probe verify-guards
+	python3 tools/check_routes.py --target cart $(FLOOR_ROUTES) marquee/ai enemies/passai enemies/floorai \
+	    enemies/counter-backout enemies/counter-sprint marquee/lynch
+
+test-multiboot: multiboot verify-resident
 	$(MAKE) LONGPLAY=1 CART=0 AUDIO=0 LIGHTING=exposure BENCHMARK=1 build/gba-bench-longplay/main.gba
 	python3 tools/check_routes.py --target longplay $(FLOOR_ROUTES)
 
 test-parity: cartridge multiboot
-	python3 tools/verify_status.py main.gba build/gba-silent-longplay/main.gba $(FLOOR_ROUTES)
+	python3 tools/verify_status.py --report build/parity.json main.gba build/gba-silent-longplay/main.gba $(FLOOR_ROUTES)
 
 # Capture the actual release ROM with mGBA. Never substitute a host sampler.
 ROUTE ?= marquee/clear
@@ -318,18 +325,19 @@ last-copy-cars: last-copy
 team-test: $(CANONICAL)
 	$(MAKE) -C tests sales_floor.exe
 	tests/sales_floor.exe
-	python3 -m unittest tools.test_sales_floor
+	python3 -m unittest tools.test_sales_floor tools.test_coop
 
 team-mgba: cartridge-probe
 	python3 -m tools.team.coop all --capture
 	python3 -m tools.team.coop all --approach --capture
+	python3 -m tools.team.coop all --original
 
 marquee-test: shop-mgba test-multiboot test-parity play-test
 	python3 tests/marquee/verify_threshold.py
 	python3 tests/marquee/check.py
 
-check: $(CANONICAL)
-	python3 -m unittest tools.test_compile_map tools.test_assets tools.test_catalog tools.test_profiles tools.test_audio_budget tools.test_sales_floor
+check: guard-test
+	python3 -m unittest tools.test_compile_map tools.test_assets tools.test_catalog tools.test_profiles tools.test_audio_budget tools.test_sales_floor tools.test_coop
 	$(MAKE) -C tests check
 	tests/renderer_tests.exe illustrations
 	python3 -m tools.verify_character_art
@@ -341,7 +349,7 @@ viewer-test:
 
 clean:
 	$(MAKE) -C tests clean
-	rm -rf build/gba* build/sdl build/longplay build/exposure build/longplay.gba
+	rm -rf build/gba* build/sdl build/longplay build/exposure build/longplay.gba build/guard_art.hpp
 	rm -f $(ROMNAME).elf $(ROMNAME).gba $(ROMNAME).map $(ROMNAME)-sdl.exe
 
 .PHONY: sprite-probe pixel-probe
@@ -411,8 +419,18 @@ play:
 	python3 tools/play/pack.py
 
 play-test: play
-	node tools/play/market.mjs
+	env node tools/play/market.mjs
 
 .PHONY: character-test
-character-test: $(CANONICAL) $(LONGPLAY_ASSETS)
+character-test: guard-test
 	python3 -m unittest tools.test_character_pipeline tools.test_runner_longplay
+
+.PHONY: guard-test verify-guards verify-resident
+guard-test: $(CANONICAL) $(LONGPLAY_ASSETS) build/guard_art.hpp
+	python3 -m unittest tools.test_guard_art
+
+verify-guards: cartridge
+	python3 -m tools.verify_guards
+
+verify-resident: multiboot
+	python3 -m tools.verify_resident

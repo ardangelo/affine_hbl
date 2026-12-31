@@ -147,9 +147,7 @@ SALES_CODE static void projectBoxes(const View& eye,int inv) {
 #ifdef SHOP_LONGPLAY
 TURN_CODE __attribute__((noinline)) void coverStripe(uint8_t* dst,const uint8_t* ink,int u,
         unsigned v,unsigned dv,int count,const uint8_t* lut) {
-    const auto* src=ink+((u>>2)<<5);
-    if (u&2) sampleRows<27,1>(dst,src,v,dv,count,lut);
-    else sampleRows<27,0>(dst,src,v,dv,count,lut);
+    sampleRows<27>(dst,ink+((u>>1)<<5),v,dv,count,lut);
 }
 #else
 inline void coverStripe(uint8_t* dst,const uint8_t* ink,int u,unsigned v,unsigned dv,

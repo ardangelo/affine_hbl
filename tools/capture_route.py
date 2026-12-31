@@ -14,7 +14,7 @@ KEYS = {key:1<<i for i,key in enumerate("A B Select Start Right Left Up Down R L
 KEYS['-'] = 0
 
 
-def record(rom, route, out, pictures):
+def record(rom, route, out, pictures, contact_window=None):
     table = symbols(rom.with_suffix('.elf'))
     status = subprocess.check_output([
         'arm-none-eabi-gdb','-nx','-batch','-ex',
@@ -22,6 +22,11 @@ def record(rom, route, out, pictures):
     ], text=True).splitlines()[-1]
     prelude, marker, _ = Path("tools/shop_replay.lua").read_text().partition("local function startCombat()")
     assert marker
+    observer = ""
+    if contact_window and "frameCost" not in table:
+        observer = Path("tools/contact_oam.lua").read_text()
+        first, last = contact_window
+        observer += f"local function observe(i) if i>={first} and i<={last} then contactMasks(i) end end\n"
     script = f"""
 local display = {table["frames::displayIndex"]}
 local sprites = {table["spriteDiagnostics"]}
@@ -30,7 +35,7 @@ local cost = {table.get("frameCost", "nil")}
 local status = {int(status)}
 local out = {json.dumps(str(out.resolve()))}
 local pictures = {json.dumps(pictures)}
-""" + prelude + """
+""" + prelude + observer + """
 hold(0,80)
 local previous = last
 repeat step(0) until last ~= previous
@@ -40,6 +45,7 @@ route = "trial"
 local function play(keys,n)
     for i=1,n do
         hold(keys,2)
+        if observe then observe(number) end
         if pictures then shot(string.format("%04d",number)) end
         number=number+1
     end
@@ -52,12 +58,23 @@ end
     script += 'print("PROFILE|END|"..number)\n'
     lines = run(SimpleNamespace(rom=rom), script)
     assert lines and lines[-1] == f"PROFILE|END|{sum(n for _,n in route)}", lines[-3:]
-    groups = [list(map(int, row.split('|')[3:])) for row in lines[:-1]]
+    masks, ink = {}, {}
+    groups = []
+    for row in lines[:-1]:
+        if row.startswith("PROFILE|INK|"):
+            number, y, left, right = map(int, row.split('|')[2:])
+            ink.setdefault(number, []).append((y, left, right))
+        elif row.startswith("PROFILE|MASK|"):
+            number, *bounds = map(int, row.split('|')[2:])
+            masks.setdefault(number, []).append(bounds)
+        else:
+            groups.append(list(map(int, row.split('|')[3:])))
     assert len(groups)>1
     if 'frameCost' in table:
         return dict(peakCycles=max(row[1] for row in groups), samples=len(groups),
                     peakAt=max(range(len(groups)),key=lambda i:groups[i][1]))
-    return dict(intervals=dict(Counter(b[0]-a[0] for a,b in zip(groups,groups[1:]))),
+    return dict(**({"contacts": masks, "contactRows": ink} if contact_window else {}),
+                intervals=dict(Counter(b[0]-a[0] for a,b in zip(groups,groups[1:]))),
                 maxRow=max(row[5] for row in groups), maxObjects=max(row[6] for row in groups),
                 flips=len(groups),
                 late=[(i,b[1],b[0]-a[0]) for i,(a,b) in enumerate(zip(groups,groups[1:]))

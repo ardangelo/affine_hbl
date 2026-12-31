@@ -26,21 +26,21 @@ python3 tools/regression.py --gba --stress --captures build/captures
 
 ### Marquee on mGBA 0.10.5
 
-`make marquee-test` runs the following checks and compares the results with [approved frames](../tests/marquee/views/) and [recorded measurements](../tests/marquee/verification.json). The cartridge and multiboot ROMs come from the same map. Playback uses the [Marquee inputs](../trials/marquee/early.json).
+`make marquee-test` runs the following checks and compares the results with [approved frames](../tests/marquee/views/) and [recorded measurements](../tests/marquee/verification.json). The cartridge and multiboot ROMs come from the same map. The parity run writes `build/parity.json` after checking every published tic. The final check requires the complete shared route set, the reviewed field and tic counts, and all reference filenames. It recomputes the co-op summaries from the four traces per tape. To review new captures, compare the same publication on each target before changing the reference images or the manifest. Regenerate the scenario addresses after building the default Spectrum ELF. Playback uses the [Marquee inputs](../trials/marquee/early.json).
 
 | Check | Coverage |
 | --- | --- |
-| `make test-cartridge` | 17 shared routes plus Kane AI |
-| `make test-multiboot` | The same 17 solo routes |
-| `make test-parity` | 549 status bytes and 61 other fields per tic over 10,899 tics |
-| `make team-mgba` | Independent Lynch and Kane streams, fixed and switching camera focus, the full route and the landing crossing |
-| `make play-test` | Embedded Wasm, both shops, six opponents, cover, backtracking and exit |
+| `make test-cartridge` | 23 shared routes plus six partner and camera routes, streamed OBJ readback |
+| `make test-multiboot` | The same 23 solo routes, resident guard and wall data before and after a camera pan |
+| `make test-parity` | 443 named gameplay fields per tic over 13,031 tics |
+| `make team-mgba` | Independent Lynch and Kane streams, fixed and switching camera focus, 188 gameplay fields on the stress, original and landing tapes |
+| `make play-test` | 29 embedded Wasm routes including both counter passes and the solo controller tape |
 | `python3 tests/marquee/verify_threshold.py` | 90 exact floor coordinates per ROM and the eastward and westward P08 window boundaries |
 | `python3 tests/marquee/check.py` | Timings and all 124 release and co-op reference images after the runs above |
 
 `make shop-mgba` runs the cartridge and co-op checks. The release check requires a page flip every two refreshes and at most 1,210 OBJ cycles per row. A separate probe measures preparation against the two-refresh budget of 561,792 cycles. The link audit enforces [audio reserves](gba.md#audio-reserves) on the silent control and multiboot. The independent simulation uses injected input streams. Physical cable transport is still pending.
 
-`make character-test` checks both encoders. The native selector also compares all 11,664 cartridge drawings with their composed sheets during `make check`. See [the earlier game](../assets/library/README.md) for the street and car checks.
+`make character-test` checks both encoders. It includes `make guard-test`, which compares streamed and resident guard selectors with the indexed source. Run `make visibility-sweep` for the six recorded routes and 178 camera and movement variations. The native selector also compares all 11,664 cartridge drawings with their composed sheets during `make check`. See [the earlier game](../assets/library/README.md) for the street and car checks.
 
 ## Blender Stage Designer
 

@@ -112,7 +112,13 @@ __attribute__((always_inline)) inline unsigned eventAt(World& world,const shop::
     if (peer.actor.active && peer.hurt==(s.independent ? 10 : 12)) hurt=true;
 #endif
     if (hurt || s.block==9) {
-        const int owner=g[0].untilShot==shop::cycle ? 1 : g[1].untilShot==shop::cycle ? 2 : 3;
+        // A burst opener resets to 22. Use the visible firing clock to
+        // locate it, retaining the countdown fallback for other damage cues.
+        int owner=g[0].untilShot==shop::cycle ? 1 : g[1].untilShot==shop::cycle ? 2 : 3;
+#ifdef SHOP_TEAM
+        for (int i=0;i<3;++i)
+            if (s.tactics[i].discharge==shop::dischargeTicks) { owner=i+1; break; }
+#endif
         const unsigned attack=(owner<<18)|((hurt ? 5 : 6)<<8);
         if (s.recoil!=4 && !contact) return attack;
         last.pending=attack;

@@ -34,7 +34,17 @@ def replay(args, name, out):
         if "artifact" in test:
             path = out / Path(test["artifact"]).name
             if sha256(path.read_bytes()).hexdigest() != test["sha256"]:
-                raise SystemExit(f"Unexpected image {path.name}")
+                # Different libpng builds can encode identical pixels differently.
+                # Require the original pinned file and exact decoded pixels.
+                from PIL import Image
+                reference = Path("tests/marquee/views") / path.name
+                if not reference.is_file() or sha256(reference.read_bytes()).hexdigest() != test["sha256"]:
+                    raise SystemExit(f"Unexpected image {path.name}")
+                with Image.open(path) as current, Image.open(reference) as approved:
+                    if (current.size != approved.size or current.mode != approved.mode or
+                            current.convert('RGBA').tobytes() != approved.convert('RGBA').tobytes()):
+                        raise SystemExit(f"Unexpected pixels {path.name}")
+                print(path.name, "same pixels, different PNG encoding")
         else:
             key = test["observation"]
             value = values[key]

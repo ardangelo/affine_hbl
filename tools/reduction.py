@@ -15,7 +15,7 @@ def policy():
 
 
 def validate(spec, catalog):
-    if set(spec) != {"side_pairs", "props", "runner_error_limit", "runner_aim_kit", "character_poses", "wall_columns", "cover"}:
+    if set(spec) != {"side_pairs", "props", "runner_error_limit", "runner_aim_kit", "character_poses", "wall_columns", "cover", "guards"}:
         raise ValueError("invalid multiboot profile fields")
     cover = spec["cover"]
     if (cover != {"width_divisor": 4, "box_width_divisor": 8, "rows": 32, "top_size": 16}
@@ -33,7 +33,9 @@ def validate(spec, catalog):
             for key, limit in (("near", 114), ("far", 296))):
         raise ValueError("wall columns exceed fixed VRAM slots")
     from .character_selection import validate as validate_character_poses
+    from .guard_art import validate_selection
     validate_character_poses(spec['character_poses'])
+    validate_selection(spec['guards'])
     kit = spec["runner_aim_kit"]
     if type(kit) is not int or kit not in (1, 2, 3):
         raise ValueError("expected an armed runner sight bank")

@@ -84,8 +84,10 @@ int main() {
     status.weapon=shop::Pistol;
     tick(20,5,1);
     status.hurt=10;
-    status.enemies[0].untilShot=shop::cycle;
+    status.enemies[0].untilShot=22;
+    status.tactics[0].discharge=shop::dischargeTicks;
     assert(tick(21,5,1)==0x17);
+    status.tactics[0].discharge=0;
 
     // Two moving guards take adjacent steps and continue to receive
     // independent updates while both sounds ring out.

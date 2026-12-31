@@ -9,11 +9,70 @@ sys.path.insert(0, str(Path.cwd()))
 from tools.capture_route import record
 
 
+CONTACT_WINDOWS = {
+    Path("trials/enemies/pass.json"): (391, 398),
+    Path("trials/enemies/floorai.json"): (543, 557),
+}
+
+
+def check_contacts(route, masks):
+    # A stretched contact may span multiple OBJ cells. Measure
+    # their union on the published page, excluding the runner and partner.
+    first, last = CONTACT_WINDOWS[route]
+    widths = []
+    for i in range(first, last+1):
+        boxes = masks.get(i, [])
+        if route.stem == "floorai":
+            body = [b for b in boxes if b[2]<90 and b[1]>=132 and b[3]-b[1]>=13]
+            runner = [b for b in boxes if 40<=(b[0]+b[2])//2<=80 and b[1]>=138 and b not in body]
+            if not runner:
+                raise SystemExit(f"{route} publication {i}: missing overlapping contact in {boxes}")
+        else:
+            body = [b for b in boxes if b[2]<100 and 100<=b[1]<133]
+        if not body:
+            raise SystemExit(f"{route} publication {i}: missing body support in {boxes}")
+        left, right = min(b[0] for b in body), max(b[2] for b in body)
+        width = right-left+1
+        if len({x for l,_,r,_ in body for x in range(l,r+1)}) != width:
+            raise SystemExit(f"{route} publication {i}: split body contact in {boxes}")
+        widths.append(width)
+    if route.stem == "floorai":
+        stable = min(widths)>=46 and max(widths)-min(widths)<=4
+    else:
+        stable = widths[0]>=32 and widths[-1]>=48 and all(-1<=b-a<=6 for a,b in zip(widths,widths[1:]))
+    if not stable:
+        raise SystemExit(f"{route} publications {first}–{last}: incorrect body contact widths {widths}")
+
+
+def check_oval(rows):
+    # On the shopback close pass, the runner is left of the body.
+    # Each row under the body must be a single span. The spans widen
+    # towards the middle and taper smoothly on the other side.
+    for tic in range(592, 596):
+        spans = sorted((y,l,r) for y,l,r in rows.get(tic, []) if l>=95 and y>=120)
+        widths = [r-l+1 for _,l,r in spans]
+        if len(spans)<10 or max(widths)<78 or any(
+                b[0]!=a[0]+1 for a,b in zip(spans, spans[1:])):
+            raise SystemExit(f"shopback publication {tic}: split or undersized shadow {spans}")
+        mid = widths.index(max(widths))
+        if (min(widths[0],widths[-1])>=widths[mid] or
+                any(a>b for a,b in zip(widths[:mid], widths[1:])) or
+                any(a<b for a,b in zip(widths[mid:], widths[mid+1:])) or
+                len({l+r for _,l,r in spans})!=1):
+            raise SystemExit(f"shopback publication {tic}: uneven shadow outline {spans}")
+
+
 def verify(route, release, probe, directory):
     inputs = json.loads(route.read_text())
     frames = sum(count for _, count in inputs)
     directory.mkdir(parents=True, exist_ok=True)
-    info = record(release, inputs, directory, True)
+    window = CONTACT_WINDOWS.get(route)
+    close = route.stem=="shopback" and release.parent.name=="gba-cart"
+    info = record(release, inputs, directory, True, (592,595) if close else window)
+    if close:
+        check_oval(info["contactRows"])
+    if window:
+        check_contacts(route, info["contacts"])
     if route == Path("trials/marquee/side.json"):
         from PIL import Image
         # The stripe under the eye was a hole revealing the affine floor.

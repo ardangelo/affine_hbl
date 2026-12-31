@@ -839,7 +839,15 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
                     # strip. Preserve every nibble including the zero fill.
                     packed += bytes(a | b << 4 for left,right in zip(cloth[::2],cloth[1::2])
                                     for a,b in zip(left,right))
-                lines += emit_array("hallInk", "uint8_t", packed)
+                    # Bank 3 is unused by Longplay's affine plane atlas.
+                    # Keep its native packed columns in the existing boot
+                    # union until Video expands them into VRAM.
+                    hall = bytes(packed)
+                    if len(hall) != 10752:
+                        raise ValueError("Longplay hall column layout changed")
+                    lines += ['extern "C" const uint8_t hallInk[10752];']
+                else:
+                    lines += emit_array("hallInk", "uint8_t", packed)
                 lines += emit_array("hem", "uint8_t", heights)
                 if not longplay:
                     lines += emit_array("tarpInk", "uint8_t", list(b"".join(cloth)))
@@ -859,18 +867,41 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         if longplay:
             from tools import reduction
             faces = asset_catalog.read_cover(asset_catalog.catalog(), ("case", "rack", "stockwall", "header"))
+            # A byte per texel keeps the hot case and wall loops off
+            # the EWRAM bus. Use only the validated BG1 gap.
+            stock = {}
             for style in ("case", "rack"):
                 source = faces[style].resize((48,32), Image.Resampling.NEAREST)
                 pixels = source.tobytes()
                 packed = reduction.pack_columns([pixels[x::48] for x in range(48)],32)
-                lines += emit_array(style+"Ink", "uint8_t", packed)
+                stock[style] = packed
             pixels = faces["stockwall"].tobytes()
-            lines += emit_array("salesInk","uint8_t",reduction.pack_columns(
-                [pixels[x::64] for x in range(64)],64))
+            stock["sales"] = reduction.pack_columns([pixels[x::64] for x in range(64)],64)
+            lines += emit_array("salesPacked","uint8_t",stock["sales"])
             sign = faces["header"]
             lines += emit_array("signBits", "uint16_t", [
                 sum((sign.getpixel((x, y)) == 12) << y for y in range(16)) for x in range(64)])
             lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
+            start = 3 * 16384
+            if start + len(hall) > 30 * 2048 or any(tile_bytes[start:start+len(hall)]):
+                raise ValueError("Longplay hall columns overlap BG data")
+            tile_bytes[start:start+len(hall)] = hall
+            start = 16384+47*64
+            for name, packed in stock.items():
+                height = 64 if name == "sales" else 32
+                sheet = bytes((pixel >> shift) & 15 for i in range(0,len(packed),height)
+                              for shift in (0,4) for pixel in packed[i:i+height])
+                if len(sheet) != (4096 if name=="sales" else 1536):
+                    raise ValueError("Unexpected Longplay counter layout")
+                end = start + len(sheet)
+                if end > 16384+195*64 or any(tile_bytes[start:end]):
+                    raise ValueError("Longplay display art overlaps BG1 data")
+                tile_bytes[start:end] = sheet
+                lines += [f'extern "C" const uint8_t {name}Ink[{len(sheet)}];']
+                start = end
+            from tools import guard_art
+            guard_art.resident(reduction.policy()["guards"], world["sprite_patches"],
+                               obj_tiles, tile_bytes, output.parents[2] / "guard_art.hpp")
             lines.append("}")
         else:
             _, _, _, panels, ink = shop_columns(palette, world)

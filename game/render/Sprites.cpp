@@ -1,5 +1,6 @@
 #include "Workspace.hpp"
 #include "Sprites.hpp"
+#include "VisibilityTrace.hpp"
 
 #include <climits>
 
@@ -35,6 +36,11 @@ __attribute__((always_inline)) inline int32_t roundShift(int64_t value, unsigned
 } // namespace
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
 GBA_OPTIMIZE("Os")
+#endif
+#if defined(SYS_GBA) && defined(SHOP_TEAM)
+__attribute__((section(".iwram1.inspect")))
+#elif defined(SHOP_LONGPLAY)
+GBA_COLD_CODE
 #endif
 __attribute__((noinline)) bool projectWorldPoint(const Camera& camera, WorldX x, MapCoord y,
                                                  MapCoord z, ProjectedPoint& result) {
@@ -90,6 +96,24 @@ struct Candidate {
     int cx, cy, z, room, bank;
     ObjAffine transform;
     int left, top, right, bottom;
+#ifdef SHOP_TEAM
+    const uint16_t* source = nullptr;
+    unsigned destination = 0;
+#endif
+    unsigned tile() const {
+#ifdef SHOP_TEAM
+        return destination;
+#else
+        return patch->tileIndex;
+#endif
+    }
+    const volatile uint16_t* pixels() const {
+#ifdef SHOP_TEAM
+        // During construction VRAM still holds the displayed guard pose.
+        if (source) return source;
+#endif
+        return residentActorTiles()+patch->tileIndex*16;
+    }
     __attribute__((always_inline)) int u(int x, int y) const {
         return (patch->size * 128 + transform.pa * (x - cx) + transform.pb * (y - cy)) >> 8;
     }
@@ -107,7 +131,8 @@ __attribute__((noinline))
 #endif
 GBA_OPTIMIZE("Os")
 bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candidate& c, int lift,
-             [[maybe_unused]] int boxes) {
+             [[maybe_unused]] int widthLimit, [[maybe_unused]] const SpritePlan& plan,
+             [[maybe_unused]] unsigned slot) {
     auto& type = map.thingTypes[m.type];
     const int dz = m.z.raw() - camera.z.raw();
     const auto& p = camera.projection;
@@ -116,10 +141,48 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     const int nearRay =
         int((int64_t(p.forwardZ) * p.focalDistance) >> 8) - 80 * __builtin_abs(p.forwardY);
     if (reach > 0 && int64_t(reach) * nearRay > int64_t(dz) * (121 << 18)) return false;
-    const auto& frame = map.spriteFrames[map.spriteStates[m.state].frame];
-    const int dir = frame.patchCount == 1 ? 0 : billboardRotation(camera, m);
-    const bool flip = frame.mirrorMask & (1 << dir);
-    const auto& art = map.spritePatches[frame.patches[dir]];
+    auto state=m.state;
+#ifdef SHOP_TEAM
+    const bool guard=plan.counterEdges && slot<GuardStream::slots &&
+                     type.kind==bsp::ThingKind::Enemy;
+    if (guard) {
+        if (plan.guardCollapse[slot]) state=type.spawnState;
+        else if (plan.guardReaction[slot]) state=map.spriteStates[type.spawnState].next;
+    }
+#endif
+    // Folded guards have already selected their camera-relative view.
+    // Avoid projecting their bearing again solely for fallback art.
+    const bsp::SpritePatch* patch=nullptr;
+    bool flip=false;
+#ifdef SHOP_LONGPLAY
+    if (slot<3) {
+        patch=plan.guardArt[slot].patch;
+        flip=plan.guardArt[slot].mirror;
+    }
+#elif defined(SHOP_TEAM)
+    const uint16_t* source = nullptr;
+    if (guard) {
+        const auto& drawing=plan.guardArt[slot];
+        if (drawing.patch && drawing.pixels && drawing.patch->size==32) {
+            patch=drawing.patch;
+            source=drawing.pixels;
+            flip=drawing.mirror;
+        }
+    }
+#endif
+    if (!patch) {
+        const auto& frame=map.spriteFrames[map.spriteStates[state].frame];
+        const int dir=frame.patchCount==1 ? 0 : billboardRotation(camera,m);
+        flip=frame.mirrorMask & (1<<dir);
+        patch=&map.spritePatches[frame.patches[dir]];
+    }
+#ifdef SHOP_TEAM
+    // Inspection uses the original tile addresses, including on the first
+    // frame back from play, before VBlank has restored the overwritten art.
+    if (!source && (guard || patch->tileIndex<GuardStream::slots*GuardStream::tiles))
+        source=generated::assets::objTiles+patch->tileIndex*16;
+#endif
+    const auto& art = *patch;
     const int size = art.size;
     const unsigned shift = size == 32 ? 5 : size == 16 ? 4 : 3;
     const int bottom = m.y.raw() + lift - (((size - art.pivotY) * type.sizeYQ8) >> shift);
@@ -128,7 +191,14 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     const auto scaled = [](int value, int scale) {
         return int((int64_t(value) * scale + 32768) >> 16);
     };
-    if (!p.forwardY) {
+    // Longplay only uses transformActors, which keeps verticals upright
+    // and moves the horizon instead of tilting the projection basis.
+#ifdef SHOP_LONGPLAY
+    constexpr bool upright=true;
+#else
+    const bool upright=!p.forwardY;
+#endif
+    if (upright) {
         if (dz <= ObjNearDepthQ8) return false;
         const int scale = fixedRatioQ16(p.focalDistance, dz);
         width = scaled(type.sizeXQ8, scale);
@@ -136,37 +206,51 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         cx = 120 + ((scaled(x - camera.x.raw(), scale) + 128) >> 8);
         cy = 80 + ((scaled(camera.y.raw() - bottom, scale) - height / 2 + 128) >> 8);
     } else {
-        // If an endpoint crosses the near plane, fit to the visible
-        // segment instead. Extend its basis back to the original pivot.
-        const int top = bottom + type.sizeYQ8;
-        auto endpoint = [&](int y, int& clipped, ProjectedPoint& result) {
-            const int forward =
-                scaled(y - camera.y.raw(), p.forwardY >> 2) + scaled(dz, p.forwardZ >> 2);
-            if (forward <= ObjNearDepthQ8) {
-                const int dy = (fixedRatioQ16(ObjNearDepthQ8 + 2 - forward, p.forwardY >> 2));
-                y += dy;
-                if (y < bottom || y > top) return false;
+        // Only the inspection camera tilts the projection basis. Avoid
+        // copying both endpoint projections on every folded play frame.
+        const auto pitched=[&]()
+#if defined(SYS_GBA) && defined(SHOP_TEAM)
+            __attribute__((section(".iwram1.inspect"),noinline))
+#endif
+        {
+            // If an endpoint crosses the near plane, fit to the visible
+            // segment instead. Extend its basis back to the original pivot.
+            const int top = bottom + type.sizeYQ8;
+            auto endpoint = [&](int y, int& clipped, ProjectedPoint& result)
+#if defined(SYS_GBA) && defined(SHOP_TEAM)
+                __attribute__((section(".iwram1.inspect"),noinline))
+#endif
+            {
+                const int forward =
+                    scaled(y - camera.y.raw(), p.forwardY >> 2) + scaled(dz, p.forwardZ >> 2);
+                if (forward <= ObjNearDepthQ8) {
+                    const int dy = (fixedRatioQ16(ObjNearDepthQ8 + 2 - forward, p.forwardY >> 2));
+                    y += dy;
+                    if (y < bottom || y > top) return false;
+                }
+                clipped = y;
+                return projectWorldPoint(camera, WorldX::fromRaw(x), MapCoord::fromRaw(y), m.z, result);
+            };
+            int lo, hi;
+            ProjectedPoint foot, head;
+            if (!endpoint(bottom, lo, foot) || !endpoint(top, hi, head) || hi <= lo) return false;
+            depth = (foot.depthQ8 + head.depthQ8) / 2;
+            width = scaled(type.sizeXQ8, fixedRatioQ16(p.focalDistance, depth));
+            height = foot.yQ8 - head.yQ8;
+            skew = foot.xQ8 - head.xQ8;
+            if (lo != bottom || hi != top) {
+                const int offset = fixedRatioQ16(lo - bottom, hi - lo);
+                const int factor = fixedRatioQ16(type.sizeYQ8, hi - lo);
+                foot.xQ8 += scaled(skew, offset);
+                foot.yQ8 += scaled(height, offset);
+                height = scaled(height, factor);
+                skew = scaled(skew, factor);
             }
-            clipped = y;
-            return projectWorldPoint(camera, WorldX::fromRaw(x), MapCoord::fromRaw(y), m.z, result);
+            cx = (foot.xQ8 - skew / 2 + 128) >> 8;
+            cy = (foot.yQ8 - height / 2 + 128) >> 8;
+            return true;
         };
-        int lo, hi;
-        ProjectedPoint foot, head;
-        if (!endpoint(bottom, lo, foot) || !endpoint(top, hi, head) || hi <= lo) return false;
-        depth = (foot.depthQ8 + head.depthQ8) / 2;
-        width = scaled(type.sizeXQ8, fixedRatioQ16(p.focalDistance, depth));
-        height = foot.yQ8 - head.yQ8;
-        skew = foot.xQ8 - head.xQ8;
-        if (lo != bottom || hi != top) {
-            const int offset = fixedRatioQ16(lo - bottom, hi - lo);
-            const int factor = fixedRatioQ16(type.sizeYQ8, hi - lo);
-            foot.xQ8 += scaled(skew, offset);
-            foot.yQ8 += scaled(height, offset);
-            height = scaled(height, factor);
-            skew = scaled(skew, factor);
-        }
-        cx = (foot.xQ8 - skew / 2 + 128) >> 8;
-        cy = (foot.yQ8 - height / 2 + 128) >> 8;
+        if (!pitched()) return false;
     }
     if (width <= 0 || height <= 0) return false;
     int pa = fixedRatioQ16(size, width), pd = height == width ? pa : fixedRatioQ16(size, height);
@@ -184,13 +268,15 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         const int d = max(4, (pd + 2) & ~3);
         int a = max(4, (pa + 2) & ~3), b = (pb + 2) & ~3;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        // The shop budgets two boxes for the runner and one per guard
-        // regardless of which neighbours happen to be on screen.
-        if (boxes) a=max(a,((art.right-art.left)*(boxes==2 ? 2 : 4)+3)&~3);
+        // A prone silhouette spans more than one guard box up close.
+        // Keep the authored aspect ratio and let piece() clip at the
+        // screen edge instead of narrowing the body to fit 64 pixels.
+        if (widthLimit)
+            a=max(a,((art.right-art.left)*widthLimit+3)&~3);
 #endif
 #endif
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (boxes) {
+        if (plan.counterEdges) {
             // The scenery uses vertical faces and an offset horizon. Anchor
             // the quantized OBJ at the authored contact, even at overscale.
             const int scale=fixedRatioQ16(p.focalDistance,dz);
@@ -211,7 +297,7 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         pb = b;
     }
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-    else if (boxes) cy+=p.horizon-80;
+    else if (plan.counterEdges) cy+=p.horizon-80;
 #endif
     if (flip) {
         pa = -pa;
@@ -247,6 +333,10 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
          max(0, t),
          right,
          min(160, b)};
+#ifdef SHOP_TEAM
+    c.source=source;
+    c.destination=guard ? slot*GuardStream::tiles : art.tileIndex;
+#endif
     return true;
 }
 
@@ -285,6 +375,11 @@ struct Geometry {
         return rear ? obj.portal.aperture() : portals::apertures[gate];
     }
 
+#if defined(SYS_GBA) && defined(SHOP_TEAM)
+    __attribute__((section(".iwram1.inspect")))
+#elif defined(SHOP_LONGPLAY)
+    GBA_COLD_CODE
+#endif
     __attribute__((noinline)) GBA_OPTIMIZE("Os") Interval
         clip(const Candidate& c, int y, bool checkDepth = true) const {
         Interval span{c.left, c.right};
@@ -420,6 +515,26 @@ IWRAM_CODE __attribute__((noinline))
 GBA_OPTIMIZE("Os")
 bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     const auto& art=*c.patch;
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+    // A wide, upright drawing needs exact per-ray stops, including
+    // disjoint openings at the same height. No source masks are needed.
+    if (c.right-c.left>64) {
+        // The first and last tiles may include unused rays outside
+        // the silhouette. Initialize their padding before sampling.
+        static_assert(sizeof scratch.hidden>=120);
+        __builtin_memset(scratch.hidden,0,120);
+        auto* stops=reinterpret_cast<unsigned char*>(scratch.hidden);
+        int bottom=0;
+        for (int i=c.left/2;i<(c.right+1)/2;++i) {
+            int end=min(c.bottom,2*turns::elbow::opening(page,i,c.z,edge).bottom);
+            stops[i]=end;
+            masked|=end<c.bottom;
+            bottom=max(bottom,end);
+        }
+        c.bottom=bottom;
+        return bottom>c.top;
+    }
+#endif
     int l=c.right,r=c.left,t=c.bottom,b=c.top;
     int first=c.left, end=first, lo=0, hi=0;
     unsigned hidden=0, visible=0;
@@ -499,6 +614,9 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
 }
 #endif
 
+// Longplay has no inspection camera. Its only call is the folded
+// foreground pass in renderCorner, with per-ray clipping in cutGuard.
+#ifndef SHOP_LONGPLAY
 // Thumb lacks the signed long multiply used by pitched aperture tests.
 // Keep those products on ARM and share the rest of the resident space
 // between the geometry and foreground clippers.
@@ -716,6 +834,8 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
 #endif
 }
 
+#endif // !SHOP_LONGPLAY
+
 // OBJ charges are constant over a hardware box. A typical scene has
 // only a dozen distinct starts and ends. Split runs at most twice per
 // insertion, then charge just the overlapped intervals.
@@ -749,11 +869,36 @@ IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool charge(int y, int h
 }
 void uncharge(int y, int h, int cost) { charge(y, h, -cost); }
 
+// Leave one 8x8 fragment for each minimum footprint, including
+// runner and partner. Their uploads append after the actor prefix.
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+constexpr unsigned ActorFragmentWords=FragmentWords-5*8;
+#else
+constexpr unsigned ActorFragmentWords=FragmentWords;
+#endif
+
 enum class Result { Ok, Line, Tiles, Entries, Matrices };
 struct Writer {
     ObjFrame& out;
     int palette;
+    int rowMask=-1;
+#ifdef SHOP_TEAM
+    // Two full-size masked contacts and one 8px kernel. Price this only
+    // against optional affine boxes. Bands can still use all remaining rows.
+    int contactRoom=0;
+#endif
+
+    // Match the even origins renderCorner publishes on turns.
+    bool charge(int y,int height,int cost) const {
+        return ::charge(y&rowMask,height,cost);
+    }
+    void uncharge(int y,int height,int cost) const {
+        charge(y,height,-cost);
+    }
     // The actor overlay owns all calls to add. Keep charge resident.
+#if defined(SYS_GBA) && (defined(SHOP_LONGPLAY) || defined(SHOP_TEAM))
+    __attribute__((target("thumb")))
+#endif
     __attribute__((noinline)) GBA_OPTIMIZE("Os") Result
         add(int x, int y, int size, bool twice, unsigned tile, ObjAffine matrix) {
         if (out.entryCount >= MaxObjEntries) return Result::Entries;
@@ -761,6 +906,14 @@ struct Writer {
         // one cycle per pixel and consumes no transform.
         const bool plain = matrix.pa == 256 && !matrix.pb && matrix.pd == 256 && !twice;
         const int w = size * (twice ? 2 : 1), cost = objCycles(w, !plain);
+#ifdef SHOP_TEAM
+        if (cost>=objCycles(32) && contactRoom) {
+            const int top=y&rowMask;
+            for (int i=0;i<scratch.count && scratch.runs[i].first<top+w;++i)
+                if (scratch.runs[i+1].first>top &&
+                    scratch.runs[i].cost+cost+contactRoom>ObjScanlineCycles) return Result::Line;
+        }
+#endif
         if (!charge(y, w, cost)) return Result::Line;
         const unsigned id = plain ? 0 : internMatrix(out, matrix);
         if (id == MaxObjAffineMatrices) {
@@ -788,7 +941,8 @@ struct Writer {
             int y = a.attr0 & 255;
             if (y >= 160) y -= 256;
             const int w = (8 << (a.attr1 >> 14)) * (a.attr0 & 512 ? 2 : 1);
-            uncharge(y, w, objCycles(w, a.attr0 & 0x100));
+            if (a.attr0&0x4000) uncharge(y,8,2*w);
+            else uncharge(y, w, objCycles(w, a.attr0 & 0x100));
         }
     }
     unsigned nextTile() const { return FirstStreamTile + (out.wallWordCount + out.fragmentWords) / 8; }
@@ -807,14 +961,17 @@ __attribute__((noinline)) GBA_OPTIMIZE("O2")
 unsigned packRow(const volatile uint16_t* src, unsigned bits, int pa, int sample, int count) {
     unsigned word = 0;
     do {
-        unsigned u = unsigned(sample)>>8;
-        word <<= 4;
+        const unsigned u=unsigned(sample)>>8;
+        unsigned ink=0;
         if (u<32 && (bits & (1u<<u))) {
-            unsigned pair = src[(u>>3)*16+((u>>2)&1)];
-            word |= (pair>>((u&3)*4)) & 15;
+            const unsigned pair=src[(u>>3)*16+((u>>2)&1)];
+            ink=(pair>>((u&3)*4))&15;
         }
-        sample -= pa;
-    } while (--count);
+        do {
+            word=(word<<4)|ink;
+            sample-=pa;
+        } while (--count && unsigned(sample)>>8==u);
+    } while (count);
     return word;
 }
 #else
@@ -835,6 +992,9 @@ unsigned erase(unsigned word, unsigned bits) {
 
 // Shift a source rectangle, leaving transparent padding. Skip tile
 // rows above and below the hardware's actual sampling footprint.
+#if defined(SYS_GBA) && (defined(SHOP_LONGPLAY) || defined(SHOP_TEAM))
+__attribute__((target("thumb"),noinline))
+#endif
 GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, bool masked) {
     const auto& patch = *c.patch;
     const int du = c.u(x, y) - 16, dv = c.v(y) - 16;
@@ -849,7 +1009,7 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     const int a = c.u(l, t), e = c.u(r - 1, t), f = c.u(l, b - 1), h = c.u(r - 1, b - 1);
     if (!(used & mask(min(min(a, e), min(f, h)), max(max(a, e), max(f, h)) + 1))) return Result::Ok;
     if (!masked && !du && !dv && patch.size == 32)
-        return w.add(x - 32, y - 32, 32, true, patch.tileIndex, c.transform);
+        return w.add(x - 32, y - 32, 32, true, c.tile(), c.transform);
     // The OBJ restarts at the piece center. Subtracting two rounded
     // source positions can skip the first tile row at a fractional pivot.
     auto tileRow = [&](int dy) { return (16*256 + c.transform.pd*dy) >> 11; };
@@ -858,7 +1018,7 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     const int end = min(4, tileRow(min(159-y, 31)) + 1);
     if (first >= end) return Result::Ok;
     const unsigned words = (end - first) * 32;
-    if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
+    if (w.out.fragmentWords + words > ActorFragmentWords) return Result::Tiles;
     const int tile = w.nextTile() - 4 * first;
     auto result = w.add(x - 32, y - 32, 32, true, tile, c.transform);
     if (result != Result::Ok) return result;
@@ -868,7 +1028,7 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     unsigned buf[12]{};
     const unsigned* in = buf + 4 + (du >> 3);
     const int shift = (du & 7) * 4;
-    const auto* src = residentActorTiles() + patch.tileIndex * 16;
+    const auto* src = c.pixels();
     for (int j = first * 8; j < end * 8; ++j) {
         const int v = j + dv;
         auto* line = dst + (j / 8 - first) * 32 + (j & 7);
@@ -897,65 +1057,100 @@ GBA_OPTIMIZE("Os") Result piece(Writer& w, const Candidate& c, int x, int y, boo
     return Result::Ok;
 }
 
+// Tiles in a band are contiguous in the DMA stream, including across
+// separate openings. Coalesce only adjacent screen tiles into 16x8 and
+// 32x8 boxes. The horizontal shapes cost exactly as much as their pixels.
+#ifdef SYS_GBA
+__attribute__((target("thumb"),noinline))
+#endif
+GBA_OPTIMIZE("Os")
+Result bandObjects(Writer& w,int x,int y,unsigned used,int first) {
+    int entries=0;
+    const int cost=w.out.fragmentWords-first;
+    unsigned tile=w.nextTile()-cost/8;
+    for (;used;used>>=1,x+=8) {
+        if (!(used&1)) continue;
+        if (w.out.entryCount+entries>=MaxObjEntries) return Result::Entries;
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+        const int count=(used&15)==15 ? 4 : (used&3)==3 ? 2 : 1;
+#else
+        // Other maps retain their one-entry-per-tile admission order.
+        constexpr int count=1;
+#endif
+        auto& obj=w.out.oam[w.out.actorCount+entries++];
+        obj.attr0=(y&255) | (count>1 ? 0x4000 : 0);
+        obj.attr1=(x&511) | (count==4 ? 0x4000 : 0);
+        obj.attr2=tile | (w.palette<<12) | 0x400;
+        tile+=count;
+        x+=8*(count-1);
+        used>>=count-1;
+    }
+    if (!w.charge(y,8,cost)) return Result::Line;
+    w.out.entryCount+=entries;
+    w.out.actorCount+=entries;
+    return Result::Ok;
+}
+
 #ifdef TURN_CROWD
 GBA_COLD_CODE
+#elif defined(SYS_GBA) && (defined(SHOP_LONGPLAY) || defined(SHOP_TEAM))
+__attribute__((target("thumb"),noinline))
 #endif
 GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
+#ifdef SHOP_FOLDED
+    // The source belongs to the entire drawing, even at a split jamb.
+    const auto* pixels=c.pixels();
+    const unsigned pitch=c.patch->size*2;
+#endif
     for (int y = c.top; y < c.bottom; y += 8) {
         int l = c.right, r = c.left;
         unsigned mixed = 0;
-        for (int j = y; j < min(y + 8, c.bottom); ++j) {
-            auto row = scratch.rows[j];
-            if (row.left >= row.right) continue;
-            const int v = c.v(j);
-            if (!all && !(scratch.visible[v] & scratch.hidden[v])) continue;
-            mixed |= scratch.visible[v] & scratch.hidden[v];
-            l = min(l, row.left);
-            r = max(r, row.right);
-        }
-        if (l >= r) continue;
-        // A jamb can split just one texel of a screen-wide image.
-        // Keep the original tile grid but skip whole columns that
-        // cannot contain any of the split samples on this band.
-        const int pa = c.transform.pa, pb = c.transform.pb;
-        const int base = c.patch->size * 128 - pa * c.cx + pb * (y - c.cy);
-        if (!all) {
-            int first = 0, end = 32;
-            while (!(mixed & (1u << first)))
-                ++first;
-            while (!(mixed & (1u << (end - 1))))
-                --end;
-            const int a = (first << 8) - base - max(0, 7 * pb);
-            const int b = (end << 8) - base - min(0, 7 * pb);
-            const int lo = fixedRatioQ16(pa > 0 ? a : b, pa) >> 16;
-            const int hi = (fixedRatioQ16(pa > 0 ? b : a, pa) >> 16) + 1;
-            l += max(0, lo - l) & ~7;
-            r = min(r, hi);
-        }
-        // All screen tiles on this band charge the same eight rows.
-        // Delay committing their OAM counts until one combined charge succeeds.
-        unsigned tiles = 0;
-        for (int x = l; x < r; x += 8) {
-            uint32_t words[8]{};
-            unsigned any = 0;
-            for (int j = y; j < min(y + 8, c.bottom); ++j) {
-                auto row = scratch.rows[j];
-                if (row.left >= row.right) continue;
-                const int v = c.v(j);
-                const unsigned bits = scratch.visible[v] & (all ? 0xffffffffu : scratch.hidden[v]);
-                if (!bits) continue;
-                if (!pb && j > y && c.v(j - 1) == v && scratch.rows[j - 1].left == row.left &&
-                    scratch.rows[j - 1].right == row.right) {
-                    words[j - y] = words[j - y - 1];
+        // Group repeated source rows once per band. At close range a
+        // single texel can cover several screen rows in every tile.
+        struct Run { uint8_t left,right,v,begin,end; unsigned bits; };
+        Run runs[8];
+        int count=0;
+        for (int j=y;j<min(y+8,c.bottom);++j) {
+            const auto row=scratch.rows[j];
+            if (row.left>=row.right) continue;
+            const int v=c.v(j);
+            const auto bits=scratch.visible[v] & (all ? ~0u : scratch.hidden[v]);
+            if (!bits) continue;
+            mixed|=bits;
+            l=min(l,row.left);
+            r=max(r,row.right);
+            if (!c.transform.pb && count) {
+                auto& last=runs[count-1];
+                if (last.v==v && last.end==j && last.left==row.left && last.right==row.right) {
+                    ++last.end;
                     continue;
                 }
+            }
+            runs[count++]={row.left,row.right,uint8_t(v),uint8_t(j),uint8_t(j+1),bits};
+        }
+        if (l >= r) continue;
+        const int pa = c.transform.pa, pb = c.transform.pb;
+        const int base = c.patch->size * 128 - pa * c.cx + pb * (y - c.cy);
+        // Avoid sampling the whole middle of the sprite when only
+        // the outer columns or scattered rail texels need repair.
+        unsigned used = 0;
+        const int first=w.out.fragmentWords;
+        for (int x = l; x < r; x += 8) {
+            const unsigned columns=pb ? ~0u : range(c,y,x,x+8);
+            if (!(mixed & columns)) continue;
+            uint32_t words[8]{};
+            unsigned any = 0;
+            for (int i=0;i<count;++i) {
+                const auto& row=runs[i];
+                const int v=row.v,j=row.begin;
+                const unsigned bits=row.bits;
+                if (!(bits & columns)) continue;
                 unsigned word = 0;
                 const int start = max(x, row.left);
 #ifdef SHOP_FOLDED
                 const int stop = min(x+8,row.right);
                 if (stop<=start) continue;
-                const auto& art = *c.patch;
-                const auto* src = residentActorTiles()+art.tileIndex*16+(v>>3)*(art.size*2)+(v&7)*2;
+                const auto* src = pixels+(v>>3)*pitch+(v&7)*2;
                 int sample = base + pa*(stop-1) + pb*(j-y);
                 word = packRow(src,bits,pa,sample,stop-start)<<((start-x)*4);
 #else
@@ -967,27 +1162,128 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
                 }
 #endif
                 any |= word;
-                words[j - y] = word;
+                for (int k=j;k<row.end;++k) words[k-y]=word;
             }
             if (!any) continue;
-            if (w.out.fragmentWords + 8u > FragmentWords) return Result::Tiles;
-            if (w.out.entryCount + tiles >= MaxObjEntries) return Result::Entries;
-            auto& obj = w.out.oam[w.out.actorCount + tiles++];
-            obj.attr0 = y & 255;
-            obj.attr1 = x & 511;
-            obj.attr2 = w.nextTile() | (w.palette << 12) | 0x400;
+            if (w.out.fragmentWords + 8u > ActorFragmentWords) return Result::Tiles;
+#if !defined(SHOP_GAME) || !defined(SHOP_ELBOW)
+            // Preserve first-failure reporting when both pools would overflow.
+            if (w.out.entryCount+(w.out.fragmentWords-first)/8>=MaxObjEntries)
+                return Result::Entries;
+#endif
+            used|=1u<<((x-l)>>3);
             auto* dst = w.dst();
 #pragma GCC unroll 8
             for (int k = 0; k < 8; ++k)
                 dst[k] = words[k];
             w.out.fragmentWords += 8;
         }
-        if (tiles && !charge(y, 8, tiles * objCycles(8, false))) return Result::Line;
-        w.out.entryCount += tiles;
-        w.out.actorCount += tiles;
+        if (used) {
+            const auto result=bandObjects(w,l,y,used,first);
+            if (result!=Result::Ok) return result;
+        }
     }
     return Result::Ok;
 }
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+// Price the whole affine grid before copying its first patch. Every
+// nonempty column charges a complete 64px box, even at a screen edge.
+// The silhouette can only use fewer boxes than its bounding rectangle.
+#ifdef SYS_GBA
+__attribute__((target("thumb")))
+#endif
+GBA_COLD_CODE GBA_OPTIMIZE("Os")
+bool fitsPieces(const Writer& w,const Candidate& c) {
+    const int cols=1+((c.right-1-c.cx)>>6)-((c.left-c.cx)>>6);
+    const int first=(c.top-c.cy+32)>>6;
+    const int last=1+((c.bottom-1-c.cy+32)>>6);
+    const int boxes=cols*(last-first);
+    if (w.out.entryCount+boxes>MaxObjEntries ||
+        w.out.fragmentWords+boxes*128u>ActorFragmentWords) return false;
+    const int start=(c.cy-32)&w.rowMask;
+    const int top=start+64*first, bottom=start+64*last;
+    for (int i=0;i<scratch.count && scratch.runs[i].first<bottom;++i)
+        if (scratch.runs[i+1].first>top &&
+            scratch.runs[i].cost+cols*objCycles(64)>ObjScanlineCycles) return false;
+    return true;
+}
+
+// A rail can split one row into several visible spans. Expand the
+// drawing once per source scanline. A byte corresponds to one ray.
+#if defined(SYS_GBA) && defined(SHOP_TEAM)
+__attribute__((target("thumb")))
+#endif
+__attribute__((noinline)) GBA_OPTIMIZE("Os")
+Result stretch(Writer& w,const Candidate& c,bool masked) {
+    const auto* stops=reinterpret_cast<const unsigned char*>(scratch.hidden);
+    const auto* pixels=c.pixels();
+    uint8_t sample[240];
+    const int first=masked ? c.left&~7 : c.left,cols=(c.right-first+7)>>3;
+    for (int x=0;x<cols*8;++x)
+        sample[x]=first+x<c.left || first+x>=c.right ? 32 : c.u(first+x,0);
+    unsigned ink[33],line[30],band[30][8];
+    ink[32]=0;
+    int last=-1;
+    for (int y=c.top;y<c.bottom;y+=8) {
+        unsigned used=0;
+        __builtin_memset(band,0,cols*32);
+        const int limit=min(c.bottom,y+8);
+        for (int j=y;j<limit;) {
+            const int v=c.v(j);
+            int end=j+1;
+            while (end<limit && c.v(end)==v) ++end;
+            if (v!=last) {
+                last=v;
+                const auto* src=pixels+(v>>3)*64+(v&7)*2;
+                for (int u=0;u<32;u+=4) {
+                    const unsigned pair=src[(u>>3)*16+((u>>2)&1)];
+#pragma GCC unroll 4
+                    for (int k=0;k<4;++k) ink[u+k]=(pair>>(k*4))&15;
+                }
+                for (int i=0;i<cols;++i) {
+                    unsigned word=0;
+#pragma GCC unroll 8
+                    for (int k=0;k<8;++k) word|=ink[sample[i*8+k]]<<(k*4);
+                    line[i]=word;
+                }
+            }
+            for (int i=0;i<cols;++i) {
+                unsigned word=line[i];
+                if (!word) continue;
+                // In most repeated rows a ray is either entirely clear
+                // or entirely blocked. Only split at an actual stop.
+                const auto* stop=stops+first/2+4*i;
+                int k=j;
+                do {
+                    int until=end;
+                    if (masked) {
+#pragma GCC unroll 4
+                        for (int bit=0;bit<4;++bit) {
+                            if (k>=stop[bit]) word&=~(255u<<(bit*8));
+                            else until=min(until,stop[bit]);
+                        }
+                        if (!word) break;
+                    }
+                    used|=1u<<i;
+                    do band[i][k-y]=word; while (++k<until);
+                } while (k<end);
+            }
+            j=end;
+        }
+        if (!used) continue;
+        const int start=w.out.fragmentWords;
+        for (int i=0;i<cols;++i) {
+            if (!(used&(1u<<i))) continue;
+            if (w.out.fragmentWords+8u>ActorFragmentWords) return Result::Tiles;
+            __builtin_memcpy(w.dst(),band[i],32);
+            w.out.fragmentWords+=8;
+        }
+        const auto result=bandObjects(w,first,y,used,start);
+        if (result!=Result::Ok) return result;
+    }
+    return Result::Ok;
+}
+#endif
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 // Keep vertical boxes an integral source displacement from the mask
 // origin. Starting at the clipped top changes the affine phase. Retain
@@ -996,8 +1292,15 @@ GBA_OPTIMIZE("Os") Result boundary(Writer& w, const Candidate& c, bool all) {
 __attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
 #endif
 GBA_COLD_CODE Result centeredPieces(Writer& w,const Candidate& c,bool masked) {
-    const int cols=(c.right-c.left+63)>>6;
-    const int first=c.left>=c.cx-32 && c.right<=c.cx+32 ? c.cx : (c.right+c.left)/2-(cols-1)*32;
+    // A clipped sliver costs fewer row cycles as ordinary 8px tiles.
+    // Otherwise anchor wide pieces at the pivot even when the left
+    // edge is off screen, keeping the sampling phase across a strafe.
+    const bool wide=4*(c.patch->right-c.patch->left)>__builtin_abs(c.transform.pa);
+    if (wide && masked && c.right-c.left<=32)
+        return boundary(w,c,true);
+    const int first=wide && (!masked || c.right-c.left>64) ?
+        c.cx+32+64*((c.left-c.cx)>>6) :
+        c.left>=c.cx-32 && c.right<=c.cx+32 ? c.cx : (c.right+c.left)/2;
     const int start=c.cy+64*((c.top-c.cy+32)>>6);
     for (int y=start;y<c.bottom+32;y+=64)
         for (int x=first;x<c.right+32;x+=64) {
@@ -1051,6 +1354,17 @@ Result repairOverhang(Writer& w, const Candidate& c, bool local) {
 GBA_OPTIMIZE("Os")
 #endif
 Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool local) {
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+    // A rail needs exact stops on each ray. Keep clear interiors
+    // affine when they fit, switching to grouped bands under pressure.
+    if (local && c.patch->size==32 && c.right-c.left>32) {
+        if (masked) {
+            if (c.right-c.left>64) return stretch(w,c,true);
+        } else if (4*(c.patch->right-c.patch->left)>__builtin_abs(c.transform.pa) &&
+                   !fitsPieces(w,c))
+            return stretch(w,c,false);
+    }
+#endif
     const int size = c.patch->size;
     auto fits = [&](int half) {
         return c.left >= c.cx - half && c.right <= c.cx + half && c.top >= c.cy - half &&
@@ -1059,7 +1373,7 @@ Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool lo
     bool retry = false;
     if (!masked && fits(size)) {
         const int half = fits(size / 2) ? size / 2 : size;
-        const Result result = w.add(c.cx - half, c.cy - half, size, half == size, c.patch->tileIndex,
+        const Result result = w.add(c.cx - half, c.cy - half, size, half == size, c.tile(),
                                     c.transform);
         // Crowds can exhaust a row with ordinary fitted actors alone. Retry
         // a tiny projection as one exact, non-affine 8x8 entry.
@@ -1086,8 +1400,8 @@ Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool lo
 #endif
     ) {
         const unsigned words = size * size / 8;
-        if (w.out.fragmentWords + words > FragmentWords) return Result::Tiles;
-        const auto* src = residentActorTiles() + c.patch->tileIndex * 16;
+        if (w.out.fragmentWords + words > ActorFragmentWords) return Result::Tiles;
+        const auto* src = c.pixels();
         auto* dst = w.dst();
         for (int i = 0; i < size * size / 8; ++i) {
             const int v = (i >> (size == 32 ? 5 : size == 16 ? 4 : 3)) * 8 + (i & 7);
@@ -1134,7 +1448,7 @@ Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool lo
         if (!masked && c.left >= c.cx-size && c.right <= c.cx+size &&
             (c.top < c.cy-size) != (c.bottom > c.cy+size) &&
             c.top < c.cy+size && c.bottom > c.cy-size) {
-            const auto result = w.add(c.cx-size,c.cy-size,size,true,c.patch->tileIndex,c.transform);
+            const auto result = w.add(c.cx-size,c.cy-size,size,true,c.tile(),c.transform);
             if (result == Result::Ok) {
                 auto edge = c;
                 if (c.top < c.cy-size) edge.bottom = c.cy-size;
@@ -1159,6 +1473,11 @@ Result emit(Writer& w, const Candidate& c, bool masked, [[maybe_unused]] bool lo
 
 // Find the supporting edge under the pivot, including for hovering
 // enemies. A shadow is optional and must fit entirely on a visible flat.
+// Keep the wide projection products in ARM code when admission is Thumb.
+#if defined(SYS_GBA) && defined(SHOP_TEAM)
+// Only inspection uses this projection and the generic portal clipper.
+__attribute__((section(".iwram1.inspect"),noinline))
+#endif
 GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer& w) {
     const auto& map = g.map;
     const auto& room = map.sectors[m.sector];
@@ -1272,15 +1591,25 @@ void preparePaths(const ObjFrame& out) {
 }
 } // namespace
 
+#if defined(SYS_GBA) && (defined(SHOP_TEAM) || defined(SHOP_LONGPLAY))
+__attribute__((target("thumb")))
+#endif
 GBA_OPTIMIZE("Os")
 void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobjs)[MaxMobjs],
                 const RenderFrame& bg, const LightingFrame& light, const MapDepthFrame& depth,
-                ObjFrame& out, SpriteDiagnostics& diag, bool shadows, SpritePlan plan) {
-#ifdef TURN_CROWD
+                ObjFrame& out, SpriteDiagnostics& diag, bool shadows, const SpritePlan& plan) {
+#if defined(TURN_CROWD) || defined(SHOP_LONGPLAY)
+    // Longplay only draws the folded foreground, which uses floorContacts.
     shadows = false;
 #endif
     ::new (&scratch) workspace::Actors;
     diag = {};
+#ifdef SHOP_TEAM
+    auto& guards=out.portal.guards;
+    for (unsigned slot=0;slot<GuardStream::slots;++slot)
+        guards.source[slot]=plan.counterEdges ? nullptr :
+            generated::assets::objTiles+slot*GuardStream::halfwords;
+#endif
     const int walls = out.entryCount - out.actorCount;
     for (int i = 0; i < walls; ++i) {
         const auto& a = out.oam[i + out.actorCount];
@@ -1291,18 +1620,37 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     const int reserved = min(plan.overlayEntries, MaxObjEntries - walls);
     out.entryCount = walls + reserved;
     out.actorCount = out.fragmentWords = 0;
-    scratch.runs[0] = {0, uint16_t(out.wallCycles + plan.overlayCycles)};
-    scratch.runs[1] = {160, 0};
-    scratch.count = 1;
+    // The folded HUD already gives us three constant-cost bands.
+    // Reserve an entry per contact and at least one 8px tile of
+    // headroom, doubling that allowance over the feet and labels.
+    const auto base=uint16_t(out.wallCycles+plan.overlayCycles);
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-    if (plan.counterEdges) charge(HudStart,HudEnd-HudStart,-EdgeAllowance);
+    const bool contacts=plan.contacts && plan.counterEdges;
+    if (plan.counterEdges) {
+        const int margin=contacts ? 8 : 0;
+        if (contacts) out.entryCount+=5;
+        scratch.runs[0]={0,uint16_t(base+2*margin)};
+        scratch.runs[1]={HudStart,uint16_t(base+margin-EdgeAllowance)};
+        scratch.runs[2]={HudEnd,uint16_t(base+2*margin)};
+        scratch.runs[3]={160,0};
+        scratch.count=3;
+    } else
 #endif
+    {
+        scratch.runs[0]={0,base};
+        scratch.runs[1]={160,0};
+        scratch.count=1;
+    }
     const Geometry g{map, camera, bg, light, depth, out};
 #ifdef TURN_CROWD
     bool pathsReady = false;
     uint32_t pending = 0;
-#else
-    preparePaths(out);
+#elif !defined(SHOP_LONGPLAY)
+    // The folded camera already mapped every actor to the root sector.
+#ifdef SHOP_TEAM
+    if (!plan.counterEdges || !plan.roomBanks)
+#endif
+        preparePaths(out);
 #endif
     // Parallel upright planes never cross. Their order on every ray is
     // increasing Z, including when pitched.
@@ -1314,7 +1662,9 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         if (m.sector < out.root || m.sector >= map.sectors.count ||
             m.type >= map.thingTypes.count || m.state >= map.spriteStates.count ||
             m.z <= camera.z
-#ifndef TURN_CROWD
+#ifdef SHOP_LONGPLAY
+            || m.sector!=out.root
+#elif !defined(TURN_CROWD)
             || !g.reachable(m.sector)
 #endif
         ) continue;
@@ -1337,7 +1687,7 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 #endif
     }
     int priority = 0;
-    auto promote = [&](MobjId id) {
+    auto promote = [&](MobjId id) __attribute__((always_inline)) {
         if (id == InvalidMobjId) return;
         for (int i = priority; i < n; ++i) {
             if (scratch.ids[i] != id) continue;
@@ -1392,6 +1742,11 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
     int line = ObjScanlineCycles - out.wallCycles - plan.overlayCycles;
 #endif
     promote(plan.subject);
+#ifdef SHOP_TEAM
+    // Admit both Armature drawings before guards. Only the latter can
+    // fall back to screen-space tiles. Restore depth order as usual.
+    if (plan.counterEdges) promote(KaneSlot);
+#endif
     promote(plan.focus);
 #ifdef TURN_CROWD
     promote(nearest);
@@ -1406,17 +1761,24 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 #endif
         Candidate c;
         const bool subject=scratch.ids[i]==plan.subject;
-        int boxes=0;
+        int widthLimit=0;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
 #ifdef SHOP_TEAM
         const bool ally=plan.counterEdges && scratch.ids[i]==KaneSlot;
 #else
         constexpr bool ally=false;
 #endif
-        if (plan.counterEdges) boxes=subject || ally ? 2 : 1;
+        // Minimum inverse scale per source column in Q8. A live guard
+        // gets 64 pixels, a runner 128. Fallen guards can span the screen.
+        if (plan.counterEdges) {
+            widthLimit=subject || ally ? 2 : 4;
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
+            if (plan.guardBodies&(1u<<scratch.ids[i])) widthLimit=0;
+#endif
+        }
 #endif
         if (!project(map, camera, mobjs[scratch.ids[i]], c,
-                     subject ? plan.subjectLiftQ8 : 0, boxes)) continue;
+                     subject ? plan.subjectLiftQ8 : 0, widthLimit, plan, scratch.ids[i])) continue;
 #if defined(STAGE_CAMERA) && defined(SHOP_ELBOW)
         if (subject && plan.counterEdges) {
             const auto& patch=*c.patch;
@@ -1426,6 +1788,12 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
 #endif
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
         if (plan.roomBanks) c.bank=plan.roomBanks[scratch.ids[i]];
+#endif
+#ifdef SHOP_VISIBILITY_TRACE
+        auto& trace=visibility::slots[scratch.ids[i]];
+        trace.actor="occluded";
+        trace.left=c.left; trace.top=c.top;
+        trace.right=c.right; trace.bottom=c.bottom;
 #endif
         ++diag.visibleObjects;
 #ifdef TURN_CROWD
@@ -1455,11 +1823,25 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         if (plan.counterEdges && !ally && scratch.ids[i]!=plan.subject &&
             !cutGuard(c,out,plan.counterEdges[scratch.ids[i]],masked)) continue;
 #endif
+#ifndef SHOP_LONGPLAY
 #ifdef SHOP_GAME
         if (!plan.foreground)
 #endif
             if (!classify(g, c, masked)) continue;
+#endif
+#ifdef SHOP_VISIBILITY_TRACE
+        trace.actor="empty";
+        trace.masked=masked;
+#endif
         Writer w{out, c.bank};
+#ifdef SHOP_TEAM
+        // Limit extra raster work to drawings smaller than a 48x48 cell.
+        if (contacts && !ally && !subject && (c.right-c.left)*(c.bottom-c.top)<48*48)
+            w.contactRoom=2*32+8;
+#endif
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+        if (plan.doubleContacts) w.rowMask=~1;
+#endif
         auto first = out.actorCount, matrices = out.matrixCount;
         auto words = out.fragmentWords;
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME)
@@ -1477,6 +1859,9 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         // cycles than a double-size guard box. Charge only occupied 8px
         // screen tiles, retaining the original projection and visibility.
         if (result == Result::Line && scratch.ids[i] != plan.subject
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+            && !(plan.counterEdges && c.right-c.left>64)
+#endif
 #ifdef SHOP_TEAM
             && !ally
 #endif
@@ -1497,6 +1882,10 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             w.rollback(first);
             out.matrixCount = matrices;
             out.fragmentWords = words;
+#ifdef SHOP_VISIBILITY_TRACE
+            trace.actor=result==Result::Line ? "row" : result==Result::Tiles ? "tiles" :
+                        result==Result::Entries ? "entries" : "matrix";
+#endif
             ++diag.droppedObjects;
             if (result == Result::Line) ++diag.lineDrops;
             if (result == Result::Tiles) ++diag.tileDrops;
@@ -1531,6 +1920,17 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
             // Restore stable depth order by inserting the new block before
             // farther priority actors. Never move interleaved affine words.
             const auto id = scratch.ids[i];
+#ifdef SHOP_VISIBILITY_TRACE
+            trace.actor="ok";
+#endif
+#ifdef SHOP_TEAM
+            // Commit only after all budget retries. A guard made entirely
+            // from fragments has no need for a second copy in its slot.
+            if (plan.counterEdges && id<GuardStream::slots && c.source)
+                for (int k=first;k<out.actorCount;++k)
+                    if ((out.oam[k].attr2&1023u)==id*GuardStream::tiles)
+                        guards.source[id]=c.source;
+#endif
             int j = diag.admittedObjects++;
             if (priority) {
                 while (j) {
@@ -1587,6 +1987,15 @@ void emitActors(const bsp::MapData& map, const Camera& camera, const Mobj (&mobj
         a.attr1 = src.b;
         a.attr2 = src.c;
     }
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
+    if (contacts) {
+        out.entryCount-=5;
+        for (int i=0;i<scratch.count;++i) {
+            auto& run=scratch.runs[i];
+            run.cost-=run.first>=HudStart && run.first<HudEnd ? 8 : 16;
+        }
+    }
+#endif
     out.entryCount -= reserved;
     diag.visiblePrimitives = out.actorCount;
     diag.matrices = out.matrixCount;

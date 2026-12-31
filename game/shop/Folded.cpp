@@ -61,12 +61,12 @@ struct Segment {
     Contact a,b;
     Fraction first{2,1};
 
-#ifdef SHOP_TEAM
+#if defined(SHOP_TEAM) || defined(SHOP_LONGPLAY)
     // An entire pellet fan crosses this slab test in a single update.
     // Keep the running interval in registers across all three axes.
     __attribute__((always_inline))
 #endif
-    QUERY_CODE static bool clip(int a,int b,int lo,int hi,Fraction& entry,Fraction& exit) {
+    static bool clip(int a,int b,int lo,int hi,Fraction& entry,Fraction& exit) {
         if (a==b) return a>=lo && a<=hi;
         const int d=__builtin_abs(b-a);
         const Fraction near{b>a ? lo-a : a-hi,d}, far{b>a ? hi-a : a-lo,d};
@@ -98,7 +98,16 @@ struct Segment {
     QUERY_CODE GBA_OPTIMIZE("Os") void partitions() {
         const int lo=(a.z<b.z ? a.z : b.z)-dz,hi=a.z+b.z-lo-2*dz;
         const int end=regionEnd(hi);
-        for (int i=regionStart(lo);i<end;++i) test(volumes.boxes[i]);
+        // Most boxes in a long shot's Z region lie across an aisle.
+        // Reject these before spilling the segment for a full slab test.
+        const int left=a.x<b.x ? a.x : b.x, right=a.x+b.x-left;
+        const int low=a.y<b.y ? a.y : b.y;
+        for (int i=regionStart(lo);i<end;++i) {
+            const auto& box=volumes.boxes[i];
+            if (left>box.x1 || right<box.x0 || low>box.y1 ||
+                lo+dz>box.z1 || hi+dz<box.z0) continue;
+            test(box);
+        }
         if (end<count && lo<eastAt(36))
             for (int i=69;i<80;++i) test(volumes.boxes[i]);
         const int n=(lo<eastAt(36) || hi>eastAt(85)) &&

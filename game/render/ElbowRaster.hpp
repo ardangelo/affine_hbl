@@ -137,7 +137,14 @@ TURN_CODE
 __attribute__((noinline)) void fineStripe(uint8_t* dst, unsigned offset,
                                                    unsigned v,unsigned dv,int count,const uint8_t* lut) {
 #ifdef SHOP_LONGPLAY
-    const auto* src=offset&32768 ? hallInk+(offset&32764) : salesInk+(offset&~3u);
+    // The stock wall has identical packed and expanded samples. Keep
+    // wide shots off the busy BG bus. Zoom uses the shorter byte loop.
+    // Bit 15 selects hall art, bit 14 selects packed stock columns.
+    if (!(offset&0xc000)) {
+        const unsigned column=2*(offset&~3u)+32*(offset&2);
+        return sampleRows<26>(dst,salesInk+column,v,dv,count,lut);
+    }
+    const auto* src=(offset&32768 ? hallInk : salesPacked)+(offset&0x3ffc);
 #else
     const auto* src=offset&4 ? hallInk+(offset&~7u) : facadeInk+((offset&0xfff0u)<<2);
 #endif
@@ -293,7 +300,9 @@ struct Projector {
     // Test the actual quantized raster rays. Each edge defines a half
     // space with at most one transition over this field of view.
     static int cross(Ray ray,Point p) { return ray.dx*p.z-ray.dz*p.x; }
-#ifdef SYS_GBA
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+    __attribute__((section(".iwram6"),target("arm"),noinline)) GBA_OPTIMIZE("O2")
+#elif defined(SYS_GBA)
     __attribute__((section(".iwram6"),target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
     bool clip(Point p,int& lo,int& hi) const {
@@ -449,6 +458,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
 #ifdef SHOP_LONGPLAY
         unsigned panel=((tex>>1)<<6)|((tex&1)<<1);
         if (wallZ>=p07) panel|=32768;
+        else if (!eye.fastStock) panel|=16384;
         if (wallZ>=p09) panel+=2048;
         if (block!=~0u && (block&6)) panel=32768u|(panel&2047u)|((block&6)==2 ? 0 : (block&6)==4 ? 6144 : 4096);
 #else

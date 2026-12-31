@@ -13,14 +13,26 @@ from tools.capture_route import KEYS
 BUTTONS = dict(zip('Left Right Down A B Up L R'.split(), (1,2,4,8,16,32,64,128)))
 BUTTONS.update({'-':0,'Start':0})
 OUT = ROOT/'build/coop/stress'
+MODES = ('lynch', 'kane', 'switch', 'bench')
+METRICS = 'index delta drops peak entries cycles'.split()
+
+# Pin the trace contract independently of the ELF expressions in fields().
+# Only the camera selector and measurement columns can vary with focus.
+PLAYER = ('ticks health shots ammo hurt recovery eastMask owners bank danger district '
+          'delivered arrived active down lock leg x z').split()
+GUARD = ('hp timer x z target bursts aimX aimY aimZ reaction collapse stride moving run '
+         'fire death facing pressure immunity memory order duck lastX lastZ active').split()
+STATE = ([prefix + field for prefix in 'lk' for field in PLAYER] + ['view'] +
+         [field + str(i) for i in range(6) for field in GUARD])
+COMPARED = [key for key in STATE if key != 'view']
 
 
-def commands(approach=False):
+def commands(approach=False,original=False):
     root=ROOT/'trials/marquee'
-    # The first guard breaks off early in a split. Take two shots
-    # before he ducks. Kane re-acquires the second from the rear aisle.
+    # Replay the original rear-aisle miss as well as the adjusted
+    # bearing that catches the second guard as he leaves cover.
     lynch=json.loads((root/'lynch.json').read_text())
-    kane=json.loads((root/'kane.json').read_text())
+    kane=json.loads(((root if original else ROOT/'trials/enemies')/'kane.json').read_text())
     if approach:
         # Start Kane ten tics later so the partners occupy different
         # landings on each crossing. Both controller streams end together.
@@ -47,7 +59,14 @@ def fields():
     yield "view","session.showKane"
     for i in range(6):
         for key,field in [('hp','guard.health'),('timer','guard.untilShot'),('x','actor.x'),('z','actor.z'),
-                          ('target','tactic.aimKane'),('bursts','tactic.bursts')]:
+                          ('target','tactic.aimKane'),('bursts','tactic.bursts'),
+                          ('aimX','tactic.aimX'),('aimY','tactic.aimY'),('aimZ','tactic.aimZ'),
+                          ('reaction','tactic.reaction'),('collapse','tactic.collapse'),
+                          ('stride','tactic.stride'),('moving','tactic.moving'),('run','tactic.running'),
+                          ('fire','tactic.discharge'),('death','tactic.death'),('facing','actor.facing'),
+                          ('pressure','tactic.pressure'),('immunity','tactic.immunity'),
+                          ('memory','tactic.memory'),('order','tactic.order'),('duck','tactic.duck'),
+                          ('lastX','tactic.lastX'),('lastZ','tactic.lastZ'),('active','actor.active')]:
             yield key+str(i),f'session.posts[{i}].{field}'
 
 
@@ -61,14 +80,14 @@ def probe(elf):
     return list(names),','.join(f'emu:read{8*n}({a})' for a,n in zip(numbers[::2],numbers[1::2]))
 
 
-def replay(mode,bench=False,capture=False,approach=False):
+def replay(mode,bench=False,capture=False,approach=False,original=False):
     rom=Path('build/gba-bench-cart/main.gba' if bench else 'main.gba')
     elf=rom.with_suffix('.elf')
     table=symbols(elf)
     names,values=probe(elf)
-    dest=(OUT.with_name('approach') if approach else OUT)/('bench' if bench else mode)
+    dest=(OUT.with_name('approach') if approach else OUT.with_name('original') if original else OUT)/('bench' if bench else mode)
     dest.mkdir(exist_ok=True,parents=True)
-    inputs=list(commands(approach))
+    inputs=list(commands(approach,original))
     tape=[]
     for i,(left,right) in enumerate(inputs):
         focus=int(mode=='kane' or mode=='switch' and ((i//53)%2))
@@ -113,11 +132,11 @@ local function play(keys,remote,count)
 end
 """ + ''.join('play(%d,%d,%d)\n'%k for k in tape)
     lines=run(SimpleNamespace(rom=rom),script)
-    header=['index','delta','drops','peak','entries','cycles']+names
-    rows=[list(map(int,line.split('|')[1].split())) for line in lines]
-    (dest/'trace.txt').write_text(' '.join(header)+'\n'+''.join(' '.join(map(str,r))+'\n' for r in rows))
-    assert len(inputs)==len(rows),(len(inputs),len(rows))
-    data=[dict(zip(header,r)) for r in rows]
+    path = dest/'trace.txt'
+    path.write_text(' '.join(METRICS + names) + '\n' +
+                    ''.join(line.split('|', 1)[1].strip() + '\n' for line in lines))
+    data = read_trace(path)
+    assert len(inputs)==len(data),(len(inputs),len(data))
     print(mode,len(data),'samples',sum(r['delta']!=2 for r in data[1:]),'late',
           sum(r['drops'] for r in data),'drops',max(r['peak'] for r in data),'OBJ',
           max(r['cycles'] for r in data),'cycles')
@@ -137,8 +156,16 @@ end
             assert row['l'+field]==row['k'+field],(mode,i,field)
         for j in range(6):
             field=f'hp{j}'
+            assert row[f'active{j}']==bool(row[field]),(mode,i,'activity',j)
             if i:
-                assert row[field]<=data[i-1][field],(mode,i,'resurrection',j)
+                prior=data[i-1]
+                assert row[field]<=prior[field],(mode,i,'resurrection',j)
+                if not row[field]:
+                    expected=18 if prior[field] else max(0,prior[f'collapse{j}']-1)
+                    assert row[f'collapse{j}']==expected,(mode,i,'collapse',j)
+                    if not prior[field]:
+                        for key in ('x','z','facing','death'):
+                            assert row[key+str(j)]==prior[key+str(j)],(mode,i,'moved body',j)
     if approach:
         for player in 'lk':
             assert {r[player+'district'] for r in data}=={2,6}
@@ -146,7 +173,11 @@ end
         assert any(r['ldistrict']!=r['kdistrict'] for r in data)
         return data
     assert data[-1]['lshots'] and data[-1]['kshots']
-    assert data[-1]['hp0']==data[-1]['hp1']==data[-1]['hp2']==0
+    assert data[-1]['hp0']==data[-1]['hp2']==0
+    assert data[-1]['hp1']==(2 if original else 0)
+    assert {1,2,3} <= {r['order1'] for r in data}
+    assert any(r['duck1']==6 for r in data)
+    assert any(r['order4']==4 for r in data) and any(r['order5']==3 for r in data)
     assert min(data[-1]['lz'],data[-1]['kz'])>=117*256+128
     for player in 'lk':
         assert (data[-1][player+'x']+32768)%65536-32768<=-122*256-128
@@ -163,34 +194,66 @@ end
     return data
 
 
+def read_trace(path):
+    with path.open() as source:
+        header = source.readline().split()
+        assert header == METRICS + STATE, (path, 'unexpected co-op fields', header)
+        data = []
+        for index, line in enumerate(source):
+            row = dict(zip(header, map(int, line.split()), strict=True))
+            assert row['index'] == index, (path, index, 'out of sequence')
+            data.append(row)
+    assert data, (path, 'empty trace')
+    return data
+
+
+def summarize(runs):
+    assert len(COMPARED) == len(set(COMPARED)) == 188
+    split = runs['lynch']
+    for mode in MODES[1:]:
+        for a, b in zip(split, runs[mode], strict=True):
+            for key in COMPARED:
+                assert a[key] == b[key], (mode, key, a['index'], a[key], b[key])
+    release = [r for mode in MODES if mode != 'bench' for r in runs[mode]]
+    return dict(release_samples=len(release),
+                late=sum(r['delta'] != 2 for r in release if r['index']),
+                drops=sum(r['drops'] for r in release),
+                peak_obj=max(r['peak'] for r in release),
+                peak_build_cycles=max(r['cycles'] for r in runs['bench']),
+                samples_per_focus=len(split), fields_compared=len(COMPARED), differences=0,
+                defeated=sum(split[-1]['hp'+str(i)] == 0 for i in range(6)),
+                samples={k: len(v) for k, v in runs.items()})
+
+
+def check_summary(folder, expected):
+    summary = json.loads((folder/'summary.json').read_text())
+    actual = summarize({mode: read_trace(folder/mode/'trace.txt') for mode in MODES})
+    assert actual == summary, (folder, 'summary does not match traces', actual, summary)
+    for key in ('release_samples', 'samples_per_focus', 'samples', 'fields_compared', 'defeated'):
+        assert summary[key] == expected[key], (folder, key, summary[key], expected[key])
+    assert summary['late'] == summary['drops'] == summary['differences'] == 0, folder
+    assert summary['peak_build_cycles'] <= 561792 and summary['peak_obj'] <= 1210, folder
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('mode',choices=['all','lynch','kane','switch','bench'])
     parser.add_argument("--capture",action="store_true")
-    parser.add_argument("--approach",action="store_true")
+    route=parser.add_mutually_exclusive_group()
+    route.add_argument("--approach",action="store_true")
+    route.add_argument("--original",action="store_true")
     args=parser.parse_args()
     os.chdir(ROOT)
     if args.mode!='all':
-        replay(args.mode if args.mode!='bench' else 'switch',args.mode=='bench',args.capture,args.approach)
+        replay(args.mode if args.mode!='bench' else 'switch',args.mode=='bench',args.capture,args.approach,args.original)
     else:
         def simulate(mode):
-            return mode,replay('switch' if mode=='bench' else mode,mode=='bench',args.capture,args.approach)
+            return mode,replay('switch' if mode=='bench' else mode,mode=='bench',args.capture,args.approach,args.original)
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=3) as pool:
-            runs=dict(pool.map(simulate,['lynch','kane','switch','bench']))
-        compared=[key for key,_ in fields() if key!='view']
-        for mode in ('kane','switch','bench'):
-            for a,b in zip(runs['lynch'],runs[mode],strict=True):
-                for key in compared:
-                    assert a[key]==b[key],(mode,key,a['index'],a[key],b[key])
-        release=[r for mode,rows in runs.items() if mode!='bench' for r in rows]
-        split=runs['lynch']
-        report=dict(release_samples=len(release),late=0,drops=0,peak_obj=max(r['peak'] for r in release),
-                    peak_build_cycles=max(r['cycles'] for r in runs['bench']),
-                    samples_per_focus=len(split),fields_compared=len(compared),differences=0,
-                    defeated=sum(split[-1]['hp'+str(i)]==0 for i in range(6)),
-                    samples={k:len(v) for k,v in runs.items()})
-        output=OUT.with_name('approach') if args.approach else OUT
+            runs=dict(pool.map(simulate, MODES))
+        report = summarize(runs)
+        output=OUT.with_name('approach') if args.approach else OUT.with_name('original') if args.original else OUT
         (output/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
         print(json.dumps(report,indent=2))
 

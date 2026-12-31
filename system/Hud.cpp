@@ -22,8 +22,8 @@ constexpr uint16_t palette[] = {0,0x0c41,0x6fbf,0x77ef,0x313f,0x2eff,0x3548,0x04
                                beamRamp[0],beamRamp[1],beamRamp[2],beamRamp[3],0x109f,0x255f,0x52df};
 static_assert(palette[beamInk]==beamRamp[0]);
 enum Icon {
-    Blank = 36, Health, Round, Empty, Alert, Accent, Trail, Deflect,
-    Aim, Lock, Hit, Wait, Open, Danger, Timer, Progress = Timer + 9, Drop = Progress + 9, Fleck, Count, Strike=Progress, Fade=Progress+1
+    Blank = 36, Health, Round, Empty, Alert, Accent, Spark, Chips,
+    Aim, Lock, Hit, Wait, Open, Danger, Solid, Dust, Progress = Solid + 9, Drop = Progress + 9, Fleck, Count, Strike=Progress, Fade=Progress+1
 };
 #ifdef SHOP_TEAM
 // The blank glyph is unused. Give its tile and the dim-pip ink to the
@@ -62,8 +62,20 @@ struct Tiles {
                     if (t==Empty && x>0 && x<7 && y>0 && y<7) c = Dim;
                     if (t==Alert && x>=2 && x<=5) c = Red;
                     if (t==Accent && x>=2 && x<=5) c = Ice;
-                    if (t==Trail || t==Deflect)
-                        c = x>=2 && x<5 && y>=2 && y<5 ? (t==Trail ? Gold : Ice) : ClearPixel;
+#ifdef SHOP_ELBOW
+                    // Contact flare, splitting fragments, then falling grit.
+                    // The central strike is at (3,3). Mirror the spray independently.
+                    if (t==Spark || t==Chips || t==Dust) {
+                        constexpr uint8_t shape[][8]={
+                            {0x20,0x10,0x1a,0x3c,0x0c,0x02,0,0},
+                            {0x40,0x02,0x20,0x08,0x04,0,0x01,0},
+                            {0,0x80,0,0x01,0x40,0,0x04,0}
+                        };
+                        const int phase=t==Spark ? 0 : t==Chips ? 1 : 2;
+                        c=!(shape[phase][y]&(1<<x)) ? ClearPixel :
+                            !phase && (x==3 || y==3) ? Cream : phase==2 ? Ice : Gold;
+                    }
+#endif
                     if (t>=Aim && t<=Hit) {
 #ifdef SHOP_ELBOW
                         const int r=(x-3)*(x-3)+(y-3)*(y-3);
@@ -79,7 +91,7 @@ struct Tiles {
                     }
                     if (t>=Wait && t<=Danger && x>=2 && x<6 && y>=2 && y<5)
                         c = t==Wait ? Gold : t==Open ? Ice : Red;
-                    if (t>=Timer && y>=2 && y<=4 && x<(t-Timer)%9) c = t<Progress ? Red : Ice;
+                    if (t>=Progress && y>=2 && y<=4 && x<(t-Progress)%9) c = Ice;
                     if (t==Drop || t==Fleck) {
                         const int u=2*x-7,v=2*y-7,r=u*u+v*v;
                         if (t==Drop)
@@ -107,15 +119,9 @@ struct Tiles {
 // Low bits select the row, high bits count extra copies across tile
 // boundaries. The other profiles have more distinct reticle rows.
 struct HudRows {
-#if defined(SHOP_ELBOW) && !defined(SHOP_TEAM)
-    static constexpr int bits=6;
-    uint32_t rows[64]{};
-    uint8_t runs[336]{};
-#else
     static constexpr int bits=7;
-    uint32_t rows[80]{};
+    uint32_t rows[96]{};
     uint8_t runs[Count*8]{};
-#endif
     static constexpr unsigned stride=1u<<bits;
     uint16_t count{};
     constexpr HudRows() {
@@ -200,7 +206,7 @@ struct Overlay {
     }
     GBA_OPTIMIZE("Os") __attribute__((noinline)) void bar(int x, int y, int kind, int amount, int width) {
         for (int i=0; i<width; ++i, amount-=8)
-            put(x+8*i,y,amount<=0 ? Timer : kind==Progress && amount==1 ? Progress+2 : kind+(amount>8 ? 8 : amount));
+            put(x+8*i,y,amount<=0 ? Solid : kind==Progress && amount==1 ? Progress+2 : kind+(amount>8 ? 8 : amount));
     }
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
     IWRAM_CODE __attribute__((noipa))
@@ -275,33 +281,6 @@ uint16_t sample(unsigned word, unsigned shift) {
 }
 #endif
 
-GBA_COLD_CODE GBA_OPTIMIZE("Os")
-static void guards(Overlay& h, const Status& s, unsigned engaged) {
-    for (int i=0; i<3; ++i) {
-        if (!(engaged & (1u<<i))) continue;
-        const auto& g = s.enemies[i];
-        const int t = g.untilShot;
-        for (int j=0; j<g.health; ++j)
-            h.put(g.x-4*g.health+8*j,g.y-23,t<=26 ? Danger : t>68 ? Open : Wait);
-        if (t<=26) {
-            h.bar(g.x-12,g.y-31,Timer,(24*t+25)/26,3);
-        }
-        if (t>cycle-6) {
-#ifdef SHOP_ELBOW
-            const auto& end=s.incoming[i];
-            if (g.x==-256 || end.x==-256) continue;
-            for (int k=1;k<=8;++k)
-                h.put(g.x-4+(end.x-g.x)*k/8,g.y-4+(end.y-g.y)*k/8,
-                      end.blocked ? Deflect : Trail);
-#else
-            for (int k=1; k<=8; ++k)
-                h.put(g.x-4+((120-g.x)*k)/8,g.y+7+(((s.block ? 69 : 157)-g.y-11)*k)/8,
-                      s.block ? Deflect : Trail);
-#endif
-        }
-    }
-}
-
 // Menu and results formatting never runs during active play.
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
 static void banners(Overlay& h, const Session& session) {
@@ -342,7 +321,7 @@ static void reticle(Overlay& h,const Status& s) {
 // Only one action prompt can be visible. Keep its selection outside
 // resident IWRAM alongside the menu, impact arc and guard markers.
 GBA_COLD_CODE GBA_OPTIMIZE("Os")
-static void prompt(Overlay& h,const Status& s,bool danger) {
+static void prompt(Overlay& h,const Status& s) {
     if (s.reload) {
         h.tag(137,"RELOADING");
         const unsigned duration=reloadTime(s.weapon);
@@ -365,7 +344,6 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     else if (s.teamEnabled && s.teammate.hurt) h.tag(140,s.playingKane ? "LYNCH HIT" : "KANE HIT",true);
     else if (s.teamEnabled && s.teammate.danger) h.tag(140,s.playingKane ? "LYNCH TARGETED" : "KANE TARGETED",true);
 #endif
-    else if (s.block) h.tag(140,"BLOCKED");
     else if (s.obstructed) h.tag(140,"SHOT BLOCKED",true);
     else if (s.cover.crossing) h.tag(140,"MOVING");
     else if (!s.runner.aiming && !s.ammo && s.weapon) h.tag(140,"R B RELOAD",true);
@@ -373,7 +351,6 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
         h.tag(140,s.cover.panel ? "A BLIND" : s.cover.attached==LeftJamb ? "RIGHT A MOVE" : "LEFT A MOVE");
     else if (s.cover.attached==Rail && !s.runner.aiming) h.tag(140,s.runner.canVault ? "UP A VAULT" : "A BLIND");
     else if (s.cover.near && !s.runner.aiming) h.tag(140,"A COVER");
-    else if (danger) h.tag(140,"INCOMING",true);
 #ifdef SHOP_ELBOW
     else if (!s.runner.aiming && s.routeHint)
         h.tag(140,s.routeHint==GoLeft ? "GO LEFT" : "GO RIGHT");
@@ -395,8 +372,8 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     const auto& s = session.viewed();
     const auto mode = session.mode;
 #ifdef SHOP_TEAM
-    // Timer at zero width is a solid ink tile, leaving Dim free.
-    const auto empty=s.teamEnabled ? Timer : Empty;
+    // Solid is an ink tile, leaving Dim free.
+    const auto empty=s.teamEnabled ? Solid : Empty;
 #ifdef SYS_GBA
     const uint16_t ink=s.teamEnabled ? allyGreen : palette[Dim];
     if (GBA::objPalette()[Dim]!=ink) GBA::objPalette()[Dim]=ink;
@@ -429,18 +406,6 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
     if (s.phase==Lost || mode!=Running) {
         banners(h, session);
     } else {
-        bool danger=false;
-        unsigned engaged=0;
-        for (int i=0; i<3; ++i) {
-            if (!s.engaged(i)) continue;
-            engaged |= 1u<<i;
-#ifdef SHOP_TEAM
-            // In independent mode guard targets are absolute identities.
-            // In follower mode aimKane means the AI partner after a swap.
-            if (s.enemies[i].untilShot<=12 && s.tactics[i].aimKane!=(s.independent && s.playingKane)) continue;
-#endif
-            if (s.enemies[i].untilShot<=26) danger=true;
-        }
 #ifndef SHOP_ELBOW
         reticle(h,s);
 #endif
@@ -449,8 +414,7 @@ GBA_OPTIMIZE("Os") static void labels(Overlay& h, const Session& session) {
 #ifdef SHOP_FOLDED
         h.text(117,5,s.bearing==0 ? "N" : s.bearing==1 ? "E" : s.bearing==2 ? "S" : "W");
 #endif
-        prompt(h,s,danger);
-        if (engaged) guards(h,s,engaged);
+        prompt(h,s);
     }
 }
 
@@ -498,6 +462,39 @@ static __attribute__((always_inline)) inline bool clearPixel(int x,int y,unsigne
     const unsigned z=nearest<ground ? nearest : ground;
     // Allow for angular quantization of peripheral ray pairs.
     return (z+16+(z>>4))*inv>=unit;
+}
+
+// Use the same ray and actor tests as the laser. Insert in depth order
+// among any beam fragments before the overlay is merged with the actors.
+GBA_COLD_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+static void guards(Overlay& h,const Status& s) {
+    const auto& scene=bend::laserView;
+    for (int i=0;i<=Status::slots;++i) {
+        const auto& hit=i==Status::slots ? s.outgoing : s.incoming[i];
+        const int life=i==Status::slots ? s.surfaceLife : s.tactics[i].discharge;
+        if (!life || !hit.surface || !hit.inv || !clearPixel(hit.x,hit.y,hit.inv)) continue;
+        const unsigned flip=(hit.point.x^hit.point.z)&128 ? 4096 : 0;
+        const unsigned slot=h.size;
+        h.put(hit.x-(flip ? 4 : 3),hit.y-3+(life<=2),
+              life>=5 ? Spark : life>=3 ? Chips : Dust,flip);
+        if (slot==h.size) continue;
+        unsigned ahead=0;
+        for (int j=0;j<scene.count;++j) {
+            const auto& layer=scene.layers[j];
+            if (layer.z*hit.inv>=unit) break;
+            ahead=layer.end;
+        }
+        const auto item=h.list[slot];
+        unsigned at=slot;
+        while (at>h.first && h.behind[at-1]>ahead) {
+            h.list[at]=h.list[at-1];
+            h.behind[at]=h.behind[at-1];
+            --at;
+        }
+        h.list[at]=item;
+        h.placeBeam(at,ahead);
+        h.end=h.size;
+    }
 }
 
 struct Stroke {
@@ -778,7 +775,10 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     if (session && session->hideHud && session->mode==Running && s.phase!=Lost) session=nullptr;
 #ifdef SHOP_ELBOW
     const bool sight=s.laser && s.phase!=Lost && (!session || session->mode==Running || session->mode==Paused);
-    if (!session && !sight && !s.hit && s.recovery<=s.recoveryDelay-s.arcLife) return;
+    const bool impacts=s.surfaceLife || (s.tactics[0].discharge && s.incoming[0].surface) ||
+                       (s.tactics[1].discharge && s.incoming[1].surface) ||
+                       (s.tactics[2].discharge && s.incoming[2].surface);
+    if (!impacts && !session && !sight && !s.hit && s.recovery<=s.recoveryDelay-s.arcLife) return;
 #else
     if (!session) return;
 #endif
@@ -798,6 +798,7 @@ GBA_OPTIMIZE("Os") static void compose(ObjFrame& page,const Status& s,const Sess
     }
     h.first=h.end=0;
     if (sight) beam(h,page,s);
+    if (impacts) guards(h,s);
     if (s.hit) for (const auto& mark:s.marks) if (mark.life && mark.x>=0)
         h.put(mark.x-3,mark.y-3,mark.life<=(mark.lethal ? 2 : 4) ? Fade : Strike);
     if (s.recovery>s.recoveryDelay-s.arcLife) arc(h,s);

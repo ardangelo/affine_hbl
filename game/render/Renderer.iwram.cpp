@@ -181,10 +181,12 @@ void World::renderInspection(RenderFrame& frame, LightingFrame& lighting, MapDep
     if (objects) {
         if constexpr (generated::assets::cycleIndex) objects->cycleTick = cycleTick_;
         renderCode::actors();
-        auto plan = spritePlan;
 #ifdef TURN_CROWD
+        auto plan = spritePlan;
         plan.history = &crowd;
         plan.turning = turnActorsOnly;
+#else
+        const auto& plan = spritePlan;
 #endif
 #if defined(SHOP_FOLDED) && defined(SHOP_GAME)
         const auto& pool = local.reverse ? shop::reversedActors(*this) : mobjs_;

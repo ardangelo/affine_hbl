@@ -29,6 +29,24 @@ static_assert(648+sizeof(Pair)<=sizeof(PaletteFrame::reserved));
 static_assert(648>=sizeof(LightingFrame)+alignof(LightingFrame)-1);
 EWRAM_SCRATCH Colors extra[12];
 EWRAM_BSS uint8_t published;
+#ifdef SHOP_TEAM
+EWRAM_BSS GuardStream residentGuards;
+
+// Called once per new OAM page while DMA3 is idle in VBlank. Each source
+// is immutable, so a pointer comparison suffices even after a skipped page.
+void publishGuards(const GuardStream& guards) {
+    for (unsigned i=0;i<GuardStream::slots;++i) {
+        const auto* src=guards.source[i];
+        if (!src || src==residentGuards.source[i]) continue;
+        sys.dma3Control.writeRaw(0);
+        sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(src));
+        sys.dma3Destination.writeRaw(reinterpret_cast<uintptr_t>(
+            GBA::objVram()+i*GuardStream::halfwords));
+        sys.dma3Control.writeRaw(tonc::DMA_NOW_16|GuardStream::halfwords);
+        residentGuards.source[i]=src;
+    }
+}
+#endif
 #ifdef SHOP_LONGPLAY
 extern "C" const uint16_t longplayScale[1537];
 void primeProjection() {
@@ -104,6 +122,10 @@ void video::initialize() {
     ::new (&frames::storage.live) frames::Pages{};
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
     buildColors();
+#ifdef SHOP_TEAM
+    for (unsigned i=0;i<GuardStream::slots;++i)
+        residentGuards.source[i]=generated::assets::objTiles+i*GuardStream::halfwords;
+#endif
 #ifdef SHOP_LONGPLAY
     primeProjection();
 #endif
@@ -124,6 +146,9 @@ void video::initialize() {
 
 #if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 void video::publishColors(const ObjFrame& o) {
+#ifdef SHOP_TEAM
+    publishGuards(o.portal.guards);
+#endif
 #ifdef SHOP_LONGPLAY
     // The previous fragment upload has completed. Do this once per page,
     // never during a repeated VBlank while the next page is being built.

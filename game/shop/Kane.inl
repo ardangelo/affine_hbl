@@ -182,15 +182,8 @@ GBA_OPTIMIZE("Os") void Kane::tick(Status& s,World& w) {
             --rounds;
             recoil=5;
             aimTime=response;
-            if (!--s.enemies[target].health) {
-                ++kills;
-                play::RemoveMobj(w.actor(target));
-                if (s.lock==target) s.lock=-1;
-                if (s.defeated()==Status::rosterSize) s.phase=Won;
-                else if (!target && s.phase==Arcade) s.phase=Clear;
-                target=-1;
-                aimTime=0;
-            }
+            pressure::shot(s,w,room::contact(leg,x,actor.y.raw()+muzzleHeight,z),sight,target);
+            if (s.damageGuard(w,target,1)) ++kills;
         }
         action=recoil ? 6 : 5;
         return;
