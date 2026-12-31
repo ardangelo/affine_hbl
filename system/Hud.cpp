@@ -350,7 +350,11 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
     } else if (s.cover.down) h.tag(135,"A GET UP",true);
     else if (s.cover.rising) h.tag(135,"RECOVER");
 #ifdef SHOP_ELBOW
-    else if (s.delivered && s.locationTicks>24 && !s.runner.aiming) h.tag(140,s.arrived ? "COURT END" : "MARKET END");
+    else if (s.district==Produce && s.locationTicks && !s.runner.aiming)
+        h.tag(140,"DVD SHOP 2");
+    else if (s.district==MarketEnd && s.locationTicks && !s.runner.aiming)
+        h.tag(140,s.arrived ? "P11 MARKET" : "EXIT HALL");
+    else if (s.district==MiddleHall && s.locationTicks && !s.runner.aiming) h.tag(140,"MIDDLE HALL");
 #endif
 #ifdef SHOP_ELBOW
     else if (!s.runner.aiming && turns::elbow::bank==turns::elbow::Street &&
@@ -487,19 +491,17 @@ static __attribute__((always_inline)) inline bool clearPixel(int x,int y,unsigne
     const auto* ray=rays+i*bend::stride;
     const unsigned stop=*ray, row=y>>1;
     unsigned nearest=stop&65535;
-    for (unsigned j=stop>>24;j;--j) {
-        const unsigned hit=bend::sight[i].lintel[j-1];
-        if (row<(hit>>16) && (hit&65535)<nearest) nearest=hit&65535;
-    }
     // A sample above a tread can be beyond its front edge.
     if (!view.railScale || int(2*row+1)-displayed.horizon>=(view.railScale*int(inv)+8192)>>14) {
         for (unsigned j=(stop>>16)&255;j;--j) {
-            const unsigned hit=ray[j];
+            const unsigned hit=j<bend::stride ? ray[j] : bend::sight[i].extra[j-bend::stride];
             if (row<(hit>>16) || (hit&65535)>=nearest) continue;
             nearest=hit&65535;
         }
     }
-    const unsigned ground=view.planes->rows[y].frontQ16>>8;
+    const auto& d=view.planes->rows[y];
+    const unsigned ground=(x>=renderLeft(*view.frame,y,1) && x<renderRight(*view.frame,y,1)
+                           ? d.backQ16 : d.frontQ16)>>8;
     const unsigned z=nearest<ground ? nearest : ground;
     // Allow for angular quantization of peripheral ray pairs.
     return (z+16+(z>>4))*inv>=unit;
@@ -510,11 +512,8 @@ struct Stroke {
     bool vertical;
 };
 
-// Longplay has room for the ARM loop. Cartridge shares resident
-// space with the inspection clipper and uses Thumb here.
-#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
-IWRAM_CODE __attribute__((noipa,target("arm")))
-#elif defined(SYS_GBA)
+// Keep the dual-depth sight test in the compact resident loop.
+#ifdef SYS_GBA
 IWRAM_CODE __attribute__((noipa))
 #endif
 GBA_OPTIMIZE("O2", "no-tree-loop-distribute-patterns")

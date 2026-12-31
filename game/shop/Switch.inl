@@ -14,10 +14,7 @@ GBA_OPTIMIZE("Os") bool Status::swapRoles(World& w) {
     const auto oldHeading=Angle{uint16_t((4*h.axis()+h.body)*4096)};
     const bool crouched=k.action==9;
     p=k.actor;
-    // The companion uses the unfolded chart directly. The runner's
-    // collision sector is determined by the physical aperture instead.
-    const int z=p.z.raw();
-    p.sector=z<gate.z ? 0 : z<bend::shutter.z ? 1 : 2;
+    p.sector=2;
     play::Player incoming;
     if (!incoming.bind(w,playerSlot,movement)) {
         p=old;
@@ -35,7 +32,7 @@ GBA_OPTIMIZE("Os") bool Status::swapRoles(World& w) {
     controls(w,0);
     bearing=h.axis();
     for (int i=0;i<h.leg;++i) bearing+=level::cameraPath::paths[i].mirror ? -1 : 1;
-    bearing&=3;
+    bearing=(bearing+1)&3;
 
     k.actor=old;
     k.actor.sector=oldLeg;

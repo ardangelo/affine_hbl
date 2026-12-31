@@ -10,14 +10,14 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
-    from . import shop_lighting, shop_planes_art, shop_sky, side_art
+    from . import asset_catalog, shop_lighting, shop_planes_art, shop_sky, side_art
     from .shop_walls import shop_columns, emit_panels
     from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
-    import shop_lighting, shop_planes_art, shop_sky, side_art
+    import asset_catalog, shop_lighting, shop_planes_art, shop_sky, side_art
     from shop_walls import shop_columns, emit_panels
     import runner_art
     from compile_map import compile_level, write_outputs
@@ -759,8 +759,18 @@ def shop_planes(banks, tilemap, colors, world, *, detail=False):
         raise ValueError("plane ink ramp overlaps a material or animation")
     ramp.update({112+i: rgb for i,rgb in enumerate(shop_planes_art.PALETTE) if 0 < i < 15})
     slots = {}
-    for x, y, col, group in shop_planes_art.tiles(ramp, detail):
+    panel = None
+    if "sales" in world:
+        with Image.open("gfx/lava-castle/scenery/second-roof.png") as src:
+            if src.size!=(16,16) or src.mode!="P" or min(src.tobytes())<1 or max(src.tobytes())>14:
+                raise ValueError("invalid second floor roof")
+            panel = src.tobytes()
+    for x, y, col, group in shop_planes_art.tiles(ramp, detail, panel):
         index = slots.setdefault(group, first + len(slots))
+        # Preserve the shop paving, reflections and ceiling phase after
+        # the 30-unit rebase, using the same tiles in all three banks.
+        if "sales" in world:
+            y = (y-6) % 24
         dest = (40+y)*64+col*32+x
         if tilemap[dest]:
             raise ValueError("shop affine floor overlaps the atlas")
@@ -804,17 +814,101 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
         lines += emit_array("skyPalette", "uint16_t", shop_lighting.pack(shop_sky.PALETTE))
         lines.append("namespace walls {")
+        if "sales" in world:
+            from tools.reduction import pack_columns
+            root = Path("gfx/lava-castle/scenery")
+            with Image.open(root / "middle-wall.png") as crt, Image.open(root / "middle-tarp.png") as tarp:
+                if (crt.mode != "P" or crt.size != (64,64) or not 1 <= min(crt.tobytes()) <= max(crt.tobytes()) <= 15
+                        or tarp.mode != "P" or tarp.size != (64,16) or max(tarp.tobytes()) > 15):
+                    raise ValueError("invalid Middle Hall artwork")
+                wall = [crt.tobytes()[i::64] for i in range(64)]
+                cloth = [tarp.tobytes()[i::64] for i in range(64)]
+                heights = [len(c.rstrip(bytes(1))) for c in cloth]
+                if any(not h or 0 in c[:h] for c,h in zip(cloth,heights)):
+                    raise ValueError("invalid fabric hem")
+                for title in ("wall","shutter"):
+                    with Image.open(root / f"second-{title}.png") as surface:
+                        if (surface.mode!="P" or surface.size!=(64,64) or
+                                not 1<=min(surface.tobytes())<=max(surface.tobytes())<=15):
+                            raise ValueError("invalid second shop panel")
+                        if not longplay or title=="wall":
+                            wall.extend(surface.tobytes()[i::64] for i in range(64))
+                for title in (("neon", "fence", "market") if longplay else ("neon", "fence", "crt", "market")):
+                    with Image.open(root / f"route-{title}.png") as panel:
+                        if panel.mode!="P" or panel.size!=(64,64) or not 1<=min(panel.tobytes())<=max(panel.tobytes())<=15:
+                            raise ValueError("invalid approach artwork")
+                        wall.extend(panel.tobytes()[i::64] for i in range(64))
+                packed = pack_columns(wall,64)
+                if longplay:
+                    # Hem heights still clip the transparent tail of each
+                    # strip. Preserve every nibble including the zero fill.
+                    packed += bytes(a | b << 4 for left,right in zip(cloth[::2],cloth[1::2])
+                                    for a,b in zip(left,right))
+                lines += emit_array("hallInk", "uint8_t", packed)
+                lines += emit_array("hem", "uint8_t", heights)
+                if not longplay:
+                    lines += emit_array("tarpInk", "uint8_t", list(b"".join(cloth)))
         lines += emit_array("coverInk", "uint8_t", side_art.cover_ink(bool(longplay)))
         lines += emit_array("counterTop", "uint8_t", side_art.counter_top(bool(longplay)))
+        for material in ("delivery", "ice"):
+            if any(b.get("cover") == material for b in world.get("market", ())):
+                lines += emit_array(material+"Ink", "uint8_t", side_art.box_ink(bool(longplay), material))
+                lines += emit_array(material+"Top", "uint8_t", side_art.counter_top(bool(longplay), material+"-top"))
+        if not longplay:
+            faces = asset_catalog.read_cover(asset_catalog.catalog())
+            for style in ("case", "rack"):
+                # Match the continuous front/return U domain of Hall displays.
+                source = faces[style]
+                side = source.crop((64, 0, 88, 20)).resize((32, 20), Image.Resampling.NEAREST)
+                sheet = Image.new("P", (96, 20))
+                sheet.paste(source)
+                sheet.paste(side, (64, 0))
+                sheet = sheet.resize((96, 64), Image.Resampling.NEAREST)
+                lines += emit_array(style+"Ink", "uint8_t", list(sheet.transpose(Image.Transpose.TRANSPOSE).tobytes()))
+            for name in ("header", "cafe", "court", "canopy", "balcony"):
+                columns = list(faces[name].transpose(Image.Transpose.TRANSPOSE).tobytes())
+                if name in ("canopy", "balcony"):
+                    # A full-thickness folded return and a shadowed soffit.
+                    # The two end bands continue the baked lip around the corner.
+                    fabric = name == "canopy"
+                    depth = 24 if fabric else 16
+                    width = 64 if fabric else 96
+                    if fabric:
+                        # Trim the outer canvas panels, keeping the fish at full scale.
+                        columns = columns[16*24:-16*24]
+                    for z in range(depth):
+                        for y in range(24):
+                            edge = columns[y+24*(2 if z < 3 else 6)]
+                            columns.append(max(1, edge-1) if z < 3 or y >= 19 else
+                                           (8 if fabric else 3) if z < depth-3 else 1)
+                    for x in range(width):
+                        for z in range(depth):
+                            beam = x < 4 or x >= width-4 or width//2-2 <= x < width//2+2
+                            columns.append(1 if beam or z >= depth-3 else
+                                           (9 if fabric else 4) if z < 3 else 2)
+                lines += emit_array(name+"Accent", "uint8_t", columns)
         if longplay:
+            from tools import reduction
+            faces = asset_catalog.read_cover(asset_catalog.catalog())
+            for style in ("case", "rack"):
+                source = faces[style].resize((48,32), Image.Resampling.NEAREST)
+                pixels = source.tobytes()
+                packed = reduction.pack_columns([pixels[x::48] for x in range(48)],32)
+                lines += emit_array(style+"Ink", "uint8_t", packed)
+            pixels = faces["stockwall"].tobytes()
+            lines += emit_array("salesInk","uint8_t",reduction.pack_columns(
+                [pixels[x::64] for x in range(64)],64))
+            sign = faces["header"]
+            lines += emit_array("signBits", "uint16_t", [
+                sum((sign.getpixel((x, y)) == 12) << y for y in range(16)) for x in range(64)])
             lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
             lines.append("}")
         else:
             if spectrum:
-                for prefix, name in (("", "condenser"), ("sign-", "lightbox"), ("canopy-", "awning")):
+                for prefix, name in (("", "condenser"), ("sign-", "lightbox")):
                     # Front, return and underside in column-major order.
                     faces = []
-                    width, depth = (64, 24) if name=="awning" else (32,16)
+                    width, depth = 32, 16
                     for face, w, h in (("front",width,24), ("side",depth,24), ("bottom",width,depth)):
                         pixels = side_art.material(prefix+face, (w, h), 15)
                         for x in range(w):

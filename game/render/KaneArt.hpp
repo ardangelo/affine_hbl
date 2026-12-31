@@ -2,7 +2,7 @@
 #ifdef SYS_GBA
 __attribute__((section(".iwram1"),noinline))
 #endif
-GBA_OPTIMIZE("O2")
+GBA_OPTIMIZE("Os")
 static void drawKane(uint32_t* dst,const uint16_t* upper,const uint16_t* lower,
                      const uint8_t* top,const uint8_t* bottom,int start,int cols,int rows) {
     for (int col=start;col<start+cols;++col) {
@@ -134,6 +134,36 @@ Result zoomKane(Writer& w,int x,int y,const uint16_t* upper,const uint16_t* lowe
 
 // Included by the folded actor pass after Writer. Kane shares the
 // Armature decoder but uses page-owned DMA fragments for his 64x64 OBJ.
+// The per-ray visibility walk runs while the actor overlay is live.
+#ifdef SYS_GBA
+__attribute__((target("thumb"),section(".iwram1"),noinline))
+#endif
+GBA_OPTIMIZE("Os") static bool clipPartner(const ObjFrame& page,int depth,int edge,
+        int x,int y,int a,int d,int left,int right,int head,int foot,
+        const uint8_t* box,uint8_t* top,uint8_t* bottom,bool& cut) {
+    bool visible=false;
+    for (int sx=left;sx<right;) {
+        const int next=min(right,(sx|1)+1);
+        const auto span=turns::elbow::opening(page,sx/2,depth,edge);
+        if ((!span.top || span.top*2<=head) && (span.bottom==80 || span.bottom*2>foot)) {
+            visible=true;
+            sx=next;
+            continue;
+        }
+        cut=true;
+        const int lo=span.top ? min(64,max(0,33+(((span.top*2-1-y)*d)>>8))) : 0;
+        const int hi=span.bottom==80 ? 64 : min(64,max(0,32+(((span.bottom*2-y)*d)>>8)));
+        visible|=lo<box[3] && hi>box[1] && lo<hi;
+        for (;sx<next;++sx) {
+            const int u=32+(((sx-x)*a)>>8);
+            if (unsigned(u)>=64) continue;
+            top[u]=max(top[u],lo);
+            bottom[u]=min(bottom[u],hi);
+        }
+    }
+    return visible;
+}
+
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
@@ -181,27 +211,9 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     // texel clears that texel, even if the opposite edge is visible.
     uint8_t top[64]{}, bottom[64];
     __builtin_memset(bottom,64,sizeof(bottom));
-    bool visible=false, cut=false;
+    bool cut=false;
     const int edge=plan.counterEdges[KaneSlot];
-    for (int sx=left;sx<right;) {
-        const int next=min(right,(sx|1)+1);
-        const auto span=turns::elbow::opening(w.out,sx/2,c.z,edge);
-        if ((!span.top || span.top*2<=head) && (span.bottom==80 || span.bottom*2>foot)) {
-            visible=true;
-            sx=next;
-            continue;
-        }
-        cut=true;
-        const int lo=span.top ? min(64,max(0,33+(((span.top*2-1-y)*d)>>8))) : 0;
-        const int hi=span.bottom==80 ? 64 : min(64,max(0,32+(((span.bottom*2-y)*d)>>8)));
-        visible|=lo<box[3] && hi>box[1] && lo<hi;
-        for (;sx<next;++sx) {
-            const int u=32+(((sx-x)*a)>>8);
-            if (unsigned(u)>=64) continue;
-            top[u]=max(top[u],lo);
-            bottom[u]=min(bottom[u],hi);
-        }
-    }
+    const bool visible=clipPartner(w.out,c.z,edge,x,y,a,d,left,right,head,foot,box,top,bottom,cut);
     if (!visible) return Result::Ok;
     // The shared packer promotes these half maps and tiles to native
     // storage. Read the two maps directly, applying the scenery cut

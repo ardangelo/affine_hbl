@@ -31,7 +31,7 @@ constexpr int south = center - level::cameraPath::southPocket;
 constexpr int aisle = center-half;
 constexpr int recess = wall+shop::secondExit-gate.z;
 constexpr int southWall = south-6*256;
-constexpr int stockEnd = north + profile::lastZ - shutter.z;
+constexpr int stockEnd = north + exitEdge - shutter.z;
 constexpr int physicalGroundAt(int z) { return groundAt(shutter.z + z - north); }
 static_assert(north >= farJamb && shutterCenter+shutter.right < east);
 // The two orthogonal coordinates describe the same floor in the
@@ -47,6 +47,7 @@ constexpr int surfaceY(const char* name) {
     return level::vertices[level::linedefs[play::findNamed(level::runtime.linedefs,name)].v0].y;
 }
 constexpr int ceilingY=surfaceY("Arcade-lid");
+constexpr int highRoof=ceilingY+20*treadRise;
 constexpr int parapetY=544, lintelY=1112, shutterY=1312;
 constexpr int railY=surfaceY("Arcade-bed1");
 static_assert(railY==surfaceY("Gallery-bed1") && northWidth>0 && eastWidth>0);
@@ -67,33 +68,53 @@ using level::cameraPath::partitions;
 // before movement and combat, then restores the bank of the displayed view.
 enum Bank : uint8_t { Stock, Hall, Street };
 inline Bank bank{};
-inline const auto& panels() {
-    return bank==Street ? level::cameraPath::street : bank==Hall ? level::cameraPath::market : partitions;
-}
+inline constexpr auto& panels() { return level::cameraPath::sales; }
+constexpr int leftEdge=-127*256, rightEdge=50*256;
+constexpr int lidY=floorY+640;
 // The four parking bays are on the flat between the ramp and stairs.
 // The rear faces west. Shots use a low deck and a taller inset cabin.
 inline constexpr auto& streetBays=level::cameraPath::street;
 using level::cameraPath::carCount;
 using level::cameraPath::counterSlot;
-constexpr unsigned streetMask=(1u<<carCount)-1;
-inline unsigned lowMask() {
-    return bank==Street ? streetMask : bank==Hall ? 1u<<counterSlot : 0;
+using level::cameraPath::deliverySlot;
+using level::cameraPath::iceSlot;
+constexpr int panelCount=sizeof(panels())/sizeof(*panels());
+constexpr int fixture(int i) { return level::cameraPath::fixture[i]; }
+constexpr bool lowPanel(int i) { return fixture(i)&1; }
+constexpr int lid(int i) { return lidY+(i>=54 ? 5*treadRise : 0); }
+constexpr int regionStart(int z) { return z>p09 ? 33 : z>p07 ? 16 : 0; }
+constexpr int regionEnd(int z) { return z<p07 ? 16 : z<eastAt(62) ? 32 : z<p09 ? 34 : panelCount; }
+// Broad phase for body and cover queries. Buckets include every
+// panel touching a four-unit strip plus the largest probe margin.
+struct Strip {
+    uint8_t ids[17]{};
+    uint8_t n{};
+};
+struct Strips {
+    Strip bins[49]{};
+    constexpr Strips() {
+        for (int j=0;j<49;++j) {
+            int z=rearEdge+j*1024;
+            auto& bin=bins[j];
+            for (int i=0;i<panelCount;++i) {
+                const auto& b=panels()[i];
+                if (b.z1>=z-768 && b.z0<=z+1792) bin.ids[bin.n++]=i;
+            }
+        }
+    }
+};
+inline constexpr Strips strips{};
+inline const Strip& strip(int z) {
+    int i=(z-rearEdge)>>10;
+    return strips.bins[i<0 ? 0 : i>48 ? 48 : i];
 }
+constexpr int lowerX(int) { return leftEdge; }
+constexpr int upperX(int) { return rightEdge; }
 inline constexpr auto& produce=level::cameraPath::market[counterSlot];
-constexpr int counterY=groundAt(produce.z0), counterHeight=640;
+constexpr int counterY=groundAt(produce.z1), counterHeight=level::cameraPath::marketHeights[counterSlot];
 static_assert(produce.x1-produce.x0==6*256 && produce.z1-produce.z0==5*256 &&
               groundAt(produce.z1)==counterY);
 constexpr int parkingY=groundAt(streetBays[0].z0);
-constexpr int sedanHeight=1024, hoodHeight=640, trunk=2*256, hood=3*256;
-constexpr int carLength=9*256, carWidth=4*256;
-static_assert([] {
-    for (int i=0;i<carCount;++i) {
-        const auto& b=streetBays[i];
-        if (b.x1-b.x0!=(i ? carLength : 2048) || b.z1-b.z0!=(i ? carWidth : 768) ||
-            groundAt(b.z0)!=parkingY || groundAt(b.z1)!=parkingY) return false;
-    }
-    return true;
-}());
 inline constexpr int marketEntry=49*256;
 // The fish seller stands against the stall inside the half-unit strip
 // that no actor center can enter. These coordinates are in route space.
@@ -105,111 +126,54 @@ constexpr Point position(int leg,int x,int z) {
     return {shutterCenter+x,north+z-shutter.z};
 }
 
-// The Kitchen flight rises along +X from the aisle. Its recess is cut
-// into the Stock partition only. The other two banks keep their own rows.
-namespace kitchen {
-constexpr int slot=2;
-constexpr auto host=partitions[slot];
-constexpr auto corner=position(2,host.x0,host.z0);
-constexpr int base=groundAt(host.z0);
-constexpr int pitch=192, run=8*pitch, end=run+384, width=3*256, rise=run/2;
-static_assert(host.x0+end<=host.x1 && host.z0+width<=host.z1 &&
-              base==groundAt(host.z0+width));
-constexpr bool inside(int x,int z) {
-    return unsigned(x-host.x0)<end && unsigned(z-host.z0)<width;
+// The flat stock alcove extends west of the top stair beside the
+// apron. Rays into it never cross the five risers in Middle Hall.
+// The stockroom floor continues behind its west wall for a cutaway
+// camera. The physical aisle starts at 62 m. The camera can extend
+// past it while framing the same level from the other direction.
+constexpr bool stockCutaway(int x,int z) {
+    return x>20*256 && z>=eastAt(60);
 }
-// Local X follows the painted slope continuously onto the flat landing.
-constexpr int height(int x) {
-    return x<0 ? 0 : x>=run ? rise : x/2;
+constexpr bool onDeck(int x,int z) {
+    return z>=landing-treadRun/2 || (x>20*256 && z>=eastAt(62));
 }
-inline int lift(int x,int z) {
-    return bank==Stock && inside(x,z) ? height(x-host.x0) : 0;
+// A 30 cm run occupies 192 Q8 units. Round to the nearest nose.
+constexpr int steps(int travel,int n) {
+    return travel<96 ? 0 : travel>=192*n-96 ? n : ((travel+96)*2731)>>19;
 }
+constexpr int groundAt(int x,int z) {
+    if (z<eastAt(36) && x<p08) {
+        if (x>northAt(55)) return lidY-steps(x-northAt(54)+320,5)*treadRise;
+        return lidY+(15-steps(z-p12,15))*treadRise;
+    }
+    if (x<northAt(87) && z>eastAt(85))
+        return lidY+steps(northAt(88)-x,10)*treadRise;
+    return onDeck(x,z) ? lidY : groundAt(z);
 }
-inline int groundAt(int x,int z) {
-    return groundAt(z)+kitchen::lift(x,z);
+// The eye follows the line through the tread centres. The actor,
+// contacts and shots still use the individual flat steps.
+inline int cameraGrade(int x,int z,int support) {
+    if (x>=northAt(59) || z>=eastAt(24)) return support;
+    const int run=z-p12;
+    return lidY+(run<=0 ? 15*treadRise : run>=15*treadRun ? 0 :
+                 (15*treadRun-run)*2/3);
 }
-
 inline constexpr int doorClearance=shutter.right-play::Movement{}.body.radius;
-inline bool inLane(int leg,int x,int z,int radius) {
-    if (!leg) return x<=wall-radius && z<=arcadeLimit-radius &&
-        (z<=counterZ-radius || x>=counterX+radius);
-    if (leg==1) {
-        if (z<gate.z) {
-            // The approach retains its full turn lane. Only a body that
-            // overlaps the gate plane must fit between its jambs.
-            if (z>gate.z-radius) return x>=gate.left+radius && x<=gate.right-radius;
-            const int lo=z>=gate.z-512 ? path.lane[0] : center-arcadeLimit;
-            return z>=pivot+counterX+radius && x>=lo+radius && x<=path.lane[1]-radius;
-        }
-        return x>=center-north+radius && (z<shop::secondExit || x<=center-south-radius) &&
-               z<=approach(1)+eastCounter-shutterCenter-radius;
-    }
-    if (leg==2 && z<shutter.z) {
-        // The Gallery rail and end wall bound the return landing.
-        return x>=shop::secondExit+radius-approach(1) && x<=eastCounter-shutterCenter-radius &&
-               z>=departure(1)+south-center+radius;
-    }
-    // Successive rows have disjoint depth ranges. After the first
-    // overlap no later panel can touch the half-unit body.
-    if (leg==2 && z+radius>panels()[0].z0) {
-        for (const auto& b:panels()) {
-            if (z+radius<=b.z0) break;
-            if (z-radius<b.z1)
-                return x+radius<=b.x0 || x-radius>=b.x1 ||
-                    (&b==partitions+kitchen::slot && x+radius<=b.x0+kitchen::end &&
-                     z-radius>=b.z0 && z+radius<=b.z0+kitchen::width);
-        }
-    }
-    return true;
-}
-// In route coordinates. Keep both the shoulder and boom clear of
-// solid partitions, including the rotating eye during an about-face.
-constexpr int panelInset=48;
-constexpr int sideClearance=576;
-// Axial follow uses zero clearance for the forward framing cone.
-// Side and orbit views supply the inset on the long face of a recess.
+constexpr int panelInset=48, sideClearance=576;
+bool inLane(int leg,int x,int z,int radius);
 Point constrainBoom(Point runner,Point eye,int clearance,int sightY,int approach=0);
 
 // Shared bounds in the physical XZ chart. The raster walks rooms, the
 // editor intersects individual panels and combat clips a finite segment.
 struct Box { int16_t x0,x1,z0,z1,y0,y1; };
-inline constexpr Box counters[] = {
-    {-half,wall,northRail,northRail+northWidth,floorY,railY},
-    {-half,counterX,counterZ,endWall,floorY,railY},
-    {eastRail,recess,aisle,north,floorY,railY},
-    {recess,east,southWall,south,floorY,railY},
-    {eastCounter,east,southWall,north,floorY,railY},
-};
 constexpr int doorL=shutterCenter+shutter.left, doorR=shutterCenter+shutter.right;
-constexpr int westEnd=aisle<0 ? aisle : 0, westTop=north>endWall ? north : endWall;
-inline constexpr Box walls[] = {
-    {-half,-half,0,endWall,floorY,ceilingY},
-    {-half,wall,0,0,floorY,ceilingY},
-    {-half,wall,endWall,endWall,floorY,ceilingY},
-    {wall,wall,westEnd,nearJamb,floorY,ceilingY},
-    {wall,wall,farJamb,westTop,floorY,ceilingY},
-    {wall,wall,nearJamb,farJamb,gate.top,ceilingY},
-    {wall,recess,aisle,aisle,floorY,ceilingY},
-    {recess,recess,southWall,aisle,floorY,ceilingY},
-    {recess,east,southWall,southWall,floorY,ceilingY},
-    {east,east,southWall,north,floorY,ceilingY},
-    {wall,doorL,north,north,floorY,ceilingY},
-    {doorR,east,north,north,floorY,ceilingY},
-    {doorL,doorR,north,north,shutter.top,ceilingY},
-    {shutterCenter-half,shutterCenter-half,north,stockEnd,stockBase,ceilingY},
-    {east,east,north,stockEnd,stockBase,ceilingY},
-    {shutterCenter-half,east,stockEnd,stockEnd,stockBase,ceilingY},
-};
-static_assert(shutter.bottom==floorY && shutter.top==gate.top);
 struct Contact { int x,y,z; };
 constexpr Contact contact(int leg,int x,int y,int z) {
     const auto pt=position(leg,x,z);
     return {pt.x,y,pt.z};
 }
 constexpr int guardHead=970;
-// Tactical line of sight within an aisle. Test the same panel volumes
-// as a shot, without tracing the enclosure or computing an impact point.
+// Tactical sightlines stop at the first obstruction in the same shot volumes.
 bool screened(Contact from,Contact to);
 // Return the nearest obstruction, including a muzzle starting in cover.
 bool blocked(Contact from,Contact to,Contact& impact);

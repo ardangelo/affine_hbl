@@ -84,7 +84,7 @@ struct ShopLamps {
         constexpr unsigned ice[]={
             0,rgb(1,2,3),rgb(2,3,4),rgb(5,6,7),rgb(7,9,10),rgb(10,12,13),
             rgb(13,16,17),rgb(16,18,19),rgb(20,22,22),rgb(27,29,27),
-            rgb(3,8,12),rgb(7,15,19),rgb(18,29,30),
+            rgb(2,8,5),rgb(6,16,9),rgb(17,28,18),
             rgb(9,5,3),rgb(19,11,7),rgb(31,24,15)};
 #ifndef SHOP_EXPOSURE
         for (int i=1;i<14;++i) {
@@ -95,8 +95,7 @@ struct ShopLamps {
                 return (((a>>k&31)*(4-f)+(b>>k&31)*f)+2)>>2;
             };
             for (int j=0;j<47;++j) {
-                // 25 steel shades, 11 cyan and 11 warm. The last slot
-                // stays spare. Side normals mix skylight and shop spill.
+                // The first 47 entries retain normal-dependent lighting.
                 const int step=j<25 ? 3 : 5;
                 const int base=j<25 ? 1 : j<36 ? 10 : 13;
                 const int pos=j<25 ? j : j<36 ? j-25 : j-36;
@@ -114,6 +113,13 @@ struct ShopLamps {
                     }
                     for (int w=0;w<16;++w) ramp[i][w][side*48+j]=washed(ink,w);
                 }
+            }
+            // The rental glass shares three otherwise unused OBJ slots.
+            // OBJ 127 is independent of the animated BG entry at 127.
+            for (int w=0;w<16;++w) {
+                ramp[i][w][47]=washed(rgb(10,3,7),w);
+                ramp[i][w][95]=washed(rgb(21,6,12),w);
+                ramp[i][w][143]=washed(rgb(30,15,20),w);
             }
 #else
         for (int i=1;i<14;++i) for(int j=0;j<16;++j) {

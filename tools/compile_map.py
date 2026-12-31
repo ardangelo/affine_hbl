@@ -425,6 +425,136 @@ def build_segment_bsp(vertices: list[dict[str, int]], linedefs: list[dict[str, A
     return nodes, segs, root, max_depth
 
 
+def shop_visibility(boxes):
+    """Conservative visibility from eight-unit squares. A wall can
+    exclude a box only when it cuts every corner-to-corner segment.
+    If a separating line existed it would also separate two corners.
+    Avoid edge ties and let cutaways bypass these masks entirely.
+    """
+    def corners(l,r,a,b):
+        return ((l,a),(l,b),(r,a),(r,b))
+    def hidden(src, dst, wall):
+        l,r,a,b=wall
+        for x,z in src:
+            for u,v in dst:
+                if (min(x,u)>=r or max(x,u)<=l or min(z,v)>=b or max(z,v)<=a):
+                    return False
+                dx,dz=u-x,v-z
+                e,f=(l-x)*dz,(r-x)*dz
+                g,h=(a-z)*dx,(b-z)*dx
+                if min(e,f)>=max(g,h) or max(e,f)<=min(g,h):
+                    return False
+        return True
+    walls=[(l+2,r-2,a+2,b-2) for l,r,a,b,k in boxes if k not in ("case","rack")]
+    masks=[]
+    targets=[corners(*b[:4]) for b in boxes]
+    for z in range(-40,123,8):
+        for x in range(-40,50,8):
+            src=corners(x*Q,(x+8)*Q,z*Q,(z+8)*Q)
+            flags=sum(1<<i for i,dst in enumerate(targets)
+                      if not any(hidden(src,dst,w) for w in walls))
+            masks.extend((flags>>i)&255 for i in range(0,len(boxes),8))
+    return masks
+
+
+def compile_sales(rows, stair=None):
+    """L01 metres, east/north to Q8 forward/right. Split free space at
+    every expanded obstacle end. Each contiguous strip is a convex cell.
+    Shared intervals are portals with clearance for a half-unit body.
+    """
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 96:
+        raise MapError("sales floor needs 1..96 footprints")
+    boxes, names = [], set()
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 6:
+            raise MapError("expected name, material and four coordinates")
+        name, kind, *coords = row
+        if not isinstance(name, str) or not name or name in names or kind not in ("wall","pier","case","rack","endcap"):
+            raise MapError(f"invalid sales fixture {row}")
+        names.add(name)
+        a,b,c,d = [frac(v)*640 for v in coords]
+        x,y,z,w = 44*640-d,44*640-b,a-27*640-40*Q,c-27*640-40*Q
+        if not (-127*Q <= x < y <= 50*Q and -135*Q//2 <= z < w <= 127*Q and
+                all(v.denominator == 1 for v in (x,y,z,w))):
+            raise MapError(f"invalid footprint {name}")
+        for l,r,s,t,_ in boxes:
+            if x < r and y > l and z < t and w > s:
+                raise MapError(f"overlap at {name}")
+        boxes.append([int(x),int(y),int(z),int(w),kind])
+    # A maximal transversal of closed rectangles can pivot and slide
+    # until it meets two corners. Include grazing rays and all hidden
+    # obstacles, so cutaway cameras obey the same upper bound.
+    low = [[(a,c),(a,d),(b,c),(b,d)] for a,b,c,d,k in boxes if k in ("case","rack")]
+    corners = [pt for rect in low for pt in rect]
+    for i,(x,y) in enumerate(corners):
+        for u,v in corners[:i]:
+            if (x,y)==(u,v):
+                continue
+            hits = 0
+            for rect in low:
+                side = [(a-x)*(v-y)-(b-y)*(u-x) for a,b in rect]
+                hits += min(side) <= 0 <= max(side)
+            if hits > (8 if stair is not None else 5):
+                raise MapError("more than eight low hits on one ray" if stair is not None else "more than five low hits on one ray")
+    radius = Q//2
+    enlarged = [(x-radius,y+radius,z-radius,w+radius) for x,y,z,w,_ in boxes]
+    lo, hi = -135*Q//2+radius, 127*Q-radius
+    cuts = sorted({lo,hi} | {k for _,_,a,b in enlarged for k in (a,b) if lo < k < hi})
+    cells = []
+    for a,b in zip(cuts,cuts[1:]):
+        left, right = -127*Q+radius, 50*Q-radius
+        for x,y in sorted((x,y) for x,y,z,w in enlarged if z < b and w > a):
+            if left < x:
+                cells.append([left,x,a,b])
+            left = max(left,y)
+        if left < right:
+            cells.append([left,right,a,b])
+    # Coalesce runs whose portals have identical lateral bounds.
+    merged = []
+    last = {}
+    for l,r,a,b in cells:
+        prev = last.get((l,r))
+        if prev is not None and prev[3] == a:
+            prev[3] = b
+        else:
+            last[l,r] = [l,r,a,b]
+            merged.append(last[l,r])
+    cells = merged
+    if not 1 <= len(cells) < 255:
+        raise MapError("cell index overflow")
+    edges = [[j for j,(l,r,s,t) in enumerate(cells)
+              if (s == b or t == a) and max(x,l) < min(y,r)] for x,y,a,b in cells]
+    hops = []
+    for i in range(len(cells)):
+        route = {i:i}
+        queue = [i]
+        for j in queue:
+            for k in edges[j]:
+                if k not in route:
+                    route[k] = k if j == i else route[j]
+                    queue.append(k)
+        if len(route) != len(cells):
+            raise MapError("disconnected sales floor")
+        hops.append([route[j] for j in range(len(cells))])
+    green = next((i for i,row in enumerate(rows) if row[:2] == ["green","case"]), None)
+    if green is None:
+        raise MapError("missing green case for sentry")
+    data = dict(boxes=boxes,cells=cells,hops=hops,green=green)
+    if stair is not None:
+        if (len(rows)!=85 or [row[0] for row in rows[16:18]]!=["P07-north","P07-south"]
+                or rows[24][0]!="stair-north" or rows[54][0]!="low-entry"
+                or any(b[3]>20*Q for b in boxes[:16])
+                or any(b[2]<20*Q for b in boxes[16:30])
+                or any(b[2]<105*Q//2 for b in boxes[34:69])):
+            raise MapError("invalid Middle Hall portal groups")
+        if stair != {"east":62.1,"run":1.5,"rise":1,"steps":5}:
+            raise MapError("expected the measured five Middle Hall treads")
+        data["visibility"] = shop_visibility(boxes[:69])
+        data["stair"] = [int((frac(stair["east"])-27)*640-40*Q),
+                         int(frac(stair["run"])*640/5), int(frac(stair["rise"])*640/5)]
+    return data
+
+
 def compile_grades(world: dict) -> list[dict]:
     """Extract the final aisle's descending floor edges in route order."""
     room = world["render_plan"]["rooms"][-1]
@@ -480,7 +610,8 @@ def compile_partitions(source: Any, world: dict, bank: str = "partitions") -> li
     result = []
     previous = room["start"]
     for box in source:
-        if not isinstance(box, dict) or set(box) - {"cover"} != {"id", "x", "z"}:
+        if (not isinstance(box, dict) or set(box) - {"cover", "height"} != {"id", "x", "z"}
+                or ("cover" in box) != ("height" in box)):
             raise MapError("invalid partition fields")
         name = require_string(box, "id")
         if any(p["id"] == name for p in result):
@@ -511,20 +642,31 @@ def compile_partitions(source: Any, world: dict, bank: str = "partitions") -> li
         result.append(dict(id=name, x0=x0, x1=x1, z0=z0, z1=z1))
         if "cover" in box:
             kind = box["cover"]
-            if (bank, kind) not in (("market", "produce"), ("street", "sedan")):
+            if (bank, kind) not in (("partitions", "case"), ("partitions", "rack"), ("market", "produce"), ("market", "delivery"), ("market", "ice"), ("street", "sedan")):
                 raise MapError(f"unsupported cover on {bank}/{name}")
             if (x0 | x1 | z0 | z1) & 7:
                 raise MapError(f"cover {name} needs 1/32-unit alignment for the slot index")
             if any(z0 < g["z1"] and z1 > g["z0"] for g in world["grades"]):
                 raise MapError(f"cover {name} requires level ground")
-            size = (6, 5) if kind == "produce" else (8, 3) if len(result) == 1 else (9, 4)
+            size = {"case": (8, 3), "rack": (8.5, 3), "produce": (6, 5), "delivery": (9, 5), "ice": (10, 3),
+                    "sedan": (8, 3) if len(result) == 1 else (9, 4)}[kind]
             if (x1-x0, z1-z0) != (size[0]*Q, size[1]*Q):
                 raise MapError(f"invalid {kind} footprint on {name}")
-            result[-1]["cover"] = kind
+            height = box["height"]
+            if (type(height) not in (float, int) or not 1 <= height <= 4 or
+                    height*Q != int(height*Q)):
+                raise MapError(f"invalid cover height on {name}, expected 1..4 in Q8")
+            result[-1].update(cover=kind, height=signed_q8(height))
         previous = z1
     low = [i for i, b in enumerate(result) if "cover" in b]
-    if bank == "market" and len(low) != 1:
-        raise MapError("market requires one produce counter")
+    if bank == "market":
+        kinds = [result[i]["cover"] for i in low]
+        if kinds.count("produce") != 1:
+            raise MapError("market requires one produce counter")
+        if kinds.count("delivery") != 1:
+            raise MapError("market requires one delivery stack")
+        if kinds.count("ice") != 1:
+            raise MapError("market requires one ice display")
     if bank == "street" and low != [0, 1, 2, 3]:
         raise MapError("street requires four initial sedan bays")
     return result
@@ -958,8 +1100,17 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                 world["camera_paths"] = compile_route(doc, world)
                 world["camera_routes"] = camera_routes(world["camera_paths"], world)
             if "partitions" in doc or visibility_plan.get("folded"):
-                world["partitions"] = compile_partitions(doc.get("partitions"), world)
+                if "sales_floor" in doc:
+                    world["sales"] = compile_sales(doc["sales_floor"], doc["hall_stair"])
+                    if doc.get("approaches") != [["neon","east",19,23.5,-5,-8],
+                            ["landing","south",54.5,53,-8,-9],["market","north",88,91,-8,-6]]:
+                        raise MapError("invalid approach stairs")
                 world["grades"] = compile_grades(world)
+                world["partitions"] = compile_partitions(doc.get("partitions"), world)
+                stock = world["partitions"]
+                if [i for i,b in enumerate(stock) if "cover" in b] != [5, 6] or (
+                        stock[5]["cover"], stock[6]["cover"]) != ("case", "rack"):
+                    raise MapError("expected rental case and rack on the last two Stock rows")
                 for name in ("market", "street"):
                     if name in doc:
                         boxes = compile_partitions(doc[name], world, name)
@@ -1048,17 +1199,58 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
         p.append(emit_route(data["camera_paths"], data["camera_routes"]))
     if "partitions" in data:
         p.append("namespace cameraPath {\nstruct Partition { int16_t x0, x1, z0, z1; };\n")
-        p.append(cpp_array("partitions", "Partition", [
-            f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data["partitions"]]))
-        for name in ("market", "street"):
+        for name in ("partitions", "market", "street"):
             if name in data:
                 p.append(cpp_array(name, "Partition", [
                     f"{{{b['x0']}, {b['x1']}, {b['z0']}, {b['z1']}}}" for b in data[name]]))
+                p.append(cpp_array(name + "Heights", "int16_t",
+                                   [str(b.get("height", 0)) for b in data[name]]))
                 slots = [i for i, b in enumerate(data[name]) if "cover" in b]
+                mask = sum(1 << i for i in slots)
+                p.append(f"inline constexpr unsigned {name}Mask = {mask};\n")
                 if name == "market":
-                    p.append(f"inline constexpr int counterSlot = {slots[0]};\n")
-                else:
+                    for kind, label in (("produce", "counter"), ("delivery", "delivery"), ("ice", "ice")):
+                        slot = next(i for i in slots if data[name][i]["cover"] == kind)
+                        p.append(f"inline constexpr int {label}Slot = {slot};\n")
+                elif name == "street":
                     p.append(f"inline constexpr int carCount = {len(slots)};\n")
+        if "sales" in data:
+            sales = data["sales"]
+            start, run, rise = sales["stair"]
+            p.append(f"inline constexpr int stairStart={start}, treadRun={run}, treadRise={rise};\n")
+            for name, rows in (("sales",sales["boxes"]),("cells",sales["cells"])):
+                p.append(cpp_array(name,"Partition",["{" + ", ".join(map(str,r[:4])) + "}" for r in rows]))
+            p.append(f"inline constexpr int greenSlot = {sales['green']};\n")
+            mask=sales["visibility"]
+            rows=[tuple(mask[i:i+9]) for i in range(0,len(mask),9)]
+            unique=list(dict.fromkeys(rows))
+            if len(unique)>256:
+                raise MapError("visibility index overflow")
+            p.append(cpp_array("viewOffsets","uint8_t",[str(unique.index(r)) for r in rows]))
+            p.append(cpp_array("viewMask","uint8_t",[str(b) for r in unique for b in r]))
+            flags = {"wall":0, "pier":12, "endcap":4, "case":5, "rack":7}
+            p.append(cpp_array("fixture","uint8_t",[str(flags[r[4]]) for r in sales["boxes"]]))
+            # Consecutive destinations often have the same first hop.
+            # Encode the signed neighbour delta and a run of 1..7 cells.
+            # A zero run code introduces an explicit byte length.
+            starts, turns = [], []
+            for here,row in enumerate(sales["hops"]):
+                starts.append(str(len(turns)))
+                i=0
+                while i<len(row):
+                    delta=row[i]-here
+                    if not -16<=delta<=15:
+                        raise MapError("route neighbour delta overflow")
+                    end=i+1
+                    while end<len(row) and row[end]==row[i]:
+                        end+=1
+                    n=end-i
+                    turns.append(str((delta+16)*8+(n if n<8 else 0)))
+                    if n>=8:
+                        turns.append(str(n))
+                    i=end
+            p.append(cpp_array("routeStart","uint16_t",starts+[str(len(turns))]))
+            p.append(cpp_array("routeTurn","uint8_t",turns))
         p.append("struct Grade { int16_t z0, z1, y0, y1; uint16_t dropQ16; uint8_t steps; };\n")
         p.append(cpp_array("grades", "Grade", [
             f"{{{g['z0']}, {g['z1']}, {g['y0']}, {g['y1']}, {g['drop_q16']}, {g['steps']}}}"

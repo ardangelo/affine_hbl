@@ -60,7 +60,7 @@ extern "C" PLAY_EXPORT(restartTeam) void restartTeam(unsigned mode) {
     using event::Key;
     using event::mask;
     const auto start=mask(Key::Start);
-    team->input(*first,start|mask(mode==2 ? Key::Left : Key::Right),start);
+    team->input(*first,start|(mode==2 ? mask(Key::Left) : 0),start);
 }
 
 extern "C" PLAY_EXPORT(advancePair) void advancePair(unsigned lynch,unsigned kane,bool viewKane) {

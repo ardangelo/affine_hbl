@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Last Copy / Night shift</title>
+<title>Last Copy / Marquee · Neon market</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#080d15;color:#e9f0ef;font:14px/1.4 system-ui,sans-serif;min-height:100svh;display:grid;place-items:center;background-image:linear-gradient(#588ca808 1px,transparent 1px),linear-gradient(90deg,#588ca808 1px,transparent 1px),radial-gradient(ellipse at 50% 40%,#152d41,transparent 72%);background-size:32px 32px,32px 32px,auto}
 main{width:min(94vw,740px);padding:18px 0}
@@ -32,10 +32,10 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 @media(max-width:590px){nav button{flex-direction:column;font-size:10px;min-height:64px;padding:5px 1px}header button{padding:6px 7px;font-size:10px}#hint{font-size:13px}small{font-size:9px}.status{font-size:10px}main{padding:9px 0}nav{gap:6px}}
 </style>
 <main>
-<header><div><small>Night shift</small><h1>LAST <span>COPY</span></h1></div>
+<header><div><small>Marquee · Neon market</small><h1>LAST <span>COPY</span></h1></div>
 <div class="row"><button id="select">Q · Select</button><button id="pause">Start</button><button id="reset">Restart</button></div></header>
-<section><canvas width="240" height="160" aria-label="Last Copy. Pass the fish market and glass hall to reach the courtyard exit."></canvas></section>
-<div class="status"><span id="signal">Roofline</span><span id="count"></span></div>
+<section><canvas width="240" height="160" aria-label="Last Copy. Take the main DVD aisle or flank through the rear shops to the east exit."></canvas></section>
+<div class="status"><span id="signal">DVD shop</span><span id="count"></span></div>
 <p id="hint">Loading the DVD shop…</p>
 <nav aria-label="Hold controls">
 <button data-bit="1"><kbd>←</kbd>Left</button><button data-bit="2"><kbd>→</kbd>Right</button>
@@ -47,10 +47,10 @@ footer button{border:0;background:none;padding:4px;font-size:11px}
 <div class="status" style="flex-wrap:wrap"><span>Hold X + ← or → to turn 90°</span><span>X + ↓ to turn back</span><span>C + X to reload · hold C to resume aim</span></div>
 <div class="row team">
 <label for="team">Mode</label>
-<select id="team"><option value="0">Solo</option><option value="1">AI teammate</option><option value="2">Independent</option></select>
+<select id="team"><option value="0">Solo</option><option value="1" selected>Kane · AI support</option><option value="2">Independent</option></select>
 <button id="switch" hidden>Switch · V</button><output id="focus"></output>
 </div>
-<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 16 LANDMARKS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
+<footer><span>240 × 160 &nbsp; / &nbsp; 30 TICS &nbsp; / &nbsp; 6 DEFENDERS</span><div class="row"><button id="camera" aria-pressed="true">Handicam</button><button id="hud">Hide HUD</button><button id="scale">Actual size</button></div></footer>
 </main>
 <script>
 'use strict';
@@ -127,7 +127,7 @@ function press(key,bit){
 }
 function release(key){held.delete(key);highlight()}
 function set(id,s){if($(id).textContent!==s)$(id).textContent=s}
-const districts=['Roofline','Laundry','Landing','Café','Market','Stairs','DVD shop','Middle hall','Produce','Butchers','Market center','Fish market','Exit hall','Glass hall','Big street','Courtyard'];
+const districts={2:'Neon entrance',6:'DVD shop',7:'Middle Hall',8:'Second DVD shop',12:'Exit hall'};
 function draw(){
   if(!api)return;
   const a=api.paint(), s=new Int32Array(api.memory.buffer,api.readStatus(),36);
@@ -194,7 +194,8 @@ function draw(){
       else if(down)tag('Z GET UP',140,red);
       else if(rising)tag('RECOVER',140);
       else if(crossing)tag('MOVING',140);
-      else if(delivered&&caption>24&&!aim)tag(arrived?'COURT END':'MARKET END',140);
+      else if(district===7&&caption&&!aim)tag('MIDDLE HALL',140);
+      else if(district===8&&caption&&!aim)tag('DVD SHOP 2',140);
       else if(turn)tag(turn===1?'X RIGHT':turn===3?'X LEFT':'X DOWN',140,gold);
       else if(motion===1)tag('VAULT',140);
       else if(block)tag('BLOCKED',140);
@@ -206,6 +207,7 @@ function draw(){
       else if(!aim&&near)tag('Z COVER',140);
       else if(danger)tag('INCOMING !',140,red);
       else if(!aim&&direction)tag('GO '+lane,140);
+      else if(district===12&&caption&&!aim)tag(arrived?'P11 MARKET':'EXIT HALL',140);
       else if(!aim&&caption&&district>=2)tag(district===3?'CAFE':districts[district].toUpperCase(),140);
       else if(motion===3)tag('SPRINT',140);
       else if(weapon&&!ammo)tag('C + X RELOAD',140,gold);
@@ -217,43 +219,38 @@ function draw(){
     tag(shots+' SHOTS / '+Math.floor(ticks/30)+' SEC',87,cream);
   }else if(!running && overlay)tag(started?'PAUSED / '+kit.toUpperCase():'READY',140,cream);
   set('pause',mode===5?'Retry':running?'Pause':started?'Resume':'Start');
-  const location=String(district+1).padStart(2,'0')+' / '+districts[district]+(arrived?' ✓':'');
+  const location=arrived&&district===12?'Market ✓':districts[district];
   set('signal',mode===5?'Down':location);
   set('count',kit+' • '+cleared+' / '+total+' cleared'+(drops+rejects+conflicts?' • render warning':''));
   set('hint',started&&!running&&mode!==5?'Use ← or → to change weapons. Press Enter or tap Resume.':
-    !started?'Q cycles weapons. Hold C to aim. Tap Z for pistol or shotgun, hold for rifle or subgun.':
+    !started?'Press Enter to start. Walk beneath the neon sign and turn right after the stacked monitors.':
     mode===5?'Press Enter or tap the screen to retry.':
     loading?(down?'Stay still to reload. Release C and tap Z to cancel and get up.':'Walk with the arrows. Keep C held to resume aiming.'):
     down?'Crawl with the arrows. C + Z fires from the floor. Release C and tap Z to get up.':
     rising?'Getting up. Remain in cover to recover health.':
     crossing?'Moving into cover. You can still take damage here.':
-    arrived&&district===15?'Courtyard reached. Press X + ↓ to face back or restart for another run.':
-    district===12?'Walk through the center of the lit shutter to reach Glass Hall.':
-    turn===1?'Press X + → here. Release X, then press ↑ to pass through the arch.':
-    turn===3?'Press X + ← here. Release X, then press ↑ to reach the landing.':
+    district===2?(turn===1?'Press X + → to turn south between the cases.':bearing==='E'?'Descend under the sign and pass the CRT stacks.':'Follow the steps down into the DVD shop.'):
+    district===12?(arrived?'You reached the market. Press X + ↓ to turn back.':turn===3?'Press X + ← to face north along the shutters.':'Pass the fenced crossing and climb to the market.'):
+
+    district===8&&turn===1?'Press X + → to turn right through the opening.':
+    district===8&&turn===3?'Press X + ← to turn left along the aisle.':
+    turn===1?'Press X + → to turn east into the exit passage.':
+    turn===3?'Press X + ← for the main aisle or continue south to flank.':
     turn===2?'Press X + ↓ to turn around. Hold ↑ to move in the new direction.':
     aim?'Steer with the arrows. '+(weapon===2||weapon===4?'Hold':'Tap')+' Z to fire. Release C to move.':
     hp<3&&shelter?'Release C and stay low. Color returns as you recover.':
-    hp<3?'The red arc points to the shooter. Tap Z near a rail or jamb to take cover.':
+    hp<3?'The red arc points to the shooter. Tap Z facing a counter to take cover.':
     !weapon?'Unarmed. Pause and use ← or → to equip a weapon.':
     !ammo?'Empty magazine. Hold C and tap X to reload.':
-    motion===1?'Vaulting. Hold ↑ and Shift to sprint after landing.':
-    panel?'Slide along the wall with ← or →. Hold C to lean out, tap Z to blind fire or press ↓ to leave.':
-    shelter>1?'Press ← or → with Z to cross. Z blind fires. C + Z aims and fires. Down leaves cover.':
-    shelter?'Z blind fires. C + Z aims and fires. Up + Z vaults a clear rail. Down leaves cover.':
+    panel?'Slide along the counter with ← or →. Aim over the lid with C, lean at an end, or press ↓ to leave.':
     motion===3?'Release Shift to walk and fire from the hip. Hold C to aim.':
     near?'Z takes cover. Stand still and press Shift + Z to fire from the hip.':
-    district===0&&bearing==='N'?'Run to the opening on your right. Use X + → to face east, then press ↑.':
-    district===1&&bearing==='E'?'Pass the second vent. At the opening on your left, use X + ← to face north.':
     direction?'Move '+lane.toLowerCase()+' to pass the corner, then continue forward.':
-    district===6?'Walk through the blue doorway behind the DVD rack.':
-    district===13?'Pass between the blue panes and ticket booth. Go left at the hotel.':
-    district===14?'Pass the tram on the right, then go left behind the laundry.':
-    district===15?'Circle the balconies and head for the red courtyard exit.':
-    district>=2?'Follow the signs. Tap Z at a corner for cover, then hold C to lean out.':
-    cleared===total&&!vault?'Patrol cleared. Explore or press Restart. X + ↓ turns you around.':
-    district<2?'Use ↑ to move forward. Release X between turns.':
-    danger&&!duck?'Incoming fire! Move to a rail or jamb and tap Z.':
+    district===7?(bearing==='W'?'Follow ↑ + → through the bend to the shop.':'Use ↑ + → between the cases, then ↑ up the stairs to P09.'):
+    district===8?'Cross either gap in the display banks. At the twin cases go north, then turn east past the L-shaped counter.':
+    danger?'Incoming fire! Move to a counter and tap Z.':
+    bearing==='S'?'At the rear aisle, use X + ← to face east.':
+    bearing==='E'?'The east cross aisle connects both routes. Enter Middle Hall beyond the green case.':
     'Move with the arrows. Hold Shift to sprint or C to aim.');
 
 }

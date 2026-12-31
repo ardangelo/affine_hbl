@@ -34,7 +34,8 @@ struct Cover {
     void illustrate(const Status&, SpritePlan&) const;
 #endif
     int inward() const { return attached==LeftJamb ? 1 : attached==RightJamb ? -1 : 0; }
-    int lean() const { return inward()*320; }
+    bool atEnd{};
+    int lean() const { return atEnd ? inward()*320 : 0; }
     void probe(World&,const Status&);
     void input(World&,Status&,unsigned& keys);
     void movement(World&,play::Movement&,play::PlayerCommand&) const;

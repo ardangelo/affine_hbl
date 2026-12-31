@@ -309,11 +309,73 @@ def marquee(p, reverse=False):
 
 
 def rental():
-    """The compact pack retains this landmark verbatim."""
-    panel = Panel()
-    marquee(panel)
-    street_props.place(panel, *street_props.placements().faces["shop"].get(5, ()))
-    return panel.columns()
+    """A small set of repeated columns keeps the lit fascia in the compact pack."""
+    p = Panel()
+    r = p.rect
+    r(0, 0, 192, 128, 2)
+    for y in (14, 34, 48):
+        r(0, y, 112, 4, 3)
+    r(0, 54, 112, 74, 1)
+    # The left lane removes the first 20 columns of the old fascia.
+    # Leave a solid border between the last D and the exit shutter.
+    r(21, 58, 58, 38, 8)
+    r(23, 60, 54, 34, 9)
+    p.stamp(25, 64, DVD, 3, 4, 11)
+    r(23, 90, 54, 4, 10)
+    for x, ink in ((6, 13), (24, 14), (42, 9), (60, 13)):
+        r(x, 100, 14, 12, ink)
+        r(x, 100, 14, 3, 6)
+    r(4, 114, 72, 4, 10)
+    return p.columns()
+
+
+def brady(p, slot, left, end):
+    """Author the visible span of each Stock partition in panel texels."""
+    r = p.rect
+    if slot == 4:
+        # Stacked housings frame the turn from the working alley.
+        r(end-9, 36, 9, 92, 1)
+        r(end-7, 40, 5, 78, 8)
+        r(end-6, 41, 3, 75, 10)
+        r(end-7, 70, 5, 3, 2)
+    elif slot in (2, 3):
+        # Loading bay at the foot of the run, then a shutter pulled
+        # down over the next stall. Keep the stair profile clear.
+        tile = side_art.material("stall", (64, 48), 15)
+        image = Image.frombytes("L", (64, 48), tile)
+        x, width = (140, 52) if slot == 2 else (0, 60)
+        r(x, 28, width, 100, 1)
+        for y in range(31, 66, 9):
+            r(x+3, y, width-6, 7, 3)
+            r(x+3, y, width-6, 2, 4)
+        top = 51 if slot == 2 else 72
+        p.image.paste(image.resize((width-6, 124-top), Image.Resampling.NEAREST), (x+3, top))
+        r(x, top-4, width, 5, 12)
+        r(x+3, top-4, width-6, 2, 14)
+        r(x+2, 123, width-4, 2, 3)
+    elif slot == 1:
+        # Slim tea kiosk on the approach. A displaced enamel crate
+        # leaves a clean, pale gap under the hot serving slit.
+        r(left, 48, end-left, 79, 2)
+        # The back lane passes a shuttered half of the kitchen.
+        for y in range(56, 120, 10):
+            r(left+3, y, 10, 7, 3)
+            r(left+3, y, 10, 2, 4)
+        r(left+4, 72, 6, 23, 12)
+        r(left+5, 74, 4, 6, 14)
+        r(72, 49, 32, 78, 1)
+        r(74, 51, 28, 12, 8)
+        r(74, 61, 28, 3, 10)
+        r(74, 68, 28, 26, 12)
+        r(78, 68, 20, 5, 15)
+        for x in (76, 90):
+            r(x, 86, 10, 6, 5)
+            r(x, 84, 10, 3, 7)
+        r(74, 93, 28, 4, 6)
+        for y in (100, 112):
+            r(75, y, 21, 11, 8)
+            r(75, y, 21, 3, 9)
+            r(82, y+4, 7, 3, 1)
 
 
 def facades(boxes, district="shop"):
@@ -352,6 +414,8 @@ def facades(boxes, district="shop"):
             r(post+1, 0, 2, 124, 4)
         r(0, 122, 192, 6, 1)
         r(0, 122, 192, 1, 5)
+        if district == "shop":
+            brady(p, i, x, end)
         if x == 0 or end == 192:
             sign(p, x+4 if end == 192 else end-26, 77, end == 192)
         columns = p.columns()

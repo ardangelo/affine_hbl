@@ -43,11 +43,11 @@ struct Guard {
 inline constexpr play::FollowConfig viewConfig{};
 #ifdef SHOP_ELBOW
 inline constexpr int orbitHalf=6;
-inline constexpr int stockContact=profile::lastZ-movement.body.radius;
+inline constexpr int stockContact=turns::elbow::exitEdge-movement.body.radius;
 // Keep the old framing at rest. Over four units the tracking rate falls
 // linearly from full speed to zero. Integrate it for a reversible position
 // curve with matching slopes at both ends (all distances in Q8).
-inline constexpr int stockFocus=profile::lastZ-viewConfig.minimum-viewConfig.margin;
+inline constexpr int stockFocus=turns::elbow::exitEdge-viewConfig.minimum-viewConfig.margin;
 inline constexpr int easeStart=stockFocus-512, easeEnd=stockFocus+512;
 static_assert(easeEnd<stockContact);
 constexpr int stockOverrun(int z) {
@@ -113,7 +113,14 @@ struct Status {
     void looseAim(World&,Line&,bool blind);
     void discharge(World&,Line,bool loose);
     bool alerted;
-    bool vendorHiding{};
+    // Zero until alerted. Stay in cover after the flinch and duck.
+    uint8_t sellerReaction{};
+    uint8_t sellerPose() const {
+        if (!sellerReaction) return (ticks&31)>=20 ? 1 : 0;
+        if (sellerReaction<=4) return 2;
+        if (sellerReaction<=8) return 3;
+        return (ticks&31)>=22 ? 5 : 4;
+    }
     // Visual travel in Q8. Zero means the ray has no visible receiver.
     uint16_t beamRange{};
     struct Tactic {
@@ -143,21 +150,19 @@ struct Status {
     uint8_t fallTicks{}, plantTicks{};
     turns::elbow::Point source{};
     int16_t lateral{}, forward{};
-    // Only three opponents can share the scanline budget. Slots 0 and
-    // 1 each have a second, persistent occupant beyond a blind corner.
+    // One shared post per defender in two-controller play.
     struct Reserve {
         Mobj actor;
         Guard guard;
         Tactic tactic;
         Impact impact;
-        bool deployed;
-    } reserve[2]{};
-    Reserve relief[2][3]{};
-    static constexpr int rosterSize=11;
-    void changeBank(World&,bool forward);
+    };
+    static constexpr int slots=3, rosterSize=6;
+    // One dormant counterpart per live actor. Keep the original
+    // simulation prefix layout for cartridge and multiboot.
+    void selectPosts(World&);
+    int postId(int i) const { return i+((eastMask>>i)&1)*slots; }
     int defeated() const;
-    void swapPost(World&,int,Reserve&,bool);
-    void deploy(World&);
     uint8_t district{}, locationTicks{}, routeHint{}, lamps{1};
     bool delivered{}, arrived{};
     uint8_t shade{}, emerge{};
@@ -185,14 +190,14 @@ struct Status {
     turns::elbow::Bank bank{};
     uint8_t owners{7}, casualties{}, danger{};
     unsigned stick{}, command{};
-    unsigned post(int i) const {
-        if (bank) return (bank==turns::elbow::Hall ? 5 : 8)+i;
-        return i<2 && reserve[i].deployed ? 3+i : i;
-    }
     void travel(World&,unsigned keys);
     void shoot(World&);
     bool cameraSkipped{};
     void finish(World&,bool visible=true);
+#endif
+#ifdef SHOP_ELBOW
+    uint8_t eastMask{};
+    Reserve dormant[slots]{};
 #endif
 };
 static_assert(offsetof(Status,runner)+offsetof(play::Player,crouch)==35*sizeof(int32_t));

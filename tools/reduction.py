@@ -18,9 +18,9 @@ def validate(spec, catalog):
     if set(spec) != {"side_pairs", "props", "runner_error_limit", "runner_aim_kit", "character_poses", "wall_columns", "cover"}:
         raise ValueError("invalid multiboot profile fields")
     cover = spec["cover"]
-    if (cover != {"width_divisor": 4, "rows": 32, "top_size": 16}
+    if (cover != {"width_divisor": 4, "box_width_divisor": 8, "rows": 32, "top_size": 16}
             or any(type(value) is not int for value in cover.values())):
-        raise ValueError("cover requires quarter-width paint with 32 rows")
+        raise ValueError("cover requires quarter-width cars, eighth-width boxes and 32 rows")
     pairs = spec["side_pairs"]
     if set(pairs) != set(ZONES) or any(
             not isinstance(pair, list) or len(pair) != 2 or

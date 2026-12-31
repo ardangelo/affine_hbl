@@ -111,6 +111,8 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
     panels = shopfront.shopfront(world["openings"])
     panels.update(service=shutter(), dvd=shopfront.rental(), market=market_art.terminal(),
                   exit=street_art.terminal(compact=True))
+    # Share the complete arrow columns including the dark surround.
+    panels["dvd"][160:224] = panels["service"][320:384]
     strips = side_art.panels([profile["side_pairs"][zone] for zone in reduction.ZONES])
     edges = []
     for pair in strips:
@@ -147,13 +149,18 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
         priority.extend(dict.fromkeys(panels['service'][2*x:2*(x+32)]))
     priority.extend(panels['service'][70:118:6])
     priority.extend(panels['service'][250:308:6])
+    # Keep the rental glyph and its repeatable counter columns through packing.
+    priority.extend(dict.fromkeys(panels['dvd'][40:160]))
     far = [list(distant(cols, rgb)) for cols in panels.values()]
     tall = store(4736, profile["wall_columns"]["near"], [*panels.values(), priority*150], 128)
-    short = store(16384+47*64, profile["wall_columns"]["far"], far+edges+[far[5]]*12, 64)
+    dvd_index = list(panels).index("dvd")
+    far[dvd_index][40:56] = far[list(panels).index("service")][80:96]
+    short = store(16384+47*64, profile["wall_columns"]["far"], far+edges+[far[dvd_index], strips[2][1], far[5]]*12, 64)
     # Check the actual decoded sign regions after dictionary substitution.
     # Both directional masks and the illuminated EXIT must survive packing.
     for panel, x, end, top, bottom, ink in (
             ("service", 10, 54, 77, 101, 11), ("service", 330, 374, 77, 101, 11),
+            ("dvd", 170, 214, 77, 101, 11), ("dvd", 50, 152, 64, 88, 11),
             ("exit", 132, 252, 52, 86, 15)):
         total = errors = 0
         for col in panels[panel][x:end]:
@@ -183,10 +190,8 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
     tables = bytearray(detail)
     header += ["inline constexpr uint8_t zones[3][128] = {"]
     for section in (None, 'market', 'street'):
-        cuts = [i*256 for i in (58, 71, 83, 91, 102, 108)]
-        if section:
-            boxes = world[section]
-            cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes, boxes[1:])]
+        boxes = world[section or "partitions"]
+        cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes, boxes[1:])]
         zones = [sum(z*256 >= edge for edge in cuts) for z in range(128)]
         tables.extend(zones)
         header.append("    {" + ",".join(map(str, zones)) + "},")
@@ -212,6 +217,10 @@ def pack_walls(palette, world, tiles, tilemap, first, profile):
     tail = cover[split:] + top
     if len(tail) > 24*64 or any(tilemap[:len(tail)]):
         raise ValueError("Longplay cover overlaps the sky")
+    delivery = side_art.counter_top(True, "delivery-top")
+    if len(delivery) != 128 or any(tilemap[38*64:40*64]):
+        raise ValueError("Longplay delivery layout changed")
+    tilemap[38*64:40*64] = delivery
     tiles[60864:] = cover[:split]
     tilemap[:len(tail)] = tail
     return header

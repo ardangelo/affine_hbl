@@ -23,13 +23,17 @@ struct Falloff {
                     values[room][group][level] = ((peak - level) * 16 + peak / 2) / peak;
             }
     }
-    unsigned operator()(LayerLighting row) const {
+    constexpr unsigned operator()(LayerLighting row) const {
         return row.group < 2 ? values[row.room][row.group][row.lightLevel] : 0;
     }
 };
 constexpr Falloff falloff;
 } // namespace
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+__attribute__((section(".iwram8"),noinline))
+#else
 __attribute__((noinline))
+#endif
 GBA_OPTIMIZE("Os", "no-tree-loop-distribute-patterns") void buildLightingOutputImpl(
     const LightingFrame& lighting, const LightingFrame* previousLighting, PaletteFrame& palette) {
     // A rear lintel still uses the near palette with row attenuation.
@@ -86,3 +90,49 @@ void updateLightingOutput(const LightingFrame& lighting, const LightingFrame& pr
                           PaletteFrame& palette) {
     buildLightingOutputImpl(lighting, &previousLighting, palette);
 }
+
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+namespace {
+struct FoldedEffects {
+    EffectLine rows[32]{};
+    constexpr FoldedEffects() {
+        for (unsigned i=0;i<32;++i) {
+            const unsigned amount=falloff({0,0,1,uint8_t(i)});
+            const unsigned shadow=(profile::shadowWeight*(16-amount)+8)>>4;
+            rows[i]={uint16_t(0xc00|(amount ? 0xc4 : 0)),uint16_t((shadow<<8)|10),uint16_t(amount)};
+        }
+    }
+};
+__attribute__((section(".iwram"))) constexpr FoldedEffects foldedEffects{};
+}
+
+// Both visible landings share the hardware darkening coefficient.
+// Match the regular path exactly, using the precomputed shadow table.
+GBA_OPTIMIZE("O2") void foldedLighting(const LightingFrame& lighting,PaletteFrame& palette) {
+    constexpr unsigned base=tonc::BG_AFF_64x64|tonc::BG_8BPP|tonc::BG_SBB30;
+    for (unsigned y=0;y<160;++y) {
+        const auto line=lighting.rows[y];
+        const unsigned mosaic=line.back.lightLevel&FrontMosaic ? tonc::BgMosaic::mask : 0;
+        palette.controls[y]={uint16_t(base|(line.front.bank<<2)|mosaic|1),
+                             uint16_t(base|(line.back.bank<<2)|2)};
+        auto& dst=palette.effects.rows[y];
+        if (line.back.group==InvalidLightingGroup) {
+            const auto& effect=foldedEffects.rows[line.front.lightLevel];
+            dst.blendControl=effect.blendControl;
+            dst.blendAlpha=effect.blendAlpha;
+            dst.blendY=effect.blendY;
+            continue;
+        }
+        const auto& a=foldedEffects.rows[line.front.group==InvalidLightingGroup ? 31 : line.front.lightLevel];
+        const auto& b=foldedEffects.rows[line.back.lightLevel];
+        const auto& darkest=a.blendY>b.blendY ? a : b;
+        const unsigned amount=darkest.blendY;
+        const unsigned targets=(2*a.blendY>amount ? 4 : 0)|(2*b.blendY>amount ? 8 : 0);
+        dst={uint16_t(0xc00|(amount ? 0xc0|targets : 0)),darkest.blendAlpha,uint16_t(amount)};
+    }
+    palette.controls[160]={uint16_t(base|1),uint16_t(base|2)};
+    palette.effects.rows[160]={0xc00, uint16_t((profile::shadowWeight<<8)|10), 0};
+    for (unsigned i=0;i<profile::dynamicBanks;++i)
+        palette.gateLevels[i]=profile::paletteLevels[profile::gateBase+i];
+}
+#endif

@@ -374,30 +374,6 @@ void orbitEye(bend::View& v,bend::Point feet,const World::Heading& h,int lane,in
     const int boom=mix(old.z,1120,k.blend);
     v.x=feet.x+((side*c-boom*s+2048)>>12);
     v.z=feet.z-((side*s+boom*c+2048)>>12);
-    // Stop at the jamb if the eye crosses a closed part of a partition.
-    // Only the Stockroom cutaway may extend beyond the outer walls.
-    // Only the four samples nearest either straight can trail through
-    // its entrance. At broadside keep the eye on the runner's side.
-    const bool through=k.c>=2400;
-    if ((feet.x<bend::wall)!=(v.x<bend::wall)) {
-        if (h.leg!=1 || !through) v.x=bend::wall+(feet.x<bend::wall ? -64 : 64);
-        else v.z=clamp(v.z,bend::nearJamb+64,bend::farJamb-64);
-    }
-    if (v.x<bend::wall) {
-        v.x=clamp(v.x,64-bend::half,bend::wall-64);
-        v.z=clamp(v.z,64,bend::endWall-64);
-    } else {
-        if ((feet.z<bend::north)!=(v.z<bend::north)) {
-            if (h.leg==2 && through) v.x=clamp(v.x,bend::doorL+64,bend::doorR-64);
-            else v.z=bend::north+(feet.z<bend::north ? -64 : 64);
-        }
-        if (v.z>=bend::north)
-            v.x=clamp(v.x,bend::shutterCenter-bend::half+64,bend::east-64);
-        else {
-            v.x=clamp(v.x,bend::wall+64,bend::east-64);
-            v.z=clamp(v.z,(v.x<bend::recess ? bend::aisle : bend::southWall)+64,bend::north-64);
-        }
-    }
     if (h.leg==2) {
         const int offset=bend::shutter.z-bend::north;
         // Orbit samples are render-only. Project them without advancing
@@ -436,11 +412,13 @@ void cutaway(bend::View& v,bend::Point feet,int depth,bool panels) {
     if (!panels) return;
     constexpr int offset=bend::north-bend::shutter.z;
     for (const auto& b:bend::panels()) {
-        if (v.z<offset+b.z0 && feet.z<offset+b.z0) break;
+        if (v.z<offset+b.z0 && feet.z<offset+b.z0) continue;
         if (v.z>offset+b.z1 && feet.z>offset+b.z1) continue;
         const int lo=bend::shutterCenter+b.x0, hi=bend::shutterCenter+b.x1;
         if ((v.x<lo && feet.x<lo) || (v.x>hi && feet.x>hi)) continue;
-        v.cutaway|=1u<<(&b-bend::panels());
+        const int id=&b-bend::panels();
+        if (id<32) v.cutaway|=1u<<id;
+        else v.extraCut[id/32-1]|=1u<<(id&31);
     }
 }
 
@@ -454,86 +432,10 @@ bend::View localEye(World& w, bool turning) {
     const auto& p=w.actor(playerSlot);
     const auto& c=w.camera;
     const auto feet=bend::position(h.leg,p.x.raw(),p.z.raw());
-    int cs=h.leg==1 ? 0 : 4096, sn=4096-cs;
-    if (turning) {
-        const bool fromEast=h.leg==1;
-        cs=fromEast ? current.sine : current.cosine;
-        sn=fromEast ? current.cosine : current.sine;
-    }
-    int side=c.x.raw()-p.x.raw();
-    if (turning) {
-        const int inset=current.index ?
-            clamp(side,feet.z-bend::north+64,feet.z-bend::southWall-64) :
-            clamp(side,-bend::half+256-feet.x,bend::wall-256-feet.x);
-        const int exit=current.index || (!h.backward && feet.x<bend::wall) ? side :
-            clamp(side,feet.z-bend::farJamb+64,feet.z-bend::nearJamb-64);
-        // Distribute the shoulder change over the entire pan, including
-        // the slow first and last degrees of the eased yaw curve.
-        const int t=udiv(h.elapsed*256,h.duration);
-        side=mix(inset,exit,h.backward ? 256-t : t);
-    }
-    const int boom=p.z.raw()-c.z.raw();
-    int x=feet.x+((side*cs-boom*sn+2048)>>12);
-    int z=feet.z-((side*sn+boom*cs+2048)>>12);
-    // The boom may extend through either opening, but never through
-    // the adjoining solid panel. Keep an inset for grazing rays.
-    if (!h.leg || (h.leg==1 && p.z.raw()<gate.z)) {
-        x=clamp(x,-bend::half+64,bend::wall+6*256);
-        if (h.leg && !turning && x>=bend::wall-256)
-            z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
-        if (!h.leg || z<bend::nearJamb+64 || z>bend::farJamb-64)
-            x=clamp(x,-bend::half+64,bend::wall-256);
-        z=clamp(z,64,bend::endWall-64);
-    } else if (h.leg==1) {
-        if ((x<bend::wall) != (p.z.raw()<gate.z) ||
-            (x<bend::wall && p.z.raw()>=bend::path.end))
-            z=clamp(z,bend::nearJamb+64,bend::farJamb-64);
-        const bool door=__builtin_abs(x-bend::shutterCenter)<bend::shutter.right;
-        const bool arch=z>=bend::nearJamb && z<bend::farJamb;
-        x=clamp(x,arch || x<bend::wall ? -bend::half+64 : bend::wall+32,bend::east-64);
-        const int edge=x<bend::recess+64 ? bend::aisle : bend::southWall;
-        z=clamp(z,edge+64,door ? bend::stockEnd-64 : bend::north-64);
-    } else {
-        x=clamp(x,bend::shutterCenter-bend::half+64,bend::shutterCenter+bend::half-64);
-        // Cut away the wall behind a reversed view. Only the drawing
-        // eye extends past it, so the runner stays in frame at contact.
-        if (h.backward && p.z.raw()>stockFocus && z<feet.z+viewConfig.minimum)
-            z=feet.z+viewConfig.minimum;
-        // A diagonal sprint may leave the aperture before the shoulder
-        // catches up. Bring the drawing eye inside the Stockroom as soon
-        // as there is enough space to frame the runner beside the jamb.
-        if (!h.backward && z<=bend::north && p.z.raw()>=bend::shutter.z+viewConfig.minimum &&
-            __builtin_abs(p.x.raw())>=bend::shutter.right) z=bend::north+32;
-        if ((z<bend::north) != (p.z.raw()<bend::shutter.z))
-            x=clamp(x,bend::shutterCenter-bend::shutter.right+64,bend::shutterCenter+bend::shutter.right-64);
-    }
-    bend::View view{x,z,h.backward ? -cs : cs,h.backward ? -sn : sn,
-            turning ? current.height : c.y.raw(),
-            turning ? current.focal : (c.projection.focalDistance+128)>>8,
-            turning ? current.horizon : c.projection.horizon};
-    if (h.sideways) {
-        // Follow::update tracks the damped focus in the route chart.
-        // The drawing boom can extend past an outer wall at a dead end.
-        view.cosine=h.leg==1 ? (h.backward ? 4096 : -4096) : 0;
-        view.sine=h.leg==1 ? 0 : (h.backward ? -4096 : 4096);
-        auto eye=bend::position(h.leg,c.x.raw(),c.z.raw());
-        if (h.leg==2)
-            eye.z=feet.z<bend::north ? clamp(eye.z,bend::south+64,bend::north-64)
-                                    : clamp(eye.z,bend::north+64,bend::stockEnd-64);
-        else if (h.leg==1) {
-            eye.x=clamp(eye.x,feet.x<bend::wall ? -bend::half+64 : bend::wall+64,
-                         feet.x<bend::wall ? bend::wall-64 : bend::east-64);
-        } else eye.z=clamp(eye.z,64,bend::endWall-64);
-        // Shorten the east-facing boom over the west return. Ease in
-        // along the approach so the counter never fills the foreground.
-        if (!h.leg && !h.backward) {
-            const int approach=clamp(bend::counterZ-feet.z,0,bend::half);
-            const int stop=bend::counterX-512-approach;
-            if (eye.x<stop) eye.x=stop;
-        }
-        view.x=eye.x;
-        view.z=eye.z;
-    }
+    const int sign=h.backward ? -4096 : 4096;
+    const auto eye=bend::position(2,c.x.raw(),c.z.raw());
+    bend::View view{eye.x,eye.z,h.sideways ? 0 : sign,h.sideways ? sign : 0,c.y.raw(),
+                    (c.projection.focalDistance+128)>>8,c.projection.horizon};
     // Pull back optically at the rear stop. Preserve the aim close-up,
     // but leave a strip of floor under standing feet at normal zoom.
     int framing=view.relative(feet).z;
@@ -549,31 +451,13 @@ bend::View localEye(World& w, bool turning) {
         view.focal-=view.focal>>3;
         view.horizon+=12;
     }
-    const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-ground)*view.focal,distance);
+    const int support=bend::cameraGrade(p.x.raw(),p.z.raw(),ground);
+    const int horizon=150+14*w.spritePlan.zoom-sdiv((view.y-support)*view.focal,distance);
     if (view.horizon>horizon) view.horizon=horizon;
     view.doubled=turning;
     if (h.orbit) orbitEye(view,feet,h,p.x.raw(),ground);
-    // A half-unit body fits against the shutter, but the billboard
-    // spans more than one unit. Ease the terminal cutaway around the
-    // corner as the view turns parallel to the last wall.
-    if (h.leg==2 && view.sine) {
-        const int inset=clamp(feet.z+768-bend::stockEnd,0,640);
-        view.endInset=(inset*__builtin_abs(view.sine))>>12;
-    }
-    const bool panels=h.leg==2 && p.z.raw()>=bend::panels()[0].z0-6*256;
-    // A stair recess has two solid walls in view at once. Keep the
-    // constrained eye for scenery and sights, even on a short boom.
-    view.climbing=panels && !bend::bank && bend::kitchen::inside(p.x.raw(),p.z.raw());
-    const auto offset=view.relative(feet);
-    const bool extend=!view.climbing && offset.z<viewConfig.minimum;
-    if (extend) cutaway(view,feet,offset.z,panels);
-    if (extend || (h.sideways && !h.orbit)) {
-        // A cutaway eye looks back into the subject's room. Keep
-        // the raster in that room if the boom extended past a wall.
-        if ((view.x<bend::wall)!=(feet.x<bend::wall) ||
-            (feet.x>=bend::wall && (view.z<bend::north)!=(feet.z<bend::north)))
-            view.cutRoom=feet.x<bend::wall ? 1 : feet.z<bend::north ? 2 : 3;
-    }
+    const int depth=view.relative(feet).z;
+    if (depth<viewConfig.minimum) cutaway(view,feet,depth,true);
     return view;
 }
 #ifdef SHOP_TEAM
@@ -601,7 +485,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         auto a=v.relative(pt);
         if (i!=playerSlot) {
             // Only clip the camera copy. Leave the live body in the simulation.
-            if (a.z<2*256) { m.active=false; continue; }
+            if (a.z<2*256 || a.z>32767 || __builtin_abs(a.x)>32767) { m.active=false; continue; }
             m.y-=MapCoord::fromRaw(w.spritePlan.guardDrop[i]);
             if (w.heading.backward) m.facing=Angle{uint16_t(m.facing.raw()+32768)};
         } else if (v.climbing && a.z<viewConfig.minimum) {
@@ -624,7 +508,7 @@ void transformActors(World& w,const bend::View& v,Camera& eye,uint8_t* edges,uin
         m.sector=w.actor(playerSlot).sector;
         if (i!=playerSlot && a.z>0) {
             // Only Stock can look back through the shutter at a vault rail.
-            edges[i]=bend::bank==bend::Stock ? bend::counterEdge(v,a.z) : 0;
+            edges[i]=0;
         }
     }
 }
@@ -725,7 +609,7 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
     turns::beginBackdrop(page);
     const auto& p=w.actor(playerSlot);
     const auto feet=bend::position(w.heading.leg,p.x.raw(),p.z.raw());
-    bend::draw(view,view.relative(feet).z,page,frame,lights,depth,sight.vendorHiding);
+    bend::draw(view,view.relative(feet).z,page,frame,lights,depth,sight.sellerPose);
 #else
     if (!turning) return false;
 #endif
@@ -779,12 +663,13 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
 #ifdef SHOP_TEAM
     // Hold the load on the ground. The extended legs on release reach
     // below the old tuck, so begin the visual descent as the palm lifts.
+    const int deck=bend::groundAt(p.x.raw(),p.z.raw());
     if (plan.scene==SpritePlan::vaultLoad)
-        player.y=MapCoord::fromRaw(bend::floorY);
+        player.y=MapCoord::fromRaw(deck);
     if (plan.scene==SpritePlan::vaultPlant+3 || plan.scene==SpritePlan::vaultLand) {
         constexpr int height[]={11,10,8,6,4,1,0};
         const int lift=(bend::railY-bend::floorY)*height[plan.vaultTic-13];
-        player.y=MapCoord::fromRaw(bend::floorY+(lift>>4));
+        player.y=MapCoord::fromRaw(deck+(lift>>4));
     }
     const auto& ally=w.actor(KaneSlot);
     if (foreground[KaneSlot].active) {
@@ -843,10 +728,11 @@ bool renderCorner(World& w, RenderFrame& frame, LightingFrame& lights, MapDepthF
         // Runner repair tiles were inserted immediately after its billboard.
         auto& sightView=bend::laserView;
         sightView.planes=&depth;
+        sightView.frame=&frame;
         sightView.hand=player.z.raw();
         // Only Stock needs the perspective clamp across deep treads.
         // Street and Hall store the actual silhouette edge in each ray.
-        sightView.railScale=bend::bank==bend::Stock ? ((view.y-bend::railY)*view.focal)>>8 : 0;
+        sightView.railScale=0;
         sightView.count=w.spriteDiagnostics.admittedObjects;
         const auto* actors=workspace::storage.actors.admitted;
         unsigned extra=0;

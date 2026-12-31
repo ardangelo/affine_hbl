@@ -10,7 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "gfx/lava-castle"
 POSES = {"vendor": [22, 44], "hiding": [22, 28]}
 COVER = {"sedan-long": (192, 80), "sedan-end": (96, 80), "sedan-rear": (96, 80),
-         "counter-front": (64, 64), "counter-end": (32, 64), "counter-top": (32, 32)}
+         "counter-front": (64, 64), "counter-end": (32, 64), "counter-top": (32, 32),
+         "delivery-front": (128, 64), "delivery-end": (64, 64), "delivery-top": (32, 32),
+         "ice-front": (128, 64), "ice-end": (64, 64), "ice-top": (32, 32),
+         "header": (64, 16), "stockwall": (64, 64), "case": (88, 20), "rack": (88, 20), "stall": (64, 48), "porter": (132, 44),
+         "cafe": (64, 40), "court": (80, 48), "canopy": (96, 24), "balcony": (96, 24)}
 
 
 def unique(pairs):
@@ -69,13 +73,13 @@ def opaque(path, size, limit):
 def read_cover(data):
     sources = data["cover"]
     if not isinstance(sources, dict) or sources.keys() != COVER.keys():
-        raise ValueError("expected all sedan and counter cover faces")
+        raise ValueError("expected all cover faces")
     faces = {}
     for name, size in COVER.items():
         path = sources[name]
         if not isinstance(path, str):
             raise ValueError(f"invalid cover image path for {name}")
-        image = indexed(path) if name.startswith("sedan-") else opaque(path, size, 15)
+        image = indexed(path) if name.startswith("sedan-") or name == "porter" else opaque(path, size, 15)
         if image.size != size:
             raise ValueError(f"{name}: expected {size} cover image")
         faces[name] = image

@@ -441,6 +441,26 @@ class AssetTests(unittest.TestCase):
         doc = json.loads(source.read_text())
         world = compile_map(source)
         self.assertEqual(world["market"][1]["cover"], "produce")
+        self.assertEqual(world["market"][3]["cover"], "delivery")
+        self.assertEqual(world["market"][6]["cover"], "ice")
+        self.assertEqual(world["market"][6]["height"], 576)
+        for bank, slot in (("market", 3), ("market", 6), ("street", 0)):
+            entries = doc[bank].copy()
+            entries[slot] = entries[slot] | {"height": 2.125}
+            modified = compile_partitions(entries, world, bank)
+            self.assertEqual(modified[slot]["height"], 544)
+            self.assertEqual(modified[1]["height"], 640)
+            for bad in (None, True, "2", 0, 2.001, 5):
+                entries[slot]["height"] = bad
+                with self.assertRaisesRegex(MapError, "cover height"):
+                    compile_partitions(entries, world, bank)
+            del entries[slot]["height"]
+            with self.assertRaises(MapError):
+                compile_partitions(entries, world, bank)
+        with self.assertRaises(MapError):
+            compile_partitions([doc["market"][0] | {"height": 2}], world)
+        with self.assertRaisesRegex(MapError, "invalid delivery footprint"):
+            compile_partitions([doc["market"][1], doc["market"][3] | {"x": [-12, -4]}], world, "market")
         self.assertEqual([b.get("cover") for b in world["street"][:4]], ["sedan"]*4)
         for fields in ({"cover": "sedan"}, {"cover": None}, {"x": [-6, 1]},
                        {"x": [-5.99, 0.01]}, {"z": [89, 94]}):
@@ -449,6 +469,8 @@ class AssetTests(unittest.TestCase):
                 compile_partitions([box], world, "market")
         with self.assertRaisesRegex(MapError, "one produce"):
             compile_partitions(doc["market"][2:], world, "market")
+        with self.assertRaisesRegex(MapError, "one delivery"):
+            compile_partitions(doc["market"][:3], world, "market")
         with self.assertRaisesRegex(MapError, "four initial"):
             compile_partitions(doc["street"][:3], world, "street")
 
@@ -956,6 +978,17 @@ class AssetTests(unittest.TestCase):
                 count = sum(top[y*size+x] in ramp for y in range(size)
                             for x in range(lo, lo+size//2))
                 self.assertGreater(count, size*size//4)
+        from tools.side_art import box_ink
+        for material in ("delivery", "ice"):
+            full, reduced = (box_ink(mode, material) for mode in (False, True))
+            self.assertEqual((len(full), len(reduced)), (192*64, 384))
+            self.assertEqual(bytes((reduced[x//2*32+y] >> (4*(x%2))) & 15
+                                   for x in range(24) for y in range(32)),
+                             bytes(full[x*64+y] for x in range(4, 192, 8) for y in range(1, 64, 2)))
+            lid = counter_top(False, material+"-top")
+            packed_lid = counter_top(True, material+"-top")
+            self.assertEqual(bytes(v for pair in packed_lid for v in (pair & 15, pair >> 4)),
+                             bytes(lid[y*32+x] for y in range(1,32,2) for x in range(1,32,2)))
         paint = cover_ink(False)
         packed = cover_ink(True)
         self.assertEqual(len(paint), (384+64+32)*64)

@@ -198,7 +198,7 @@ def raw(kind, variant):
     return bytes(pixel(kind,variant,x,y) for y in range(8) for x in range(8))
 
 
-def tiles(ramp, detail=False):
+def tiles(ramp, detail=False, roof_panel=None):
     @lru_cache(None)
     def blend(a,b,c):
         if a==b==c: return b
@@ -214,7 +214,12 @@ def tiles(ramp, detail=False):
         for y in range(24):
             for x in range(32):
                 key = pattern(x,y,roof)
-                if detail and not roof:
+                if roof_panel and not detail and key[0] in ("slate","paver"):
+                    key = (key[0],key[1]%3)
+                if roof and roof_panel and x<15 and y>=6:
+                    native = bytes(112+roof_panel[((y%2)*8+v)*16+(x%2)*8+u]
+                                   for v in range(8) for u in range(8))
+                elif detail and not roof:
                     region = 0 if y < 5 and x < 16 else 1 if x < 12 else 3 if x >= 25 else 2
                     pixels = paving(region, (x-ORIGINS[region])%7, y%4)
                     native = bytes(pixels[32*v+2*u+1] for v in range(8) for u in range(8))

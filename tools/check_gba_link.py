@@ -86,6 +86,7 @@ def audit(args: argparse.Namespace) -> list[str]:
         lma = next((addr for addr, _, name in sym if name == "__iwram_lma"), None)
         for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140),
                               ("railDetail", 0x0600ad44), ("zones", 0x0600adc4),
+                              ("deliveryTop", 0x0600f980),
                               ("coverInk", 0x0600edc0), ("counterTop", 0x0600f540)):
             if not any(n == name and a == address for a, _, n in sym):
                 errors.append(f"wrong VRAM slot for {name}")
@@ -97,14 +98,20 @@ def audit(args: argparse.Namespace) -> list[str]:
                 errors.append(f"reused object outside resident load range: {name}")
         if any(0x08000000 <= addr < 0x0a000000 and section != "*ABS*" for addr, section, _ in sym):
             errors.append("Longplay has cartridge dependencies")
-        for fn in ("::finishRunner(", "hud::fragment(", "hud::barrel("):
+        for fn in ("::finishRunner(", "hud::fragment(", "hud::barrel(",
+                   "::Segment::clip(", "::Segment::test(", "::Segment::partitions(",
+                   "elbow::inLane(", "elbow::constrainBoom(", "elbow::screened("):
             if not any(section == ".iwram" and fn in name for _, section, name in sym):
                 errors.append(f"expected {fn} in resident IWRAM")
         if cartridge or not turn or not any(name.startswith("turns::elbow::draw(") for _, _, name in sym):
             errors.append("Longplay requires the multiboot shop renderer")
-        for name in ("rasterizeView(", "appendWalls(", "textures::storage", "textures::columns",
+        for name in ("generated::assets::walls::rackAccent", "generated::assets::walls::shopAccent", "generated::assets::walls::cafeAccent",
+                     "generated::assets::walls::courtAccent", "generated::assets::walls::balconyAccent",
+                     "generated::assets::walls::canopyAccent",
+                     "rasterizeView(", "appendWalls(", "textures::storage", "textures::columns",
                      "generated::assets::walls::facadeInk", "generated::assets::walls::coverInk",
-                     "generated::assets::walls::counterTop"):
+                     "generated::assets::walls::counterTop",
+                     "generated::assets::walls::deliveryTop"):
             if any(symbol.startswith(name) for _, _, symbol in sym):
                 errors.append(f"unexpected Longplay allocation {name}")
     if turn and ".iwram2" not in overlays:
@@ -125,9 +132,21 @@ def audit(args: argparse.Namespace) -> list[str]:
         expected = {".iwram1"} if longplay else {".iwram0", ".iwram1"}
         if turn:
             expected.add(".iwram2")
-        if set(addresses) != expected or len(set(addresses.values())) != 1:
-            errors.append(f"expected shared IWRAM overlays {sorted(expected)}")
-        iwram += max(sections[name] for name in overlays)
+        tails = {".iwram3", ".iwram6"} if any(n.startswith("turns::elbow::draw(") for _, _, n in sym) else set()
+        if tails and cartridge:
+            expected.add(".iwram8")
+            if not any(section == ".iwram8" and n.startswith("buildLightingOutputImpl(")
+                       for _, section, n in sym):
+                errors.append("expected inspection palette pass in .iwram8")
+            if not any(section == ".iwram6" and "::nearFloor(" in n for _, section, n in sym):
+                errors.append("expected full-detail floor overlay")
+        if set(addresses) != expected | tails or len({addresses.get(n) for n in expected}) != 1:
+            errors.append(f"expected shared IWRAM overlays {sorted(expected | tails)}")
+        for name in tails:
+            if addresses.get(name) != addresses.get(".iwram2", 0) + sections.get(".iwram2", 0):
+                errors.append(f"{name} does not follow turn code")
+        tail = max((sections.get(n, 0) for n in tails), default=0)
+        iwram += max(sections[n] + (tail if n == ".iwram2" else 0) for n in overlays if n not in tails)
     peak = iwram_peak(iwram, sections, addresses)
     free = IWRAM_LIMIT - peak
     print(f"iwramPeakBytes={peak} iwramFree={free}")
@@ -179,21 +198,23 @@ def audit(args: argparse.Namespace) -> list[str]:
                     if not any(section == ".iwram1" and "drawKane(" in name
                                for _, section, name in sym):
                         errors.append("expected drawKane in the actor overlay")
+                    if not any(section == ".iwram1" and "clipPartner(" in name for _, section, name in sym):
+                        errors.append("expected clipPartner in the actor overlay")
                 if not longplay:
                     for fn, target in (("World::renderInspection(", ".ewram.slow"),
-                                       ("::finishWindows(", ".iwram")):
+                                       ("::finishWindows(", ".iwram0")):
                         if not any(section == target and fn in name for _, section, name in sym):
                             errors.append(f"expected {fn} in {target}")
-                kernels = ["elbow::planes", "elbow::(anonymous namespace)::stripe",
-                           "elbow::(anonymous namespace)::displayDistance",
-                           "elbow::(anonymous namespace)::rasterElbow",
-                           "elbow::(anonymous namespace)::streetCover"]
-                if longplay:
-                    kernels.append("elbow::(anonymous namespace)::coverStripe")
-                    kernels.append("elbow::(anonymous namespace)::flight::entryPlanes")
-                if not longplay and any(name.startswith("turns::elbow::mounted(") for _, _, name in sym):
-                    kernels.append("elbow::paintMount")
-                for fn, target in (("hud::banners(", ".ewram.slow"),
+                kernels = ["elbow::planes", "elbow::(anonymous namespace)::rasterElbow",
+                           "elbow::(anonymous namespace)::" + ("coverStripe" if longplay else "stripe")]
+                for fn, target in (("::marquee(", ".iwram3"),
+                                   ("::projectBoxes(", ".iwram6"),
+                                   ("::stairs(", ".iwram3"),
+                                   ("::awning(", ".iwram3"),
+                                   ("::paintBoxes(", ".iwram3"),
+                                   ("::Projector::clip(", ".iwram6"),
+                                   ("renderCode::copy(", ".iwram"),
+                                   ("hud::banners(", ".ewram.slow"),
                                    ("hud::guards(", ".ewram.slow"),
                                    ("hud::labels(", ".ewram.slow"),
                                    ("hud::barrel(", ".iwram" if longplay else ".ewram.slow"),
@@ -203,16 +224,10 @@ def audit(args: argparse.Namespace) -> list[str]:
                                    ("::classify(", ".ewram.slow"),
                                    ("::range(", ".iwram"),
                                    ("::clipProduct(", ".iwram"),
-                                   ("elbow::(anonymous namespace)::paintProduce(", ".iwram2" if longplay else ".iwram"),
-                                   ("::Column::counter(", ".iwram2"),
-                                   ("::Column::remember(", ".ewram.slow"),
-                                   ("elbow::counterEdge(", ".iwram"),
+                                   ("elbow::counterEdge(", ".iwram2"),
                                    ("::cutGuard(", ".iwram"),
                                    ("chargeHudEdges(", ".iwram"),
-                                   ("elbow::(anonymous namespace)::Column::prepare(", ".iwram"),
-                                   ("elbow::(anonymous namespace)::Column::copyCap(", ".iwram"),
-                                   ("elbow::(anonymous namespace)::Straight::edge(", ".iwram"),
-                                   ("elbow::(anonymous namespace)::Straight::span(", ".iwram2"),
+                                   ("elbow::(anonymous namespace)::Column::prepare(", ".iwram3"),
                                    ("generated::assets::rooms::ink", ".iwram")):
                     if not any(section == target and fn in name for _, section, name in sym):
                         errors.append(f"expected {fn} in {target}")
@@ -229,7 +244,11 @@ def audit(args: argparse.Namespace) -> list[str]:
                                for _, section, name in sym):
                         errors.append(f"expected {fn} outside the actor overlay in .ewram.slow")
                 fine = "elbow::(anonymous namespace)::fineStripe"
-                if any(name.startswith("turns::" + fine + "(") for _, _, name in sym):
+                if longplay:
+                    if not any(section == ".iwram" and name.startswith("turns::" + fine + "(")
+                               for _, section, name in sym):
+                        errors.append("Longplay needs the resident stripe decoder")
+                elif any(name.startswith("turns::" + fine + "(") for _, _, name in sym):
                     kernels.append(fine)
         if not folded or any(name.startswith("turns::" + actors + "(") for _, _, name in sym):
             kernels.append(actors)
@@ -255,12 +274,14 @@ def audit(args: argparse.Namespace) -> list[str]:
     for _, section, name in sym:
         if "::Writer::add(" in name and section != ".iwram1":
             errors.append("actor admission must be in the actor overlay")
-        if name in ("PortalFrame::words",
-                    "turns::elbow::(anonymous namespace)::stops") and section != (
+        if name in ("PortalFrame::words", "turns::elbow::runner", "turns::elbow::sight",
+                    "turns::elbow::(anonymous namespace)::bearings",
+                    "workspace::storage") and section != (
                         ".reused" if longplay else ".sbss"):
             errors.append(f"shared ray storage must be in its audited EWRAM section: {name}")
-        if name in ("turns::elbow::runner", "turns::elbow::sight", "turns::elbow::laserView",
-                    "turns::elbow::(anonymous namespace)::lowFaces") and section != ".sbss":
+        if name in ("turns::elbow::laserView",
+                    "turns::elbow::(anonymous namespace)::distances",
+                    "turns::elbow::(anonymous namespace)::headerBand") and section != ".sbss":
             errors.append(f"{name} must stay in zero-filled EWRAM")
         if name == "frames::storage" and section != ".ewram":
             errors.append("startup art must be in initialized external RAM")

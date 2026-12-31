@@ -9,7 +9,9 @@
 #ifndef SHOP_LONGPLAY
 EWRAM_BSS RenderFrame frames::buffers[2]{};
 #endif
-EWRAM_SCRATCH LightingFrame frames::lightingBuffers[2]{};
+// The flat room needs less resident code. Keep both lighting pages
+// outside its now smaller recycled load image.
+EWRAM_BSS LightingFrame frames::lightingBuffers[2]{};
 #ifdef SYS_GBA
 #if defined(SHOP_ELBOW) && defined(SHOP_GAME) && !defined(SHOP_LONGPLAY)
 static_assert(sizeof(frames::Pages) == generated::assets::shopPageBytes);

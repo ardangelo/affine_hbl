@@ -7,7 +7,7 @@ namespace reflected {
 // banks remain separate. Apply the injury wash after the room transition.
 inline constexpr uint8_t inks[] = {4,5,13,14};
 struct Accents {
-    uint16_t colors[14][5][4]{};
+    uint16_t colors[9][5][4]{};
     constexpr Accents() {
         for (int b=0;b<5;++b) for (int i=0;i<4;++i) {
             const unsigned src=generated::assets::roomPalette[(b+1)*16+inks[i]];
@@ -16,26 +16,24 @@ struct Accents {
             // The brightest steel line reflects the light source. The broad
             // fabric transition retains more of the jacket's original blue.
             const int key=i<2 ? 3 : 6;
-            for (int lamp=0;lamp<14;++lamp) {
-                const int warm=lamp<2 ? 0 : lamp<6 ? lamp-1 : lamp<9 ? 9-lamp : 0;
-                const int green=lamp<6 ? 0 : lamp<10 ? lamp-5 : 13-lamp;
+            for (int lamp=5;lamp<=13;++lamp) {
+                const int green=lamp-5;
                 int out=0;
                 for (int c=0;c<3;++c) {
-                    const int base=(src>>(5*c))&31;
-                    const int cafe=c==0 ? l+key+2 : c==1 ? l : l-key;
-                    const int hall=c==0 ? l-3 : c==1 ? l+2 : l;
-                    const int value=(base*(4-warm-green)+cafe*warm+hall*green+2)>>2;
+                    const int shop=c==0 ? l+key+2 : c==1 ? l : l-key;
+                    const int hall=c==0 ? l-key : c==1 ? l+key+2 : l+1;
+                    const int value=(shop*(8-green)+hall*green+4)>>3;
                     out|=(value<0 ? 0 : value>31 ? 31 : value)<<(5*c);
                 }
-                colors[lamp][b][i]=out;
+                colors[lamp-5][b][i]=out;
             }
         }
     }
 };
 inline constexpr Accents accents{};
 constexpr uint16_t actor(int lamp,int bank,int ink) {
-    for (int k=0;k<4;++k)
-        if (ink==inks[k]) return accents.colors[lamp][bank-11][k];
+    if (lamp>=5) for (int k=0;k<4;++k)
+        if (ink==inks[k]) return accents.colors[lamp-5][bank-11][k];
     return generated::assets::roomPalette[(bank-10)*16+ink];
 }
 }

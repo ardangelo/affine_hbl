@@ -168,11 +168,6 @@ void floorContacts(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan
         cap.y=v.horizon+(((v.y-railY)*scale+32768)>>16);
         shadeTop(page,cap,false);
         if (behind>=0 && behind<width) return;
-    } else if (v.climbing) {
-        shadeTop(page,f,true);
-        // Above the aisle the grade is entirely scenery. A floor OBJ
-        // there can only leak onto the open side of the staircase.
-        if (ground>kitchen::base) return;
     }
     if (f.x+f.rx<=0 || f.x-f.rx>=240 || f.y+f.ry<=0 || f.y-f.ry>=160 ||
         page.entryCount+plan.overlayEntries>=MaxObjEntries) return;
@@ -200,7 +195,10 @@ void finishActors(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan,
         const auto slot=workspace::storage.actors.admitted[j].id;
         if (slot==plan.subject) { subject=!plan.subjectLiftQ8; continue; }
         const auto& m=actors[slot];
-        if (plan.guardDrop[slot] || m.y.raw()>floorY) continue;
+        // A floor contact belongs to the affine deck. A cross-portal
+        // body above the drawn stair overlay has no planar receiver.
+        const int deck=groundAt(v.x-shutterCenter,v.z+shutter.z-north);
+        if (plan.guardDrop[slot] || m.y.raw()!=deck) continue;
         const int z=m.z.raw();
         const int y=v.horizon+sdiv((v.y-m.y.raw())*v.focal+z/2,z);
         if (unsigned(y)>=160) continue;

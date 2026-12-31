@@ -54,9 +54,6 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (programmedObjIndex != displayIndex) {
         const auto& objects = frames::storage.live.objects[displayIndex];
         uploadOam(GBA::oam(), objects, previousCount);
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-        video::publishColors(objects);
-#endif
         // DMA3 is idle during VBlank. Upload the completed page before
         // rearming the window stream. A repeated frame needs no copy.
         const auto stream = reinterpret_cast<uintptr_t>(GBA::objVram()) +
@@ -70,6 +67,9 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
         };
         upload(objects.words, 0, objects.wallWordCount);
         upload(frames::storage.live.fragments, objects.wallWordCount, objects.fragmentWords);
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+        video::publishColors(objects);
+#endif
         const auto& portal = objects.portal;
         if (portal.tileCount()) {
             sys.dma3Control.writeRaw(0);
@@ -111,13 +111,16 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     sys.dma2Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&effects.rows[1])));
     sys.dma2Destination.writeRaw(uint32_t(tonc::BlendControl::address));
     sys.dma2Control.writeRaw(tonc::DMA_HBLANK_STREAM | 3u);
-#ifndef SHOP_LONGPLAY
-    // Longplay's single folded view has a constant full-width WIN1 on
-    // every visible row. Slot zero also supplies the remaining 159 rows.
+#ifdef SHOP_LONGPLAY
+    // Keep BG3 and window DMA idle on single-floor pages.
+    const bool split=display.window[0].win0V;
+    sys.dispControl.writeRaw(tonc::DCNT_MODE2 | tonc::DCNT_OBJ_1D | tonc::DCNT_BG2 |
+        tonc::DCNT_OBJ | tonc::DCNT_WIN0 | tonc::DCNT_WIN1 | (split ? tonc::DCNT_BG3 : 0));
+    if (!split) return;
+#endif
     sys.dma3Source.writeRaw(uint32_t(reinterpret_cast<uintptr_t>(&display.window[1])));
     sys.dma3Destination.writeRaw(uint32_t(tonc::Win0H::address));
     sys.dma3Control.writeRaw(tonc::DMA_HBLANK_STREAM | 5u);
-#endif
 }
 
 IWRAM_CODE void onVBlank() {

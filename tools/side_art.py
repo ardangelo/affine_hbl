@@ -60,6 +60,22 @@ def finish(tile, name, index):
         p.rect(7, 46, 13, 1, 11)
         p.rect(31, 46, 8, 1, 7)
     street_props.place(p,*street_props.placements().sides.get(name,()))
+    if name == "diner":
+        # Narrow amber hatch and two cool stacks on the compact alley wall.
+        r = p.rect
+        r(2, 25, 60, 39, 2)
+        r(4, 27, 54, 18, 12)
+        r(4, 27, 54, 4, 14)
+        r(12, 28, 30, 2, 15)
+        for u in (10, 26):
+            r(u, 38, 10, 6, 5)
+            r(u, 37, 10, 2, 7)
+        r(3, 44, 57, 3, 6)
+        for u in (6, 26):
+            for v in (49, 57):
+                r(u, v, 18, 7, 8)
+                r(u, v, 18, 2, 9)
+                r(u+6, v+3, 6, 2, 1)
     return p.columns(1)
 
 
@@ -90,24 +106,57 @@ def material(name, size=(64, 128), limit=7):
 
 @lru_cache(None)
 def elevation(name):
-    pixels = material(name)
+    if name == "neon":
+        # A continuous recessed light strip above a heavy tiled dado.
+        # At the 10-tread grade the sampler follows the local wall base.
+        source = elevation("concrete")
+        strips = []
+        for x, column in enumerate(source):
+            c = bytearray(column)
+            for y in range(50, 128):
+                c[y] = max(1, min(c[y], 5))
+                if y >= 93:
+                    c[y] = 2 if y % 14 < 2 or x % 16 == 0 else 3 + (x//16+y//14)%2
+            c[77:93] = bytes([2, 1, 1, 8, 9, 12, 12, 12, 12, 9, 8, 1, 1, 2, 2, 5])
+            if 1 <= x % 32 <= 3:
+                c[77:93] = bytes([3]*16)
+            c[116:120] = bytes([1, 8, 10, 1])
+            c[120:] = bytes([2]*8)
+            strips.append(bytes(c))
+        return strips
+    if name == "stockwall":
+        wall = asset_catalog.read_cover(asset_catalog.catalog())[name]
+        pixels = wall.resize((64, 128), Image.Resampling.NEAREST).tobytes()
+    else:
+        pixels = material(name)
     return [pixels[x::64] for x in range(64)]
 
 
 def cartridge_sides(area):
     """Travel order, then the two shared roof districts. Right bays wind backwards."""
     runs = {
-        "shop": ("glass", "tea", "cafe", "arcade", "street", "glass", "tea"),
+        "shop": ("glass", "tea", "cafe", "arcade", "street", "stockwall", "stockwall"),
         "market": ("arcade", "canopy", "market", "glass", "canopy", "market", "tea"),
         "street": ("glass", "arcade", "street", "canopy", "street", "tea", "glass"),
     }
     bays = runs[area] + ("roof", "roof")
-    return [(elevation(name), elevation(bays[(i+1)%7] if i<7 else name)[::-1])
-            for i,name in enumerate(bays)]
+    panels = [(elevation(name), elevation(bays[(i+1)%7] if i < 7 else name)[::-1])
+              for i, name in enumerate(bays)]
+    if area == "shop":
+        for i, name in ((4, "neon"), (5, "stockwall"), (6, "stockwall")):
+            panels[i] = (elevation(name), elevation(name)[::-1])
+    return panels
 
 
 @lru_cache(None)
 def _low(columns):
+    # Coloured signs and CRTs have separate warm and cool ramps. Use a
+    # modal ink in each footprint rather than averaging unrelated indices.
+    if any(max(col) > 7 for col in columns):
+        def ink(x, y):
+            taps = [columns[(x+d)%64][y+k] for d in (0, 0, -1, 1) for k in (0, 1)]
+            return max(taps, key=taps.count)
+        return [bytes(ink(x, y) for y in range(0, 128, 2)) for x in range(64)]
     # Periodic 1:2:1 across the wall and a two-row box vertically.
     # These bakes have a neutral, monotonically increasing steel ramp.
     return [bytes((sum(c[y]+c[y+1] for c in (columns[x-1], col, col, columns[(x+1)%64]))+4)//8
@@ -165,8 +214,23 @@ def cover_ink(compact):
     return b"".join(cover_columns(1, 64))
 
 
-def counter_top(compact):
-    top = asset_catalog.read_cover(asset_catalog.catalog())["counter-top"]
+def box_ink(compact, material):
+    from . import reduction
+    faces = asset_catalog.read_cover(asset_catalog.catalog())
+    columns = []
+    spec = reduction.policy()["cover"]
+    for face in ("front", "end"):
+        image = faces[f"{material}-{face}"]
+        if compact:
+            size = image.width // spec["box_width_divisor"], spec["rows"]
+            image = image.resize(size, Image.Resampling.NEAREST)
+        pixels = image.tobytes()
+        columns.extend(pixels[x::image.width] for x in range(image.width))
+    return reduction.pack_columns(columns, spec["rows"]) if compact else b"".join(columns)
+
+
+def counter_top(compact, name="counter-top"):
+    top = asset_catalog.read_cover(asset_catalog.catalog())[name]
     if compact:
         from . import reduction
         size = reduction.policy()["cover"]["top_size"]

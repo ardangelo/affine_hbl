@@ -14,6 +14,9 @@ void install();
 }
 #endif
 
+#ifdef SHOP_LONGPLAY
+EWRAM_BSS bool frames::discardedFragments;
+#endif
 #if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 namespace {
 // Gameplay uses BG banks 2..11 and OBJ banks 10..15. Dynamic gate and
@@ -26,6 +29,15 @@ static_assert(648+sizeof(Pair)<=sizeof(PaletteFrame::reserved));
 static_assert(648>=sizeof(LightingFrame)+alignof(LightingFrame)-1);
 EWRAM_SCRATCH Colors extra[12];
 EWRAM_BSS uint8_t published;
+#ifdef SHOP_LONGPLAY
+extern "C" const uint16_t longplayScale[1537];
+void primeProjection() {
+    sys.dma3Control.writeRaw(0);
+    sys.dma3Source.writeRaw(reinterpret_cast<uintptr_t>(longplayScale));
+    sys.dma3Destination.writeRaw(reinterpret_cast<uintptr_t>(frames::scaleCache));
+    sys.dma3Control.writeRaw(tonc::DMA_NOW_16|1537);
+}
+#endif
 Colors& colors(unsigned i) {
     if (i>=4) return extra[i-4];
     auto* storage=frames::storage.live.palettes[i/2].reserved+648;
@@ -48,7 +60,7 @@ void video::initialize() {
 #ifdef SYS_GBA
     sys.irqMaster.writeRaw(0);
 #ifdef SHOP_LONGPLAY
-    // The folded view has only BG2. Release BG3 fetch cycles for stripes.
+    // Start on BG2. Only a page with two landings needs BG3.
     constexpr unsigned back=0;
 #else
     constexpr unsigned back=tonc::DCNT_BG3;
@@ -92,6 +104,9 @@ void video::initialize() {
     ::new (&frames::storage.live) frames::Pages{};
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
     buildColors();
+#ifdef SHOP_LONGPLAY
+    primeProjection();
+#endif
 #endif
     for (uint16_t i = 0; i < 256; ++i)
         GBA::objPalette()[i] = generated::assets::objPalette[i];
@@ -109,6 +124,13 @@ void video::initialize() {
 
 #if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
 void video::publishColors(const ObjFrame& o) {
+#ifdef SHOP_LONGPLAY
+    // The previous fragment upload has completed. Do this once per page,
+    // never during a repeated VBlank while the next page is being built.
+    if (o.fragmentWords>frames::scaleStart || frames::discardedFragments)
+        primeProjection();
+    frames::discardedFragments=false;
+#endif
     const unsigned key=o.wash+16*o.roomLighting;
     if (key!=published) {
         const auto upload=[](const uint16_t* from,volatile uint16_t* to,unsigned n) {
@@ -132,9 +154,9 @@ void video::publishColors(const ObjFrame& o) {
 #else
         if (o.roomLighting>1) upload(shopLamps.ramp[o.roomLighting][o.wash],GBA::objPalette()+160,16);
 #endif
-        if (o.roomLighting>1) {
+        if (o.roomLighting>=5) {
             for (int b=0;b<5;++b) for (int k=0;k<4;++k) {
-                const auto color=reflected::accents.colors[o.roomLighting][b][k];
+                const auto color=reflected::accents.colors[o.roomLighting-5][b][k];
                 GBA::objPalette()[(b+11)*16+reflected::inks[k]]=washed(color,o.wash);
             }
         }

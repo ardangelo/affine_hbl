@@ -7,6 +7,11 @@
 #include "system/Optimize.hpp"
 #include "system/Video.hpp"
 
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+#include "system/RenderCode.hpp"
+extern "C" const unsigned __load_start_iwram8[], __load_stop_iwram8[];
+void foldedLighting(const LightingFrame&,PaletteFrame&);
+#endif
 namespace {
 bool lightingFramesEqual(const LightingFrame& first, const LightingFrame& second) {
 #ifdef SYS_GBA
@@ -58,6 +63,32 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
     world.Render(frames::buffers[buildIndex], lighting, frames::storage.live.depth[buildIndex],
                  &frames::storage.live.objects[buildIndex], &geometry_[buildIndex], input_.shadows);
     spriteDiagnostics = world.spriteDiagnostics;
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+    if (frames::storage.live.objects[buildIndex].roomLighting) {
+        pendingPaletteIndex_=uint8_t(frames::paletteDisplayIndex^1u);
+        foldedLighting(lighting,frames::storage.live.palettes[pendingPaletteIndex_]);
+        frames::paletteLightingReadyMask&=~(1u<<pendingPaletteIndex_);
+    } else
+#endif
+    updatePalette(lighting);
+    rendererDiagnostics = world.diagnostics;
+#ifdef SHOP_GAME
+    if (session.mode != shop::Inspect) {
+        session.viewed().project(world);
+        hud::draw(frames::storage.live.objects[buildIndex], session);
+    }
+#endif
+#ifdef RENDER_BENCHMARK
+    endRendererBenchmark(world);
+#endif
+}
+
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+GBA_COLD_CODE
+#else
+__attribute__((always_inline)) inline
+#endif
+void Game::updatePalette(const LightingFrame& lighting) {
     if (paletteDisplayReady_ &&
         lightingFramesEqual(lighting, frames::lightingBuffers[frames::displayIndex])) {
         pendingPaletteIndex_ = frames::paletteDisplayIndex;
@@ -68,6 +99,11 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
         static_assert(sizeof(palette.reserved) >= sizeof(LightingFrame) + alignof(LightingFrame) - 1);
         auto* bytes = palette.reserved;
         auto* aligned = bytes + (-reinterpret_cast<uintptr_t>(bytes) & (alignof(LightingFrame) - 1));
+#if defined(SHOP_ELBOW) && defined(SHOP_GAME) && defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+        // Actor composition has finished. Only a dirty inspection palette
+        // needs this pass, and the next geometry/actor load replaces it.
+        renderCode::load(__load_start_iwram8, __load_stop_iwram8);
+#endif
         LightingFrame* history;
         if ((frames::paletteLightingReadyMask & paletteBit) != 0) {
             history = std::launder(reinterpret_cast<LightingFrame*>(aligned));
@@ -79,16 +115,6 @@ IWRAM_CODE GBA_OPTIMIZE("Os") void Game::Render() {
         copyLightingFrame(*history, lighting);
         frames::paletteLightingReadyMask |= paletteBit;
     }
-    rendererDiagnostics = world.diagnostics;
-#ifdef SHOP_GAME
-    if (session.mode != shop::Inspect) {
-        session.viewed().project(world);
-        hud::draw(frames::storage.live.objects[buildIndex], session);
-    }
-#endif
-#ifdef RENDER_BENCHMARK
-    endRendererBenchmark(world);
-#endif
 }
 
 GBA_COLD_CODE

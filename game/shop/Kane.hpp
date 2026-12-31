@@ -28,6 +28,7 @@ struct Kane {
     int8_t post{-1};
     int16_t shelter{}, lane{}, edgeZ{};
     bool engaged{};
+    uint8_t flank{},waypoint{};
 
     turns::elbow::Contact body() const {
         if (!actor.active) return {};

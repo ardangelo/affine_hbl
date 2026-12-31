@@ -53,6 +53,8 @@ static_assert([] {
     return true;
 }());
 
+constexpr auto& entry=workspace::storage.scenery.entrance;
+
 // Paired columns copy the first ray's depth and never read the second
 // token. Longplay keeps this scan in the active scenery overlay.
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
@@ -63,19 +65,21 @@ __attribute__((always_inline)) inline
 static void entryPlanes(int step) {
     for (int i=0;i<120;i+=step) {
         const int s=stops[i];
-        lowFaces[i]=s==corner.z || s==-corner.x ? s : 0;
+        entry[i]=s==corner.z || s==-corner.x ? s : 0;
     }
 }
 
-// Stock has no low cover, so its spare stripe tokens identify the entry
-// plane. From inside the opening we intersect the recess in both directions.
+// The kitchen and the sales floor can appear on different rays in one
+// view. Their tokens live independently within the geometry scratch union.
 constexpr int interior=0x101;
 PROJECT_CODE static void prepare(const View& e) {
+    // Beyond the back wall, a forward view cannot meet the kitchen.
     if (e.cutRoom || unsigned(e.z-corner.z+24*256)>width+48*256 ||
+        (!e.sine && e.cosine>0 && e.z>=corner.z+host.z1-host.z0) ||
         ((e.cutaway&(1u<<slot)) && !e.climbing)) {
-        __builtin_memset(lowFaces,0,sizeof(lowFaces));
+        __builtin_memset(entry,0,sizeof(entry));
     } else if (inside(e.x-shutterCenter,e.z+shutter.z-north) || (e.cutaway&(1u<<slot))) {
-        __builtin_memset(lowFaces,1,sizeof(lowFaces));
+        __builtin_memset(entry,1,sizeof(entry));
     } else {
         entryPlanes(e.rayEdge==60 ? 2 : 1);
     }
@@ -220,7 +224,7 @@ static bool paintRay(Column& col,int token,unsigned offset) {
     // bands back to front, reversing their order on the way down.
     const bool uphill=e.sine>0;
     const bool axial=!e.cosine && (uphill || inner);
-    if (axial && col.prepared) {
+    if (axial && (col.prepared&1)) {
         col.copyCap(0,y,last);
         return true;
     }
@@ -229,7 +233,7 @@ static bool paintRay(Column& col,int token,unsigned offset) {
     const int stop=axial && uphill ? (ox>=0 ? 80 : col.projectY(base,col.scale(-ox))) : last;
     if (axial) {
         y=uphill ? col.projectY(base+rise,col.scale(end-ox)) : col.projectY(base,col.scale(ox));
-        col.prepared=true;
+        col.prepared|=1;
     }
     const int ix=table.inverse(__builtin_abs(r.dx));
     const int dir=r.dx<0 ? pitch : -pitch;
@@ -260,12 +264,12 @@ static bool paintRay(Column& col,int token,unsigned offset) {
 // instead reuse the precise row pattern across the entire width.
 PROJECT_CODE static bool draw(Column& col,int token,unsigned offset) {
     if (token!=interior || !col.eye.cosine) return paintRay(col,token,offset);
-    if (col.prepared) {
+    if (col.prepared&1) {
         __builtin_memcpy(col.data(),col.tread(1),80);
         col.hits[0]=col.cap[0][0];
         col.visible=col.cap[0][1];
         col.surface=col.cachedSurface;
-        col.prepared=false;
+        col.prepared&=~1u;
         return true;
     }
     if (!paintRay(col,token,offset)) return false;
@@ -273,7 +277,7 @@ PROJECT_CODE static bool draw(Column& col,int token,unsigned offset) {
     col.cap[0][0]=col.hits[0];
     col.cap[0][1]=col.visible;
     col.cachedSurface=col.surface;
-    col.prepared=true;
+    col.prepared|=1;
     return true;
 }
 } // namespace flight

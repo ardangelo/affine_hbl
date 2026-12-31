@@ -38,6 +38,11 @@ extern Storage storage;
 static_assert(sizeof(Pages)==generated::assets::shopPageBytes+2*sizeof(RenderFrame));
 static_assert(sizeof(Storage)==sizeof(Pages));
 inline constexpr auto& buffers=storage.live.buffers;
+// Actors can overwrite the entire staging area once scenery is complete.
+// Most frames leave the tail untouched, avoiding a VBlank refill.
+inline constexpr unsigned scaleStart=FragmentWords-(1537+1)/2;
+inline constexpr auto scaleCache=storage.live.fragments+scaleStart;
+extern bool discardedFragments;
 #endif
 extern uint8_t paletteLightingReadyMask;
 extern uint8_t buildIndex;

@@ -35,6 +35,10 @@ uint32_t _usqrt(uint32_t x)
 	auto remainder = x;
 	auto N = result_bits;
 
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+    // One camera distance per contact. Keep the 16 steps in a loop.
+#pragma GCC unroll 1
+#endif
 	do {
 		N--;
 		auto t = uint32_t(2 * root + (1 << N));

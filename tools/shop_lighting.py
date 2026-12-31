@@ -110,6 +110,13 @@ class Field:
             table('ink',inks)
             lines.extend(['#ifdef SYS_GBA','__attribute__((section(".ewram")))','#endif'])
             table('sideInk',(v+shift if v else 0 for shift in (48,96) for v in inks))
+            # One spare per 48-entry orientation. Only the marquee and
+            # the two stair cheeks route source paint 12 to these slots.
+            rose = inks.copy()
+            for i, stop in enumerate(STOPS):
+                rose[16*i+12] = 79 if stop <= 12 else 127 if stop < 20 else 175
+            lines.extend(['#ifdef SYS_GBA','__attribute__((section(".ewram")))','#endif'])
+            table('rentalInk', rose)
         else:
             table('ink',(v for row in zip((0,)*10,*RAMPS) for v in row))
         for i,name in enumerate(('archLight','doorLight')):

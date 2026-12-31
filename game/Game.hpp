@@ -18,6 +18,7 @@ class Game {
     uint8_t pendingPaletteIndex_{};
     bool paletteDisplayReady_{};
     GeometryReuse geometry_[2]{};
+    void updatePalette(const LightingFrame& lighting);
 public:
     World world;
 #ifdef SHOP_GAME

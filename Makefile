@@ -154,6 +154,7 @@ include tools/assets.mk
 ifeq ($(LONGPLAY),1)
 # Keep the corner camera and HUD at full speed on the return vault.
 LONGPLAY_SPEED := %.iwram.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/system/Hud.gba.o $(GB)/game/shop/Corner.gba.o
+$(GB)/game/shop/Corner.gba.o: GBA_CXXFLAGS += -O2
 $(filter-out $(LONGPLAY_SPEED),$(GBA_OBJS)): GBA_CXXFLAGS += -Os
 endif
 
@@ -191,7 +192,7 @@ $(GB)/shop.specs $(GB)/shop.ld &: tools/cartridge.py
 $(GB)/main.elf: $(GB)/shop.specs $(GB)/shop.ld
 endif
 ifeq ($(LONGPLAY),1)
-$(GB)/longplay.specs $(GB)/longplay.ld &: tools/longplay_link.py
+$(GB)/longplay.specs $(GB)/longplay.ld &: tools/longplay_link.py tools/cartridge.py
 	python3 $< $(DEVKITARM)/arm-none-eabi/lib $(GB)
 $(GB)/main.elf: $(GB)/longplay.specs $(GB)/longplay.ld
 endif
@@ -254,16 +255,20 @@ asset-compare: cartridge multiboot
 .PHONY: cartridge test-cartridge test-multiboot test-parity preview
 cartridge: main.gba check-gba-link
 
-test-cartridge: panorama-test
-test-multiboot: longplay-test
-	python3 tools/regression.py --stress --rom build/gba-silent-longplay/main.gba --elf build/gba-silent-longplay/main.elf
-	LONGPLAY=1 CART=0 AUDIO=0 python3 -m tools.shop_replay
-	LONGPLAY=1 CART=0 AUDIO=0 python3 -m tools.runner.verify
+FLOOR_ROUTES := marquee/approach marquee/side marquee/alcove marquee/exitturn marquee/stairwalk marquee/direct marquee/flank marquee/cover marquee/clear marquee/retreat marquee/hall marquee/cross marquee/hallback marquee/glass marquee/early marquee/late marquee/shopback
+test-cartridge: cartridge
+	$(MAKE) BENCHMARK=1 build/gba-bench-cart/main.gba
+	python3 tools/check_routes.py --target cart $(FLOOR_ROUTES) marquee/ai
+
+test-multiboot: multiboot
+	$(MAKE) LONGPLAY=1 CART=0 AUDIO=0 LIGHTING=exposure BENCHMARK=1 build/gba-bench-longplay/main.gba
+	python3 tools/check_routes.py --target longplay $(FLOOR_ROUTES)
+
 test-parity: cartridge multiboot
-	python3 tools/verify_status.py --baseline tests/baseline/shop.json main.gba build/gba-silent-longplay/main.gba $(PANORAMA_ROUTES)
+	python3 tools/verify_status.py main.gba build/gba-silent-longplay/main.gba $(FLOOR_ROUTES)
 
 # Capture the actual release ROM with mGBA. Never substitute a host sampler.
-ROUTE ?= wayfinding/avenue
+ROUTE ?= marquee/clear
 preview: $(if $(filter multiboot,$(PROFILE)),multiboot,cartridge)
 	$(if $(filter cartridge multiboot,$(PROFILE)),,$(error PROFILE must be cartridge or multiboot))
 	python3 tools/capture_route.py trials/$(ROUTE).json $(if $(filter multiboot,$(PROFILE)),build/gba-silent-longplay/main.gba,main.gba) build/preview/$(PROFILE)/$(ROUTE)
@@ -301,21 +306,25 @@ panorama-test:
 
 .PHONY: team-test team-mgba
 team-test: $(CANONICAL)
-	python3 -m tools.team.host
+	mkdir -p build/tests
+	$(CXX) $(CXXFLAGS) tests/sales_floor.cpp $(CORE) game/render/SoftwareRenderer.cpp system/Hud.cpp -o build/tests/sales_floor
+	build/tests/sales_floor
+	python3 -m unittest tools.test_sales_floor
 
 team-mgba: cartridge
 	$(MAKE) BENCHMARK=1 build/gba-bench-cart/main.gba
-	python3 -m tools.team.smoke
-	python3 -m tools.team.ai
 	python3 -m tools.team.coop all
-	python3 -m tools.team.ai --bench
 
-check: team-test
+# Preserve access to the previous game's recordings and fixtures.
+legacy-check:
+	python3 -m tools.team.host
 	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_catalog.py tools/test_profiles.py tools/test_audio_budget.py
 	$(MAKE) -C tests check
 	tests/renderer_tests.exe illustrations
 	python3 -m tools.verify_character_art
 	python3 trials/laser/verify.py
+
+check: team-test
 
 viewer:
 	cd tools/bsp-viewer && bun run build
@@ -381,10 +390,7 @@ stage-test:
 	ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy $(BLENDER) -b --factory-startup --python-exit-code 1 --python tests/stage_designer.py
 
 .PHONY: shop-mgba
-shop-mgba: main.gba check-gba-link
-	$(MAKE) BENCHMARK=1 build/gba-bench$(if $(filter 1,$(CART)),-cart)/main.gba
-	CART=$(CART) python3 -m tools.shop_replay
-	CART=$(CART) python3 -m tools.runner.verify
+shop-mgba: test-cartridge team-mgba
 
 .PHONY: play play-test
 play:
@@ -397,6 +403,9 @@ play:
 	python3 tools/play/pack.py
 
 play-test: play
+	node tools/play/market.mjs
+
+legacy-play-test: play
 	$(MAKE) -C tests renderer_tests.exe
 	mkdir -p build/shop/study
 	tests/renderer_tests.exe

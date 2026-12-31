@@ -1,6 +1,10 @@
 """Reuse resident code's multiboot source after CRT relocation to IWRAM."""
 from pathlib import Path
 import sys
+if __package__:
+    from .cartridge import cover_overlays
+else:
+    from cartridge import cover_overlays
 
 
 def adapt(script):
@@ -9,11 +13,12 @@ def adapt(script):
     anchor = '__iwram_lma = .;'
     if script.count(anchor) != 1:
         raise ValueError('unsupported devkitARM gba_mb.ld')
-    return script.replace(anchor, anchor + '''
+    return cover_overlays(script).replace(anchor, anchor + '''
     longplayPatches = 0x06000040;
     longplayScale = 0x0600a140;
     railDetail = longplayScale + 3076;
     zones = railDetail + 128;
+    deliveryTop = 0x0600f980;
     coverInk = 0x0600edc0;
     counterTop = coverInk + 1920;
     .reused __iwram_lma (NOLOAD) : {

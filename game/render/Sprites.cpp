@@ -424,13 +424,14 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     int first=c.left, end=first, lo=0, hi=0;
     unsigned hidden=0, visible=0;
     bool partial=false;
+    const int edgeRays=turns::elbow::fullPairs ? 60 : turns::elbow::outerRays;
     for (;;) {
         int top=0,bottom=0,next=end;
         if (end<c.right) {
             const auto span=turns::elbow::opening(page,end/2,c.z,edge);
             top=max(c.top,2*span.top);
             bottom=min(c.bottom,2*span.bottom);
-            next=min(c.right,!(end&3) && turns::elbow::paired(end/2) ? end+4 : (end|1)+1);
+            next=min(c.right,!(end&3) && turns::elbow::paired(end/2,edgeRays) ? end+4 : (end|1)+1);
             // Keep a single run through sloped rails below the guard.
             if (end==first || (top==lo && bottom==hi)) {
                 lo=top; hi=bottom; end=next;
@@ -777,6 +778,10 @@ struct Writer {
     __attribute__((target("thumb"))) GBA_OPTIMIZE("Os")
 #endif
     GBA_COLD_CODE void rollback(int first) {
+#ifdef SHOP_LONGPLAY
+        // A rejected sprite can have written beyond the final word count.
+        frames::discardedFragments=true;
+#endif
         while (out.actorCount > first) {
             const auto& a = out.oam[--out.actorCount];
             --out.entryCount;

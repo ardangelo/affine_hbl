@@ -3,11 +3,55 @@
 #include "math/division.hpp"
 #include "system/Optimize.hpp"
 
+#if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
+#define QUERY_CODE __attribute__((section(".iwram"),long_call,noinline))
+#else
+#define QUERY_CODE
+#endif
+
 namespace turns::elbow {
 namespace {
-// Axial contacts stay exact until feedback needs a position. The compiled
-// shop and actor samples fit a signed halfword on each axis.
-static_assert(east+half<32768 && stockEnd-southWall<32768 && ceilingY-floorY<32768);
+// Store the same extents in the shooting chart at compile time.
+constexpr int count=sizeof(panels())/sizeof(*panels());
+constexpr int dz=north-shutter.z;
+struct Volumes {
+    Box boxes[count+39]{};
+    constexpr Volumes() {
+        for (int i=0;i<count;++i) {
+            const auto& p=panels()[i];
+            boxes[i]={int16_t(p.x0+shutterCenter),int16_t(p.x1+shutterCenter),
+                      int16_t(p.z0+dz),int16_t(p.z1+dz),floorY,
+                      int16_t(lowPanel(i) ? lid(i) : highRoof)};
+        }
+        constexpr int a=leftEdge+shutterCenter,b=rightEdge+shutterCenter;
+        constexpr int c=rearEdge+dz,d=exitEdge+dz;
+        boxes[count]={a,a,c,d,floorY,highRoof};
+        boxes[count+1]={b,b,c,d,floorY,highRoof};
+        boxes[count+2]={a,b,c,c,floorY,highRoof};
+        boxes[count+3]={a,b,d,d,floorY,highRoof};
+        for (int i=0;i<5;++i) {
+            int z=stairStart+treadRun/2+i*treadRun;
+            boxes[count+4+i]={a,b,int16_t(z+dz),d,
+                              floorY,int16_t(groundAt(z))};
+        }
+        // The three outer flights occupy disjoint strips. A shot
+        // from the lower landing can hit any one of their risers.
+        auto edge=[](int x) { return int16_t(x+shutterCenter); };
+        auto depth=[](int z) { return int16_t(z+dz); };
+        for (int i=0;i<15;++i) {
+            const int run=96+i*treadRun;
+            const auto top=int16_t(lidY+(i+1)*treadRise);
+            boxes[count+9+i]={edge(northAt(64)),edge(northAt(60)),c,
+                              depth(eastAt(23)+320-run),floorY,top};
+            if (i<5)
+                boxes[count+24+i]={edge(northAt(60)),edge(northAt(53)-run),
+                    depth(eastAt(27)),depth(eastAt(36)),floorY,int16_t(floorY+(i+1)*treadRise)};
+            if (i<10)
+                boxes[count+29+i]={a,edge(northAt(88)-run),depth(p10),d,floorY,top};
+        }
+    }
+};
+constexpr Volumes volumes{};
 struct Fraction {
     int n,d;
     bool before(Fraction other) const { return n*other.d<other.n*d; }
@@ -22,7 +66,7 @@ struct Segment {
     // Keep the running interval in registers across all three axes.
     __attribute__((always_inline))
 #endif
-    static bool clip(int a,int b,int lo,int hi,Fraction& entry,Fraction& exit) {
+    QUERY_CODE static bool clip(int a,int b,int lo,int hi,Fraction& entry,Fraction& exit) {
         if (a==b) return a>=lo && a<=hi;
         const int d=__builtin_abs(b-a);
         const Fraction near{b>a ? lo-a : a-hi,d}, far{b>a ? hi-a : a-lo,d};
@@ -32,11 +76,11 @@ struct Segment {
     }
 
     // Keep each slab test behind a complete call boundary. On ARM7
-    // GCC otherwise reuses registers across successive kitchen boxes.
+    // GCC otherwise reuses registers across successive shop boxes.
 #ifdef SYS_GBA
     __attribute__((noipa))
 #endif
-    GBA_OPTIMIZE("Os") void test(const Box& box,bool ramp=false) {
+    QUERY_CODE GBA_OPTIMIZE("Os") void test(const Box& box) {
         if ((a.x<box.x0 && b.x<box.x0) || (a.x>box.x1 && b.x>box.x1) ||
             (a.z<box.z0 && b.z<box.z0) || (a.z>box.z1 && b.z>box.z1) ||
             (a.y>box.y1 && b.y>box.y1)
@@ -45,182 +89,85 @@ struct Segment {
 #endif
             ) return;
         Fraction enter{0,1}, leave{1,1};
-        // Below the Kitchen incline, x - corner.x >= 2 * (y - base).
-        // The ordinary box top caps the slope at the flat landing.
-        if (ramp && !clip(a.x-2*a.y,b.x-2*b.y,kitchen::corner.x-2*kitchen::base,
-                          east-2*stockBase,enter,leave)) return;
         if (clip(a.x,b.x,box.x0,box.x1,enter,leave) &&
             clip(a.z,b.z,box.z0,box.z1,enter,leave) &&
             clip(a.y,b.y,box.y0,box.y1,enter,leave) && enter.before(first))
             first=enter;
     }
 
-    GBA_OPTIMIZE("Os") void partitions() {
-        for (const auto& panel:panels()) {
-            const int z0=north-shutter.z+panel.z0;
-            if (a.z<z0 && b.z<z0) break;
-            const int z1=north-shutter.z+panel.z1;
-            if (a.z>z1 && b.z>z1) continue;
-            Box solid{int16_t(shutterCenter+panel.x0),int16_t(shutterCenter+panel.x1),
-                      int16_t(z0),int16_t(z1),stockBase,ceilingY};
-            if (&panel==&elbow::partitions[kitchen::slot]) {
-                using namespace kitchen;
-                if (a.x<corner.x && b.x<corner.x) continue;
-                // Leave the back wall and the landing door full height.
-                solid.z0+=width;
-                test(solid);
-                solid.z0-=width;
-                solid.x0+=end;
-                test(solid);
-                solid.x0-=end;
-                solid.y1=base+rise;
-                test(solid,true);
-                continue;
-            }
-            if (lowMask()&(1u<<(&panel-panels()))) {
-                solid.y1=counterY+counterHeight;
-                if (bank==Street) {
-                    solid.y1=parkingY+hoodHeight;
-                    test(solid);
-                    solid.x0+=trunk;
-                    solid.x1-=hood;
-                    solid.y1=parkingY+sedanHeight;
-                }
-            }
-            test(solid);
-        }
-    }
-
-    // Intersect the finite YZ edges of the same descending profile used
-    // for foot placement. A tread's leading vertical face catches shots
-    // from the lower side, including rays parallel to the floor.
-    GBA_OPTIMIZE("Os") void floorEdge(int z0,int y0,int z1,int y1) {
-        if ((a.z<z0 && b.z<z0) || (a.z>z1 && b.z>z1) ||
-            (a.y>y0 && b.y>y0) || (a.y<y1 && b.y<y1)) return;
-        const int rz=b.z-a.z, ry=b.y-a.y;
-        const int dz=z1-z0, dy=y1-y0;
-        const int den=dy*rz-dz*ry;
-        if (den<=0) return;
-        const int edge=(a.y-y0)*rz-(a.z-z0)*ry;
-        if (edge<0 || edge>den) return;
-        const int ray=(a.y-y0)*dz-(a.z-z0)*dy;
-        if (ray<0 || ray>den) return;
-        // Remove the common edge length on axial faces. Only the two
-        // ramps need a Q16 parameter to keep later products in 32 bits.
-        const Fraction t=!dy ? Fraction{a.y-y0,-ry} :
-                         !dz ? Fraction{a.z-z0,-rz} :
-                         Fraction{fixedRatioQ16(ray,den),65536};
-        if (t.before(first)) first=t;
-    }
-
-    GBA_OPTIMIZE("Os") void terrain() {
-        int z=southWall;
-        constexpr int offset=north-shutter.z;
-        for (const auto& g:level::cameraPath::grades) {
-            if (a.y>g.y0 && b.y>g.y0) return;
-            if (a.z>offset+g.z1 && b.z>offset+g.z1) {
-                z=offset+g.z1;
-                continue;
-            }
-            const int start=offset+g.z0;
-            floorEdge(z,g.y0,start,g.y0);
-            if (a.z<start && b.z<start) return;
-            z=start;
-            if (g.steps) {
-                for (int i=0;i<g.steps;++i) {
-                    const int lip=start+i*256+128, y=g.y0-i*64;
-                    // A stationary ray at the lip belongs to the lower tread.
-                    if (a.z!=lip || b.z!=lip) floorEdge(z,y,lip,y);
-                    floorEdge(lip,y,lip,y-64);
-                    z=lip;
-                }
-                floorEdge(z,g.y1,offset+g.z1,g.y1);
-            } else floorEdge(start,g.y0,offset+g.z1,g.y1);
-            z=offset+g.z1;
-        }
-        floorEdge(z,stockBase,stockEnd,stockBase);
+    QUERY_CODE GBA_OPTIMIZE("Os") void partitions() {
+        const int lo=(a.z<b.z ? a.z : b.z)-dz,hi=a.z+b.z-lo-2*dz;
+        const int end=regionEnd(hi);
+        for (int i=regionStart(lo);i<end;++i) test(volumes.boxes[i]);
+        if (end<count && lo<eastAt(36))
+            for (int i=69;i<80;++i) test(volumes.boxes[i]);
+        const int n=(lo<eastAt(36) || hi>eastAt(85)) &&
+            (a.x<p08+shutterCenter || b.x<p08+shutterCenter) ? count+39 :
+            a.y>lidY && b.y>lidY ? count+4 : count+9;
+        for (int i=count;i<n;++i) test(volumes.boxes[i]);
     }
 };
 }
 
-GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye,int clearance,int sightY,int approach) {
-    constexpr int margin=panelInset;
-    for (const auto& b:panels()) {
-        const int near=b.z0-margin, far=b.z1+margin;
-        if (p.z+768<=near && eye.z<=near) break;
-        if (p.z-768>=far && eye.z>=far) continue;
-        const int left=b.x0-margin, right=b.x1+margin;
-        // Keep the shoulder in the flight while climbing or looking
-        // downhill. A northbound runner can still pass along the aisle.
-        if (&b==partitions+kitchen::slot && p.z>=b.z0+margin &&
-            p.z<=b.z0+kitchen::width-margin &&
-            (p.x>left || (eye.x+approach>left && eye.x-p.x>__builtin_abs(eye.z-p.z)))) {
-            // Seek the preferred shoulder over several tics on entry.
-            // Only the physical inset has to be satisfied immediately.
-            const int wall=b.z0+kitchen::width;
-            const int stop=wall-(clearance ? clearance : margin);
-            if (eye.z>stop) eye.z=approach && p.x<=left && eye.z-stop>104 ? eye.z-104 : stop;
-            if (eye.x<=left && p.x<=left) continue;
-            if (eye.z>wall-margin) eye.z=wall-margin;
-            if (eye.z<b.z0+margin) eye.z=b.z0+margin;
-            if (eye.x>b.x0+kitchen::end-margin) eye.x=b.x0+kitchen::end-margin;
-            continue;
-        }
-        // Do not shorten the boom when both endpoints clear the same side.
-        if ((p.x<=left && eye.x<=left) || (p.x>=right && eye.x>=right)) continue;
-        if ((lowMask()&(1u<<(&b-panels()))) &&
-            sightY>(bank==Street ? parkingY+sedanHeight : counterY+counterHeight)+margin)
-            continue;
-        if (p.z<=near || p.z>=far) {
-            const int dz=p.z<=near ? near-p.z : p.z-far;
-            const bool clear=p.z<=near ? eye.z<=near : eye.z>=far;
-            // Approach a parallel face before crossing its end. When
-            // backing out, prefer a free shoulder over a very short boom.
-            if (p.x<=left || p.x>=right) {
-                if (clear && !clearance) {
-                    const int shift=p.x<=left ? eye.x-left : right-eye.x;
-                    const int step=shift-dz/2;
-                    if (step>0) {
-                        const int move=step<80 ? step : 80;
-                        eye.x+=p.x<=left ? -move : move;
-                    }
-                }
-                if (clear) continue;
-                if (dz<256) {
-                    eye.x=p.x<=left ? left : right;
-                    continue;
-                }
-            }
-            if (clear) continue;
-            // An eye around the end can stay farther back if the
-            // whole segment clears a 45° bevel.
-            const int reach=eye.x<left ? left-eye.x : eye.x-right;
-            const int across=eye.x<left ? left-p.x : p.x-right;
-            const int spare=reach<dz+across ? reach : dz+across;
-            int depth=spare>0 ? spare : 0;
-            if (!clearance) {
-                // Match the cutaway shoulder continuously at three units.
-                const int limit=dz+depth>768 ? dz+depth-256 : 512;
-                if (eye.x>p.x+limit) eye.x=p.x+limit;
-                if (eye.x<p.x-limit) eye.x=p.x-limit;
-                const int room=eye.x<left ? left-eye.x : eye.x-right;
-                if (depth>room) depth=room>0 ? room : 0;
-            }
-            if (p.z<=near && eye.z>near+depth) eye.z=near+depth;
-            if (p.z>=far && eye.z<far-depth) eye.z=far-depth;
-        } else {
-            if (p.x<=left && eye.x>left) eye.x=left;
-            if (p.x>=right && eye.x<right) eye.x=right;
-        }
+QUERY_CODE GBA_OPTIMIZE("Os") bool inLane(int,int x,int z,int r) {
+    if (x<lowerX(z-r)+r || x>upperX(z-r)-r || z<rearEdge+r || z>exitEdge-r) return false;
+    const auto& bin=strip(z);
+    for (int j=0;j<bin.n;++j) {
+        const auto& b=panels()[bin.ids[j]];
+        if (z+r>b.z0 && z-r<b.z1 && x+r>b.x0 && x-r<b.x1) return false;
     }
-    return eye;
+    return true;
 }
 
-bool screened(Contact from,Contact to) {
-    Segment ray{from,to};
-    ray.partitions();
-    return ray.first.n<=ray.first.d;
+// Clip a shoulder segment against expanded solids, including both jambs.
+// The drawing eye may extend behind a wall, the physical camera cannot.
+QUERY_CODE GBA_OPTIMIZE("Os") Point constrainBoom(Point p,Point eye,int,int sightY,int) {
+    Fraction stop{1,1};
+    constexpr int r=panelInset;
+    const int lo=(p.z<eye.z ? p.z : eye.z)-r,hi=p.z+eye.z-lo;
+    const int x0=(p.x<eye.x ? p.x : eye.x)-r+shutterCenter;
+    const int x1=p.x+eye.x-x0+2*shutterCenter;
+    const int last=hi<p09 ? (hi<eastAt(62) ? 32 : 34) : 69;
+    const int tail=lo<eastAt(36) && x0<shutterCenter+p08 ? 69 :
+                   hi>eastAt(85) && x0<shutterCenter+northAt(56) ? 80 : count;
+    const int n=hi<stairStart || sightY>lidY+r ? count+4 : count+9;
+    for (int i=hi<eastAt(27) ? 69 : regionStart(lo);i<n;++i) {
+        if (i==last) i=tail;
+        const auto& b=volumes.boxes[i];
+        if (sightY>b.y1+r || lo+dz>b.z1 || hi+dz<b.z0 || x1<b.x0 || x0>b.x1) continue;
+        Fraction enter{0,1}, leave=stop;
+        if (Segment::clip(p.x,eye.x,b.x0-shutterCenter-r,b.x1-shutterCenter+r,enter,leave) &&
+            Segment::clip(p.z,eye.z,b.z0-dz-r,b.z1-dz+r,enter,leave)) stop=enter;
+    }
+    if (stop.n==stop.d) return eye;
+    return {p.x+sdiv((eye.x-p.x)*stop.n,stop.d),p.z+sdiv((eye.z-p.z)*stop.n,stop.d)};
 }
+
+// A windup may trace four samples per body. Stop at the first
+// obstruction and skip every low volume for a standing sightline.
+// Ballistic traces below still need the closest contact.
+QUERY_CODE GBA_OPTIMIZE("Os") bool screened(Contact from,Contact to) {
+    Segment ray{from,to};
+    const int x0=from.x<to.x ? from.x : to.x, x1=from.x+to.x-x0;
+    const int z0=from.z<to.z ? from.z : to.z, z1=from.z+to.z-z0;
+    const bool outer=(x0<shutterCenter+p08 && z0-dz<eastAt(36)) ||
+                   (x0<shutterCenter+northAt(56) && z1-dz>eastAt(85));
+    const int last=outer ? count :
+        from.y>lid(54) && to.y>lid(54) && z1-dz>=eastAt(62) ? 54 : regionEnd(z1-dz);
+    const bool standing=from.y>lidY && to.y>lidY;
+    const bool interior=z0>rearEdge+dz && z1<exitEdge+dz &&
+        x0>leftEdge+shutterCenter && x1<rightEdge+shutterCenter;
+    const int end=outer ? count+39 : standing || z1<stairStart+dz ? (interior ? last : count+4) : count+9;
+    for (int i=regionStart(z0-dz);i<end;++i) {
+        if (i==last) i=count;
+        const auto& b=volumes.boxes[i];
+        if ((from.y>b.y1 && to.y>b.y1) || x1<b.x0 || x0>b.x1 || z1<b.z0 || z0>b.z1) continue;
+        ray.test(b);
+        if (ray.first.n<=ray.first.d) return true;
+    }
+    return false;
+}
+#undef QUERY_CODE
 
 namespace {
 int finishTrace(Segment& ray,Contact& impact,const Contact* targets,int count) {
@@ -253,22 +200,15 @@ int finishTrace(Segment& ray,Contact& impact,const Contact* targets,int count) {
 
 bool Fan::prepare(Contact from,Contact to,int pad) {
     count=0;
-    if (from.y<=floorY || to.y-pad<=floorY ||
-        from.y>=ceilingY || to.y+pad>=ceilingY ||
-        from.z>=north || to.z+pad>=north) return false;
-    auto overlaps=[&](const Box& b) {
-        return !((from.x<b.x0 && to.x+pad<b.x0) || (from.x>b.x1 && to.x-pad>b.x1) ||
-                 (from.z<b.z0 && to.z+pad<b.z0) || (from.z>b.z1 && to.z-pad>b.z1) ||
-                 (from.y<b.y0 && to.y+pad<b.y0) || (from.y>b.y1 && to.y-pad>b.y1));
-    };
-    auto include=[&](const Box& b) {
-        if (!overlaps(b)) return true;
+    if (from.y<=floorY || to.y-pad<=floorY || from.y>=highRoof || to.y+pad>=highRoof)
+        return false;
+    for (const auto& b:volumes.boxes) {
+        if ((from.x<b.x0 && to.x+pad<b.x0) || (from.x>b.x1 && to.x-pad>b.x1) ||
+            (from.z<b.z0 && to.z+pad<b.z0) || (from.z>b.z1 && to.z-pad>b.z1) ||
+            (from.y>b.y1 && to.y-pad>b.y1)) continue;
         if (count==sizeof(boxes)/sizeof(*boxes)) return false;
         boxes[count++]=&b;
-        return true;
-    };
-    for (const auto& b:walls) if (!include(b)) return false;
-    for (const auto& b:counters) if (!include(b)) return false;
+    }
     return true;
 }
 
@@ -291,47 +231,10 @@ GBA_OPTIMIZE("Os") int trace(Contact from,Contact to,Contact& impact,const Conta
     constexpr int count=3;
 #endif
     Segment ray{from,to};
-    const bool arcade=from.x<wall;
-    if (from.y>=ceilingY || (from.y<=floorY && (arcade || from.y<=physicalGroundAt(from.z)))) {
-        impact=from;
-        return -1;
-    }
-#ifdef SHOP_TEAM
-    // A finite sight segment wholly inside the open part of a flat room
-    // cannot meet its enclosure. A blocked burst can need four of these.
-    auto inside=[](Contact p) {
-        return p.x>wall && p.x<east && p.z>aisle && p.z<north &&
-               p.y>floorY && p.y<ceilingY;
-    };
-    if (inside(from) && inside(to)) {
-        if (from.y<=railY || to.y<=railY)
-            for (unsigned i=2;i<sizeof(counters)/sizeof(*counters);++i) ray.test(counters[i]);
-        return finishTrace(ray,impact,targets,count);
-    }
-#endif
-    if (to.y>=ceilingY) ray.first={ceilingY-from.y,to.y-from.y};
-    // Resolve the Arcade enclosure first. A shot stopped before the
-    // arch cannot reach a Gallery display or a lower aisle floor.
-    constexpr int enclosure=6;
-    static_assert(walls[enclosure-1].x1==wall && walls[enclosure].z0==aisle);
-    for (int i=0;i<enclosure;++i) ray.test(walls[i]);
-    const bool local=arcade && (to.x<wall ||
-        !Fraction{wall-from.x,to.x-from.x}.before(ray.first));
-    if (!local)
-        for (unsigned i=enclosure;i<sizeof(walls)/sizeof(*walls);++i) ray.test(walls[i]);
-    constexpr int slope=north-shutter.z+level::cameraPath::grades[0].z0;
-    const bool flat=local || (from.z<=slope && (to.z<=slope ||
-        !Fraction{slope-from.z,to.z-from.z}.before(ray.first)));
-    if (from.y<=floorY || to.y<=floorY) {
-        if (!flat) ray.terrain();
-        else if (to.y<=floorY) {
-            const Fraction floorHit{from.y-floorY,from.y-to.y};
-            if (floorHit.before(ray.first)) ray.first=floorHit;
-        }
-    }
-    if (!local) ray.partitions();
-    if (from.y<=railY || to.y<=railY)
-        for (unsigned i=0;i<(local ? 2u : sizeof(counters)/sizeof(*counters));++i) ray.test(counters[i]);
+    if (from.y>=highRoof || from.y<=floorY) { impact=from; return -1; }
+    if (to.y>=highRoof) ray.first={highRoof-from.y,to.y-from.y};
+    if (to.y<=floorY) ray.first={from.y-floorY,from.y-to.y};
+    ray.partitions();
     return finishTrace(ray,impact,targets,count);
 }
 

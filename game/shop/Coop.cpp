@@ -1,5 +1,6 @@
 #include "game/level/Level.hpp"
-#ifdef SHOP_TEAM
+#if defined(SHOP_GAME) && defined(SHOP_TEAM)
+#include "Corner.hpp"
 #include "Encounter.hpp"
 #include "Patrol.hpp"
 #include "system/Optimize.hpp"
@@ -13,8 +14,8 @@ namespace shop {
 namespace {
 namespace room=turns::elbow;
 
-// Each player has a local chart and a three-slot working set. The persistent
-// identity is the spawn index in Session::posts, never the sprite slot.
+// Both players share the same persistent defenders. Only the
+// current target simulates each post. Both views receive the result.
 struct PlayerView {
     World& w;
     Status& s;
@@ -22,13 +23,6 @@ struct PlayerView {
     void select() const { room::bank=s.bank; }
     Mobj& body() const { return w.actor(playerSlot); }
 
-    void load(int i,const Status::Reserve& post) {
-        w.actor(i)=post.actor;
-        s.enemies[i]=post.guard;
-        s.tactics[i]=post.tactic;
-        s.incoming[i]=post.impact;
-        w.spritePlan.guardDrop[i]=post.tactic.duck*duckStep;
-    }
     void store(int i,Status::Reserve& post) {
         post.actor=w.actor(i);
         post.guard=s.enemies[i];
@@ -46,7 +40,10 @@ struct PlayerView {
         const auto& h=w.heading;
         const int distance=__builtin_abs(guard.z.raw()-body().z.raw())+
                            __builtin_abs(guard.x.raw()-body().x.raw());
-        return distance+65536*__builtin_abs(h.leg-guard.sector)+
+        if (distance>34*256) return 131072+distance;
+        const bool hidden=room::screened(room::contact(2,guard.x.raw(),guard.y.raw()+targetHeight,guard.z.raw()),
+            room::contact(2,body().x.raw(),body().y.raw()+targetHeight,body().z.raw()));
+        return distance+65536*hidden+
                (h.orbit || h.elapsed ? 32768 : 0)+(s.cover.down ? 4096 : 0)+
                s.runner.crouch*128-(s.recoil ? 768 : s.runner.aiming ? 384 : 0);
     }
@@ -84,12 +81,13 @@ GBA_OPTIMIZE("Os") void Session::reset(World& first,bool patrol) {
     kane.weapon=Rifle;
     kane.ammo=weapons[Rifle].capacity;
     PlayerView a{first,status}, b{second,kane};
-    b.body().x=WorldX::fromRaw(a.body().x.raw()+3*256);
+    b.body().z=MapCoord::fromRaw(a.body().z.raw()+3*256);
     kane.cover.probe(second,kane);
     kane.follow(second,0,true);
-    for (int i=0;i<3;++i) a.store(i,posts[i]);
-    for (int i=0;i<2;++i) posts[3+i]=status.reserve[i];
-    for (int i=0;i<6;++i) posts[5+i]=status.relief[i/3][i%3];
+    for (int i=0;i<Status::slots;++i) {
+        a.store(i,posts[i]);
+        posts[i+Status::slots]=status.dormant[i];
+    }
     a.partner(b);
     b.partner(a);
     status.animate(first);
@@ -104,49 +102,70 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
     b.select();
     kane.travel(second,kaneKeys);
     status.alerted=kane.alerted=status.alerted || kane.alerted;
+    // Behind the CRT throat neither player nor any guard has a
+    // sightline. Preserve the encounter until the pair reaches P08.
+    if (!status.alerted && !status.shots && !kane.shots &&
+        a.body().x.raw()<room::p08 && b.body().x.raw()<room::p08 &&
+        !(lynchKeys&Action) && !(kaneKeys&Action)) {
+        status.owners=7; kane.owners=0;
+        a.partner(b); b.partner(a);
+        a.select(); status.shoot(first); status.finish(first,!showKane);
+        b.select(); kane.shoot(second); kane.finish(second,showKane);
+        if (!showKane) a.select();
+        return;
+    }
     status.owners=kane.owners=0;
-    unsigned shared=0;
-    for (int i=0;i<3;++i) {
-        auto& left=posts[status.post(i)];
-        auto& right=posts[kane.post(i)];
-        if (left.actor.active) play::TickMobj(level::runtime,left.actor);
-        if (&left!=&right && right.actor.active) play::TickMobj(level::runtime,right.actor);
-        a.load(i,left);
-        b.load(i,right);
-        const unsigned bit=1u<<i;
-        if (&left!=&right) {
-            status.owners|=bit;
-            kane.owners|=bit;
+    for (int i=0;i<Status::slots;++i) {
+        auto& post=posts[status.postId(i)];
+        // selectPosts already restored the local body. Advance the
+        // animation only on the owner and publish it once after combat.
+        if (status.postId(i)!=kane.postId(i)) {
+            if (first.actor(i).active) play::TickMobj(level::runtime,first.actor(i));
+            if (second.actor(i).active) play::TickMobj(level::runtime,second.actor(i));
+            status.owners|=1u<<i;
+            kane.owners|=1u<<i;
             continue;
         }
-        shared|=bit;
+        const unsigned bit=1u<<i;
         // A committed shot stays with its target through the final 12 tics.
-        const bool target=left.guard.untilShot<=12 ? left.tactic.aimKane :
-                          b.score(left.actor)<a.score(left.actor);
+        const bool target=!post.guard.health || post.guard.untilShot<=12 ? post.tactic.aimKane :
+                          b.score(post.actor)<a.score(post.actor);
         (target ? kane : status).owners|=bit;
+        auto& body=(target ? second : first).actor(i);
+        if (body.active) play::TickMobj(level::runtime,body);
     }
     a.select();
+    if (status.shots || kane.shots) {
+        if (!(status.eastMask&2)) status.tactics[1].rush=120;
+        if (!(kane.eastMask&2)) kane.tactics[1].rush=120;
+    }
     status.maneuver(first);
     b.select();
     kane.maneuver(second);
-    for (int i=0;i<3;++i) if (shared&(1<<i)) {
+    // Only the two sights need a second copy of the moved guards
+    // before the shared post is committed at the end of the tic.
+    const bool aim=(lynchKeys|kaneKeys)&(Aim|Action) || status.raise || kane.raise ||
+                   status.waiting || kane.waiting || status.laser || kane.laser;
+    if (aim) for (int i=0;i<Status::slots;++i) {
+        if (status.postId(i)!=kane.postId(i) || !status.enemies[i].health) continue;
         if (status.owners&(1<<i)) b.copy(i,a);
         else a.copy(i,b);
     }
 
     // Fixed input order also breaks ties when both shots would be lethal.
-    a.partner(b);
-    b.partner(a);
+    if (aim) { a.partner(b); b.partner(a); }
     a.select();
     status.shoot(first);
-    for (int i=0;i<3;++i) if (shared&(1<<i)) {
+    for (int i=0;i<Status::slots;++i) {
+        if (status.postId(i)!=kane.postId(i)) continue;
+        if (kane.enemies[i].health==status.enemies[i].health) continue;
         kane.enemies[i].health=status.enemies[i].health;
         if (!status.enemies[i].health) play::RemoveMobj(second.actor(i));
     }
     b.select();
     kane.shoot(second);
     status.alerted=kane.alerted=status.alerted || kane.alerted;
-    for (int i=0;i<3;++i) if ((shared&(1<<i)) && status.enemies[i].health!=kane.enemies[i].health) {
+    for (int i=0;i<Status::slots;++i) if (status.postId(i)==kane.postId(i) && status.enemies[i].health!=kane.enemies[i].health) {
         status.enemies[i].health=kane.enemies[i].health;
         if (!kane.enemies[i].health) {
             play::RemoveMobj(first.actor(i));
@@ -156,19 +175,33 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
     kane.counterattack(second);
     a.select();
     status.counterattack(first);
-    for (int i=0;i<3;++i) {
-        if (status.owners&(1<<i)) a.store(i,posts[status.post(i)]);
-        if (kane.owners&(1<<i)) b.store(i,posts[kane.post(i)]);
-        if (shared&(1<<i)) {
-            if (status.owners&(1<<i)) b.copy(i,a);
-            else a.copy(i,b);
+    for (int i=0;i<Status::slots;++i) {
+        if (status.postId(i)!=kane.postId(i)) {
+            auto& lead=posts[status.postId(i)];
+            auto& peer=posts[kane.postId(i)];
+            if (lead.guard.health) {
+                a.store(i,lead);
+                kane.dormant[i]=lead;
+            }
+            if (peer.guard.health) {
+                b.store(i,peer);
+                status.dormant[i]=peer;
+            }
+        } else if (!posts[status.postId(i)].guard.health) continue;
+        else if (status.owners&(1<<i)) {
+            a.store(i,posts[status.postId(i)]);
+            b.copy(i,a);
+        } else {
+            b.store(i,posts[kane.postId(i)]);
+            a.copy(i,b);
         }
     }
     int dead=0;
     for (const auto& post:posts) dead+=!post.guard.health;
     status.casualties=kane.casualties=dead;
     if (dead==Status::rosterSize) status.phase=kane.phase=Won;
-    status.vendorHiding=kane.vendorHiding=status.vendorHiding || kane.vendorHiding;
+    status.sellerReaction=kane.sellerReaction=status.sellerReaction>kane.sellerReaction
+        ? status.sellerReaction : kane.sellerReaction;
     a.partner(b);
     b.partner(a);
     status.finish(first,!showKane);

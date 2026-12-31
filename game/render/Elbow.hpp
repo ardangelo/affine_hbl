@@ -19,11 +19,13 @@ struct View {
     int x,z,cosine,sine;
     int y,focal,horizon;
     bool doubled=false;
-    uint8_t cutaway=0;
+    unsigned cutaway=0,extraCut[2]{};
     uint8_t cutRoom=0;
     uint16_t endInset=0;
     uint8_t rayEdge=0;
     bool climbing=false;
+    bool sales=false,header=false;
+    int deck=0,apron=0,split=0,roof=0;
     Point relative(Point p) const {
         const int dx=p.x-x, dz=p.z-z;
         return {(cosine*dx-sine*dz+2048)>>12,(sine*dx+cosine*dz+2048)>>12};
@@ -56,15 +58,11 @@ struct Span { uint8_t top,bottom; };
 // grid as the ray. An empty span never receives ink.
 struct alignas(4) RaySpan { uint8_t top,bottom; Span surface; };
 extern RaySpan runner[120];
-// The GBA can share ray storage when there is no portal tile upload.
-// Each ray records its solid stop and up to five low intersections.
-// The Hall and Street shutters close off the earlier rails and displays,
-// so their nearest low solid reuses the same hit space. A lintel only limits
-// the top if the billboard is on its far side.
-struct Sight {
-    uint32_t lintel[2];
-};
-extern Sight sight[120];
+// Reuse each span bucket after consuming it for that column. Up to
+// three additional hits fit without changing the frame/portal layout.
+struct Sight { unsigned extra[3]; };
+extern Sight sight[121];
+extern bool fullPairs;
 constexpr int stride=6;
 static_assert(120*stride*sizeof(uint32_t)<=sizeof(PortalFrame::words));
 __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,int depth,int edge) {
@@ -72,12 +70,8 @@ __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,in
     const unsigned stop=*ray;
     if (int(stop&65535)<depth) return {};
     int top=0, bottom=80;
-    for (unsigned j=0;j<(stop>>24);++j) {
-        const auto hit=sight[i].lintel[j];
-        if (int(hit&65535)<depth) top=hit>>16;
-    }
     for (unsigned j=(stop>>16)&255;j;--j) {
-        const auto hit=ray[j];
+        const auto hit=j<stride ? ray[j] : sight[i].extra[j-stride];
         if (int(hit&65535)>=depth) continue;
         const int back=hit>>16;
         if (back<bottom) bottom=back;
@@ -90,6 +84,7 @@ __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,in
 // until HUD composition. Host builds reuse the portal page for Runner art.
 struct LaserView {
     const MapDepthFrame* planes;
+    const RenderFrame* frame;
     int hand, count, railScale;
     struct Layer { int16_t z; uint8_t end, id; } layers[MaxMobjs];
 #ifndef SYS_GBA
@@ -102,6 +97,6 @@ void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
 void finishActors(ObjFrame&, SpriteDiagnostics&, const SpritePlan&, const View&,
                   const Mobj* foreground, const Mobj& player);
 void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&,
-          bool vendorHiding=false);
+          uint8_t sellerPose=0);
 }
 #endif

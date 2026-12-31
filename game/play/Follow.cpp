@@ -2,6 +2,9 @@
 #include "game/World.hpp"
 #include "game/level/Level.hpp"
 #include "math/division.hpp"
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+#include "game/shop/Folded.hpp"
+#endif
 
 namespace play {
 namespace {
@@ -93,7 +96,11 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
     damp(m.x.raw(),x,vx,gain,blend(a.lagX,b.lagX),snap);
     // Damp the focus, but check clearance against the actual subject.
     damp(m.z.raw()+cfg.focusOffsetZ,z,vz,gain,blend(a.lagZ,b.lagZ),snap);
-    damp(player.ground+(m.y.raw()-player.ground)/4,y,vy,cfg.gainY,cfg.lagY,snap);
+    int support=player.ground;
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    support=turns::elbow::cameraGrade(m.x.raw(),m.z.raw(),support);
+#endif
+    damp(support+(m.y.raw()-player.ground)/4,y,vy,cfg.gainY,cfg.lagY,snap);
     int gap = blend(a.distance,b.distance);
     spatial::Point target{m.x.raw(),m.y.raw()+cfg.targetHeight,m.z.raw(),m.sector};
 #if defined(SHOP_GAME) && defined(SHOP_FOLDED)
@@ -103,9 +110,14 @@ bool Follow::update(World& w, const Player& player, const Movement& move, const 
 #endif
     spatial::Point eye{x+sign*blend(a.shoulder,b.shoulder),y+blend(a.eye,b.eye),z-sign*gap,m.sector};
 #if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-    if (w.heading.sideways) {
-        eye.x=x-sign*gap;
-        eye.z=z-sign*blend(a.shoulder,b.shoulder);
+    if (w.heading.sideways || (w.heading.leg==2 && m.x.raw()<-20*256)) {
+        // On the outer flights the BSP lintel belongs to a different
+        // storey. The shared panel sweep below the follow call handles
+        // both the boom and the local tread clearance.
+        if (w.heading.sideways) {
+            eye.x=x-sign*gap;
+            eye.z=z-sign*blend(a.shoulder,b.shoulder);
+        }
         w.FollowView(WorldX::fromRaw(eye.x),MapCoord::fromRaw(eye.y),MapCoord::fromRaw(eye.z),
                      SignedAngle{int16_t(blend(a.pitch,b.pitch))},Angle{uint16_t(blend(a.fov,b.fov))},eye.sector);
         return true;

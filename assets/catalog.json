@@ -5,7 +5,23 @@
     "sedan-rear": "scenery/sedan-rear.png",
     "counter-front": "scenery/counter-front.png",
     "counter-end": "scenery/counter-end.png",
-    "counter-top": "scenery/counter-top.png"
+    "counter-top": "scenery/counter-top.png",
+    "delivery-front": "scenery/delivery-front.png",
+    "delivery-end": "scenery/delivery-end.png",
+    "delivery-top": "scenery/delivery-top.png",
+    "ice-front": "scenery/ice-front.png",
+    "ice-end": "scenery/ice-end.png",
+    "ice-top": "scenery/ice-top.png",
+    "header": "scenery/marquee-sign.png",
+    "stockwall": "scenery/marquee-wall.png",
+    "case": "scenery/marquee-case.png",
+    "cafe": "scenery/brady-cafe.png",
+    "rack": "scenery/marquee-rack.png",
+    "stall": "scenery/stall.png",
+    "court": "scenery/veranda-court.png",
+    "canopy": "scenery/veranda-canopy.png",
+    "balcony": "scenery/veranda-balcony.png",
+    "porter": "scenery/porter.png"
   },
   "sheets": {
     "street": {

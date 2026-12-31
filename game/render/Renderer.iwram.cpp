@@ -11,9 +11,9 @@
 namespace {
 int32_t directionStep(int32_t value) { return (value > 0) - (value < 0); }
 
-// Keep the per-row window walk resident when inspection is enabled.
+// The inspection window walk follows rasterizeView before the actor overlay loads.
 #if defined(SYS_GBA) && defined(SHOP_ELBOW)
-__attribute__((noinline)) GBA_OPTIMIZE("Os")
+__attribute__((noinline,section(".iwram0"))) GBA_OPTIMIZE("Os")
 #else
 __attribute__((always_inline)) inline
 #endif

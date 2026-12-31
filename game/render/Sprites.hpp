@@ -72,7 +72,7 @@ struct SpritePlan {
     // The illustrated bearing stays planted through breathing.
     int16_t hitX{}, hitY{}, hitZ{};
     bool sightActive{};
-    bool vendorHiding{};
+    uint8_t sellerPose{};
     int16_t sightX{-256}, sightY{-256};
     bool mirrorAim() const {
         if (!raise || !weapon || actionBeat>=2) return false;
@@ -126,8 +126,14 @@ void emitActors(const bsp::MapData&, const Camera&, const Mobj (&)[MaxMobjs], co
 uint32_t admittedActors(const SpriteDiagnostics&);
 bool chargeContact(int top,int height,int cycles);
 // Health, ammo and full-width prompts retain their complete row
-// allowance. Up to five middle-row HUD slots may repair split texels.
-constexpr int HudStart=16, HudEnd=132, EdgeAllowance=5*8;
+// allowance. The HUD compositor checks actual usage on each middle
+// row before reclaiming slots lent to the teammate and edge repairs.
+constexpr int HudStart=16, HudEnd=132;
+#ifdef SHOP_TEAM
+constexpr int EdgeAllowance=8*8;
+#else
+constexpr int EdgeAllowance=5*8;
+#endif
 void chargeHudEdges(uint8_t* rows, int extraCycles);
 // After admission, keep the row budget live for split player texels.
 // Edge tiles are ordinary 8x8 screen-space OBJ fragments.

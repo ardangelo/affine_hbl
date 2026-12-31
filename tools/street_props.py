@@ -5,9 +5,9 @@ from functools import lru_cache
 from PIL import Image
 
 if __package__:
-    from .asset_catalog import catalog, dressing, read_props
+    from .asset_catalog import catalog, dressing, read_cover, read_props
 else:
-    from asset_catalog import catalog, dressing, read_props
+    from asset_catalog import catalog, dressing, read_cover, read_props
 
 
 @lru_cache(None)
@@ -35,13 +35,17 @@ def use_images(images):
 
 def emit(path):
     rows=["#pragma once","#include <cstdint>","namespace streetlife {"]
-    for key in ("vendor","hiding"):
-        image=load()[key]
-        w,h=image.size
-        rows.append(f"inline constexpr uint8_t {key}[{h}][{w}] = {{")
-        for y in range(h):
-            rows.append("    {"+",".join(str(image.getpixel((x,y))) for x in range(w))+"},")
-        rows.append("};")
+    # Pack neighbouring columns into nibbles. Walking vertically keeps
+    # the same shift for every sample, even with a partially hidden pose.
+    art = read_cover(catalog())["porter"]
+    rows.append("inline constexpr uint8_t porter[6][11][44] = {")
+    for pose in range(6):
+        rows.append("  {")
+        for x in range(pose*22, pose*22+22, 2):
+            pair = [art.getpixel((x, y)) | art.getpixel((x+1, y)) << 4 for y in range(44)]
+            rows.append("    {" + ",".join(map(str, pair)) + "},")
+        rows.append("  },")
+    rows.append("};")
     path.write_text("\n".join(rows+["}",""]))
 
 

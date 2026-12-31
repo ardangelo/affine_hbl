@@ -59,6 +59,14 @@ struct Index {
 #endif
                 edges[n++] = a.z < b.z ? Edge{a,b,true} : Edge{b,a,false};
             }
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+            if (i==finalAisle) {
+                r.start=turns::elbow::rearEdge;
+                r.end=turns::elbow::exitEdge;
+                r.left=turns::elbow::leftEdge;
+                r.right=turns::elbow::rightEdge;
+            }
+#endif
             offset[i+1] = n;
         }
     }
@@ -101,8 +109,11 @@ bool resolve(Point& p, Body body, bool grounded) {
         if (id == finalAisle) lo = hi = max(r.start, min(r.end,p.z));
 #endif
         auto h = sample(id, lo, hi);
-#if defined(SHOP_ELBOW) && defined(SHOP_GAME)
-        if (id == finalAisle) h.floor += turns::elbow::kitchen::lift(p.x,p.z);
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+        if (id==finalAisle) {
+            h.floor=turns::elbow::groundAt(p.x,p.z);
+            h.ceiling=turns::elbow::highRoof;
+        }
 #endif
         support = max(support,h.floor);
         high = min(high,h.ceiling - body.height);
@@ -194,8 +205,8 @@ Clearance sample(bsp::SectorId id, int start, int end) {
     if (id >= profile::rooms || start > end || start < bounds(id).start || end > bounds(id).end)
         return {262144,-262144};
 #ifdef SHOP_ELBOW
-    // The compiled floor only descends and the ceiling stays level.
-    if (id == finalAisle) return {turns::elbow::groundAt(start), profile::lastTop};
+    // Support follows the highest tread covered by the interval.
+    if (id == finalAisle) return {turns::elbow::groundAt(end), profile::lastTop};
 #endif
     Clearance h{-262144,262144};
     for (unsigned i = index.offset[id]; i < index.offset[id+1]; ++i) {
@@ -214,6 +225,21 @@ bool fits(Point p, Body body) { return resolve(p,body,false); }
 bool step(Point& p, Body body, int dx, int dz) {
     if (__builtin_abs(dx) > body.radius || __builtin_abs(dz) > body.radius) return false;
     Point next{p.x+dx,p.y,p.z+dz,p.sector};
+#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
+    namespace hall=turns::elbow;
+    if (p.sector==finalAisle) {
+        // One continuous chart has no BSP lintel between adjacent treads.
+        // Check both head positions against its common roof.
+        if (body.height<=0 || body.radius<=0 || next.x-body.radius<hall::leftEdge ||
+            next.x+body.radius>hall::rightEdge || next.z-body.radius<hall::rearEdge ||
+            next.z+body.radius>hall::exitEdge) return false;
+        next.y=hall::groundAt(next.x,next.z);
+        if (__builtin_abs(next.y-p.y)>hall::treadRise ||
+            max(p.y,next.y)+body.height>hall::highRoof) return false;
+        p=next;
+        return true;
+    }
+#endif
     if (!resolve(next,body,true)) return false;
     // A rise must also fit under the old lintel. For a drop, clear the
     // destination ceiling before lowering the trailing foot.

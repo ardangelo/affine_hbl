@@ -50,7 +50,14 @@ struct SideColumn {
 struct PortalColumns {
     SideColumn front[64], rear[64];
 };
+// The folded scenery pass finishes before actor classification begins.
+struct Scenery {
+    uint32_t opaque[2][120];
+    uint8_t lids[4][80];
+};
+static_assert(sizeof(Scenery)<=sizeof(Geometry));
 union Storage {
+    Scenery scenery;
     uint32_t strip[384];
     PortalColumns portal;
     Geometry geometry;

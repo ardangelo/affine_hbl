@@ -39,7 +39,8 @@ GBA_OPTIMIZE("Os") bool exposed(bend::Contact from,const Mobj& target,int leg,in
         const auto to=bend::contact(leg,target.x.raw()+(end ? 0 : side),
                         target.y.raw()+height+(sample==1 ? lift : 0),target.z.raw()-(end ? side : 0));
         bend::Contact obstruction;
-        if (point ? !bend::blocked(from,to,obstruction) : !bend::screened(from,to)) {
+        // Only the central ray needs the exact obstruction for a miss.
+        if (point && !sample ? !bend::blocked(from,to,obstruction) : !bend::screened(from,to)) {
             if (point) *point=to;
             return true;
         }
@@ -147,19 +148,41 @@ void Status::reset(World& world) {
     }
 #ifdef SHOP_ELBOW
     bend::bank=bend::Stock;
-    for (int i=0;i<8;++i) {
-        const int slot=i<2 ? i : (i-2)%3;
-        auto& post=i<2 ? reserve[i] : relief[i>=5][slot];
-        post.actor=world.actor(slot);
-        const auto& row=i>=5 ? level::cameraPath::street : level::cameraPath::market;
-        const auto& b=i<2 ? bend::partitions[i ? 6 : 1] : row[1+slot*2];
-        const int z=b.z1+movement.body.radius;
-        post.actor.sector=2;
-        post.actor.x=WorldX::fromRaw((b.x0+b.x1)/2);
-        post.actor.z=MapCoord::fromRaw(z);
-        post.actor.y=MapCoord::fromRaw(bend::groundAt(z));
-        post.guard={-256,-256,2,52};
+    world.heading.leg=2;
+    world.heading.rotate(0);
+    district=Landing;
+    bearing=1;
+    locationTicks=32;
+    auto place=[&](int i,int x,int z) {
+        auto& a=world.actor(i);
+        a.sector=2;
+        a.x=WorldX::fromRaw(x);
+        a.y=MapCoord::fromRaw(bend::floorY);
+        a.z=MapCoord::fromRaw(z);
+        a.velocityX=WorldX{};
+        a.velocityZ=MapCoord{};
+    };
+    place(playerSlot,bend::northAt(62),bend::eastAt(17));
+    world.actor(playerSlot).y=MapCoord::fromRaw(bend::floorY+20*bend::treadRise);
+    const auto& green=bend::panels()[level::cameraPath::greenSlot];
+    place(0,green.x0-movement.body.radius,(green.z0+green.z1)/2);
+    place(1,10*256,16*256);
+    place(2,7*256,45*256);
+    enemies[2].health=2;
+    enemies[2].untilShot=45;
+    // Stable identities 3..5 share the three sprite slots as the
+    // team crosses the blind returns. All six exist from the start.
+    constexpr int posts[][2]={{6*256,79*256},{19*256,106*256},{-18*256,102*256}};
+    for (int i=0;i<slots;++i) {
+        auto& post=dormant[i];
+        post.actor=world.actor(i);
+        post.actor.x=WorldX::fromRaw(posts[i][0]);
+        post.actor.z=MapCoord::fromRaw(posts[i][1]);
+        post.actor.y=MapCoord::fromRaw(bend::groundAt(bend::p09));
+        post.guard.health=2;
+        post.guard.untilShot=64+18*i;
     }
+    ceaseFire=32;
 #endif
     lock=-1;
     if (!runner.bind(world,playerSlot,movement)) { phase=Lost; return; }
@@ -268,6 +291,9 @@ unsigned Status::controls(World& w,unsigned keys) {
     w.camera.reverse = h.backward;
     w.camera.passage = h.leg ? h.leg-1 : profile::gates;
 #ifdef SHOP_ELBOW
+    if (h.leg==2) w.camera.passage=-1;
+#endif
+#ifdef SHOP_ELBOW
     // On the return the north-facing boom extends into the camera
     // pocket behind the nominal end of the unfolded Arcade profile.
     if (!h.leg && h.backward) w.camera.passage=0;
@@ -279,31 +305,6 @@ unsigned Status::controls(World& w,unsigned keys) {
 }
 
 #ifdef SHOP_ELBOW
-// Both charts contain the flat apron before a door. Change coordinates
-// there, well clear of the rail, with hysteresis for diagonal movement.
-// The world position and compass heading are invariant under this swap.
-static bool changeChart(World& w) {
-    auto& h=w.heading;
-    auto& p=w.actor(playerSlot);
-    const int x=p.x.raw(), z=p.z.raw();
-    const int index=h.leg==2 || (h.leg==1 && z>=gate.z);
-    const bool returning=h.leg>index;
-    if (returning && (z>=level::openings[index].z || bend::bank)) return false;
-    const auto local=bend::rebase(index,x,z,returning);
-    const int gap=level::openings[index].z-(returning ? z : local.z);
-    const int lane=__builtin_abs(returning ? x : local.x);
-    if (returning ? (gap<=768 && lane<=896) : (gap>512 || lane>768)) return false;
-    const int step=returning ? -1 : 1;
-    h.leg+=step;
-    h.rotate(index ? step : -step);
-    p.x=WorldX::fromRaw(local.x);
-    p.z=MapCoord::fromRaw(local.z);
-    p.sector=index;
-    w.camera.reverse=h.backward;
-    w.camera.passage=h.leg ? h.leg-1 : h.backward ? 0 : profile::gates;
-    return true;
-}
-
 namespace {
 // Low ready clears the counter on the fourth tic. A short overshoot
 // settles with the last frames of the shoulder transition.
@@ -480,12 +481,7 @@ void Status::discharge(World& w,Line line,bool loose) {
         marks[i]={at,-256,-256,8,!hp};
         if (!hp) {
             play::RemoveMobj(w.actor(i));
-#ifdef SHOP_TEAM
-            if (teamEnabled ? (!independent && defeated()==rosterSize) :
-                !(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
-#else
-            if (!(enemies[0].health || enemies[1].health || enemies[2].health)) phase=Won;
-#endif
+            if (defeated()==rosterSize) phase=Won;
             else if (!i) phase=w.actor(playerSlot).z.raw()>firstRail ? Crossing : Clear;
             if (lock==i) lock=-1;
         }
@@ -536,6 +532,8 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys,Line& line) {
                 const int dz=h.ahead(a.x.raw()-x,a.z.raw()-z);
                 const int dx=h.right(a.x.raw()-x,a.z.raw()-z);
                 if (dz<=0 || __builtin_abs(dx)*1024>=dz*best) continue;
+                if (bend::screened(bend::contact(2,x,y,z),
+                        bend::contact(2,a.x.raw(),a.y.raw()+targetHeight,a.z.raw()))) continue;
                 const int slope=sdiv(dx*1024,dz);
                 best=__builtin_abs(slope);
                 yaw=__builtin_abs(dx)<=64 ? 0 : slope;
@@ -699,32 +697,9 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
         keys&=~(Aim|Reload);
     }
 
-#ifdef SHOP_ELBOW
-    const int oldZ=world.actor(playerSlot).z.raw();
-#endif
     move(world,keys);
 #ifdef SHOP_ELBOW
-    if (!h.orbit && !runner.travel && !cover.attached && changeChart(world)) {
-        flipped=true;
-        cover.probe(world,*this);
-    }
-    if (shade) --shade;
-    if (h.leg==2 && !h.orbit) {
-        const auto& p=world.actor(playerSlot);
-        const bool entering=bend::bank!=bend::Street && p.z.raw()>=stockContact;
-        const bool leaving=bend::bank && p.z.raw()<=bend::marketEntry;
-        const int dz=h.right(bool(keys&Push)-bool(keys&Back),bool(keys&Right)-bool(keys&Left));
-        if (((entering && dz>0) || (leaving && dz<0)) &&
-            __builtin_abs(p.x.raw())<=bend::doorClearance) changeBank(world,entering);
-        // The trailing eye passes beneath the lintel. Never leave the
-        // player dark if they stop on the threshold or turn around.
-        const bool forward=p.z.raw()>=oldZ;
-        const int gap=forward ? stockContact-p.z.raw() : p.z.raw()-bend::marketEntry;
-        const bool approaching=forward ? bend::bank!=bend::Street && p.z.raw()>oldZ : bend::bank!=bend::Stock;
-        if (approaching && gap<672 && __builtin_abs(p.x.raw())<=bend::doorClearance)
-            shade=6-(gap*6)/672;
-    }
-    if (emerge) shade=emerge--;
+    selectPosts(world);
 #endif
     const auto& p=world.actor(playerSlot);
     if (phase!=Won)
@@ -747,12 +722,11 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
     }
     bearing = h.axis();
     for (int i=0;i<h.leg;++i) bearing += track::paths[i].mirror ? -1 : 1;
-    bearing &= 3;
+    bearing = (bearing+1)&3;
     // A completed pan unlocks aiming immediately. Only enemy reaction
     // waits for exposure or a shot. The moving turn suspends both.
 #ifdef SHOP_ELBOW
-    if (h.leg==1 && !h.elapsed && p.z.raw()>=level::cameraPath::pads[0].exposure)
-        alerted=true;
+
     if (phase!=Won && !enemies[0].health && (!h.leg || h.elapsed || !alerted)) phase=Clear;
 #else
     if (phase!=Won && !enemies[0].health && (!h.leg || h.elapsed ||
@@ -760,7 +734,7 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 #endif
 #endif
 #ifdef SHOP_ELBOW
-    if (h.leg==2 && !bend::bank) deploy(world);
+    if (p.x.raw()>-12*256 || shots) alerted=true;
 #ifdef SHOP_TEAM
     command=keys;
     bank=bend::bank;
@@ -853,11 +827,12 @@ GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
 #ifdef SHOP_ELBOW
     if (!(keys&Aim) || (obstructed && raise>=ready)) waiting=false;
     if (loose) lock=-1;
+    if (sellerReaction && sellerReaction<9) ++sellerReaction;
 #ifndef SHOP_TEAM
     counterattack(world);
 #endif
-    if (bend::bank==bend::Hall && !vendorHiding) {
-        if (recoil==4 || alerted) vendorHiding=nearSeller(p,recoil==4 ? 8 : 5);
+    if (bend::bank==bend::Hall && !sellerReaction) {
+        if (recoil==4 || alerted) sellerReaction=nearSeller(p,recoil==4 ? 8 : 5);
     }
 #else
     for (int i=0;i<3;++i) {
@@ -888,7 +863,10 @@ GBA_OPTIMIZE("Os") void Status::finish(World& world,bool visible) {
 #else
     follow(world,keys,flipped);
 #endif
-    animate(world);
+#ifdef SHOP_TEAM
+    if (visible)
+#endif
+        animate(world);
 #ifdef SHOP_ELBOW
     updateRoute(*this,world);
 #endif
@@ -898,6 +876,13 @@ GBA_OPTIMIZE("Os") void Status::finish(World& world,bool visible) {
 GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
     const auto& h=w.heading;
     const auto& p=w.actor(playerSlot);
+    if (p.x.raw()<bend::p08 && p.z.raw()<bend::eastAt(36)) {
+        if (!alerted) return;
+        if (p.z.raw()<bend::eastAt(27)) {
+            for (auto& g:enemies) if (g.untilShot<27) g.untilShot=27;
+            return;
+        }
+    }
     if (ceaseFire) --ceaseFire;
 #ifdef SHOP_TEAM
     const auto& partner=teammate.actor;
@@ -909,16 +894,15 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         if (!(owners&(1<<i))) continue;
 #endif
         if (!engaged(i)) continue;
+        // Keep the two firefights separate across the blind bend.
+        if (eastMask&(1u<<i)) {
+            if (p.z.raw()<bend::p09 ||
+                __builtin_abs(p.z.raw()-w.actor(i).z.raw())+
+                __builtin_abs(p.x.raw()-w.actor(i).x.raw())>34*256) continue;
+        } else if (i==2 ? p.z.raw()<bend::p07 : p.z.raw()>bend::p07+12*256) continue;
         auto& g=enemies[i];
         auto& a=w.actor(i);
         auto& t=tactics[i];
-        if (h.leg==2 && (bend::bank || (i<2 && reserve[i].deployed))) {
-            const int dz=a.z.raw()-p.z.raw();
-            if (dz>13*256 || dz< -10*256) {
-                if (g.untilShot<=26) g.untilShot=27;
-                continue;
-            }
-        }
         if (t.rush) --t.rush;
         if (g.untilShot==cycle-39) play::SetMobjState(level::runtime,a,guardPose(a,false));
         // Keep posture and lean consistent between windup and impact.
@@ -962,11 +946,8 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
         auto partnerVisible=[](bend::Contact*) { return false; };
 #endif
         if (g.untilShot<=27) {
-            const bool deploying=(h.leg==2 && i && a.z.raw()<bend::panels()[0].z0-movement.body.radius &&
-                                  __builtin_abs(a.x.raw())<4*256) ||
-                (t.rush && __builtin_abs(a.z.raw()-p.z.raw())<4*256);
-            if (h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
-                deploying || ceaseFire>26 || __builtin_abs(a.z.raw()-p.z.raw())>24*256 ||
+            if (!alerted || h.leg!=a.sector || h.elapsed || h.orbit || t.vault || t.duck ||
+                ceaseFire>26 ||
                 (h.leg==2 && g.untilShot>12 && !visible(nullptr) && !partnerVisible(nullptr))) {
                 g.untilShot=27;
                 continue;
@@ -975,7 +956,7 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
                 turnHint=AboutFace;
         }
         if (--g.untilShot==12) {
-            if (bend::bank==bend::Hall && nearSeller(a,8)) vendorHiding=true;
+            if (bend::bank==bend::Hall && !sellerReaction && nearSeller(a,8)) sellerReaction=1;
 #ifdef SHOP_TEAM
             t.aimKane=independent ? playingKane : chooseKane();
             const auto& focus=withAI && t.aimKane ? partner : p;
@@ -1020,9 +1001,9 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
             if (bend::blocked(from,end.point,impact)) end.point=impact;
             end.blocked=true;
         } else end.blocked=!(atPartner ? partnerVisible(&end.point) : visible(&end.point));
-        g.untilShot=cycle;
         ++t.bursts;
-        ceaseFire=42;
+        g.untilShot=i!=1 && (t.bursts&1) ? 22 : cycle;
+        ceaseFire=g.untilShot==cycle ? 42 : 12;
         play::SetMobjState(level::runtime,a,guardPose(a,true));
         if (end.blocked) {
             if (!atPartner) block=9;
@@ -1100,7 +1081,7 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         view.focusOffsetZ=-stockOverrun(p.z.raw());
     // Leave a valid in-room eye for line tests even when facing away
     // with just the body's radius between the runner and the shelves.
-    if (world.heading.backward && p.z.raw()>=bend::shutter.z) view.margin=32;
+    if (world.heading.backward) view.margin=32;
 #endif
 #else
     // Bring the eye through the archway before the runner settles at the
@@ -1113,9 +1094,9 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
 #endif
     if (keys&HandCam) {
         static_assert(zoomTicks==8);
-        int roomBehind=p.z.raw()-profile::firstZ;
+        int roomBehind=p.z.raw()-spatial::bounds(p.sector).start;
 #ifdef SHOP_FOLDED
-        if (world.heading.backward) roomBehind=profile::lastZ-p.z.raw();
+        if (world.heading.backward) roomBehind=spatial::bounds(p.sector).end-p.z.raw();
 #endif
         const int rearSpace=roomBehind-view.normal.distance-view.normal.lagZ-view.margin-16;
         int tracking=256;
@@ -1183,6 +1164,11 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         // Sweep ahead as the operator backs toward a side wall. Use
         // the eye's travel, including the return from a close aim.
         const int approach=!snap && clearance>bend::panelInset && x>previous ? (x-previous)*10 : 0;
+        // Keep the shoulder off the CRT stack in the narrow chute.
+        if (p.x.raw()<bend::northAt(60) && p.z.raw()<bend::eastAt(30) && !h.sideways) {
+            if (request.x>-44*256) request.x=-44*256;
+            if (request.x<-46*256) request.x=-46*256;
+        }
         const auto clipped=bend::constrainBoom({p.x.raw(),p.z.raw()},request,clearance,
             eye.y.raw()<target ? eye.y.raw() : target,approach);
         world.recoverX.contact(clipped.x-x);
@@ -1191,7 +1177,8 @@ bool Status::follow(World& world,unsigned keys,bool snap) {
         eye.z=MapCoord::fromRaw(clipped.z);
         // The eye tracks the runner, but cannot sink into the high side
         // of a descent when the runner falls or crawls downhill.
-        const int low=bend::groundAt(clipped.x,clipped.z)+512;
+        const int support=bend::groundAt(clipped.x,clipped.z);
+        const int low=bend::cameraGrade(clipped.x,clipped.z,support)+512;
         if (eye.y.raw()<low) eye.y=MapCoord::fromRaw(low);
     }
 #endif
@@ -1228,7 +1215,9 @@ namespace {
 constexpr int radius=movement.body.radius, minGap=viewConfig.minimum;
 template<int leg=0>
 bool passage(int x,int z) {
+#ifndef SHOP_ELBOW
     if (z<profile::firstZ+minGap+64) return false;
+#endif
 #ifdef SHOP_ELBOW
     if (!bend::inLane(leg,x,z,radius)) return false;
 #endif
@@ -1379,26 +1368,6 @@ void Status::move(World& w,unsigned keys) {
     const int screenX=h.right(feet.x.raw()-startX,feet.z.raw()-startZ);
     const int screenZ=h.ahead(feet.x.raw()-startX,feet.z.raw()-startZ);
     if (h.sideways) runner.side=(screenX>0)-(screenX<0);
-    if (h.leg==2) {
-        // The normal swept step keeps resolving X, Z and ground while
-        // momentum carries the body off the service ramp. Gravity adds
-        // 8 Q8 per tic. Braking or reversing meets the incline sooner.
-        constexpr auto lip=level::cameraPath::grades[0];
-        if (plantTicks) --plantTicks;
-        if (fallTicks || (runner.motion==Run && startZ<=lip.z0 && feet.z.raw()>lip.z0)) {
-            const int y=lip.y0-4*fallTicks*(fallTicks+1);
-            if (!fallTicks || y>runner.ground) {
-                ++fallTicks;
-                w.actor(playerSlot).y=MapCoord::fromRaw(y);
-                w.spritePlan.airborneLiftQ8=y-runner.ground;
-            } else {
-                fallTicks=0;
-                plantTicks=2;
-                w.spritePlan.airborneLiftQ8=0;
-                handicam.land();
-            }
-        }
-    }
     cover.settle(w,*this,screenZ);
 #else
     w.Tick(runner,movement,cmd);
@@ -1431,21 +1400,6 @@ void Status::move(World& w,unsigned keys) {
         // Releasing partway through a rotation stops it at that angle too.
         const int dx=screenX, dz=screenZ;
 #ifndef SHOP_LONGPLAY
-        if (h.leg==2 && !fallTicks && !plantTicks) {
-            // Resolve the actual displacement along the authored slope.
-            // Use its whole run, including the flats between risers.
-            const int x=feet.x.raw(), z=feet.z.raw();
-            namespace k=bend::kitchen;
-            if (x!=startX && bend::bank==bend::Stock && k::inside(x,z) &&
-                x>k::host.x0 && x<k::host.x0+k::run)
-                w.spritePlan.incline=x>startX ? SpritePlan::Uphill : SpritePlan::Downhill;
-            else if (z!=startZ)
-                for (const auto& g:level::cameraPath::grades)
-                    if (z>g.z0 && z<g.z1) {
-                        w.spritePlan.incline=z>startZ ? SpritePlan::Downhill : SpritePlan::Uphill;
-                        break;
-                    }
-        }
 #endif
         const int x=__builtin_abs(dx), z=__builtin_abs(dz);
         // Keep the feet stepping forward through reversals. Diagonal
@@ -1533,7 +1487,7 @@ void Status::animate(World& w) {
 #endif
     play::animate(w,runner,movement,character,reload,recoil);
 #ifdef SHOP_ELBOW
-    plan.vendorHiding=vendorHiding;
+    plan.sellerPose=sellerPose();
     plan.coverPose=cover.pose(*this);
 #ifdef SHOP_LONGPLAY
     if (weapon && (reload || recoil) && runner.motion!=Vault)
@@ -1602,7 +1556,7 @@ void Session::input(World& world, unsigned held, unsigned pressed) {
                 mode=Running;
                 return;
             }
-            status.reset(world,held & mask(Key::Right));
+            status.reset(world,!(held & mask(Key::Right)));
 #else
             status.reset(world);
 #endif

@@ -58,9 +58,19 @@ def distant(cols, rgb):
 
 def partition_mip(panel, rgb):
     """Keep the wayfinding glyph bright after neutral surface filtering."""
+    # Only the dressed elevations use warm paint or cyan beyond the plate.
+    brady = any(max(c) >= 12 or max(c[:72]) >= 8 for c in panel)
     for x, column in enumerate(distant(panel, rgb)):
         out = bytearray(column)
         for y in range(64):
+            # Thin lit fields should keep their hue when the kernel
+            # crosses a dark shutter. Limit the rule to the Stock artwork.
+            if brady and 24 <= y < 62:
+                patch = [v for c in panel[4*x:4*x+4] for v in c[2*y:2*y+2]]
+                for source in (10, 9, 8, 15, 14, 13, 12):
+                    if patch.count(source) >= 4:
+                        out[y] = source
+                        break
             # Preserve the simple two-row dark joints of the wooden slats.
             if panel[4*x][2*y:2*y+2]==bytes((2,2)):
                 out[y]=2
@@ -190,7 +200,9 @@ def shop_columns(palette, world, market=None, section="market"):
              for panel, low in zip(facing, mip)]
     side_ids = [[[[encode(bank_ids[c]) for c in panel] for panel in level]
                  for bank_ids, level in zip((near, small), pair)] for pair in zip(sides, filtered)]
-    zones = [sum(z >= boundary for boundary in (58, 71, 83, 91, 102, 108)) for z in range(128)]
+    boxes = world["partitions"]
+    cuts = [(a["z1"]+b["z0"])//2 for a,b in zip(boxes,boxes[1:])]
+    zones = [sum(z*256 >= boundary for boundary in cuts) for z in range(128)]
     tables["zone"] = zones
     baked = dict(fronts=faces[:7], returns=faces[7:14], sides=side_ids)
     if market:

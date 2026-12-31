@@ -11,12 +11,8 @@ extern const unsigned __load_start_iwram0[], __load_stop_iwram0[];
 extern const unsigned __load_start_iwram1[], __load_stop_iwram1[];
 }
 
-__attribute__((noipa, optimize("Os"))) inline void load(const unsigned* first,
-                                                        const unsigned* end) {
-    static const unsigned* current;
-    if (current == first) return;
-    current = first;
-    auto* dst = __iwram_overlay_start;
+__attribute__((noipa, optimize("Os"))) inline void copy(const unsigned* first,
+                                                        const unsigned* end, unsigned* dst) {
     // Allow HBlank transfers to preempt the code copy. A long DMA3
     // burst during visible scanlines disrupts affine rows on NO$GBA.
     // Compare addresses against the last full burst. The linker gives
@@ -34,6 +30,13 @@ __attribute__((noipa, optimize("Os"))) inline void load(const unsigned* first,
     }
     while (first != end)
         *dst++ = *first++;
+}
+__attribute__((noipa, optimize("Os"))) inline void load(const unsigned* first,
+                                                        const unsigned* end) {
+    static const unsigned* current;
+    if (current == first) return;
+    current = first;
+    copy(first, end, __iwram_overlay_start);
 }
 inline void geometry() { load(__load_start_iwram0, __load_stop_iwram0); }
 inline void actors() { load(__load_start_iwram1, __load_stop_iwram1); }

@@ -74,17 +74,18 @@ struct PoolStrip {
     }
 };
 struct Facets {
-    uint8_t face[7][2][32]{};
+    // Rays cannot hit a partition outside the 24-unit aisle. Keep
+    // one guard sample on either side for reciprocal rounding.
+    uint8_t face[7][2][26]{};
     constexpr explicit Facets(int area) {
         WallLights source(area);
-        for (int i=0;i<7;++i) for (int f=0;f<2;++f) for (int k=0;k<32;++k) {
-            const auto* s=source.face[i][f]+4*k;
+        for (int i=0;i<7;++i) for (int f=0;f<2;++f) for (int k=0;k<26;++k) {
+            const auto* s=source.face[i][f]+4*(k+3);
             face[i][f][k]=(s[0]+s[1]+s[2]+s[3]+2)/4;
         }
     }
 };
-inline constexpr PoolStrip walls[]={PoolStrip(Stock),PoolStrip(Hall),PoolStrip(Street),
-                                    PoolStrip(WallLights::roof),PoolStrip(WallLights::laundry)};
+inline constexpr PoolStrip walls[]={PoolStrip(Stock)};
 inline constexpr Facets facets[]={Facets(Stock),Facets(Hall),Facets(Street)};
 #else
 inline constexpr WallLights walls[]={WallLights(Stock),WallLights(Hall),WallLights(Street),

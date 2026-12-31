@@ -38,54 +38,27 @@ void Cover::probe(World& w,const Status& s) {
     near=Open;
     nearbyPanel=0;
     namespace e=turns::elbow;
-    const unsigned low=h.leg==2 ? e::lowMask() : 0;
-    if ((h.sideways && !low) || h.elapsed || h.orbit || s.runner.motion==Vault) return;
+    if (h.leg!=2 || h.elapsed || h.orbit || s.runner.motion==Vault) return;
     const auto& feet=w.actor(playerSlot);
-    if (low) {
-        const int x=lateral(w);
-        for (unsigned bits=low,i=0;bits;bits>>=1,++i) {
-            if (!(bits&1)) continue;
-            const auto& b=panels()[i];
-            const int lo=h.sideways ? -b.z1 : b.x0;
-            const int hi=h.sideways ? -b.z0 : b.x1;
-            if (x<lo-512 || x>hi+512) continue;
-            const int gap=wallGap(w,i+1)*(h.backward ? -1 : 1);
-            if (gap<0 || gap>512-radius) continue;
-            const bool left=!h.sideways && lo==-e::half;
-            const bool right=!h.sideways && hi==e::half;
-            near=left || (!right && 2*x>lo+hi) ? LeftJamb : RightJamb;
-            nearbyPanel=i+1;
-            return;
-        }
-        if (h.sideways) return;
-    }
-    if (s.runner.cover) {
-        near=Rail;
-    } else if (h.leg==2 && feet.z.raw()>=panels()[0].z0-512) {
-        const int x=feet.x.raw(), z=feet.z.raw();
-        for (const auto& b:panels()) {
-            if (b.z0>z+512) break;
-            const int gap=h.backward ? z-b.z1 : b.z0-z;
-            if (gap<radius || gap>512) continue;
-            // The open side of the flight offers no shoulder cover.
-            if (!h.backward && &b==e::partitions+e::kitchen::slot) break;
-            // A shoulder can lean around either open corner of an island.
-            // Keep the anchor in world coordinates on the return trip.
-            if (b.x0>-turns::elbow::half && __builtin_abs(x-b.x0)<=512)
-                near=RightJamb;
-            if (b.x1<turns::elbow::half && __builtin_abs(x-b.x1)<=512 &&
-                (!near || 2*x>b.x0+b.x1)) near=LeftJamb;
-            if (near) nearbyPanel=&b-panels()+1;
-            break;
-        }
-    } else if (h.leg && !h.backward) {
-        const auto& door=level::openings[h.leg-1];
-        const int gap=door.z-feet.z.raw();
-        const int x=feet.x.raw();
-        if (gap>=radius && gap<=512) {
-            if (__builtin_abs(x-door.left)<=512 && x<0) near=LeftJamb;
-            else if (__builtin_abs(x-door.right)<=512 && x>0) near=RightJamb;
-        }
+    const int x=lateral(w);
+    int best=513;
+    const auto& bin=e::strip(feet.z.raw());
+    for (int j=0;j<bin.n;++j) {
+        const int i=bin.ids[j];
+        if (!(e::fixture(i)&4)) continue;
+        const auto& b=panels()[i];
+        const int lo=h.sideways ? -b.z1 : b.x0;
+        const int hi=h.sideways ? -b.z0 : b.x1;
+        const int gap=wallGap(w,i+1)*(h.backward ? -1 : 1);
+        // Come straight in along the face normal. A corner must already
+        // overlap the body. Never drag it sideways across a second case.
+        if (hi-lo<2*inset || gap<0 || gap>512-radius || x<lo || x>hi || gap>=best) continue;
+        const int side=h.backward ? -gap : gap;
+        if (!e::inLane(2,feet.x.raw()+(h.sideways ? side : 0),
+                       feet.z.raw()+(h.sideways ? 0 : side),radius)) continue;
+        best=gap;
+        near=2*x>lo+hi ? LeftJamb : RightJamb;
+        nearbyPanel=i+1;
     }
 }
 
@@ -179,28 +152,23 @@ void Cover::movement(World& w,play::Movement& cfg,play::PlayerCommand& cmd) cons
     if (!inward()) return;
     const bool end=w.heading.sideways;
     const int x=lateral(w);
-    const int edge=anchor(w,attached,panel);
     if (!crossing) {
-        // Slide along the wall but stop on the protected side of the edge.
         int& slide=end ? cmd.forward : cmd.strafe;
-        if ((end ? -slide : slide)==inward()) {
-            const int remaining=(edge-x)*inward();
-            if (remaining<=0) slide=0;
-            else {
-                if (cfg.walk>remaining) cfg.walk=remaining;
-                if (cfg.aim>remaining) cfg.aim=remaining;
-            }
+        const int dir=end ? -slide : slide;
+        if (!dir) return;
+        const int edge=anchor(w,dir>0 ? LeftJamb : RightJamb,panel);
+        const int remaining=(edge-x)*dir;
+        if (remaining<=0) slide=0;
+        else {
+            if (cfg.walk>remaining) cfg.walk=remaining;
+            if (cfg.aim>remaining) cfg.aim=remaining;
         }
         return;
     }
-    // Close depth first, then make a swept lateral transfer. Shorten the
-    // last step of each segment to avoid oscillating across the target.
-    const int depth=wallGap(w,panel);
-    const int gap=depth ? depth : edge-x;
-    const int across=depth ? 0 : (gap>0)-(gap<0);
-    const int toward=(depth>0)-(depth<0);
-    cmd.strafe=end ? toward : across;
-    cmd.forward=end ? -across : toward;
+    const int gap=wallGap(w,panel);
+    const int toward=(gap>0)-(gap<0);
+    cmd.strafe=end ? toward : 0;
+    cmd.forward=end ? 0 : toward;
     if (gap) {
         cmd.sprint=true;
         const int distance=__builtin_abs(gap);
@@ -213,13 +181,14 @@ void Cover::settle(World& w,Status& s,int dz) {
     probe(w,s);
     if (p.motion==Vault) attached=Open;
 #ifdef SHOP_TEAM
-    if (attached) low=attached==Rail || (panel && (turns::elbow::lowMask()&(1u<<(panel-1))));
+    if (attached) low=attached==Rail || (panel && turns::elbow::lowPanel(panel-1));
     if (p.motion==Vault || down || w.heading.orbit) shift=0;
 #endif
+    atEnd=false;
     if (p.side) left=p.side<0;
     if (inward()) {
         if (crossing) {
-            crossing=wallGap(w,panel) || lateral(w)!=anchor(w,attached,panel);
+            crossing=wallGap(w,panel)!=0;
 #ifdef SHOP_TEAM
             if (!crossing) shift=3;
 #endif
@@ -227,11 +196,15 @@ void Cover::settle(World& w,Status& s,int dz) {
         if (panel && !crossing) {
             // Sliding past the midpoint changes the open shoulder.
             const auto& b=panels()[panel-1];
-            if (w.heading.sideways || (b.x0>-turns::elbow::half && b.x1<turns::elbow::half)) {
-                const int middle=w.heading.sideways ? -b.z0-b.z1 : b.x0+b.x1;
-                attached=2*lateral(w)<middle ? RightJamb : LeftJamb;
-            }
-            if (!p.aiming && (turns::elbow::lowMask()&(1u<<(panel-1))))
+            const int middle=w.heading.sideways ? -b.z0-b.z1 : b.x0+b.x1;
+            attached=2*lateral(w)<middle ? RightJamb : LeftJamb;
+            const int edge=anchor(w,attached,panel);
+            const int shift=inward()*320;
+            const auto& feet=w.actor(playerSlot);
+            atEnd=(lateral(w)-edge)*inward()>=0 &&
+                turns::elbow::inLane(2,feet.x.raw()+(w.heading.sideways ? 0 : shift),
+                                     feet.z.raw()-(w.heading.sideways ? shift : 0),32);
+            if (!p.aiming && turns::elbow::lowPanel(panel-1))
                 p.crouch=shop::movement.riseTicks;
         }
         left=(attached==RightJamb)!=w.heading.backward;
