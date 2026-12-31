@@ -1,4 +1,4 @@
-"""Compile both song charts into a dictionary of Game Boy sound register writes."""
+"""Compile the cartridge charts to shared PSG register writes."""
 from collections import defaultdict
 import json
 from math import pi, sin
@@ -7,20 +7,24 @@ from .effects import ASSETS
 
 SUNNY = json.loads((ASSETS/'singer.json').read_text())
 FPS = 16777216/280896
-LENGTH = {'menu': 4025, 'radio': 3762}
+LENGTH = {'menu': 4025, 'radio': 3762, 'caught': 3870}
 # Top five bits select a channel. Bits 16..26 are a hardware period.
 BASS, PICK, NOISE, DRUM, WAVE, RELEASE, BEND = (i << 27 for i in range(1,8))
 # Step order is shared with the take selector in game/audio/Listener.cpp.
 STEPS = ['walk1','walk2','walk3','run1','run2','guard1','guard2','guard3']
 KIT = ['kick','clap','rim','shot','rifle','scatter','flyby','echo','rail',
-       'swell','chime','halt','hurry','tom','both','airkick','airclap'] + STEPS
+       'swell','chime','halt','hurry','tom','both','airkick','airclap','airtom'] + STEPS
+KIT += ['head', 'edge', 'skin', 'rollhead', 'rollskin', 'rolledge', 'rolltap', 'tap']
 dictionary = {0:0}
 waves = list(SUNNY['waves'])
 
 
 def instrument(weights):
     v = [sum(a*sin((i+.5)*pi*k/16) for k,a in enumerate(weights,1)) for i in range(32)]
-    waves.append(''.join('%x'%round(7.5+7.45*x/max(map(abs,v))) for x in v))
+    wave = ''.join('%x'%round(7.5+7.45*x/max(map(abs,v))) for x in v)
+    if wave in waves:
+        return waves.index(wave)
+    waves.append(wave)
     return len(waves)-1
 
 
@@ -30,6 +34,9 @@ reed = instrument((1,.55,.21,.06,.04))
 flute = instrument((1,.09,.03))
 # G3/D4/G4 chord above a missing G2 fundamental.
 strum = instrument((0,.82,1,.68,0,.12,0,.04))
+BRADY = json.loads((ASSETS/'caught-voice.json').read_text())
+CAUGHT_FIRST = len(waves)
+waves.extend(BRADY['waves'])
 
 
 def pitch(note, wave=False):
@@ -68,7 +75,12 @@ def arrange(song):
     for t,e,m,v in chart(song,'bass'):
         m += 12 if m<36 else 0
         level = min(4,max(2,(v+7)//25))
-        bass.append((t,e,BASS | pitch(m) | level<<12 | 0x84))
+        envelope = 0x84
+        if song=='caught':
+            # Low plucks and bowed roots, with space for the hand drum.
+            level = 3 if m<48 else 2
+            envelope = 0x680 if m<48 else 0x80
+        bass.append((t,e,BASS | pitch(m) | level<<12 | envelope))
     line(BASS,bass)
 
     # Let the melody keep a channel through all chord changes. Interleave
@@ -88,10 +100,15 @@ def arrange(song):
         # strum. Keep the offbeats light under the voice.
         level = 3 if v>=78 else 2
         pick[t]=(e,PICK | pitch(m) | level<<12 | (0x81 if song=='radio' else 0x84))
-        if e-t>=16:
+        if song=='caught':
+            # Hand the pulse to the higher answer after the pluck decays.
+            pick[t]=(min(e,t+16),PICK | pitch(m) | 0x3380)
+        elif e-t>=16:
             m = notes[-1 if idx%len(notes)!=len(notes)-1 else 0][0]
             pick[(e+t)//2]=(e,PICK | pitch(m) | (level-1)<<12 | 0x84)
-    for t,e,m,v in chart(song,'lead'):
+    # Caught's exposed flute, bowed melody and singer share one measured
+    # contour bank. Only the other songs use separate instrumental patches.
+    for t,e,m,v in ([] if song=='caught' else chart(song,'lead')):
         if song=='radio' and t>30*FPS:
             for key in list(pick):
                 if t<=key<e:
@@ -102,7 +119,12 @@ def arrange(song):
             volume = 0x8000 if v>=105 and shape!=flute else 0x4000
             lead.append((t,e,WAVE | pitch(m,True) | shape | volume))
     for t,e,m,v in chart(song,'harmony'):
-        if song=='menu' or t not in pick:
+        if song=='caught':
+            start=max([t]+[end for when,(end,_) in pick.items() if when<=t<end])
+            stop=min([e]+[when for when in pick if when>t])
+            if stop-start>=5:
+                pick[start]=(stop,PICK | pitch(m) | 0x1084)
+        elif song=='menu' or t not in pick:
             pick[t]=(e,PICK | pitch(m) | 0x2085)
     line(PICK, ((t,*pick[t]) for t in sorted(pick)))
     # Lead and Sunny alternate on the wave channel, including Menu's flute.
@@ -129,12 +151,15 @@ def arrange(song):
     def distance(i,j):
         return sum((int(x,16)-int(y,16))**2 for x,y in zip(waves[i],waves[j]))
 
-    for stop, hiss, vowel in SUNNY[song]:
+    voice = BRADY if song=='caught' else SUNNY
+    for stop, hiss, vowel in voice[song]:
         if hiss:
             add(vowel[0][0]-2,NOISE | 0x43<<16 | hiss<<12 | 0x100)
         previous = None
         held = None
         for t,idx,period,level in vowel:
+            if song=='caught':
+                idx+=CAUGHT_FIRST
             if t in occupied:
                 previous=None
                 continue
@@ -158,13 +183,19 @@ def arrange(song):
             kit[t].append(name)
             if m==38 and v>100:
                 add(t,NOISE | 0x44<<16 | 0x1100)
-    for t,names in kit.items():
+    times = sorted(kit)
+    for i,t in enumerate(times):
+        names = kit[t]
         if len(names)>1:
             assert sorted(names)==['kick','tom']
             name='both'
         else:
             name=names[0]
-        if song=='radio':
+        if song=='caught':
+            name = {'kick':'head','tom':'edge','rim':'skin','clap':'tap'}[name]
+            if i+1<len(times) and times[i+1]-t<27:
+                name = 'roll'+name
+        elif song=='radio':
             name = 'air'+name
         add(t,DRUM | (KIT.index(name)+1))
     # Stagger crowded attacks by at most one refresh. Put auxiliary
@@ -237,6 +268,12 @@ def compile_song(song):
             assert key<2048
             rows.append((t-prev)<<11 | key)
             prev = t
-    rows.extend([31<<11]*((LENGTH[song]-prev+30)//31))
+    # A final delay always follows a command. Preserve the exact last gap.
+    remain = LENGTH[song]-prev
+    assert remain>0 and len(waves)<=256
+    while remain>31:
+        rows.append(31<<11)
+        remain-=31
+    rows.append(remain<<11)
     print(song, len(rows), 'commands, peak in one refresh', max(map(len,changes.values())))
     return rows

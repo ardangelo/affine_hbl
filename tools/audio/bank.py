@@ -1,4 +1,4 @@
-"""Compile the stereo bank for the two songs and the shop sound effects."""
+"""Compile the cartridge music, environmental textures and shop effects."""
 import argparse
 import json
 from math import cos, exp, pi, sin, sqrt, tau, tanh
@@ -11,14 +11,16 @@ from .effects import ASSETS, rng, spoken_effects
 # Durations in display refreshes. Source recordings include extra release
 # time for filtering. The two guard calls start with two quiet refreshes.
 RATE = 56
-DURATION = dict(kick=4, clap=4, rim=2, shot=6, rifle=6, scatter=11, flyby=6,
+DRUMS = {name:27 for name in ('head','edge','skin','tap')}
+DRUMS.update({'roll'+name:12 for name in DRUMS})
+DURATION = dict(**DRUMS, kick=4, clap=4, rim=2, shot=6, rifle=6, scatter=11, flyby=6,
                 echo=13, rail=5, swell=10, chime=6, halt=20, hurry=18,
-                tom=4, both=4, airkick=4, airclap=4, **dict.fromkeys(STEPS, 3))
+                tom=4, both=4, airkick=4, airclap=4, airtom=4, **dict.fromkeys(STEPS, 3))
 SOURCE_FRAMES = dict(kick=5, clap=5, flyby=7, echo=17, rail=6, chime=7, halt=22, hurry=20)
-FOLEY = {*STEPS, 'shot', 'rifle', 'scatter'}
+FOLEY = {*DRUMS, *STEPS, 'shot', 'rifle', 'scatter'}
 CALLS = ('halt','hurry')
 # Centered material can use every code even for quiet instruments.
-LEVEL = dict(kick=5, clap=2, tom=6, both=6, airkick=3, airclap=1,
+LEVEL = dict(kick=5, clap=2, tom=6, both=6, airkick=3, airclap=1, airtom=2,
              swell=5, chime=2)
 
 
@@ -154,6 +156,9 @@ def build(folder):
     emit('uint32_t','waves',words(b''.join(bytes.fromhex(x) for x in waves)))
     pcm,offset,size=[],[0],[0]
     foley = json.loads((ASSETS/'foley.json').read_text())
+    kit = json.loads((ASSETS/'caught-kit.json').read_text())
+    assert set(kit)==DRUMS.keys() and not kit.keys() & foley.keys()
+    foley.update(kit)
     assert set(foley) == FOLEY
     original = sources()
     hits = [*KIT, 'subgun', *fire.RELOADS]
@@ -179,6 +184,7 @@ def build(folder):
         offset.append(len(pcm)//4)
         size.append(len(data)//4)
         pcm.extend(data)
+    assert max(offset)<65536 and len(hits)<256
     emit('uint16_t','offset',offset)
     emit('uint16_t','size',size)
     emit('uint32_t','pcm',packed_words(pcm))
