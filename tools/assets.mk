@@ -12,14 +12,14 @@ $(CHARACTER_ART) &: $(CHARACTER_SOURCES) $(CHARACTER_TOOLS)
 
 ASSET_INPUTS := $(CHARACTER_ART) tools/aim_art.py tools/character_poses.py tools/character_pack.py game/render/Barrels.hpp maps/doorway.json maps/actors.json maps/surfaces.json \
     $(wildcard $(ART)/*.png $(ART)/*.json $(ART)/*/*.png $(ART)/*/*.json) \
-    assets/catalog.json maps/dressing.json tools/asset_catalog.py \
+    assets/catalog.json assets/library/bays.json maps/dressing.json tools/asset_catalog.py \
     $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
     diagnostics.py camera_path.py render_plan.py visibility.py graph_plan.py portal_views.py runner_art.py runner_team.py runner_poses.py shop_walls.py \
     shopfront.py street_props.py market_art.py street_art.py shop_sky.py \
     shop_planes_art.py shop_lighting.py side_art.py stonework.py)
 BINDINGS := demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp
 CANONICAL := $(addprefix game/generated/,$(BINDINGS) diagnostics.gen.hpp \
-    streetlife.gen.hpp doorway_map.gen.hpp doorway.json doorway.analysis.json) \
+    doorway_map.gen.hpp doorway.json doorway.analysis.json) \
     maps/demo-assets.json maps/demo-atlas.png maps/demo.png maps/demo.pal maps/demo.tsj
 EXPOSURE_ASSETS := $(addprefix build/exposure/game/generated/,$(BINDINGS))
 LONGPLAY_ASSETS := $(addprefix build/longplay/game/generated/,$(BINDINGS))

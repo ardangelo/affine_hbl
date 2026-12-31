@@ -615,67 +615,6 @@ inline constexpr Route routes[] = {
 }
 namespace cameraPath {
 struct Partition { int16_t x0, x1, z0, z1; };
-inline constexpr Partition partitions[] = {
-    {-3072, 512, 13056, 14080},
-    {-1280, 256, 15616, 17152},
-    {-256, 3072, 18944, 20608},
-    {-3072, -384, 21760, 22528},
-    {-3072, 1024, 23040, 25600},
-    {1024, 3072, 26624, 27392},
-    {-1792, 384, 28416, 29184},
-};
-inline constexpr int16_t partitionsHeights[] = {
-    0,
-    0,
-    0,
-    0,
-    0,
-    640,
-    640,
-};
-inline constexpr unsigned partitionsMask = 96;
-inline constexpr Partition market[] = {
-    {-3072, 512, 14336, 14848},
-    {-1536, 0, 16384, 17664},
-    {256, 3072, 19200, 19968},
-    {-3072, -768, 20992, 22272},
-    {-768, 1024, 23808, 24832},
-    {256, 3072, 26368, 26880},
-    {-3072, -512, 28416, 29184},
-};
-inline constexpr int16_t marketHeights[] = {
-    0,
-    640,
-    0,
-    640,
-    0,
-    0,
-    576,
-};
-inline constexpr unsigned marketMask = 74;
-inline constexpr int counterSlot = 1;
-inline constexpr int deliverySlot = 3;
-inline constexpr int iceSlot = 6;
-inline constexpr Partition street[] = {
-    {1024, 3072, 15360, 16128},
-    {-3072, -768, 16640, 17664},
-    {256, 2560, 19456, 20480},
-    {-1984, 320, 21760, 22784},
-    {-3072, 768, 24832, 25600},
-    {-256, 3072, 26880, 27648},
-    {-3072, -768, 28928, 29440},
-};
-inline constexpr int16_t streetHeights[] = {
-    640,
-    640,
-    640,
-    640,
-    0,
-    0,
-    0,
-};
-inline constexpr unsigned streetMask = 15;
-inline constexpr int carCount = 4;
 inline constexpr int stairStart=12224, treadRun=192, treadRise=128;
 inline constexpr Partition sales[] = {
     {-2560, -1920, 1600, 3584},
@@ -4198,7 +4137,7 @@ inline constexpr Grade grades[] = {
     {23040, 25600, -1536, -2176, 16384, 10},
 };
 }
-inline constexpr uint32_t profileHash = 2798150182u;
+inline constexpr uint32_t profileHash = 2551427103u;
 inline constexpr bsp::MapData map = {{vertices, 22}, {materials, 11}, {layers, 3}, {authored, 24}, {linedefs, 24}, {sidedefs, 26}, {renderSurfaces, 26}, {segs, 24}, {nodes, 23}, {sectors, 3}, {polygonVertices, 26}, {boundaryLinedefs, 26}, {visibilityChains, 26}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 21}, {spriteStates, 21}, {thingTypes, 4}, {mapThings, 4}, {probes, 7}, 0, 0x16939f5du};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

@@ -10,16 +10,6 @@ namespace textures {
 constexpr unsigned bytes = generated::profile::textureBytes;
 void load();
 void ensureRow(unsigned room, const uint8_t* row);
-#ifdef SHOP_GAME
-extern uint16_t columns[];
-inline const uint8_t* column(unsigned offset) {
-#ifdef SHOP_LONGPLAY
-    return wallStripe(offset);
-#else
-    return reinterpret_cast<const uint8_t*>(columns) + offset;
-#endif
-}
-#endif
 extern uint16_t storage[bytes / 2];
 inline const uint8_t* pixels() { return reinterpret_cast<const uint8_t*>(storage); }
 inline const uint8_t* elevation(unsigned room, unsigned side) {

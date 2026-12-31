@@ -2,10 +2,10 @@
 from functools import lru_cache
 
 if __package__:
-    from .side_art import cartridge_sides, receding
+    from .side_art import cartridge_sides, elevation, receding
     from .shopfront import shopfront, facades
 else:
-    from side_art import cartridge_sides, receding
+    from side_art import cartridge_sides, elevation, receding
     from shopfront import shopfront, facades
 
 
@@ -135,6 +135,23 @@ def shop_columns(palette, world, market=None, section="market"):
         return ids
 
     rgb = [tuple((v>>s)&31 for s in (0,5,10)) for v in palette[:16]]
+
+    if "sales" in world and "partitions" not in world:
+        # Only these elevations use the indexed column pool. The Hall,
+        # east shop and approaches have separate packed strips.
+        sides = [(p, p[::-1]) for p in (elevation("neon"), elevation("stockwall"))]
+        baked = []
+        for pair in sides:
+            levels = []
+            for height in (128, 64):
+                panels = pair if height == 128 else [receding(p) for p in pair]
+                ids = bank("sales", (c for p in panels for c in p), height)
+                levels.append([[((ids[c] >> 6) << 4) | 8 | (ids[c] & 3)
+                                for c in panel] for panel in panels])
+            baked.append(levels)
+        if len(pool) > 110*1024:
+            raise ValueError("sales walls exceed the cartridge column allocation")
+        return {}, b"", {}, {"sides": baked}, pool
 
     for opening in world["openings"]:
         left, right = (opening[k] for k in ("left", "right"))

@@ -84,10 +84,7 @@ def audit(args: argparse.Namespace) -> list[str]:
     longplay = getattr(args, "longplay", False)
     if longplay:
         lma = next((addr for addr, _, name in sym if name == "__iwram_lma"), None)
-        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140),
-                              ("railDetail", 0x0600ad44), ("zones", 0x0600adc4),
-                              ("deliveryTop", 0x0600f980),
-                              ("coverInk", 0x0600edc0), ("counterTop", 0x0600f540)):
+        for name, address in (("longplayPatches", 0x06000040), ("longplayScale", 0x0600a140)):
             if not any(n == name and a == address for a, _, n in sym):
                 errors.append(f"wrong VRAM slot for {name}")
         reused = sections.get(".reused", 0)

@@ -70,12 +70,13 @@ def opaque(path, size, limit):
         return Image.frombytes("L", image.size, image.tobytes())
 
 
-def read_cover(data):
+def read_cover(data, names=None):
     sources = data["cover"]
     if not isinstance(sources, dict) or sources.keys() != COVER.keys():
         raise ValueError("expected all cover faces")
     faces = {}
-    for name, size in COVER.items():
+    for name in (COVER if names is None else names):
+        size = COVER[name]
         path = sources[name]
         if not isinstance(path, str):
             raise ValueError(f"invalid cover image path for {name}")
@@ -127,7 +128,7 @@ class Dressing(NamedTuple):
 
 
 def dressing(data, rows=None):
-    world = read(ROOT / "maps/doorway.json")
+    world = read(ROOT / "assets/library/bays.json")
     if rows is None:
         rows = read(ROOT / "maps/dressing.json")
     faces = {k: {} for k in ("shop", "market", "street")}

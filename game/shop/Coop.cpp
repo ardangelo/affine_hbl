@@ -200,8 +200,6 @@ GBA_OPTIMIZE("Os") void Session::step(World& first,unsigned lynchKeys,unsigned k
     for (const auto& post:posts) dead+=!post.guard.health;
     status.casualties=kane.casualties=dead;
     if (dead==Status::rosterSize) status.phase=kane.phase=Won;
-    status.sellerReaction=kane.sellerReaction=status.sellerReaction>kane.sellerReaction
-        ? status.sellerReaction : kane.sellerReaction;
     a.partner(b);
     b.partner(a);
     status.finish(first,!showKane);

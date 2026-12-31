@@ -356,13 +356,6 @@ static void prompt(Overlay& h,const Status& s,bool danger) {
         h.tag(140,s.arrived ? "P11 MARKET" : "EXIT HALL");
     else if (s.district==MiddleHall && s.locationTicks && !s.runner.aiming) h.tag(140,"MIDDLE HALL");
 #endif
-#ifdef SHOP_ELBOW
-    else if (!s.runner.aiming && turns::elbow::bank==turns::elbow::Street &&
-             (s.cover.attached ? s.cover.panel : s.cover.nearbyPanel)<=turns::elbow::carCount &&
-             (s.cover.attached || s.cover.near))
-        h.tag(140,s.cover.crossing ? "MOVING" : !s.cover.attached ? "A COVER" :
-                  !s.ammo ? "R B RELOAD" : "A BLIND");
-#endif
     else if (s.turnHint==TurnRight) h.tag(140,"B RIGHT");
     else if (s.turnHint==TurnLeft) h.tag(140,"B LEFT");
     else if (s.turnHint==AboutFace) h.tag(140,"B DOWN");

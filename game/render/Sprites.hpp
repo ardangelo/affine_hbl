@@ -72,7 +72,6 @@ struct SpritePlan {
     // The illustrated bearing stays planted through breathing.
     int16_t hitX{}, hitY{}, hitZ{};
     bool sightActive{};
-    uint8_t sellerPose{};
     int16_t sightX{-256}, sightY{-256};
     bool mirrorAim() const {
         if (!raise || !weapon || actionBeat>=2) return false;

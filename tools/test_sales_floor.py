@@ -2,12 +2,34 @@ import json
 from pathlib import Path
 import unittest
 
-from tools.compile_map import compile_sales, MapError
+from tools.compile_map import compile_map, compile_sales, MapError
 
 
 class SalesFloor(unittest.TestCase):
     def setUp(self):
         self.rows = json.loads(Path("maps/doorway.json").read_text())["sales_floor"]
+
+    def test_product_has_only_the_sales_floor(self):
+        world = compile_map(Path("maps/doorway.json"))
+        self.assertFalse({"partitions", "market", "street"} & world.keys())
+        self.assertEqual(len(world["sales"]["boxes"]), len(self.rows))
+        self.assertEqual(len(world["sales"]["cells"]), 125)
+
+    def test_wall_pool(self):
+        from tools.side_art import elevation, receding
+        from tools.shop_walls import shop_columns
+        ids, columns, bases, panels, ink = shop_columns([], {"sales": {}})
+        self.assertFalse(ids or columns or bases)
+        self.assertEqual(set(panels), {"sides"})
+        for pair, name in zip(panels["sides"], ("neon", "stockwall"), strict=True):
+            source = elevation(name)
+            for i, winding in enumerate((source, source[::-1])):
+                for mip, expected in enumerate((winding, receding(winding))):
+                    for code, stripe in zip(pair[mip][i], expected, strict=True):
+                        start = (code >> 4)*64
+                        shift = 4 if code & 2 else 0
+                        packed = ink[start:start + (64 << (code & 1))]
+                        self.assertEqual(bytes((v >> shift) & 15 for v in packed), stripe)
 
     def test_routes(self):
         plan = compile_sales(self.rows,json.loads(Path("maps/doorway.json").read_text())["hall_stair"])

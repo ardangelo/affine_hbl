@@ -63,7 +63,6 @@ constexpr Point rebase(int index,int x,int z,bool returning) {
     const int axis=returning ? -sign : sign;
     return {axis*(trigger(index,returning)-z),trigger(index,!returning)+axis*x};
 }
-using level::cameraPath::partitions;
 // Chart for the current pass. Independent play selects each body's bank
 // before movement and combat, then restores the bank of the displayed view.
 enum Bank : uint8_t { Stock, Hall, Street };
@@ -71,13 +70,6 @@ inline Bank bank{};
 inline constexpr auto& panels() { return level::cameraPath::sales; }
 constexpr int leftEdge=-127*256, rightEdge=50*256;
 constexpr int lidY=floorY+640;
-// The four parking bays are on the flat between the ramp and stairs.
-// The rear faces west. Shots use a low deck and a taller inset cabin.
-inline constexpr auto& streetBays=level::cameraPath::street;
-using level::cameraPath::carCount;
-using level::cameraPath::counterSlot;
-using level::cameraPath::deliverySlot;
-using level::cameraPath::iceSlot;
 constexpr int panelCount=sizeof(panels())/sizeof(*panels());
 constexpr int fixture(int i) { return level::cameraPath::fixture[i]; }
 constexpr bool lowPanel(int i) { return fixture(i)&1; }
@@ -110,16 +102,7 @@ inline const Strip& strip(int z) {
 }
 constexpr int lowerX(int) { return leftEdge; }
 constexpr int upperX(int) { return rightEdge; }
-inline constexpr auto& produce=level::cameraPath::market[counterSlot];
-constexpr int counterY=groundAt(produce.z1), counterHeight=level::cameraPath::marketHeights[counterSlot];
-static_assert(produce.x1-produce.x0==6*256 && produce.z1-produce.z0==5*256 &&
-              groundAt(produce.z1)==counterY);
-constexpr int parkingY=groundAt(streetBays[0].z0);
 inline constexpr int marketEntry=49*256;
-// The fish seller stands against the stall inside the half-unit strip
-// that no actor center can enter. These coordinates are in route space.
-inline constexpr Point fishSeller{level::cameraPath::market[6].x1-704,
-                                  level::cameraPath::market[6].z0-96};
 constexpr Point position(int leg,int x,int z) {
     if (!leg) return {x,z};
     if (leg==1) return {z-pivot,center-x};

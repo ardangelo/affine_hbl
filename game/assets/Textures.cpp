@@ -32,10 +32,6 @@ void textures::load() {
 #else
 EWRAM_BSS uint16_t textures::storage[textures::bytes / 2];
 
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-EWRAM_BSS uint16_t textures::columns[generated::assets::walls::bytes / 2];
-#endif
-
 namespace {
 const generated::assets::BootGraphics& source() {
 #ifdef SYS_GBA
@@ -100,10 +96,6 @@ void textures::load() {
         loadCopies(extract);
     }
     unpackTiles(storage, source().packedSoftware);
-#if defined(SHOP_GAME) && defined(SHOP_ELBOW)
-    // Decode before video initialization reuses the transmitted pages.
-    unpackTiles(columns, source().packedColumns);
-#endif
 }
 
 // A cache slot has one owner and 192 possible source rows. Changing owner

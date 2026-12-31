@@ -96,7 +96,6 @@ int counterEdge(const View&, int depth);
 void finishRunner(ObjFrame&, SpriteDiagnostics&, const SpritePlan&);
 void finishActors(ObjFrame&, SpriteDiagnostics&, const SpritePlan&, const View&,
                   const Mobj* foreground, const Mobj& player);
-void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&,
-          uint8_t sellerPose=0);
+void draw(const View&, int subjectDepth, ObjFrame&, RenderFrame&, LightingFrame&, MapDepthFrame&);
 }
 #endif

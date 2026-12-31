@@ -20,6 +20,16 @@ from tools.generate_demo_assets import (
 from tools.castle_fixture import ROOT as PRODUCT, CASTLE, prepare
 
 
+BAYS = PRODUCT / "assets/library/bays.json"
+
+
+def library_world():
+    world = compile_map(PRODUCT / "maps/doorway.json")
+    for name, rows in json.loads(BAYS.read_text()).items():
+        world[name] = compile_partitions(rows, world, name)
+    return world
+
+
 def artwork():
     return read_artwork(json.loads((CASTLE / "maps/surfaces.json").read_text()),
                         CASTLE / "gfx/lava-castle")
@@ -406,8 +416,8 @@ class AssetTests(unittest.TestCase):
             compile_grades(world)
 
     def test_shop_partitions(self):
-        source = PRODUCT / "maps/doorway.json"
-        world = compile_map(source)
+        source = BAYS
+        world = library_world()
         boxes = world["partitions"]
         room = world["render_plan"]["rooms"][-1]
         self.assertEqual(room["end"], 122*256)
@@ -437,9 +447,9 @@ class AssetTests(unittest.TestCase):
             compile_partitions([first], dict(world, map_things=[actor]))
 
     def test_low_cover_slots(self):
-        source = PRODUCT / "maps/doorway.json"
+        source = BAYS
         doc = json.loads(source.read_text())
-        world = compile_map(source)
+        world = library_world()
         self.assertEqual(world["market"][1]["cover"], "produce")
         self.assertEqual(world["market"][3]["cover"], "delivery")
         self.assertEqual(world["market"][6]["cover"], "ice")
@@ -569,7 +579,7 @@ class AssetTests(unittest.TestCase):
                     column_ids([bad], bank)
 
     def test_shop_column_pool(self):
-        world = compile_map(PRODUCT / "maps/doorway.json")
+        world = library_world()
         palette = list(map(gba_color, read_artwork()[2]))
         ids, data, bases, panels, ink = shop_columns(palette, world)
 
@@ -626,7 +636,7 @@ class AssetTests(unittest.TestCase):
                 self.check_column_pool(section, art)
 
     def check_column_pool(self, section, art):
-        world = compile_map(PRODUCT / "maps/doorway.json")
+        world = library_world()
         palette = list(map(gba_color, read_artwork()[2]))
         rgb = [tuple((c >> shift) & 31 for shift in (0, 5, 10)) for c in palette[:16]]
         tables, _, _, panels, ink = shop_columns(palette, world, art, section)
@@ -655,7 +665,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(list(map(unpack, panels["terminal"])), exit_wall + list(distant(exit_wall, rgb)))
 
     def test_partition_cues(self):
-        world = compile_map(PRODUCT / "maps/doorway.json")
+        world = library_world()
         palette = read_artwork()[2]
         for area in ("partitions", "market", "street"):
             boxes = world[area]
@@ -1035,7 +1045,7 @@ class AssetTests(unittest.TestCase):
         for area, origin in enumerate(ORIGINS):
             for y in range(4):
                 for x in range(7):
-                    base_y = y if area==0 else y+8
+                    base_y = ((y if area == 0 else y+8) - 6) % 24
                     base = table[(40+base_y)*64+origin+x]
                     for j in range(8):
                         for i in range(8):

@@ -15,7 +15,6 @@
 #else
 #include "WallLights.hpp"
 #endif
-#include "game/generated/streetlife.gen.hpp"
 #include "system/RunnerTiles.hpp"
 #include "system/TurnTiles.hpp"
 namespace turns::elbow {
@@ -162,26 +161,17 @@ struct StockLight {
 };
 constexpr StockLight stockLight{};
 #endif /* ! SHOP_EXPOSURE */
-constexpr int lidIndex(int slot) {
-    return slot==counterSlot ? 0 : slot==deliverySlot ? 1 : 2;
-}
-// These are the only two lid inks consumed by the folded raster.
-// Resolve the light ramp while building the table, including grade
-// zero for any material without a market light sample.
+// Display lids sample the cool and warm pools at fixed strip positions.
+// These lighting coordinates are independent of the physical case layout.
 struct LidShades {
     uint8_t boxes[2][65]{};
     constexpr LidShades() {
         for (int lid=0;lid<2;++lid) {
             const int color=lid ? 14 : 10;
-            for (auto& ink:boxes[lid]) ink=light::ink[color];
-            for (int slot=0;slot<int(sizeof(partitions)/sizeof(partitions[0]));++slot) {
-                if (!(level::cameraPath::marketMask&(1u<<slot)) || lidIndex(slot)!=lid) continue;
-                const auto& b=level::cameraPath::market[slot];
-                const int level=light::aisles[0].levels[(b.z0+b.z1)>>9];
-                for (int i=0;i<=64;++i) {
-                    const int grade=light::grade[(level*light::gain[i]+64)>>7]>>4;
-                    boxes[lid][i]=light::ink[grade*16+color];
-                }
+            const int level=light::aisles[0].levels[lid ? 84 : 66];
+            for (int i=0;i<=64;++i) {
+                const int grade=light::grade[(level*light::gain[i]+64)>>7]>>4;
+                boxes[lid][i]=light::ink[grade*16+color];
             }
         }
     }
@@ -463,7 +453,7 @@ TURN_CODE __attribute__((noinline)) void rasterElbow(const View& eye,int subject
         if (block!=~0u && (block&6)) panel=32768u|(panel&2047u)|((block&6)==2 ? 0 : (block&6)==4 ? 6144 : 4096);
 #else
         unsigned panel=wallZ>=p07 ? ((tex>>1)<<6)|((tex&1)<<1)|4 :
-                       sides[pier ? 4 : 5][stop>eye.focal*32][winding][tex];
+                       sides[pier ? 0 : 1][stop>eye.focal*32][winding][tex];
         if (wallZ>=p09) panel+=pier ? 2048 : 4096;
         if (block!=~0u && (block&6))
             panel=((tex>>1)<<6)|((tex&1)<<1)|4|((block&6)==2 ? 10240 : (block&6)==4 ? 8192 : 6144);
@@ -766,8 +756,7 @@ extern const unsigned __load_start_iwram4[], __load_stop_iwram4[];
 }
 #endif
 PROJECT_CODE void draw(const View& camera,int subjectDepth,ObjFrame& page,RenderFrame& frame,
-                        LightingFrame& lights,MapDepthFrame& depth,uint8_t sellerPose) {
-    (void)sellerPose;
+                        LightingFrame& lights,MapDepthFrame& depth) {
     loadTurn();
     ::new (&workspace::storage.scenery) workspace::Scenery;
     View eye=camera;

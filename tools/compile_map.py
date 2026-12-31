@@ -720,7 +720,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
     stacks: list[int] = []; polygon_vertices: list[int] = []
     objects = layer_by_name(doc, "sectors").get("objects", [])
     profile = asset_data["profile"]
-    if profile is None and "partitions" in doc:
+    if profile is None and ("partitions" in doc or "sales_floor" in doc):
         raise MapError("partitions require a folded route")
     if profile is not None:
         # Use a topological order. Siblings can start at the same depth.
@@ -765,7 +765,7 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
                          "sidedef_offset": 0, "sidedef_count": 0,
                          "special": props.get("special"), "tag": props.get("tag")})
         if "steps" in props:
-            if "partitions" not in doc or back_name or p0[1] >= p1[1]:
+            if not ("partitions" in doc or "sales_floor" in doc) or back_name or p0[1] >= p1[1]:
                 raise MapError("stairs require a folded floor linedef")
             linedefs[-1]["steps"] = require_integer(props, "steps", 1, 255)
         authored.append({"id": name, "stable_id": stable_id(name), "canonical": line_id})
@@ -1099,13 +1099,20 @@ def compile_level(map_path: Path, assets_path: Path | None = None,
             if "camera_paths" in doc or "camera_path" in doc:
                 world["camera_paths"] = compile_route(doc, world)
                 world["camera_routes"] = camera_routes(world["camera_paths"], world)
-            if "partitions" in doc or visibility_plan.get("folded"):
+            if "sales_floor" in doc or "partitions" in doc or visibility_plan.get("folded"):
+                world["grades"] = compile_grades(world)
                 if "sales_floor" in doc:
+                    if any(name in doc for name in ("street", "market", "partitions")):
+                        raise MapError("sales floor cannot include legacy cover banks")
+                    if not isinstance(doc.get("hall_stair"), dict):
+                        raise MapError("sales floor requires hall_stair")
                     world["sales"] = compile_sales(doc["sales_floor"], doc["hall_stair"])
                     if doc.get("approaches") != [["neon","east",19,23.5,-5,-8],
                             ["landing","south",54.5,53,-8,-9],["market","north",88,91,-8,-6]]:
                         raise MapError("invalid approach stairs")
-                world["grades"] = compile_grades(world)
+            if visibility_plan.get("folded") and "sales_floor" not in doc and "partitions" not in doc:
+                raise MapError("folded route requires sales floor or partitions")
+            if "partitions" in doc:
                 world["partitions"] = compile_partitions(doc.get("partitions"), world)
                 stock = world["partitions"]
                 if [i for i,b in enumerate(stock) if "cover" in b] != [5, 6] or (
@@ -1197,7 +1204,7 @@ def emit_header(data: dict[str, Any], namespace: str) -> str:
     p.append(cpp_array("probes", "bsp::Probe", [f"{{{x['x']}, {x['y']}, {x['z']}, {x['expect_sector']}, {x['connection']}, {x['connection_side']}, 0}}" for x in data["probes"]]))
     if "camera_paths" in data:
         p.append(emit_route(data["camera_paths"], data["camera_routes"]))
-    if "partitions" in data:
+    if "partitions" in data or "sales" in data:
         p.append("namespace cameraPath {\nstruct Partition { int16_t x0, x1, z0, z1; };\n")
         for name in ("partitions", "market", "street"):
             if name in data:

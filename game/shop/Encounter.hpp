@@ -113,14 +113,6 @@ struct Status {
     void looseAim(World&,Line&,bool blind);
     void discharge(World&,Line,bool loose);
     bool alerted;
-    // Zero until alerted. Stay in cover after the flinch and duck.
-    uint8_t sellerReaction{};
-    uint8_t sellerPose() const {
-        if (!sellerReaction) return (ticks&31)>=20 ? 1 : 0;
-        if (sellerReaction<=4) return 2;
-        if (sellerReaction<=8) return 3;
-        return (ticks&31)>=22 ? 5 : 4;
-    }
     // Visual travel in Q8. Zero means the ray has no visible receiver.
     uint16_t beamRange{};
     struct Tactic {

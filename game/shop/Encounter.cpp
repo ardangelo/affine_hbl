@@ -594,15 +594,6 @@ GBA_OPTIMIZE("Os") void Status::sight(World& w,unsigned keys,Line& line) {
 }
 #endif
 
-#ifdef SHOP_ELBOW
-// Local reactions follow the simulation, never the current camera or
-// the visible guards. A turn or a return through the door keeps the pose.
-static bool nearSeller(const Mobj& a,int units) {
-    const int dx=a.x.raw()-bend::fishSeller.x, dz=a.z.raw()-bend::fishSeller.z;
-    return dx*dx+dz*dz<=units*units*65536;
-}
-#endif
-
 #ifdef SHOP_TEAM
 #include "Switch.inl"
 
@@ -741,7 +732,6 @@ GBA_OPTIMIZE("Os") void Status::advance(World& world,unsigned keys) {
 }
 
 GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
-    const auto& p=world.actor(playerSlot);
     const auto& h=world.heading;
     const unsigned keys=command;
 #else
@@ -827,13 +817,9 @@ GBA_OPTIMIZE("Os") void Status::shoot(World& world) {
 #ifdef SHOP_ELBOW
     if (!(keys&Aim) || (obstructed && raise>=ready)) waiting=false;
     if (loose) lock=-1;
-    if (sellerReaction && sellerReaction<9) ++sellerReaction;
 #ifndef SHOP_TEAM
     counterattack(world);
 #endif
-    if (bend::bank==bend::Hall && !sellerReaction) {
-        if (recoil==4 || alerted) sellerReaction=nearSeller(p,recoil==4 ? 8 : 5);
-    }
 #else
     for (int i=0;i<3;++i) {
         if (!engaged(i)) continue;
@@ -956,7 +942,6 @@ GBA_OPTIMIZE("Os") void Status::counterattack(World& w) {
                 turnHint=AboutFace;
         }
         if (--g.untilShot==12) {
-            if (bend::bank==bend::Hall && !sellerReaction && nearSeller(a,8)) sellerReaction=1;
 #ifdef SHOP_TEAM
             t.aimKane=independent ? playingKane : chooseKane();
             const auto& focus=withAI && t.aimKane ? partner : p;
@@ -1487,7 +1472,6 @@ void Status::animate(World& w) {
 #endif
     play::animate(w,runner,movement,character,reload,recoil);
 #ifdef SHOP_ELBOW
-    plan.sellerPose=sellerPose();
     plan.coverPose=cover.pose(*this);
 #ifdef SHOP_LONGPLAY
     if (weapon && (reload || recoil) && runner.motion!=Vault)

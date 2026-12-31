@@ -10,24 +10,19 @@ from collections import Counter, defaultdict
 from PIL import Image
 
 try:
-    from . import asset_catalog, shop_lighting, shop_planes_art, shop_sky, side_art
+    from . import asset_catalog, shop_lighting, shop_planes_art, shop_sky
     from .shop_walls import shop_columns, emit_panels
     from . import runner_art
     from .compile_map import compile_level, write_outputs
     from .diagnostics import write_diagnostics
     from .portal_views import allocate_portal_tiles
 except ImportError:
-    import asset_catalog, shop_lighting, shop_planes_art, shop_sky, side_art
+    import asset_catalog, shop_lighting, shop_planes_art, shop_sky
     from shop_walls import shop_columns, emit_panels
     import runner_art
     from compile_map import compile_level, write_outputs
     from diagnostics import write_diagnostics
     from portal_views import allocate_portal_tiles
-
-if __package__:
-    from . import street_props
-else:
-    import street_props
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET_MAP = ROOT / "maps/demo-assets.json"
@@ -848,14 +843,8 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
                 lines += emit_array("hem", "uint8_t", heights)
                 if not longplay:
                     lines += emit_array("tarpInk", "uint8_t", list(b"".join(cloth)))
-        lines += emit_array("coverInk", "uint8_t", side_art.cover_ink(bool(longplay)))
-        lines += emit_array("counterTop", "uint8_t", side_art.counter_top(bool(longplay)))
-        for material in ("delivery", "ice"):
-            if any(b.get("cover") == material for b in world.get("market", ())):
-                lines += emit_array(material+"Ink", "uint8_t", side_art.box_ink(bool(longplay), material))
-                lines += emit_array(material+"Top", "uint8_t", side_art.counter_top(bool(longplay), material+"-top"))
         if not longplay:
-            faces = asset_catalog.read_cover(asset_catalog.catalog())
+            faces = asset_catalog.read_cover(asset_catalog.catalog(), ("case", "rack", "stockwall", "header"))
             for style in ("case", "rack"):
                 # Match the continuous front/return U domain of Hall displays.
                 source = faces[style]
@@ -865,31 +854,11 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
                 sheet.paste(side, (64, 0))
                 sheet = sheet.resize((96, 64), Image.Resampling.NEAREST)
                 lines += emit_array(style+"Ink", "uint8_t", list(sheet.transpose(Image.Transpose.TRANSPOSE).tobytes()))
-            for name in ("header", "cafe", "court", "canopy", "balcony"):
-                columns = list(faces[name].transpose(Image.Transpose.TRANSPOSE).tobytes())
-                if name in ("canopy", "balcony"):
-                    # A full-thickness folded return and a shadowed soffit.
-                    # The two end bands continue the baked lip around the corner.
-                    fabric = name == "canopy"
-                    depth = 24 if fabric else 16
-                    width = 64 if fabric else 96
-                    if fabric:
-                        # Trim the outer canvas panels, keeping the fish at full scale.
-                        columns = columns[16*24:-16*24]
-                    for z in range(depth):
-                        for y in range(24):
-                            edge = columns[y+24*(2 if z < 3 else 6)]
-                            columns.append(max(1, edge-1) if z < 3 or y >= 19 else
-                                           (8 if fabric else 3) if z < depth-3 else 1)
-                    for x in range(width):
-                        for z in range(depth):
-                            beam = x < 4 or x >= width-4 or width//2-2 <= x < width//2+2
-                            columns.append(1 if beam or z >= depth-3 else
-                                           (9 if fabric else 4) if z < 3 else 2)
-                lines += emit_array(name+"Accent", "uint8_t", columns)
+            sign = faces["header"].transpose(Image.Transpose.TRANSPOSE)
+            lines += emit_array("headerAccent", "uint8_t", list(sign.tobytes()))
         if longplay:
             from tools import reduction
-            faces = asset_catalog.read_cover(asset_catalog.catalog())
+            faces = asset_catalog.read_cover(asset_catalog.catalog(), ("case", "rack", "stockwall", "header"))
             for style in ("case", "rack"):
                 source = faces[style].resize((48,32), Image.Resampling.NEAREST)
                 pixels = source.tobytes()
@@ -904,44 +873,11 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
             lines += longplay(palette, world, tile_bytes, tilemap, first_plane)
             lines.append("}")
         else:
-            if spectrum:
-                for prefix, name in (("", "condenser"), ("sign-", "lightbox")):
-                    # Front, return and underside in column-major order.
-                    faces = []
-                    width, depth = 32, 16
-                    for face, w, h in (("front",width,24), ("side",depth,24), ("bottom",width,depth)):
-                        pixels = side_art.material(prefix+face, (w, h), 15)
-                        for x in range(w):
-                            faces.extend(pixels[x::w])
-                    lines += emit_array(name, "uint8_t", faces)
-            ids, columns, bases, panels, ink = shop_columns(palette, world)
-            lines.append(f"inline constexpr unsigned bytes = {len(columns)};")
-            for name, base in bases.items():
-                lines.append(f"inline constexpr unsigned {name} = {base};")
-            for name, values in ids.items():
-                lines += emit_array(name, "uint8_t", values)
-            for name, values in panels.items():
-                lines += emit_panels(name, values)
+            _, _, _, panels, ink = shop_columns(palette, world)
+            lines += emit_panels("sides", panels["sides"])
             lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
             lines += emit_array("facadeInk", "uint8_t", ink)
-            if __package__:
-                from . import market_art, street_art
-            else:
-                import market_art, street_art
-            for name, art in (("market", market_art), ("street", street_art)):
-                if name not in world:
-                    continue
-                extra, _, _, facades, pool = shop_columns(palette, world, art, name)
-                lines.append(f"namespace {name} {{")
-                lines += emit_array("zone", "uint8_t", extra["zone"])
-                for name, values in facades.items():
-                    lines += emit_panels(name, values)
-                lines += emit_array("facadeInk", "uint8_t", pool)
-                lines.append("}")
             lines.append("}")
-            count = sum(map(len, ids.values()))
-            print(f"Wall columns logical={count} bytes={len(columns)} "
-                  f"ids={count} facadeInk={len(ink)} EWRAM={len(columns)+len(ink)}")
     cycle = cfg.get("cycle")
     colors = [c for c, t in zip(cycle["colors"], cycle["tics"]) for _ in range(t)] if cycle else [0]
     lines.append(f"inline constexpr unsigned cycleIndex = {cycle['index'] if cycle else 0};")
@@ -1007,8 +943,6 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     ):
         if not longplay or name != "packedSoftware":
             stream(name, data)
-    if shop and not longplay:
-        stream("packedColumns", halfwords(columns))
     lines.append("};")
     if shop:
         total = sum(packed.values())
@@ -1091,8 +1025,6 @@ def generate(map_path, asset_map, art, *, profile='cartridge', out=None):
                  out / "demo_assets.gen.hpp", spectrum=canonical, longplay=pack_walls)
     if not canonical:
         return
-    if shop:
-        street_props.emit(out / "streetlife.gen.hpp")
     write_outputs(
         world,
         "doorway",

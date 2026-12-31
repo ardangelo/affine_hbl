@@ -1,0 +1,29 @@
+{
+  "street": [
+    {"id": "Glazier", "cover": "sedan", "height": 2.5, "x": [4, 12], "z": [60, 63]},
+    {"id": "Ticket office", "cover": "sedan", "height": 2.5, "x": [-12, -3], "z": [65, 69]},
+    {"id": "Hotel canopy", "cover": "sedan", "height": 2.5, "x": [1, 10], "z": [76, 80]},
+    {"id": "Tram", "cover": "sedan", "height": 2.5, "x": [-7.75, 1.25], "z": [85, 89]},
+    {"id": "Laundry", "x": [-12, 3], "z": [97, 100]},
+    {"id": "Meter room", "x": [-1, 12], "z": [105, 108]},
+    {"id": "Balconies", "x": [-12, -3], "z": [113, 115]}
+  ],
+  "market": [
+    {"id": "Middle hall", "x": [-12, 2], "z": [56, 58]},
+    {"id": "Submarket fruit stand", "cover": "produce", "height": 2.5, "x": [-6, 0], "z": [64, 69]},
+    {"id": "Submarket arcade", "x": [1, 12], "z": [75, 78]},
+    {"id": "Submarket butcher stalls", "cover": "delivery", "height": 2.5, "x": [-12, -3], "z": [82, 87]},
+    {"id": "Market center", "x": [-3, 4], "z": [93, 97]},
+    {"id": "Fish hall", "x": [1, 12], "z": [103, 105]},
+    {"id": "Ice display", "cover": "ice", "height": 2.25, "x": [-12, -2], "z": [111, 114]}
+  ],
+  "partitions": [
+    {"id": "Service landing", "x": [-12, 2], "z": [51, 55]},
+    {"id": "Cafe kiosk", "x": [-5, 1], "z": [61, 67]},
+    {"id": "Kitchen alley", "x": [-1, 12], "z": [74, 80.5]},
+    {"id": "Market stalls", "x": [-12, -1.5], "z": [85, 88]},
+    {"id": "Stair enclosure", "x": [-12, 4], "z": [90, 100]},
+    {"id": "DVD entrance", "cover": "case", "height": 2.5, "x": [4, 12], "z": [104, 107]},
+    {"id": "Rental rack", "cover": "rack", "height": 2.5, "x": [-7, 1.5], "z": [111, 114]}
+  ]
+}

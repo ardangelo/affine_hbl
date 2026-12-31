@@ -125,7 +125,7 @@ def elevation(name):
             strips.append(bytes(c))
         return strips
     if name == "stockwall":
-        wall = asset_catalog.read_cover(asset_catalog.catalog())[name]
+        wall = asset_catalog.read_cover(asset_catalog.catalog(), (name,))[name]
         pixels = wall.resize((64, 128), Image.Resampling.NEAREST).tobytes()
     else:
         pixels = material(name)
