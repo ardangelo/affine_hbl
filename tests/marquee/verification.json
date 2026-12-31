@@ -1,0 +1,677 @@
+{
+  "builds": {
+    "cartridge": {
+      "sha256": "de9696a19ec167cba0cfc821c5dbe27be47fbbb524fbaa7aabae73b0987770a9",
+      "memory": {
+        "iwramPeakBytes": 28280,
+        "iwramFree": 392,
+        "turnCode": 9200,
+        "payloadBytes": 2351536,
+        "paddedBytes": 2351536,
+        "zeroFillBytes": 45596,
+        "residentCode": 13160,
+        "geometryCode": 14016,
+        "spriteCode": 14436,
+        "ewramBytes": 121652,
+        "ewramFree": 140492,
+        "iwramBytes": 28016
+      },
+      "routes": {
+        "ai": {
+          "release": {
+            "intervals": {
+              "2": 1221
+            },
+            "maxRow": 1166,
+            "maxObjects": 64,
+            "flips": 1222,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 524160,
+            "samples": 1222,
+            "peakAt": 420
+          }
+        },
+        "alcove": {
+          "release": {
+            "intervals": {
+              "2": 563
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 564,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 519360,
+            "samples": 564,
+            "peakAt": 370
+          }
+        },
+        "approach": {
+          "release": {
+            "intervals": {
+              "2": 393
+            },
+            "maxRow": 1028,
+            "maxObjects": 52,
+            "flips": 394,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 481472,
+            "samples": 394,
+            "peakAt": 304
+          }
+        },
+        "clear": {
+          "release": {
+            "intervals": {
+              "2": 389
+            },
+            "maxRow": 1044,
+            "maxObjects": 52,
+            "flips": 390,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 512768,
+            "samples": 390,
+            "peakAt": 227
+          }
+        },
+        "cover": {
+          "release": {
+            "intervals": {
+              "2": 363
+            },
+            "maxRow": 1038,
+            "maxObjects": 57,
+            "flips": 364,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 458432,
+            "samples": 364,
+            "peakAt": 12
+          }
+        },
+        "cross": {
+          "release": {
+            "intervals": {
+              "2": 427
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 428,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 519360,
+            "samples": 428,
+            "peakAt": 370
+          }
+        },
+        "direct": {
+          "release": {
+            "intervals": {
+              "2": 325
+            },
+            "maxRow": 1158,
+            "maxObjects": 52,
+            "flips": 326,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 458432,
+            "samples": 326,
+            "peakAt": 14
+          }
+        },
+        "early": {
+          "release": {
+            "intervals": {
+              "2": 1015
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 1016,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 519360,
+            "samples": 1016,
+            "peakAt": 370
+          }
+        },
+        "exitturn": {
+          "release": {
+            "intervals": {
+              "2": 1026
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 1027,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 519360,
+            "samples": 1027,
+            "peakAt": 370
+          }
+        },
+        "flank": {
+          "release": {
+            "intervals": {
+              "2": 423
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 424,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 458432,
+            "samples": 424,
+            "peakAt": 14
+          }
+        },
+        "glass": {
+          "release": {
+            "intervals": {
+              "2": 437
+            },
+            "maxRow": 1044,
+            "maxObjects": 52,
+            "flips": 438,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 512768,
+            "samples": 438,
+            "peakAt": 227
+          }
+        },
+        "hall": {
+          "release": {
+            "intervals": {
+              "2": 498
+            },
+            "maxRow": 1044,
+            "maxObjects": 61,
+            "flips": 499,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 514688,
+            "samples": 499,
+            "peakAt": 420
+          }
+        },
+        "hallback": {
+          "release": {
+            "intervals": {
+              "2": 627
+            },
+            "maxRow": 1044,
+            "maxObjects": 61,
+            "flips": 628,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 514688,
+            "samples": 628,
+            "peakAt": 420
+          }
+        },
+        "late": {
+          "release": {
+            "intervals": {
+              "2": 1109
+            },
+            "maxRow": 1166,
+            "maxObjects": 61,
+            "flips": 1110,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 514688,
+            "samples": 1110,
+            "peakAt": 420
+          }
+        },
+        "retreat": {
+          "release": {
+            "intervals": {
+              "2": 714
+            },
+            "maxRow": 1044,
+            "maxObjects": 52,
+            "flips": 715,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 512768,
+            "samples": 715,
+            "peakAt": 227
+          }
+        },
+        "shopback": {
+          "release": {
+            "intervals": {
+              "2": 1936
+            },
+            "maxRow": 1044,
+            "maxObjects": 61,
+            "flips": 1937,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 514688,
+            "samples": 1937,
+            "peakAt": 420
+          }
+        },
+        "side": {
+          "release": {
+            "intervals": {
+              "2": 296
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 297,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 479232,
+            "samples": 297,
+            "peakAt": 122
+          }
+        },
+        "stairwalk": {
+          "release": {
+            "intervals": {
+              "2": 341
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 342,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 458880,
+            "samples": 342,
+            "peakAt": 71
+          }
+        }
+      },
+      "stress": {
+        "paths": 96,
+        "intervals": {
+          "2": 20884
+        }
+      }
+    },
+    "multiboot": {
+      "sha256": "882f4af3d4d1738b237351049ec5028d264a7ec429078e775343435a395c14ba",
+      "memory": {
+        "iwramPeakBytes": 27460,
+        "iwramFree": 1212,
+        "iwramReserve": 1152,
+        "iwramAfterReserve": 60,
+        "turnCode": 8252,
+        "payloadBytes": 232984,
+        "paddedBytes": 232992,
+        "zeroFillBytes": 3920,
+        "residentCode": 13640,
+        "geometryCode": 0,
+        "spriteCode": 13640,
+        "ewramBytes": 236904,
+        "ewramFree": 25240,
+        "ewramReserve": 24576,
+        "afterReserve": 664,
+        "iwramBytes": 27280
+      },
+      "routes": {
+        "alcove": {
+          "release": {
+            "intervals": {
+              "2": 563
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 564,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 537024,
+            "samples": 564,
+            "peakAt": 370
+          }
+        },
+        "approach": {
+          "release": {
+            "intervals": {
+              "2": 393
+            },
+            "maxRow": 1028,
+            "maxObjects": 52,
+            "flips": 394,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 521088,
+            "samples": 394,
+            "peakAt": 296
+          }
+        },
+        "clear": {
+          "release": {
+            "intervals": {
+              "2": 389
+            },
+            "maxRow": 1044,
+            "maxObjects": 57,
+            "flips": 390,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 390,
+            "peakAt": 220
+          }
+        },
+        "cover": {
+          "release": {
+            "intervals": {
+              "2": 363
+            },
+            "maxRow": 1038,
+            "maxObjects": 57,
+            "flips": 364,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 478976,
+            "samples": 364,
+            "peakAt": 12
+          }
+        },
+        "cross": {
+          "release": {
+            "intervals": {
+              "2": 427
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 428,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 537024,
+            "samples": 428,
+            "peakAt": 370
+          }
+        },
+        "direct": {
+          "release": {
+            "intervals": {
+              "2": 325
+            },
+            "maxRow": 1158,
+            "maxObjects": 52,
+            "flips": 326,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 478784,
+            "samples": 326,
+            "peakAt": 14
+          }
+        },
+        "early": {
+          "release": {
+            "intervals": {
+              "2": 1015
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 1016,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 537024,
+            "samples": 1016,
+            "peakAt": 370
+          }
+        },
+        "exitturn": {
+          "release": {
+            "intervals": {
+              "2": 1026
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 1027,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 537024,
+            "samples": 1027,
+            "peakAt": 370
+          }
+        },
+        "flank": {
+          "release": {
+            "intervals": {
+              "2": 423
+            },
+            "maxRow": 1166,
+            "maxObjects": 52,
+            "flips": 424,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 478784,
+            "samples": 424,
+            "peakAt": 14
+          }
+        },
+        "glass": {
+          "release": {
+            "intervals": {
+              "2": 437
+            },
+            "maxRow": 1044,
+            "maxObjects": 57,
+            "flips": 438,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 438,
+            "peakAt": 220
+          }
+        },
+        "hall": {
+          "release": {
+            "intervals": {
+              "2": 498
+            },
+            "maxRow": 1044,
+            "maxObjects": 67,
+            "flips": 499,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 499,
+            "peakAt": 220
+          }
+        },
+        "hallback": {
+          "release": {
+            "intervals": {
+              "2": 627
+            },
+            "maxRow": 1044,
+            "maxObjects": 67,
+            "flips": 628,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 628,
+            "peakAt": 220
+          }
+        },
+        "late": {
+          "release": {
+            "intervals": {
+              "2": 1109
+            },
+            "maxRow": 1166,
+            "maxObjects": 67,
+            "flips": 1110,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 1110,
+            "peakAt": 220
+          }
+        },
+        "retreat": {
+          "release": {
+            "intervals": {
+              "2": 714
+            },
+            "maxRow": 1044,
+            "maxObjects": 57,
+            "flips": 715,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 715,
+            "peakAt": 220
+          }
+        },
+        "shopback": {
+          "release": {
+            "intervals": {
+              "2": 1936
+            },
+            "maxRow": 1044,
+            "maxObjects": 67,
+            "flips": 1937,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 532032,
+            "samples": 1937,
+            "peakAt": 220
+          }
+        },
+        "side": {
+          "release": {
+            "intervals": {
+              "2": 296
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 297,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 493184,
+            "samples": 297,
+            "peakAt": 122
+          }
+        },
+        "stairwalk": {
+          "release": {
+            "intervals": {
+              "2": 341
+            },
+            "maxRow": 1020,
+            "maxObjects": 52,
+            "flips": 342,
+            "late": []
+          },
+          "probe": {
+            "peakCycles": 472000,
+            "samples": 342,
+            "peakAt": 71
+          }
+        }
+      },
+      "stress": {
+        "paths": 96,
+        "intervals": {
+          "2": 20884
+        }
+      }
+    }
+  },
+  "parity": {
+    "status_bytes": 549,
+    "additional_fields": 61,
+    "tics": {
+      "alcove": 564,
+      "approach": 394,
+      "clear": 390,
+      "cover": 364,
+      "cross": 428,
+      "direct": 326,
+      "early": 1016,
+      "exitturn": 1027,
+      "flank": 424,
+      "glass": 438,
+      "hall": 499,
+      "hallback": 628,
+      "late": 1110,
+      "retreat": 715,
+      "shopback": 1937,
+      "side": 297,
+      "stairwalk": 342
+    },
+    "differences": 0
+  },
+  "coop": {
+    "release_samples": 3522,
+    "late": 0,
+    "drops": 0,
+    "peak_obj": 1172,
+    "peak_build_cycles": 524160,
+    "samples_per_focus": 1174,
+    "fields_compared": 74,
+    "differences": 0,
+    "defeated": 3,
+    "samples": {
+      "lynch": 1174,
+      "kane": 1174,
+      "switch": 1174,
+      "bench": 1174
+    }
+  },
+  "coop_approach": {
+    "release_samples": 1182,
+    "late": 0,
+    "drops": 0,
+    "peak_obj": 1158,
+    "peak_build_cycles": 512128,
+    "samples_per_focus": 394,
+    "fields_compared": 74,
+    "differences": 0,
+    "defeated": 0,
+    "samples": {
+      "lynch": 394,
+      "kane": 394,
+      "switch": 394,
+      "bench": 394
+    }
+  },
+  "browser_sha256": "d44809bff93401c5838e8e9a4a789f67a0bffa5c0a5b15923dba793e175922c8"
+}

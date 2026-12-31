@@ -22,7 +22,7 @@ int main() {
     static_assert(shelf.x-room::shutterCenter==1408 && shelf.z==room::stockEnd);
     static_assert(gain(87*256,100000)==gain(4*256,100000));
     static_assert(gain(-87*256,100000)==gain(-4*256,100000));
-    static_assert(shelfY>room::groundAt(profile::lastZ) && shelfY<room::floorY);
+    static_assert(shelfY>room::groundAt(profile::lastZ) && shelfY<room::groundAt(profile::lastZ)+room::ceilingY-room::floorY);
     static Game game{};
     game.session.mode=shop::Running;
     auto& status=game.session.status;

@@ -2,106 +2,18 @@
   "schema_version": 1,
   "seed": 0,
   "name": "portals",
-  "frame_budget": 880,
+  "frame_budget": 2104,
   "actions": [
     {
       "op": "run_frames",
-      "count": 57
-    },
-    {
-      "op": "screenshot",
-      "file": "screenshots/shop.png"
+      "count": 82
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
-        "mask": 8,
+        "mask": 24,
         "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 32,
-        "count": 24
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 1,
-        "count": 2
-      }
-    },
-    {
-      "op": "run_frames",
-      "count": 86
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 16
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 18
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 1,
-        "count": 8
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 258,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 18
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 16,
-        "count": 80
       }
     },
     {
@@ -112,28 +24,8 @@
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
-        "mask": 65,
-        "count": 20
-      }
-    },
-    {
-      "op": "run_frames",
-      "count": 20
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 64,
-        "count": 8
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
         "mask": 576,
-        "count": 28
+        "count": 160
       }
     },
     {
@@ -146,327 +38,391 @@
     },
     {
       "op": "run_frames",
-      "count": 6
-    },
-    {
-      "op": "screenshot",
-      "file": "screenshots/turn.png"
-    },
-    {
-      "op": "run_frames",
-      "count": 8
+      "count": 16
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
         "mask": 576,
-        "count": 12
-      }
-    },
-    {
-      "op": "run_frames",
-      "count": 14
-    },
-    {
-      "op": "screenshot",
-      "file": "screenshots/gate.png"
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 576,
-        "count": 24
+        "count": 104
       }
     },
     {
       "op": "adapter_action",
       "name": "hold_mask",
       "args": {
-        "mask": 16,
-        "count": 26
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 1,
-        "count": 2
-      }
-    },
-    {
-      "op": "run_frames",
-      "count": 72
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 16
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 18
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 32,
-        "count": 48
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 258,
-        "count": 2
-      }
-    },
-    {
-      "op": "run_frames",
-      "count": 102
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 16
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 18
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 256,
-        "count": 18
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 257,
-        "count": 2
-      }
-    },
-    {
-      "op": "run_frames",
-      "count": 8
-    },
-    {
-      "op": "screenshot",
-      "file": "screenshots/clear.png"
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 65,
-        "count": 40
-      }
-    },
-    {
-      "op": "adapter_action",
-      "name": "hold_mask",
-      "args": {
-        "mask": 576,
+        "mask": 64,
         "count": 10
       }
     },
     {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 72
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 34,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 16
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 248
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 16
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 16
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 592,
+        "count": 34
+      }
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/cart-early-0350.png"
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 592,
+        "count": 96
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 38
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 20
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 30
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 18,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 16
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 2
+      }
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/cart-early-0452.png"
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 58
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 34,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 16
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 180
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 34,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 16
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 260
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 18,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 16
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 78
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 16
+      }
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 34,
+        "count": 2
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 20
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 76
+      }
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/cart-early-0824.png"
+    },
+    {
+      "op": "adapter_action",
+      "name": "hold_mask",
+      "args": {
+        "mask": 576,
+        "count": 362
+      }
+    },
+    {
+      "op": "run_frames",
+      "count": 10
+    },
+    {
+      "op": "screenshot",
+      "file": "screenshots/cart-early-1010.png"
+    },
+    {
       "op": "read",
       "id": "frame",
-      "address": 33676054,
+      "address": 33630518,
       "width": 16
     },
     {
       "op": "read",
       "id": "sector",
-      "address": 33676056,
+      "address": 33630520,
       "width": 16
     },
     {
       "op": "read",
       "id": "primary",
-      "address": 33676058,
+      "address": 33630522,
       "width": 16
     },
     {
       "op": "read",
       "id": "secondary",
-      "address": 33676060,
+      "address": 33630524,
       "width": 16
     },
     {
       "op": "read",
       "id": "empty",
-      "address": 33676062,
+      "address": 33630526,
       "width": 16
     },
     {
       "op": "read",
       "id": "rejected",
-      "address": 33676064,
+      "address": 33630528,
       "width": 16
     },
     {
       "op": "read",
       "id": "conflicts",
-      "address": 33676066,
+      "address": 33630530,
       "width": 16
     },
     {
       "op": "read",
       "id": "transitions",
-      "address": 33676068,
+      "address": 33630532,
       "width": 16
     },
     {
       "op": "read",
       "id": "active_mobjs",
-      "address": 33676024,
+      "address": 33630488,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_objects",
-      "address": 33676026,
+      "address": 33630490,
       "width": 16
     },
     {
       "op": "read",
       "id": "visible_primitives",
-      "address": 33676028,
+      "address": 33630492,
       "width": 16
     },
     {
       "op": "read",
       "id": "dropped_objects",
-      "address": 33676030,
+      "address": 33630494,
       "width": 16
     },
     {
       "op": "read",
       "id": "masked_objects",
-      "address": 33676032,
+      "address": 33630496,
       "width": 16
     },
     {
       "op": "read",
       "id": "admitted",
-      "address": 33676034,
+      "address": 33630498,
       "width": 16
     },
     {
       "op": "read",
       "id": "fragment_bytes",
-      "address": 33676036,
+      "address": 33630500,
       "width": 16
     },
     {
       "op": "read",
       "id": "peak_cycles",
-      "address": 33676038,
+      "address": 33630502,
       "width": 16
     },
     {
       "op": "read",
       "id": "line_drops",
-      "address": 33676040,
+      "address": 33630504,
       "width": 16
     },
     {
       "op": "read",
       "id": "tile_drops",
-      "address": 33676042,
+      "address": 33630506,
       "width": 16
     },
     {
       "op": "read",
       "id": "entry_drops",
-      "address": 33676044,
+      "address": 33630508,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrix_drops",
-      "address": 33676046,
+      "address": 33630510,
       "width": 16
     },
     {
       "op": "read",
       "id": "matrices",
-      "address": 33676048,
+      "address": 33630512,
       "width": 16
     },
     {
       "op": "read",
       "id": "entries",
-      "address": 33676050,
+      "address": 33630514,
       "width": 16
     },
     {
       "op": "read",
       "id": "shadows",
-      "address": 33676052,
+      "address": 33630516,
       "width": 16
     }
   ],
   "expect": [
     {
+      "observation": "frame",
+      "equals": 1011
+    },
+    {
       "observation": "sector",
-      "equals": 1
+      "equals": 2
     },
     {
       "observation": "transitions",
@@ -493,6 +449,10 @@
       "equals": 160
     },
     {
+      "observation": "secondary",
+      "equals": 0
+    },
+    {
       "observation": "active_mobjs",
       "equals": 1
     },
@@ -502,10 +462,6 @@
     },
     {
       "observation": "masked_objects",
-      "equals": 0
-    },
-    {
-      "observation": "secondary",
       "equals": 0
     },
     {
@@ -519,20 +475,20 @@
       "max": 64
     },
     {
-      "artifact": "screenshots/shop.png",
-      "sha256": "a9992a0cf5cd70221b2f7a1bbf595e2e04f99b25fab8e5a01bf29629b90fe2af"
+      "artifact": "screenshots/cart-early-0350.png",
+      "sha256": "49aa5ccd4a4a88102b26e2074fffe474e41e495473597faea0e7a42179c99f39"
     },
     {
-      "artifact": "screenshots/turn.png",
-      "sha256": "d395f9ee2c56a50b028ac4e35f4a1580c29eb9212e49a739b492f5cecdcea5ee"
+      "artifact": "screenshots/cart-early-0452.png",
+      "sha256": "f8673154b35be6bc510e2ad457e8d3001c848a4a73af38b43865a1b3b42c1835"
     },
     {
-      "artifact": "screenshots/gate.png",
-      "sha256": "ed3219aafc9555b66a8fcde0150454e42b26e1ef5ccf29b0a6596bcc7ec33fb3"
+      "artifact": "screenshots/cart-early-0824.png",
+      "sha256": "ec07b175875e6ad44c099eed56a56cd6209ba621ae20398ec52a1f9b0d56c51d"
     },
     {
-      "artifact": "screenshots/clear.png",
-      "sha256": "bace4c62e6adc126bac8354f169a8928ddb7ba00c7409192112cacb839b2d4d0"
+      "artifact": "screenshots/cart-early-1010.png",
+      "sha256": "247dd4a831d304cdf02a568f485c9e740f1a33e56af0f074729f62ed0d1eca5d"
     }
   ]
 }

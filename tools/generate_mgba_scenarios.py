@@ -86,43 +86,58 @@ def main():
     def shot(name):
         return {"op": "screenshot", "file": f"screenshots/{name}.png"}
 
-    def scenario(name, actions, sector, transitions):
-        checks = {"sector": sector, "transitions": transitions, "empty": 0, "rejected": 0,
-                  "conflicts": 0, "dropped_objects": 0, "primary": 160,
-                  "active_mobjs": 1 if sector else 4, "admitted": 1 if sector else 2,
-                  "masked_objects": 0 if sector else 1, "secondary": 0}
+    # Reuse the release tape. One refresh after a published frame the
+    # next input is sampled, and every update takes exactly two refreshes.
+    if __package__:
+        from .capture_route import KEYS
+    else:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from tools.capture_route import KEYS
+    from hashlib import sha256
+    route = json.loads(Path("trials/marquee/early.json").read_text())
+
+    def scenario(name, samples, actors, admitted):
+        last = samples[-1]
+        actions = [idle(first + 51)]
+        captures = []
+        tic = 0
+        for buttons, duration in route:
+            keys = sum(KEYS[b] for b in buttons.split("+"))
+            end = tic + duration
+            while tic < end:
+                count = min(end - tic, 1 + next(t for t in samples if t >= tic) - tic)
+                actions.append(hold(keys, count * 2) if keys else idle(count * 2))
+                tic += count
+                if tic - 1 in samples:
+                    view = f"cart-early-{tic-1:04}"
+                    actions.append(shot(view))
+                    reference = Path("tests/marquee/views") / (view + ".png")
+                    captures.append({"artifact": actions[-1]["file"],
+                                     "sha256": sha256(reference.read_bytes()).hexdigest()})
+                if tic > last:
+                    break
+            if tic > last:
+                break
+        if len(captures) != len(samples):
+            raise ValueError("route ended before the last reference frame")
+        checks = {"frame": tic, "sector": 2, "transitions": 1, "empty": 0, "rejected": 0,
+                  "conflicts": 0, "dropped_objects": 0, "primary": 160, "secondary": 0,
+                  "active_mobjs": actors, "admitted": admitted, "masked_objects": 0}
         write(args.out / f"{name}.json", {
-            **common, "name": name, "frame_budget": 880,
+            **common, "name": name, "frame_budget": first + 51 + 2*tic,
             "actions": [*actions, *read_fields(diagnostics, RENDERER),
                         *read_fields(sprite_diagnostics, SPRITES)],
             "expect": [
                 *({"observation": field, "equals": value} for field, value in checks.items()),
                 {"observation": "peak_cycles", "min": 1, "max": 1210},
                 {"observation": "entries", "min": 1, "max": 64},
-                *({"artifact": a["file"], "sha256": hashes[Path(a["file"]).stem]}
-                  for a in actions if a["op"] == "screenshot"),
+                *captures,
             ],
         })
 
-    hashes = {
-        "shop": "a9992a0cf5cd70221b2f7a1bbf595e2e04f99b25fab8e5a01bf29629b90fe2af",
-        "aim": "339645d2ad8c58f62b2adf17224e8aacc2b542911cadb19021666c54cfea7729",
-        "turn": "d395f9ee2c56a50b028ac4e35f4a1580c29eb9212e49a739b492f5cecdcea5ee",
-        "gate": "ed3219aafc9555b66a8fcde0150454e42b26e1ef5ccf29b0a6596bcc7ec33fb3",
-        "clear": "bace4c62e6adc126bac8354f169a8928ddb7ba00c7409192112cacb839b2d4d0"
-    }
-    # Press Start for one tic. Each movement and combat tic takes two refreshes.
-    approach = [idle(first + 24), shot("shop"), hold(8, 2), hold(32, 24), hold(1, 2), idle(86), hold(256, 16)]
-    scenario("doorway", [*approach, shot("aim")], 0, 0)
-    scenario("portals", [
-        *approach, hold(257, 2), hold(256, 18), hold(257, 2), hold(1, 8), hold(258, 2), hold(256, 18), hold(16, 80), idle(4),
-        hold(65, 20), idle(20), hold(64, 8), hold(576, 28), hold(18, 2), idle(6), shot("turn"),
-        idle(8), hold(576, 12), idle(14), shot("gate"), hold(576, 24), hold(16, 26), hold(1, 2), idle(72), hold(256, 16),
-        hold(257, 2), hold(256, 18), hold(257, 2), hold(32, 48), hold(258, 2), idle(102), hold(256, 16), hold(257, 2), hold(256, 18), hold(257, 2), hold(256, 18), hold(257, 2),
-        idle(8), shot("clear"),
-        # Move the follow camera through the arch after clearing the guards.
-        hold(65, 40), hold(576, 10),
-    ], 1, 1)
+    scenario("doorway", (2, 51, 149, 218), 4, 2)
+    scenario("portals", (350, 452, 824, 1010), 1, 1)
 
 
 def write_self_tests(out: Path, table, common):

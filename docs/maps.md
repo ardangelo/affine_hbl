@@ -1,5 +1,11 @@
 # Authoring a level
 
+## Marquee
+
+The active route uses `sales_floor` in [doorway.json](../maps/doorway.json). Each row gives a stable name, material, two bounds in metres for the first corner and two for the opposite corner. Keep the authored order. Projection, visibility masks, combat and cover share fixture IDs. The compiler expands obstacles by the body radius and connects 125 walkable cells. `hall_stair` describes the P09 climb and `approaches` records the other three flights.
+
+The BSP profile supplies the shared coordinate system, inspection view and materials. The older shop, market and street partition examples below are [library fixtures](../assets/library/bays.json). Keep these separate from the sales floor. Run `make generate` and `make check` after edits.
+
 ## Source of truth
 
 | Edit | File |

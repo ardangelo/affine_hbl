@@ -1,25 +1,20 @@
-# Affine HBlank · Last Copy
+# Affine HBlank · Last Copy / Marquee
 
 [Build and run](#run-it) · [Controls](#controls) · [Engine guides](#work-on-the-engine)
 
-Reach the courtyard EXIT beyond the fish market and the glass arcade. Press **Start** to play or restart. Eleven guards stand between the roof and the exit. Fight through them, outrun them or double back. During testing, damage stops at one HP. Color drains as you take damage, and the red arc points toward your attacker. After a knockdown use the D-pad to crawl and tap **A** to get back up.
+Lead Lynch and Kane from the neon entrance at P12 to the market at P11. Six defenders remember their positions and injuries when you double back.
 
-1. **Roofline and laundry.** At the first vent press **A** for cover. Hold **R** to lean out, steer the laser with the D-pad and fire with **A**. Release both buttons, then press **Up + A** while in cover to vault. Sprint up to the opening, press **B + Right** to turn east and vault the second vent the same way.
-2. **Service landing and café.** Press **B + Left** at the next opening to face north. Sprint off the lip to drop, or walk down the slope. Pass to the right of the fans. Take cover at the café island, watch the far corner and cross left in front of the striped awning.
-3. **Market and stairs.** Go right around the stall and down the center of the steps. Follow the DVD sign to the right.
-4. **DVD shop.** Pass either side of the rack and head for the blue chevron in the middle of the rear wall. Walk through the doorway.
-5. **Middle hall and Submarket.** Stay right past the screens and produce counter. Move left around the shuttered arcade, then back to the middle at the butcher stalls.
-6. **Market center and fish hall.** Pass left of the fish sign. The cartridge also shows a painted van. Move right around the ice display, then approach the middle of the EXIT shutter for **MARKET END**. Keep walking through the center of the shutter.
-7. **Glass Hall and Big Street.** Pass between the glass panes and the ticket booth. Go left around the hotel, then right around the red tram.
-8. **Courtyard.** Pass the fans on the left, go right of the balconies and walk toward the red EXIT doors for **COURT END**. Exploration and combat stay active. Use **B + Down** to face back and hold Up to retrace the route.
+![CRT descent](tests/marquee/views/cart-early-0051.png) ![First DVD shop](tests/marquee/views/cart-early-0218.png) ![Middle Hall](tests/marquee/views/cart-early-0350.png)
 
-In the browser, **Z** is A, **X** is B, **C** is R and **Shift** is L. The [Wayfinding trial](trials/wayfinding/README.md) records this part of the route.
+1. Descend past the CRTs, turn right at the cases and take the short flight down to the first DVD shop. Turn left toward the pink sign.
+2. Hold the main aisle behind the counters or flank around the central block through the rear passage.
+3. Pass the green display cases in Middle Hall and climb the stairs to the second shop.
+4. Turn right at either crossing, left into the long aisle, left again at its far end and right at the final opening.
+5. Turn left at P10, follow the shuttered service corridor and climb to the market.
 
-**Change weapons.** Tap Select to cycle the four guns. Hold B and tap Select to pause, then use Left or Right to choose a gun or go unarmed. Press Select to resume. In the browser use Q to cycle or Enter to pause. Each firearm retains its own rounds. Switching cancels an unfinished reload. [See firing and reload timing](docs/gameplay.md#equipment).
+![Second shop](tests/marquee/views/cart-early-0452.png) ![Exit hall](tests/marquee/views/cart-early-0824.png) ![Market](tests/marquee/views/cart-early-1010.png)
 
-![Shop entrance](tests/baseline/shop.png) ![Aiming from cover](tests/baseline/aim.png) ![Entering the archway](tests/baseline/gate.png) ![Turning toward the laundry](tests/baseline/turn.png)
-
-These mGBA captures are part of the [regression baseline](docs/testing.md).
+These are native mGBA frames from the [full traversal](trials/marquee/early.json). See the [verification record](tests/marquee/verification.json) and [previous game and reusable scenery](assets/library/README.md).
 
 ## Run it
 
@@ -33,24 +28,22 @@ Run GNU Make 4.3 or newer from the repository root. Use Python 3.10+ with Pillow
 | SDL desktop | `make main-sdl.exe` | Build with a C++17 compiler and SDL2 development files, then run `./main-sdl.exe` |
 | Offline browser | `make play` | Open `build/shop/LastCopy.html` directly after building with Emscripten |
 
-Both GBA targets cover the full route, eleven guards, weapons, cover, manual turns and both camera presets. Longplay reuses some storefronts, omits the painted van and simplifies sprite shading. The vendor still ducks at the stall. Physical link-cable transfer and hardware timing remain unverified.
+Both GBA releases use the same map, movement, six opponents, cover and exit. Cartridge has stereo audio and Kane support. Multiboot uses a smaller texture and pose library. Physical link play remains pending.
 
 `make main.gba check-gba-link` builds and audits the default cartridge. Plain `make` also builds SDL when `sdl2-config` is available. Run `make generate` after editing art, map data or generators. If the GBA toolchain runs in a separate container, you can run `make longplay-assets` on the host first and share the working tree. See [assets](docs/assets.md), [lighting](docs/lighting.md) and [testing](docs/testing.md).
 
-Use `make preview PROFILE=cartridge ROUTE=wayfinding/avenue` or `make preview PROFILE=multiboot ROUTE=wayfinding/avenue` to capture release frames with headless mGBA. Compare them in `build/preview/<profile>/wayfinding/avenue/`. The standalone browser game uses Spectrum.
+Use `make preview PROFILE=cartridge ROUTE=marquee/early` or `make preview PROFILE=multiboot ROUTE=marquee/early` to capture release frames with headless mGBA. Compare them in `build/preview/<profile>/marquee/early/`. The standalone browser game uses Spectrum.
 
 For the **older Pocket trial**, run `make pocket` for the silent three-guard pistol slice in `build/pocket.gba`. The target exports the tested revision of the separate `codex/pocket` branch under `build/pocket-target/` and leaves the cartridge and working tree in place. The Git object for that branch must be available locally. Set `POCKET_REF` to test another commit from that branch. Run `make pocket-test` to check the asset and link budgets, combat, knockdown and recovery on the native core and in mGBA.
 
 ## Controls
 
-Cartridge, SDL and the offline browser support three modes. **Solo** starts with Lynch. In **AI teammate**, the other character fights alongside you and takes cover when hurt. A green marker identifies your partner. Switch on stable footing, after finishing a turn, vault or knockdown. In **Independent**, the pad follows the selected character. The other stays where you left them and can still come under fire, even in a different district. Both modes share the eleven guards and keep separate health and ammunition for each character.
-
-Longplay stays solo. Independent mode accepts [two input streams](docs/architecture.md#team-simulation) for testing. Link-cable multiplayer is still pending.
+Cartridge, SDL and the offline browser support solo play, an AI teammate and independent controller streams. Start defaults to Kane support on cartridge and SDL. Use the browser mode selector to choose a partner. Longplay runs solo. The [two-input replay](tools/team/coop.py) tests independent play on cartridge.
 
 | Action | GBA | SDL | Browser |
 | --- | --- | --- | --- |
-| Start or reset solo | Start | Enter | Solo, then Start |
-| Start with AI teammate | Right + Start | Right + Enter | AI teammate, then Start |
+| Start or reset solo | Right + Start | Right + Enter | Solo, then Start |
+| Start with AI teammate | Start | Enter | AI teammate, then Start |
 | Start independent | Left + Start | Left + Enter | Independent, then Start |
 | Switch Lynch / Kane | Hold R and tap Select | Hold S and tap Backspace | V or Switch |
 | Move | D-pad | Arrows | Arrows or WASD |
@@ -83,9 +76,9 @@ Try sprinting sideways, stopping, then moving diagonally toward the camera. The 
 
 Handicam starts enabled. Hold Select and press Start for free inspection on cartridge, or Backspace and Enter on SDL. In inspection, L/R descend and rise, A/B change pitch, L+R toggles shadows and Select cycles the lens. Start returns to the encounter.
 
-## Hear the Stockroom radio
+## Revisit the street and car cover
 
-Open the audio cartridge in mGBA with stereo enabled. Press **Start** and approach the back counter to hear the shelf radio. Use **B + Start** for moving patrols. The guards react in either case. Their footsteps, calls and gunfire follow the view. The [audio guide](docs/audio.md) covers both songs, the controls and the memory and timing checks. The SDL and browser builds remain silent.
+Run `make last-copy` to build the original cartridge and multiboot game under `build/last-copy/`. Run `make last-copy-cars` to exercise the four street recordings with mGBA. Both targets use the [archived implementation](assets/library/README.md) and leave the active ROMs in place.
 
 ## Play the separate Sump 07 trial
 

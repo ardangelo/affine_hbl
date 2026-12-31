@@ -25,7 +25,7 @@ def report(folder, multiboot):
     arrays = []
     for line in symbols.splitlines():
         parts = line.split(maxsplit=3)
-        if len(parts) != 4 or parts[2] not in "rRdDuV":
+        if len(parts) != 4 or parts[2] not in "rRdDuV" or parts[3].startswith("__"):
             continue
         arrays.append(dict(symbol=parts[3], bytes=int(parts[1], 16)))
     runner = sum(a["bytes"] for a in arrays if a["symbol"].startswith("runner64::"))

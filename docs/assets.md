@@ -24,8 +24,8 @@ When the toolchain container lacks NumPy, run the first two commands on the host
 | `main.gba` | Audio cartridge, 8bpp Spectrum walls and lossless Armature |
 | `build/longplay.gba` | Standalone silent multiboot, 4bpp Exposure walls and quantized poses |
 | `build/assets/report.json` | Padded ROM sizes, link audits, runner data totals, data symbols by size and prop dimensions |
-| `build/assets/props.png` | Source sprites before and after explicit prop reductions |
-| `build/assets/comparison.png` | Paired mGBA frames from the roof to the exit, including the effects of wall reuse and quantization |
+| `build/assets/props.png` | Sign, cabinet, rack and wall inputs on both targets |
+| `build/assets/comparison.png` | Paired mGBA frames from the neon entrance to the market, including the effects of wall reuse and quantization |
 
 The symbol list includes buffers and shared storage. Use the audited totals for memory decisions. A prop composited into a wall has no independent ROM allocation. Its cost depends on the other columns in the dictionary. Compare two reports across a single edit. Check the final frames even when the source sheets match.
 
@@ -41,15 +41,15 @@ An edit to a selected Lynch pose flows to both targets. A cartridge-only beat or
 
 Run `make character-test` on the host. It puts a temporary mark on a master, rebuilds both banks and reads the pixels through the production C++ selectors and tile decoders. It also verifies that multiboot can pack with the Kane folder absent. Use `make -n -W gfx/lava-castle/characters/kit1.png longplay-assets` to inspect the rebuild path without touching the master. A change to `assets/profiles/multiboot.json` alone should run only the multiboot packer.
 
-## Cartridge scenery
+## Marquee scenery
 
-The [scenery trials](../trials/scenery/README.md) use separate cartridge finishes on the shared partitions. Edit the indexed images in [scenery](../gfx/lava-castle/scenery/) and the assignments in [shopfront.py](../tools/shopfront.py) and [side_art.py](../tools/side_art.py). Each repeating material is 64 × 128 with opaque inks 1–7. Keep contrast low across the repeat boundary. [shop_walls.py](../tools/shop_walls.py) filters the distant elevations and preserves the lit arrows.
+The [scenery directory](../gfx/lava-castle/scenery/) holds the indexed Marquee, Middle Hall, second shop and approach sheets. Both builds retain the canopy hem, sign silhouette, case geometry and tread shading. Multiboot uses 48 × 32 display faces, packs the fabric in pairs and reuses wall materials. Cartridge packs both orientations of the neon and stock walls at full and filtered resolution.
 
-The Spectrum lightbox and condenser use front, side and bottom views with opaque inks 1–15. The images measure 32 × 24, 16 × 24 and 32 × 16 respectively. Their mounts in [ElbowRaster.hpp](../game/render/ElbowRaster.hpp) attach to existing solid walls. Verify the mounting position from both directions and run the timing checks before moving a fixture. The fish canopy uses 64 × 24, 24 × 24 and 64 × 24 views. All three mounts are decorative. The cartridge slats are drawn directly in `shopfront.facades`.
+The [earlier scenery library](../assets/library/README.md) retains the car models, cover samplers, props, placement fixtures and reduction profiles. The following cover and prop authoring sections describe that library. Its street assets are excluded from Marquee’s ROMs.
 
 [shop_planes_art.py](../tools/shop_planes_art.py) draws the cartridge floor at 16 × 16 per tile and samples the matching regular level from the same origin. Bank 1 holds four 112 × 64 close patches. Keep their origins in sync with `nearFloor` and run `test_near_floor_regions` after moving a joint.
 
-## Paint shared cover
+## Paint shared cover in the scenery library
 
 The `cover` entries in [the catalog](../assets/catalog.json) select indexed faces in [scenery](../gfx/lava-castle/scenery/). The sedan uses a 192 × 80 long view and two 96 × 80 ends. Keep transparent index zero above the roof. [side_art.py](../tools/side_art.py) fits the window band to the inset cabin and closes any holes below the deck with dark ink. Check the East, Front, Park, Row and Approach replays after editing the paint.
 
@@ -59,7 +59,7 @@ Cartridge stores all five upright faces in column order at full width and 64 row
 
 Use the same lighting as the surrounding architecture. The hit position selects the aisle light and the ray depth selects distance fade. Spectrum uses the side palette banks for end faces. Exposure uses the wall and partition light tables. The top and car decks retain overhead illumination during a turn. Each doubled row of the countertop uses the floor distance curve at the height of the lip. See the [trial measurements](../trials/produce/README.md).
 
-## Add a painted prop
+## Add a painted prop to the library
 
 The dressing catalog still feeds the multiboot shutter, rental landmark, retained side cells and courtyard exit. The cartridge trials bypass painted props on the replacement elevations. A valid entry alone does not guarantee that either profile will display it.
 
@@ -93,7 +93,7 @@ Coordinates are pixels on the authored elevation, before filtering. The origin i
 
 The visible part of a partition can be narrower than the source panel. Check the game camera before deciding on placement. Static props are scenery. To change cover, traversal or collision, edit the shared map and test the route. The vendor and hiding images have fixed sizes and use a separate visibility-tested draw path.
 
-## Reduce art for multiboot
+## Reduce library art for multiboot
 
 Edit [the multiboot policy](../assets/profiles/multiboot.json). Empty `props` keeps each source as drawn before the wall packer runs. The packer still substitutes the common shutter for most front panels. To make a detail survive, put it on a retained side cell or the compact shutter. The six `side_pairs` select left and right cells in travel order. A changed pair affects every surface using that slot.
 

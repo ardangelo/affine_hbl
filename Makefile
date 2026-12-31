@@ -236,9 +236,7 @@ longplay: longplay-assets
 	    --map build/gba-silent-longplay/main.map --objdump arm-none-eabi-objdump
 	cp build/gba-silent-longplay/main.gba build/longplay.gba
 
-longplay-test: longplay
-	$(MAKE) LONGPLAY=1 AUDIO=0 CART=0 LIGHTING=exposure BENCHMARK=1 build/gba-bench-longplay/main.gba
-	python3 tools/check_routes.py --target longplay $(PANORAMA_ROUTES)
+longplay-test: test-multiboot
 
 PROFILE ?= cartridge
 # The report and labeled captures require the two normal release profiles.
@@ -256,8 +254,11 @@ asset-compare: cartridge multiboot
 cartridge: main.gba check-gba-link
 
 FLOOR_ROUTES := marquee/approach marquee/side marquee/alcove marquee/exitturn marquee/stairwalk marquee/direct marquee/flank marquee/cover marquee/clear marquee/retreat marquee/hall marquee/cross marquee/hallback marquee/glass marquee/early marquee/late marquee/shopback
-test-cartridge: cartridge
+.PHONY: cartridge-probe
+cartridge-probe: cartridge
 	$(MAKE) BENCHMARK=1 build/gba-bench-cart/main.gba
+
+test-cartridge: cartridge-probe
 	python3 tools/check_routes.py --target cart $(FLOOR_ROUTES) marquee/ai
 
 test-multiboot: multiboot
@@ -277,7 +278,7 @@ preview: $(if $(filter multiboot,$(PROFILE)),multiboot,cartridge)
 # Stage a clean snapshot without switching branches or touching main.gba.
 POCKET_REF ?= ab245ce94800a195eb382cd2f47addb11f873351
 POCKET_BUILD = build/pocket-target/$(shell git rev-parse --verify "$(POCKET_REF)^{commit}")
-.PHONY: pocket pocket-test panorama-test
+.PHONY: pocket pocket-test
 pocket:
 	@git cat-file -e "$(POCKET_REF)^{commit}" 2>/dev/null || { echo "Fetch codex/pocket or set POCKET_REF to a Pocket commit."; exit 1; }
 	mkdir -p $(POCKET_BUILD)
@@ -293,38 +294,45 @@ pocket-test: pocket
 	$(MAKE) -C $(POCKET_BUILD)/src POCKET=1 AUDIO=0 CART=0 BENCHMARK=1 build/gba-bench-pocket/main.gba
 	cd $(POCKET_BUILD)/src && python3 "$(abspath tools/check_routes.py)" pocket/route pocket/recovery --target pocket
 
-PANORAMA_ROUTES := manual/spin manual/west manual/shot manual/doors manual/return manual/turnwalk \
-	wayfinding/avenue wayfinding/lean skyline/roofs district/passage district/counter \
-	geometry/retrace geometry/kiosk laser/gallery laser/sweep laser/sky sight/rifle sight/pistol sight/shotgun sight/subgun \
-	streets/row streets/park streets/front streets/east produce/lean produce/sweep \
-	stride/poses stride2/poses stride2/recovery stride2/arms
+# Preserve the playable street, car cover and earlier renderer together.
+# Pin the original sources so rebuilding them never overwrites Marquee.
+LAST_COPY_REF := 0710fbbd3c823dde564db249ca6da514ba657715
+LAST_COPY_DIR := build/last-copy
+.PHONY: last-copy last-copy-cars
+$(LAST_COPY_DIR)/.source-$(LAST_COPY_REF):
+	mkdir -p $(LAST_COPY_DIR)
+	git archive --output=$(LAST_COPY_DIR)/source.tar $(LAST_COPY_REF)
+	tar -xf $(LAST_COPY_DIR)/source.tar -C $(LAST_COPY_DIR)
+	touch $@
 
-panorama-test:
-	$(MAKE) CART=1 AUDIO=1 main.gba check-gba-link
-	$(MAKE) CART=1 BENCHMARK=1 build/gba-bench-cart/main.gba
-	python3 tools/check_routes.py $(PANORAMA_ROUTES)
+last-copy: $(LAST_COPY_DIR)/.source-$(LAST_COPY_REF)
+	$(MAKE) -C $(LAST_COPY_DIR) cartridge
+	$(MAKE) -C $(LAST_COPY_DIR) multiboot
 
-.PHONY: team-test team-mgba
+last-copy-cars: last-copy
+	$(MAKE) -C $(LAST_COPY_DIR) BENCHMARK=1 build/gba-bench-cart/main.gba
+	cp .omp/skills/mgba-development/project.json $(LAST_COPY_DIR)/.omp/skills/mgba-development/
+	cd $(LAST_COPY_DIR) && python3 tools/check_routes.py --target cart streets/row streets/park streets/front streets/east
+
+.PHONY: team-test team-mgba marquee-test
 team-test: $(CANONICAL)
-	mkdir -p build/tests
-	$(CXX) $(CXXFLAGS) tests/sales_floor.cpp $(CORE) game/render/SoftwareRenderer.cpp system/Hud.cpp -o build/tests/sales_floor
-	build/tests/sales_floor
+	$(MAKE) -C tests sales_floor.exe
+	tests/sales_floor.exe
 	python3 -m unittest tools.test_sales_floor
 
-team-mgba: cartridge
-	$(MAKE) BENCHMARK=1 build/gba-bench-cart/main.gba
-	python3 -m tools.team.coop all
+team-mgba: cartridge-probe
+	python3 -m tools.team.coop all --capture
+	python3 -m tools.team.coop all --approach --capture
 
-# Preserve access to the previous game's recordings and fixtures.
-legacy-check:
-	python3 -m tools.team.host
-	python3 -m unittest tools/test_compile_map.py tools/test_assets.py tools/test_catalog.py tools/test_profiles.py tools/test_audio_budget.py
+marquee-test: shop-mgba test-multiboot test-parity play-test
+	python3 tests/marquee/verify_threshold.py
+	python3 tests/marquee/check.py
+
+check: $(CANONICAL)
+	python3 -m unittest tools.test_compile_map tools.test_assets tools.test_catalog tools.test_profiles tools.test_audio_budget tools.test_sales_floor
 	$(MAKE) -C tests check
 	tests/renderer_tests.exe illustrations
 	python3 -m tools.verify_character_art
-	python3 trials/laser/verify.py
-
-check: team-test
 
 viewer:
 	cd tools/bsp-viewer && bun run build
@@ -404,15 +412,6 @@ play:
 
 play-test: play
 	node tools/play/market.mjs
-
-legacy-play-test: play
-	$(MAKE) -C tests renderer_tests.exe
-	mkdir -p build/shop/study
-	tests/renderer_tests.exe
-	tests/renderer_tests.exe steady
-	tests/renderer_tests.exe handheld
-	bun tools/play/replay.mjs --study
-	bun trials/cover/replay.mjs
 
 .PHONY: character-test
 character-test: $(CANONICAL) $(LONGPLAY_ASSETS)

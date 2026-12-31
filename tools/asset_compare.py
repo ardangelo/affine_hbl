@@ -1,11 +1,11 @@
-"""Capture the same Doorway tics in mGBA and inspect the source art before packing."""
+"""Capture the same Marquee tics in mGBA and inspect the source art before packing."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import street_props, reduction, shop_lighting
+from . import asset_catalog, shop_lighting
 from .capture_route import record
 
 OUT = Path("build/assets")
@@ -22,8 +22,10 @@ def labels(board):
 
 
 def source_sheet():
-    full = street_props.load()
-    compact = reduction.reduce_props(full, reduction.policy()["props"])
+    full = asset_catalog.read_cover(asset_catalog.catalog(), ("header", "case", "rack", "stockwall"))
+    compact = {k: v.resize((48, 32), Image.Resampling.NEAREST) if k in ("case", "rack") else v
+               for k, v in full.items()}
+    compact["header"] = full["header"].point([12 if i == 12 else 0 for i in range(256)])
     board = Image.new("RGB", (680, 40+100*len(full)), DARK)
     draw = labels(board)
     for x, title in [(150, "Cartridge input"), (410, "Multiboot input before packing")]:
@@ -45,9 +47,9 @@ def source_sheet():
 
 
 def comparison():
-    route = json.loads(Path("trials/wayfinding/avenue.json").read_text())
-    samples = [(32, "Roof"), (221, "Cafe"), (285, "Stairs"), (546, "Market"),
-               (750, "Courtyard"), (828, "Exit")]
+    route = json.loads(Path("trials/marquee/early.json").read_text())
+    samples = [(2, "Neon"), (130, "Landing"), (218, "Shop 1"), (350, "Hall"),
+               (452, "Shop 2"), (824, "Exit"), (1010, "Market")]
     board = Image.new("RGB", (1060, 40+326*len(samples)), DARK)
     draw = labels(board)
     for x, name, rom in [(84, "Spectrum / cartridge", "build/gba-cart/main.gba"),

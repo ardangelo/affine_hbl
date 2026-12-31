@@ -1,4 +1,4 @@
-// Run from the exported game after make play.
+// Replay the release inputs on the production Wasm bundle.
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
