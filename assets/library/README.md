@@ -43,6 +43,6 @@ The export is a build directory. Keep source edits in version control. To work o
 
 ### Where the work lives
 
-- The [source sheets](../../gfx/lava-castle/scenery/), [catalog](../catalog.json), [cover packer](../../tools/side_art.py), [street renderer](../../game/render/StreetCover.hpp) and [car study](../../trials/streets/Cars.md) remain on this branch. The pinned version includes the matching car collision, navigation, line-of-sight, cover and rendering code.
-- [Bays](bays.json) holds the placement fixtures for the previous shop, market and street. The [dressing list](../../maps/dressing.json) addresses these fixtures. The asset tests compile them separately. Marquee loads its gameplay geometry from `sales_floor` in [doorway.json](../../maps/doorway.json).
-- Earlier material and test references remain available, including `streetlife.gen.hpp`, the stockroom and wall-stair fixtures, the old shop screenshots and `tools/play/replay.mjs`. Use the pinned export for their matching game. Marquee uses [its own reference images](../../tests/marquee/views/) and [browser replays](../../tools/play/market.mjs).
+- The [source sheets](../../gfx/lava-castle/scenery/), [catalog](../catalog.json), [cover packer](../../tools/side_art.py) and [street renderer](../../game/render/StreetCover.hpp) remain on this branch. The pinned version includes the matching car collision, navigation, line-of-sight, cover and rendering code.
+- [Bays](bays.json) holds the placement fixtures for the previous shop, market and street. The [dressing list](../../maps/dressing.json) addresses these fixtures. The asset tests compile them separately. Last Copy loads its gameplay geometry from `sales_floor` in [doorway.json](../../maps/doorway.json).
+- The [shop recordings](../../tests/routes/shop/) and [browser replays](../../tools/play/market.mjs) exercise the current route. See [release checks](../../docs/testing.md#compare-the-two-targets) for capture commands.

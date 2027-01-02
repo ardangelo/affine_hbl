@@ -153,7 +153,7 @@ const void* crossing(Report& r, int x, int progress, int gait, int handheld, int
         if (i == r.duration/2) {
             if (effect == 1) s.recoil = 5;
             if (effect == 2) { s.hurt = 11; s.handicam.hitSide = 1; }
-            if (effect == 3) s.reload = reloadTime+1;
+            if (effect == 3) s.reload = reloadTime(s.weapon)+1;
         }
 #ifdef SHOP_FOLDED
         s.advance(world,keys);

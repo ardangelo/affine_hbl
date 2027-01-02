@@ -5,7 +5,8 @@
 #include "game/shop/Folded.hpp"
 
 namespace turns::elbow {
-// Both pixels of a peripheral pair share the same scenery ray and visibility.
+// Exposure pairs peripheral columns. Spectrum always shares the colour ray
+// between two columns and resolves geometry and visibility separately.
 #ifdef SHOP_LONGPLAY
 constexpr int outerRays=42;
 #else
@@ -62,7 +63,9 @@ extern RaySpan runner[120];
 // three additional hits fit without changing the frame/portal layout.
 struct Sight { unsigned extra[3]; };
 extern Sight sight[121];
+#ifdef SHOP_EXPOSURE
 extern bool fullPairs;
+#endif
 constexpr int stride=6;
 static_assert(120*stride*sizeof(uint32_t)<=sizeof(PortalFrame::words));
 __attribute__((always_inline)) inline Span opening(const ObjFrame& page,int i,int depth,int edge) {

@@ -1,3 +1,4 @@
+#define SHOP_RASTER 1
 #if defined(SHOP_GAME) || __has_include("turn_profile.hpp")
 #include "TurnRaster.hpp"
 #include "ElbowRaster.hpp"

@@ -63,13 +63,13 @@ def resident_actors(world, tiles):
     return tiles[:416*16]
 
 
-def shop_page_layout(plan, wall_tiles=WALL_TILES):
+def shop_page_layout(plan, wall_tiles=WALL_TILES, *, paving=False):
     """Mirror the GBA Pages union member. Game.cpp checks the result against sizeof."""
     gates = max(1, len(plan["holes"]))
     # Compact profiles select tile uploads by view, independently of pageTiles.
     shared = not plan["compact"] and plan["pageTiles"] == 0
     # OAM, counters, wall tiles, three bytes per entrance, sector ID, two jamb fields.
-    obj = 128*8 + 12 + wall_tiles*32 + ((3*gates + 2 + 3) & ~3) + 8
+    obj = 128*8 + 12 + wall_tiles*32 + ((3*gates + 2 + 2*int(paving) + 3) & ~3) + 8
     portal = 4 + (0 if shared else 48*64)
     if not plan["compact"]:
         portal += 8*gates + 16  # GraphPage row masks and eye key
@@ -772,12 +772,18 @@ def shop_planes(banks, tilemap, colors, world, *, detail=False):
         tilemap[dest] = index
     if first+len(slots)>MAX_TILES:
         raise ValueError("filtered shop planes exceed common tile slots")
+    pages = None
     shop_sky.install(banks, tilemap, first)
     if detail:
-        shop_planes_art.near_floor(banks[1], tilemap, first)
+        if "sales" in world:
+            from tools import shop_materials
+            pages = shop_materials.close(banks[1], tilemap, first)
+        else:
+            shop_planes_art.near_floor(banks[1], tilemap, first)
     for b in range(3):
         banks[b].extend([bytes(64)]*(first-len(banks[b])))
         banks[b].extend(group[b] for group in slots)
+    return pages
 
 
 def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world, output=HEADER, *, spectrum=True, longplay=None):
@@ -791,7 +797,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     shop = world.get("camera_paths") and "side_opening" in world["camera_paths"][0]
     if shop:
         first_plane = max(map(len, banks[:3]))
-        shop_planes(banks, tilemap, colors, world, detail=not longplay)
+        pages = shop_planes(banks, tilemap, colors, world, detail=not longplay)
     tiles = [t for bank in banks[:3] for t in bank + [bytes(64)] * (256 - len(bank))] + banks[-1]
     tile_bytes = list(b"".join(tiles))
     palette = [gba_color(rgb) for rgb in colors]
@@ -806,6 +812,11 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         f"inline constexpr unsigned softwareBytes = {len(software)};",
     ]
     if shop:
+        if pages:
+            lines.append("#define SHOP_PAVING 1")
+            lines.append(f"inline constexpr unsigned contactStart={first_plane-8};")
+            for name, data in zip(("floorMaps", "contactMaps", "contactTiles"), pages):
+                lines += emit_array(name, "uint16_t", halfwords(data))
         lines += emit_array("shopPalette", "uint16_t", shop_lighting.pack(shop_planes_art.PALETTE))
         lines += emit_array("skyPalette", "uint16_t", shop_lighting.pack(shop_sky.PALETTE))
         lines.append("namespace walls {")
@@ -851,7 +862,16 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
                 lines += emit_array("hem", "uint8_t", heights)
                 if not longplay:
                     lines += emit_array("tarpInk", "uint8_t", list(b"".join(cloth)))
+        from tools import shop_materials
+        finishes = shop_materials.artwork()
         if not longplay:
+            lines += emit_array("shopArtRooms","uint8_t",shop_materials.window())
+            for label,data in shop_materials.objects():
+                symbol = "shopArt"+label.title().replace("-","")
+                lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
+                lines += emit_array(symbol, "uint8_t", data)
+            lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
+            lines += emit_array("shopArtCases","uint8_t",shop_materials.cabinets(finishes))
             faces = asset_catalog.read_cover(asset_catalog.catalog(), ("case", "rack", "stockwall", "header"))
             for style in ("case", "rack"):
                 # Match the continuous front/return U domain of Hall displays.
@@ -862,16 +882,15 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
                 sheet.paste(side, (64, 0))
                 sheet = sheet.resize((96, 64), Image.Resampling.NEAREST)
                 lines += emit_array(style+"Ink", "uint8_t", list(sheet.transpose(Image.Transpose.TRANSPOSE).tobytes()))
-            sign = faces["header"].transpose(Image.Transpose.TRANSPOSE)
-            lines += emit_array("headerAccent", "uint8_t", list(sign.tobytes()))
         if longplay:
             from tools import reduction
             faces = asset_catalog.read_cover(asset_catalog.catalog(), ("case", "rack", "stockwall", "header"))
+            faces.update(shop_materials.compact(finishes, reduction.policy()["shop_materials"]))
             # A byte per texel keeps the hot case and wall loops off
             # the EWRAM bus. Use only the validated BG1 gap.
             stock = {}
             for style in ("case", "rack"):
-                source = faces[style].resize((48,32), Image.Resampling.NEAREST)
+                source = faces[style]
                 pixels = source.tobytes()
                 packed = reduction.pack_columns([pixels[x::48] for x in range(48)],32)
                 stock[style] = packed
@@ -906,6 +925,11 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
         else:
             _, _, _, panels, ink = shop_columns(palette, world)
             lines += emit_panels("sides", panels["sides"])
+            lines += shop_materials.elevations(emit_array)
+            if "sales" in world:
+                lines += shop_materials.fixtures(world["sales"], asset_catalog.catalog()["shop_finishes"])
+            if len(ink)>110*1024 or len(ink)%64:
+                raise ValueError("Shop wall pool outside cartridge limits")
             lines += ["#ifdef SYS_GBA", '__attribute__((section(".ewram")))', "#endif"]
             lines += emit_array("facadeInk", "uint8_t", ink)
             lines.append("}")
@@ -924,7 +948,7 @@ def write_header(banks, tilemap, colors, obj_tiles, obj_palette, surfaces, world
     append_shadow(obj_tiles)
     free_tiles = obj_budget(len(obj_tiles) * 2, shop, stream_tiles)
     if shop:
-        shared, page_bytes = shop_page_layout(plan, wall_tiles)
+        shared, page_bytes = shop_page_layout(plan, wall_tiles, paving=bool(pages))
         if shared:
             lines.append("#define SHOP_SHARED_RAYS 1")
         lines += [f"inline constexpr unsigned shopPageBytes = {page_bytes};",

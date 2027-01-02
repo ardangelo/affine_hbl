@@ -129,6 +129,10 @@ struct ObjFrame {
         enum Route : uint8_t { Closed, Full, Front, Joined, Vista } route;
     } entrances[generated::profile::gates ? generated::profile::gates : 1];
     bsp::SectorId root;
+#if defined(SHOP_GAME) && defined(SHOP_PAVING)
+    // Index the resident ground graphics from the displayed camera.
+    struct Paving { uint8_t floorMap, contactMap; } paving;
+#endif
     // Seam construction and folded gameplay occupy disjoint render paths.
     // Bit 15 selects a baked emitter. Otherwise the socket is a glove.
     union { int jambRatio; uint16_t gripUV; };

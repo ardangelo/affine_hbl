@@ -10,8 +10,8 @@ from tools.capture_route import record
 
 
 CONTACT_WINDOWS = {
-    Path("trials/enemies/pass.json"): (391, 398),
-    Path("trials/enemies/floorai.json"): (543, 557),
+    Path("tests/routes/enemies/pass.json"): (391, 398),
+    Path("tests/routes/enemies/floorai.json"): (543, 557),
 }
 
 
@@ -73,7 +73,7 @@ def verify(route, release, probe, directory):
         check_oval(info["contactRows"])
     if window:
         check_contacts(route, info["contacts"])
-    if route == Path("trials/marquee/side.json"):
+    if route == Path("tests/routes/shop/side.json"):
         from PIL import Image
         # The stripe under the eye was a hole revealing the affine floor.
         # Test the tread on both passes and keep the adjacent riser dark.
@@ -97,14 +97,14 @@ def verify(route, release, probe, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('routes', nargs='+', help='Recording paths under trials, without .json')
+    parser.add_argument('routes', nargs='+', help='Recording paths under tests/routes, without .json')
     parser.add_argument('--target', choices=['cart', 'pocket', 'longplay'], default='cart')
     args = parser.parse_args()
     build = Path('build')
     release = build/('gba-cart' if args.target == 'cart' else 'gba-silent-'+args.target)/'main.gba'
     probe = build/('gba-bench-'+args.target)/'main.gba'
     for name in args.routes:
-        verify(Path('trials')/(name+'.json'), release, probe, build/'replays'/args.target/name)
+        verify(Path('tests/routes')/(name+'.json'), release, probe, build/'replays'/args.target/name)
 
 
 if __name__ == '__main__':

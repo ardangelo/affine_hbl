@@ -2,15 +2,34 @@
 #include "tools/play/host.cpp"
 #include "game/render/ReflectedLight.hpp"
 #include "game/render/Elbow.hpp"
+#include "system/Packed8.hpp"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
 
 namespace e = turns::elbow;
+static int fullPages, transitions;
+static bool contactAt96;
 static void playKeys(unsigned keys,int n) {
     for (int i=0;i<n;++i) {
         advance(keys|shop::HandCam);
+        const auto previous=objects.paving.floorMap;
         paint();
+        const auto page=objects.paving;
+        assert(page.floorMap<20 && page.contactMap<34);
+        transitions+=previous!=page.floorMap;
+        if (objects.wallWordCount) {
+            assert(objects.wallWordCount==304*8);
+            ++fullPages;
+        }
+        for (int y=96;y<160;++y) {
+            const auto& a=frame.affine[y];
+            if (a.bg2X>=448*256 && a.bg2Y>=192*256 && a.bg2Y<304*256) {
+                assert(unsigned(a.bg2X+239*a.bg2Pa-448*256)<64*256);
+                assert(unsigned(a.bg2Y+239*a.bg2Pc-192*256)<112*256);
+                if (y==96) contactAt96=true;
+            }
+        }
         const auto& s=activeStatus();
         assert(!s.drops && !s.rejects && !s.conflicts);
         for (int id : {0,1,2,3}) {
@@ -51,6 +70,23 @@ static void checkLandings() {
                     const int d=(stride*v.focal)>>8;
                     assert(distance==d*256);
                     const int world=512+v.z+origin*256+d;
+                    // Undo the selected page transform and retain the
+                    // exact projection checks on both sides of the lip.
+                    if (a.Y>=64*256 && a.Y<192*256 && a.X>=288*256) {
+                        constexpr int start[]={0,64,96,144};
+                        const int page=objects.paving.floorMap;
+                        assert((a.X|a.Y|a.PA)%2==0);
+                        a.X=(a.X-288*256)/2+start[page%4]*256;
+                        a.Y=(a.Y-64*256)/2+(320+32*(page/4))*256;
+                        a.PA/=2;
+                    } else if (a.Y>=192*256 && a.Y<304*256 && a.X>=448*256) {
+                        const int page=objects.paving.contactMap;
+                        assert(page>=24 && !a.PA && (a.X|a.Y)%4==0);
+                        const int z=(a.X-448*256)/4+(344+8*(page-24))*256;
+                        a.X=(a.Y-192*256)/4+128*256;
+                        a.Y=z;
+                        a.PA=(elevation==e::floorY ? frame.affine[y].bg2Pc : frame.affine[y].bg3Pc)/4;
+                    }
                     assert(a.Y==320*256+192+((13*world)>>3));
                     assert(a.PA==(((13*stride)>>3)+128)/256);
                     assert(a.X+120*a.PA==148*256-((13*e::shutterCenter)>>3)+((13*v.x)>>3));
@@ -220,5 +256,6 @@ int main() {
     assert(ally.retreats==1 && ally.covers==1 && ally.action==9);
     for (int i=0;i<20;++i) ally.tick(s,*world);
     assert(!ally.hide && ally.action!=9);
+    assert(fullPages && contactAt96 && transitions);
     std::puts("Sales floor geometry, combat occlusion, sliding cover and role switch passed");
 }

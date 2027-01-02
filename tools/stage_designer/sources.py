@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 
 PRODUCT = Path("maps/doorway.json")
 
@@ -31,10 +32,14 @@ class Sources:
         self.art = root / "gfx/lava-castle" if pack == root / "maps" else pack
         self.sprite = (pack / reference(self.actors, "obj_image")).resolve()
         self.sheets = {s["sheet"]: (self.art / s["sheet"]).resolve() for s in self.manifest["faces"]}
-        for name in ("armory.png", "armory.json", "cover.png", "aim.png", "aim.json"):
-            runner = self.art / name
-            if runner.is_file():
-                self.inputs[runner] = runner.read_bytes()
+        self.shop = any("side_opening" in segment for segment in self.doc.get("camera_paths", []))
+        if self.shop:
+            for path in self.art.rglob("*"):
+                if path.suffix in (".png", ".json"):
+                    self.inputs[path] = path.read_bytes()
+            for name in ("assets/catalog.json", "assets/library/bays.json", "maps/dressing.json",
+                         "game/render/Barrels.hpp"):
+                self.inputs[root / name] = (root / name).read_bytes()
         for path in {*self.sheets.values(), self.sprite}:
             self.inputs[path] = path.read_bytes()
 
@@ -76,4 +81,16 @@ class Sources:
             dest = mirror(path)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(draft if path == self.map else data)
+        if self.shop:
+            # The shop generators resolve these paths from their own project root.
+            # The catalog verifies that resolved art paths stay under its own folder.
+            shutil.copytree(mirror(self.art), directory / "gfx/lava-castle")
+            for name, source in (("assets", self.root / "assets"),
+                                 ("maps/dressing.json", self.root / "maps/dressing.json"),
+                                 ("game/render", self.root / "game/render")):
+                target = directory / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(mirror(source))
+            (directory / "build").mkdir()
+            (directory / "build/characters").symlink_to(self.root / "build/characters")
         return [mirror(p) for p in (self.map, self.assets, self.art)]

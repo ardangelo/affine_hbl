@@ -142,7 +142,7 @@ def audit(args: argparse.Namespace) -> list[str]:
             expected.add(".iwram2")
         tails = {".iwram3", ".iwram6"} if any(n.startswith("turns::elbow::draw(") for _, _, n in sym) else set()
         if tails and cartridge:
-            expected.update((".iwram8", ".iwram9"))
+            expected.update((".iwram5", ".iwram8", ".iwram9"))
             labels = {name: addr for addr, _, name in sym if name.startswith("__")}
             actors = labels.get("__play_actors", 0)
             contacts = labels.get("__contacts_start", 0)
@@ -153,7 +153,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                 if section == ".iwram9" and any(f in name for f in ("copyKane(", "drawKane(", "clipPartner(")):
                     if addr >= contacts:
                         errors.append(f"partner helper outside partner prefix: {name}")
-                if section == ".iwram9" and any(f in name for f in ("::clipRays(", "::Mask::")):
+                if section == ".iwram9" and any(f in name for f in ("::clipRays(", "::Mask::", "::cutGuard(")):
                     if addr < contacts:
                         errors.append(f"contact helper not loaded in solo: {name}")
                 if section == ".iwram1" and name.startswith(("emitActors(", "billboardRotation(")):
@@ -164,6 +164,17 @@ def audit(args: argparse.Namespace) -> list[str]:
                 errors.append("expected inspection palette pass in .iwram8")
             if not any(section == ".iwram6" and "::nearFloor(" in n for _, section, n in sym):
                 errors.append("expected full-detail floor overlay")
+            detail = labels.get("__detail_begin", 0)
+            planes = labels.get("__planes_begin", 0)
+            if not addresses[".iwram6"] < detail < planes < labels.get("__flat_end",0) or (detail|planes)&3:
+                errors.append("invalid floor overlay boundaries")
+            for addr,section,name in sym:
+                if section != ".iwram6" or "(" not in name:
+                    continue
+                if ("::nearFloor(" in name) != (detail <= addr < planes) or (
+                        ("::planes(" in name and addr < planes) or
+                        ("::projectBoxes(" in name or "::Projector::" in name) and addr >= detail):
+                    errors.append(f"misplaced floor overlay routine: {name}")
         if set(addresses) != expected | tails or len({addresses.get(n) for n in expected}) != 1:
             errors.append(f"expected shared IWRAM overlays {sorted(expected | tails)}")
         for name in tails:
@@ -219,6 +230,13 @@ def audit(args: argparse.Namespace) -> list[str]:
                     for fn in ("::Geometry::clip(", "::classify(", "::clipProduct("):
                         if any(fn in name for _, _, name in sym):
                             errors.append(f"unexpected inspection clipper {fn} in Longplay")
+                elif cartridge:
+                    shared = next((a for a, _, name in sym if name == "__play_actors"), 0)
+                    prefix = [name for addr, section, name in sym if section == ".iwram1" and addr < shared]
+                    if not any("::classify(" in name and "operator()" in name for name in prefix):
+                        errors.append("expected sprite row loop in the .iwram1 inspection prefix")
+                    if not any("::preparePaths(" in name for name in prefix):
+                        errors.append("expected portal traversal in the .iwram1 inspection prefix")
                 elif not any(section == ".iwram" and "::classify(" in name
                              and "operator()" in name for _, section, name in sym):
                     errors.append("inspection sprite row loop must be resident")
@@ -244,12 +262,15 @@ def audit(args: argparse.Namespace) -> list[str]:
                                        ("::finishWindows(", ".iwram0")):
                         if not any(section == target and fn in name for _, section, name in sym):
                             errors.append(f"expected {fn} in {target}")
-                kernels = ["elbow::planes", "elbow::(anonymous namespace)::rasterElbow",
+                exposure = any(n == "turns::elbow::fullPairs" for _, _, n in sym)
+                kernels = ["elbow::(anonymous namespace)::rasterElbow",
                            "elbow::(anonymous namespace)::" + ("coverStripe" if longplay else "stripe")]
-                for fn, target in (("::marquee(", ".iwram3"),
+                for fn, target in (("elbow::planes(", ".iwram2" if longplay else ".iwram6"),
+                                   ("::marquee(", ".iwram3"),
                                    ("::projectBoxes(", ".iwram6"),
                                    ("::stairs(", ".iwram3"),
                                    ("::awning(", ".iwram3"),
+                                   ("::Drapes::prepare(", ".iwram3" if exposure else ".ewram.slow"),
                                    ("::paintBoxes(", ".iwram3"),
                                    ("::Projector::clip(", ".iwram6"),
                                    ("renderCode::copy(", ".iwram"),
@@ -265,7 +286,7 @@ def audit(args: argparse.Namespace) -> list[str]:
                                    ("::repairOverhang(", ".ewram.slow"),
                                    ("::range(", ".iwram"),
                                    ("elbow::counterEdge(", ".iwram2"),
-                                   ("::cutGuard(", ".iwram"),
+                                   ("::cutGuard(", ".iwram" if longplay else ".iwram9"),
                                    ("chargeHudEdges(", ".iwram"),
                                    ("elbow::(anonymous namespace)::Column::prepare(", ".iwram3"),
                                    ("generated::assets::rooms::ink", ".iwram")):
@@ -277,12 +298,46 @@ def audit(args: argparse.Namespace) -> list[str]:
                                for _, section, name in sym):
                         errors.append(f"expected {fn} in the geometry overlay")
                 for fn in ("projectClip(", "repairRunner(", "streamRunner(", "runner64::unpack("):
-                    if not any(section == ".iwram2" and name.startswith(fn) for _, section, name in sym):
-                        errors.append(f"expected {fn} in .iwram2")
+                    target = ".iwram2" if longplay else ".iwram5"
+                    if not any(section == target and name.startswith(fn) for _, section, name in sym):
+                        errors.append(f"expected {fn} in {target}")
+                if not longplay:
+                    if not any(section==".ewram.slow" and "::shopArt::selectBay(" in name
+                               for _,section,name in sym):
+                        errors.append("expected shopArt::selectBay in .ewram.slow")
+                    if not any(section==".iwram2" and "::shopArt::finish(" in name
+                               for _,section,name in sym):
+                        errors.append("expected shopArt::finish in .iwram2")
+                # Exposure retains the original paired sampling pass and loads
+                # the entire cover bank. Spectrum loads only the needed prefix.
+                if not longplay and not exposure:
+                    for fn, target in (("splitCases", ".iwram"), ("splitWall", ".iwram"), ("corner", ".iwram"),
+                                       ("axialRows", ".iwram6"), ("axialPlanes", ".iwram6"),
+                                       ("allowance", ".iwram6"), ("prepareSlopes", ".ewram.slow"),
+                                       ("shopArt::prepare", ".ewram.slow")):
+                        if not any(section==target and "::"+fn+"(" in name for _,section,name in sym):
+                            errors.append(f"expected {fn} in {target}")
+                    labels = {name: addr for addr, _, name in sym if name.startswith("__")}
+                    lo = labels.get("__cover_start", 0)
+                    mid = labels.get("__shelf_begin", 0)
+                    end = labels.get("__common_begin", 0)
+                    if not (lo==addresses.get(".iwram3") and lo<mid<end<lo+sections[".iwram3"]
+                            and (mid|end)&3==0):
+                        errors.append("invalid cover overlay boundaries")
+                    for fn in ("mounts", "recess"):
+                        if not any(section==".iwram3" and "::shopArt::"+fn+"(" in name and mid<=addr<end
+                                   for addr,section,name in sym):
+                            errors.append(f"misplaced shopArt::{fn} in .iwram3")
+                    for addr,section,name in sym:
+                        if section==".iwram3" and "(" in name and (addr<mid)!=("::stairs(" in name):
+                            errors.append(f"misplaced stair overlay routine: {name}")
+                        if section==".iwram3" and mid<=addr<end and "(" in name and "::shopArt::" not in name:
+                            errors.append(f"common routine in optional cover prefix: {name}")
                 for fn in ("reserveRunnerEdge(", "publishRunnerEdges("):
-                    if not any(section == ".ewram.slow" and name.startswith(fn)
+                    target = ".iwram5" if cartridge else ".ewram.slow"
+                    if not any(section == target and name.startswith(fn)
                                for _, section, name in sym):
-                        errors.append(f"expected {fn} outside the actor overlay in .ewram.slow")
+                        errors.append(f"expected {fn} outside the actor overlay in {target}")
                 fine = "elbow::(anonymous namespace)::fineStripe"
                 if longplay:
                     if not any(section == ".iwram" and name.startswith("turns::" + fine + "(")

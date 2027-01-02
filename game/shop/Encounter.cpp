@@ -1616,6 +1616,9 @@ void Status::animate(World& w) {
 #ifdef SHOP_TEAM
     w.actor(KaneSlot)=teammate.actor;
     w.spritePlan.kaneAction=teammate.action;
+#ifndef SHOP_EXPOSURE
+    w.spritePlan.independent=independent;
+#endif
     w.spritePlan.playingKane=playingKane;
     w.spritePlan.partnerX=teammate.sight.x;
     w.spritePlan.partnerY=teammate.sight.y;

@@ -216,24 +216,24 @@ def outcomes(route, states, ai=False):
         surfaces = [r["surfaceLife"] for r in states if r["surfaceLife"]]
         assert surfaces == list(range(6, 0, -1))*2, (route, "impact lifetime", surfaces)
         return
-    if route=="marquee/cover":
+    if route=="shop/cover":
         assert {r["cover.panel"] for r in states if r["cover.attached"]}=={2,3}
         assert last["shots"]==2
         return
     def signed(value):
         return (value + 2**31) % 2**32 - 2**31
-    if route in ("marquee/approach","marquee/stairwalk","marquee/side"):
+    if route in ("shop/approach","shop/stairwalk","shop/side"):
         path=[]
         for row in states:
             height=signed(row["player.y"])
             if not path or height!=path[-1]:
                 path.append(height)
-        if route=="marquee/approach":
+        if route=="shop/approach":
             assert path==list(range(1792,-769,-128))+list(range(-640,-127,128))
             return
         down=list(range(1792,-129,-128))
         assert path==down+down[-2::-1]
-        if route=="marquee/side":
+        if route=="shop/side":
             # Level zero is the CRT landing. The camera looks sideways
             # over tread 8 while Lynch is standing two treads lower.
             step=(signed(states[130]["player.y"])+128)//128
@@ -248,14 +248,14 @@ def outcomes(route, states, ai=False):
         assert max(abs(a-b) for a,b in zip(camera[220:],camera[221:]))<64
         return
     assert any(r["district"]==7 for r in states)
-    if route=="marquee/exitturn":
+    if route=="shop/exitturn":
         # Both half turns pivot about one point just short of the
         # first nose. The boom must cross the stair and come back.
         pivot=states[-48:]
         assert {(signed(r["player.x"]),signed(r["player.z"]),signed(r["player.y"]))
                 for r in pivot}=={(-27793,31391,-128)}
         assert [signed(r["camera.x"]) < -28160 for r in pivot[::16]]==[False,True,False]
-    if route=="marquee/alcove":
+    if route=="shop/alcove":
         # P09 cutaway beside the stair. Neither camera direction
         # should put the actor back onto the adjacent flight.
         pivot=states[-38:]
@@ -283,7 +283,7 @@ def outcomes(route, states, ai=False):
         if route.endswith("shopback"): expected+=list(range(1024,-129,-128))
         if route.endswith("back"): expected+=heights[-2::-1]
         assert path==expected,(route,path,expected)
-        if route=="marquee/alcove":
+        if route=="shop/alcove":
             assert last["district"]==8 and signed(last["player.x"])>20*256
         else:
             assert (signed(last["player.z"])>=52*256+128) != route.endswith("back")
@@ -296,21 +296,21 @@ def outcomes(route, states, ai=False):
                    (85 if route.endswith("late") else 66)*256 for r in states)
     def original(r,i):
         return r[f"reserve{i}.guard.health" if r["eastMask"]&(1<<i) else f"enemies[{i}].health"]
-    if route in ("marquee/hall","marquee/hallback","marquee/late"):
+    if route in ("shop/hall","shop/hallback","shop/late"):
         assert last["shots"]==6 and all(original(last,i)==0 for i in range(3))
-    if route=="marquee/cross":
+    if route=="shop/cross":
         assert last["hall.x"]==15*256 and original(last,2)==2
-    if route=="marquee/glass":
+    if route=="shop/glass":
         assert {r["cover.panel"] for r in states if r["cover.attached"]}=={28}
         assert not last["cover.attached"]
-    if route in ("marquee/clear","marquee/retreat"):
+    if route in ("shop/clear","shop/retreat"):
         assert last["shots"]==4
         assert last["enemies[0].health"]==last["enemies[1].health"]==0
-    if route=="marquee/retreat":
+    if route=="shop/retreat":
         assert last["district"]==2 and signed(last["player.z"])<=-64*256
         assert signed(last["player.y"])==1792
         assert any(r["district"]==6 and signed(r["player.z"])<-28*256 for r in states[400:])
-    if route=="marquee/flank":
+    if route=="shop/flank":
         assert any(8*256<signed(r["player.x"])<16*256 and -12*256<signed(r["player.z"])<5*256 for r in states)
     if ai:
         assert last["teamEnabled"] and not last["independent"]
@@ -351,7 +351,7 @@ def main():
             raise ValueError(f"{name} size mismatch between cartridge and multiboot")
 
     def check(route):
-        keys = json.loads((Path("trials")/(route+".json")).read_text())
+        keys = json.loads((Path("tests/routes")/(route+".json")).read_text())
         left = trace(first, keys, route)
         right = trace(second, keys, route)
         inputs = (buttons for buttons, count in keys for _ in range(count))
@@ -367,8 +367,8 @@ def main():
         return len(left)
 
     # This separate cartridge-only regression may start with Kane.
-    keys = json.loads(Path("trials/marquee/ai.json").read_text())
-    outcomes("marquee/ai", trace(first, keys, "marquee/ai"), True)
+    keys = json.loads(Path("tests/routes/shop/ai.json").read_text())
+    outcomes("shop/ai", trace(first, keys, "shop/ai"), True)
     print("AI partner used the second crosscut, fired and followed to the exit")
     with ThreadPoolExecutor(max_workers=3) as pool:
         counts = dict(zip(args.routes, pool.map(check, args.routes), strict=True))

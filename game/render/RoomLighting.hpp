@@ -26,6 +26,9 @@ struct Pool {
     }
 };
 inline constexpr Pool aisles[]={Pool(false),Pool(true)};
+#if defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
+__attribute__((always_inline))
+#endif
 inline int local(int room,int x,int z) {
     if (bank) {
         // Strips of overhead light alternate with the shadowed stalls.

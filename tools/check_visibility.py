@@ -10,13 +10,13 @@ from tools.capture_route import KEYS
 
 
 def tape(name):
-    return json.loads(Path(f"trials/{name}.json").read_text())
+    return json.loads(Path(f"tests/routes/{name}.json").read_text())
 
 
 def variants():
     # Change the approach before the case and reverse the same steps.
     for name, cut in (("enemies/pass", -1), ("enemies/floorai", -5),
-                      ("marquee/ai", 16), ("marquee/shopback", 16)):
+                      ("shop/ai", 16), ("shop/shopback", 16)):
         prefix = tape(name)[:cut]
         if cut > 0:
             prefix.append(["-", 34])
@@ -40,8 +40,8 @@ def main():
     parser.add_argument("--actors-only", action="store_true", help="report contact failures without gating")
     args = parser.parse_args()
     cases = {name: tape(name) for name in (
-        "enemies/counter-backout", "enemies/counter-sprint", "marquee/lynch",
-        "enemies/pass", "enemies/floorai", "marquee/shopback")}
+        "enemies/counter-backout", "enemies/counter-sprint", "shop/lynch",
+        "enemies/pass", "enemies/floorai", "shop/shopback")}
     if args.sweep:
         cases.update(variants())
     out = Path("build/tests")/("sweep.csv" if args.sweep else "visibility.csv")
@@ -61,9 +61,9 @@ def main():
     expect("enemies/counter-backout", 1, 550, 553, True)
     expect("enemies/counter-backout", 4, 550, 559, False)
     expect("enemies/counter-sprint", 0, 535, 536, True)
-    expect("marquee/lynch", 0, 559, 559, True)
-    expect("marquee/lynch", 1, 560, 560, False)
-    expect("marquee/shopback", 1, 733, 737, True)  # turn through the counter
+    expect("shop/lynch", 0, 559, 559, True)
+    expect("shop/lynch", 1, 560, 560, False)
+    expect("shop/shopback", 1, 733, 737, True)  # turn through the counter
     expect("covered", 0, 0, 0, False, True)
     expect("covered", 0, 1, 20, True, True)
     # The display page follows the simulated step by one publication.
@@ -72,16 +72,16 @@ def main():
 
     ranges = {"enemies/pass": (389, 399), "enemies/floorai": (525, 556)}
     # A settled pose roughly 100 pixels wide must span more than two OBJ cells.
-    expect("marquee/shopback", 0, 591, 594, True, True)
-    ranges["marquee/shopback"] = 591, 594
+    expect("shop/shopback", 0, 591, 594, True, True)
+    ranges["shop/shopback"] = 591, 594
     if args.sweep:
         # Retreat under a crowded set of sprite rows. A shadow can still
         # be admitted while losing three quarters of its projected width.
         for route, first, last in (("enemies/floorai_-8_Up", 530, 539),
                                    ("enemies/floorai_-8_Up+L", 530, 539),
-                                   ("marquee/ai_-15_Up+L", 450, 456),
-                                   ("marquee/ai_-12_Up+L", 447, 453),
-                                   ("marquee/ai_-9_Up+L", 444, 450)):
+                                   ("shop/ai_-15_Up+L", 450, 456),
+                                   ("shop/ai_-12_Up+L", 447, 453),
+                                   ("shop/ai_-9_Up+L", 444, 450)):
             expect(route, 0, first, last, True, True)
             ranges[route] = first, last
 

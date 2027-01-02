@@ -17,7 +17,7 @@ struct RunnerClip {
 #if defined(SYS_GBA) && !defined(SHOP_LONGPLAY)
 __attribute__((target("thumb")))
 #endif
-TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+RUNNER_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
 static void projectClip(RunnerClip& clip,int x,int y,int a,int d) {
     auto& clear=clip.clear;
     auto& top=clip.top;
@@ -52,10 +52,14 @@ static void projectClip(RunnerClip& clip,int x,int y,int a,int d) {
 
 // Walk inward from each edge only until the affine sprite takes over.
 // Scan left to right so each tile row needs just one live destination.
+#if defined(SYS_GBA) && defined(SHOP_TEAM) && !defined(SHOP_LONGPLAY)
+RUNNER_CODE GBA_OPTIMIZE("O2") __attribute__((noinline,target("arm")))
+#else
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
-TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+RUNNER_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+#endif
 static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerClip& clip,
                          int x,int y,int a,int d,int step,unsigned reserved) {
     // High byte holds the tile column plus one. Low byte indexes the
@@ -86,6 +90,12 @@ static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerCl
         }
     }
     if (!clipped) return;
+#if defined(SYS_GBA) && defined(SHOP_TEAM) && !defined(SHOP_LONGPLAY)
+    // Skip transparent padding above and below the 64-texel cell.
+    // Round inward on the same sample grid as the clipping walk.
+    const int reach=d>128 ? int(udiv(8192,d)) : 64;
+    const int height=d>128 ? reach+(reach*d<8192) : 64;
+#endif
     for (int sx=x<64 ? 0 : x-64; sx<x+64 && sx<240; sx+=step) {
         const int u=32+(((sx-x)*a)>>8);
         if (unsigned(u)>=64 || !(clipped & (1u<<(u/8)))) continue;
@@ -96,6 +106,10 @@ static void repairRunner(ObjFrame& page,const runner64::Pose& map,const RunnerCl
         int first=2*span.top, end=2*span.bottom;
         if (first<y-64) first=y-64;
         if (end>y+64) end=y+64;
+#if defined(SYS_GBA) && defined(SHOP_TEAM) && !defined(SHOP_LONGPLAY)
+        if (first<y-reach) first=y-reach+((first-y+reach)&(step-1));
+        if (end>y+height) end=y+height+((end-y-height)&(step-1));
+#endif
         if (first>=end) continue;
         for (int edge=0;edge<2;++edge) {
             if (edge ? clip.bottom[u]==64 : !clip.top[u]) continue;

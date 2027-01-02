@@ -92,7 +92,7 @@ Choose **Stage → Turn** and use **Route through fork** to switch between **vau
 
 Moving an anchor or travel handle at the split or merge updates every bend sharing that endpoint. The two middle rooms have independent handles even at the same Z. **Above floor** sets the eye range relative to each room. Use the source map to connect rooms and assign gates. The sidebar derives its choices from the compiled openings. Keep the shop roster for playable turn preview.
 
-To test on mGBA, run `make shop-mgba` and load `build/shop/fork/release/main.gba`. This replay builds the original example independently of edits to your Stage Designer copy. Press Start and go straight for the lower branch. Tap Right for about three tics before advancing for the upper branch. Stay close to the center so the runner fits through the opening. Hold Down to retrace that branch. Return before Z 10 to choose again.
+For an independent mGBA check, run `python3 -m tools.profile_graphs` and inspect `build/graphs/fork.png` and `build/graphs/report.json`. This command generates [temporary profiles](testing.md#temporary-profiles) from their own fixtures. Use the editor’s engine preview to review changes to your copy.
 
 ### Live updates
 

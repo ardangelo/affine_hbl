@@ -8,7 +8,7 @@ Held directions repeat during catch-up. Start and Select are edge-triggered and 
 
 ## Last Copy
 
-`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Longplay omits inspection. Start resets the encounter. All guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. Follow the [two corners](camera.md#turning-into-the-gallery), descend to the DVD shop and continue through the market to the courtyard.
+`shop::Session` owns title, pause, gameplay and inspection modes. The title advances the palette clock. Pause freezes it and the active turn. Longplay omits inspection. Start resets the encounter. All guards can react to the runner. Incoming hits cost one health point down to the development minimum of one. Clearing the last guard leaves movement and aiming active. Follow the [route from the entrance](../README.md) through both shops to the market.
 
 B + Left or Right requests an [eight-tic quarter-turn](turns.md). Hold R and press B to reload. B alone has no action. B + Down requests a [12-tic about-face](camera.md#about-face). A turn, vault, reload or recoil finishes first. Release B and repeat the chord to cancel a queued request. During the orbit the same chord queues a return.
 
@@ -33,17 +33,15 @@ Hold R and press B to reload. The camera pulls out and the D-pad controls moveme
 
 ## Combat
 
-Start with a full pistol magazine behind the rail. Holding aim raises the muzzle. Tap A at the vent to enter cover. Release A and then press Up+A to vault. A alone in cover blind fires, and Left or Right with A crosses a short doorway gap. Down leaves cover. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. Each of the six defenders starts with two health points. Defeating all guards leaves the shop open for exploration.
-
-For [parked cars](../trials/streets/Cars.md), face an accessible side or bumper within two units. Release R and tap A when **A COVER** appears. The runner moves to a free shoulder and crouches. Hold R to lean out and aim, or tap A again after settling to blind fire. Down detaches. The hood and trunk stop low shots. A standing runner can still be hit above them.
+Start with a full pistol magazine. When the cover prompt appears, release R and tap A. Hold R to lean out and aim. At a vaultable rail, release A and then press Up + A to vault. A alone in cover blind fires, and Left or Right with A crosses a short doorway gap. Down leaves cover. Incoming shots test the runner’s current height. A shot against a guard checks alignment and [exposed body points](collision.md#guard-visibility-and-combat). After the turn you can shoot through the doorway before reaching the exposure line. Firing early alerts the guards. Each of the six defenders starts with two health points. Defeating all guards leaves the shop open for exploration.
 
 Three active slots serve **six persistent defenders**. [Tactics.cpp](../game/shop/Tactics.cpp) exchanges each active post with its reserve as the team crosses the shop partitions. Each post keeps its position, health, tactics and collapse timer. A lethal hit removes the guard from combat immediately. The pose settles over 18 tics and the body stays on the floor until reset.
 
 A close miss can suppress a guard for 14 tics. A wound interrupts the attack for 22 tics. Guards can withdraw behind a counter, pursue a last known position or flank. The player sees the guard’s posture and muzzle flash instead of enemy health pips and shot timers. Cartridge co-op shares the six posts across both player views. Longplay runs the same encounter solo with reduced artwork.
 
-A hit at one HP can knock the runner down. Crawl with the D-pad, release aim and tap A to rise. Incoming fire can interrupt recovery. The vendor ducks when nearby combat breaks out and has no guard slot.
+A hit at one HP can knock the runner down. Crawl with the D-pad, release aim and tap A to rise. Incoming fire can interrupt recovery.
 
-[Itinerary.hpp](../game/shop/Itinerary.hpp) tracks landmarks and lane hints. Within the last four units of the market or street, approach the center of the exit within three lateral units. MARKET END sets `delivered` and COURT END sets `arrived`. Both are independent of kills. Combat and exploration continue. Start resets progress.
+[Itinerary.hpp](../game/shop/Itinerary.hpp) tracks landmarks and lane hints. Reaching P11 sets `arrived` independently of kills. On cartridge, SDL and browser, the first arrival starts [Caught](cutscenes.md). Longplay continues into the market without the scene. Start resets progress.
 
 `Status::advance` calls the player overload of `World::Tick`, resolves combat, updates the follow camera and chooses poses. `Status::project` derives HUD positions after rendering. The browser uses the same status and software sampler. The SDL and GBA HUD shares a 64-entry reserve and up to 128 cycles per row. The local doorway view reserves 104 cycles per row. On rows 16–131 the HUD can lend up to 40 cycles to sprite edge repair. See the [controls](../README.md#controls).
 

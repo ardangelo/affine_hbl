@@ -28,11 +28,11 @@ COMPARED = [key for key in STATE if key != 'view']
 
 
 def commands(approach=False,original=False):
-    root=ROOT/'trials/marquee'
+    root=ROOT/'tests/routes/shop'
     # Replay the original rear-aisle miss as well as the adjusted
     # bearing that catches the second guard as he leaves cover.
     lynch=json.loads((root/'lynch.json').read_text())
-    kane=json.loads(((root if original else ROOT/'trials/enemies')/'kane.json').read_text())
+    kane=json.loads(((root if original else ROOT/'tests/routes/enemies')/'kane.json').read_text())
     if approach:
         # Start Kane ten tics later so the partners occupy different
         # landings on each crossing. Both controller streams end together.

@@ -42,6 +42,6 @@ def walls(palette, world, tiles, tilemap, first):
     tiles[64:64+len(patches)] = patches
     scale = 32768+133*64
     tiles[scale:scale+3074] = pack('<1537H', *(0 if i < 4 else (131072+i//2)//i for i in range(1537)))
-    # Marquee reads the wall, sign and cabinet sheets directly. No
+    # Last Copy reads the wall, sign and cabinet sheets directly. No
     # inspector, sedan or abandoned facade tables belong in these gaps.
     return []

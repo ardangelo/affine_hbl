@@ -3,6 +3,7 @@
 // renderer's room walk, fixed-point reciprocals and counter clipping.
 #include "game/render/Elbow.hpp"
 #include "math/division.hpp"
+#include "system/Packed8.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -19,7 +20,7 @@ inline void reference() {
     for (int i=0;i<120;++i) {
         // Cast from the same Q8 sample directions. Keep distances, box
         // intersections and the depth buffer independent of the game.
-        const int sample=paired(i,v.doubled) ? 2*(i&~1)+1 : 2*i;
+        const int sample=2*i;
         const int q=((sample-119)*fixedRatioQ16(1,v.focal))>>8;
         const double dx=((v.sine*256+v.cosine*q)>>12)/256.;
         const double dz=((v.cosine*256-v.sine*q)>>12)/256.;
@@ -44,32 +45,20 @@ inline void reference() {
             const int base=id==StockWall ? physicalGroundAt(int(xAxis ? u : plane)) : gate.bottom;
             span(d,ceilingY,hole ? gate.top : base,id);
         };
-        for (const auto& panel:walls) {
-            // Cast a whole partition once. The hole test above checks
-            // the lintel separately from the panels on either side.
-            if (panel.x0==wall && panel.x1==wall) {
-                if (panel.y0==gate.top) face(true,wall,westEnd,westTop,Arch);
-            } else if (panel.z0==north && panel.z1==north) {
-                if (panel.y0==shutter.top) face(false,north,wall,east,Door);
-            } else {
-                if (panel.z0==stockEnd && v.z>=stockEnd) continue;
-                const int id=panel.x1<=wall ? ArcadeWall : panel.z0>=north ? StockWall : GalleryWall;
-                if (panel.x0==panel.x1) {
-                    const int end=panel.z1==stockEnd && v.z>=stockEnd ? stockEnd+2*half : panel.z1;
-                    face(true,panel.x0,panel.z0,end,id);
-                } else face(false,panel.z0,panel.x0,panel.x1,id);
-            }
-        }
-        for (const auto& p:level::cameraPath::partitions) {
-            if (v.cutaway&(1u<<(&p-level::cameraPath::partitions))) continue;
+        // The sales floor now owns both wall and counter footprints.
+        for (int k=0;k<panelCount;++k) {
+            const unsigned mask=k<32 ? v.cutaway : v.extraCut[k/32-1];
+            if (mask&(1u<<(k&31))) continue;
+            const auto& p=panels()[k];
             const int x0=p.x0+shutterCenter, x1=p.x1+shutterCenter;
             const int z0=p.z0+north-shutter.z, z1=p.z1+north-shutter.z;
-            face(true,x0,z0,z1,StockWall);
-            face(true,x1,z0,z1,StockWall);
-            face(false,z0,x0,x1,StockWall);
-            face(false,z1,x0,x1,StockWall);
-        }
-        auto rail=[&](int x0,int x1,int z0,int z1,int id) {
+            if (!lowPanel(k)) {
+                face(true,x0,z0,z1,StockWall);
+                face(true,x1,z0,z1,StockWall);
+                face(false,z0,x0,x1,StockWall);
+                face(false,z1,x0,x1,StockWall);
+                continue;
+            }
             double first=0,last=1e9;
             auto slab=[&](int a,int b,int pos,double dir) {
                 if (!dir) return pos>=a && pos<=b;
@@ -79,9 +68,9 @@ inline void reference() {
                 last=std::min(last,hi);
                 return last>first;
             };
-            if (!slab(x0,x1,v.x,dx) || !slab(z0,z1,v.z,dz)) return;
-            const int top=railY;
-            span(first,top,gate.bottom,id);
+            if (!slab(x0,x1,v.x,dx) || !slab(z0,z1,v.z,dz)) continue;
+            const int top=lid(k), id=x1<=wall ? LowRail : HighRail;
+            span(first,top,top-640,id);
             for (int j=0;j<80;++j) {
                 const int dy=2*j+1-v.horizon;
                 if (dy<=0) continue;
@@ -89,9 +78,7 @@ inline void reference() {
                 auto& hit=expected[j][i];
                 if (first<d && d<last && d<hit.depth) hit={d,id};
             }
-        };
-        for (const auto& box:counters)
-            rail(box.x0,box.x1,box.z0,box.z1,box.x1<=wall ? LowRail : HighRail);
+        }
     }
 }
 
@@ -102,10 +89,8 @@ inline Difference compare(const ObjFrame& page) {
     // Verify the final transposed 32x32 OBJ tiles as well as the span
     // annotations. Index zero actually exposes the affine background.
     for (int y=0;y<80;++y) for (int x=0;x<120;++x) {
-        const int block=(y/32)*4+x/32;
-        const int tile=(x%32/8)*4+y%32/8;
-        const unsigned word=page.words[(block*16+tile)*8+(x%8)];
-        if (!((word>>(4*(y%8)))&15)) owner[y][x]=Plane;
+        const int offset=turns::columnOffset(x)+turns::bandOffset(y,turns::lowerOffset(x));
+        if (!reinterpret_cast<const uint8_t*>(page.words+offset)[y&7]) owner[y][x]=Plane;
     }
     Difference result;
     for (int y=0;y<80;++y) for (int x=0;x<120;++x) {
@@ -317,6 +302,7 @@ inline int run(int route,int review) {
         if (!world.heading.elapsed) delay=0;
         if (review>=0 && review!=tic) continue;
         world.Render(frame,lights,depth,&page);
+        eye=displayed;
         reference();
         auto diff=compare(page);
         const int sampling=planes(frame,lights,depth);
@@ -368,9 +354,9 @@ inline int run(int route,int review) {
             if (pt.z>0) {
                 const auto& pose=world.spritePlan;
                 const int lift=pose.raise && pose.raise<8 ? (8-pose.raise)*12 : 0;
-                const int x=pt.x+(pose.raise ? pose.swayX+pose.yaw/16 : 0);
+                const int x=pt.x+(pose.raise ? pose.shoulderQ8+pose.yaw/16 : 0);
                 const int y=p.y.raw()+pose.subjectLiftQ8+
-                    (pose.raise ? pose.swayY+pose.pitch/12-lift : 0);
+                    (pose.raise ? pose.pitch/12-lift : 0);
                 const int sx=120+int(std::round(double(x)*eye.focal/pt.z));
                 const int sy=eye.horizon+int(std::round(double(eye.y-y)*eye.focal/pt.z));
                 if (!subject.valid || subject.shear || std::abs(subject.x-sx)>1 ||

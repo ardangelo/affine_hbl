@@ -82,18 +82,19 @@ class Build:
         self.surfaces = surfaces
         (self.asset_map.parent / "surfaces.json").write_bytes(surfaces)
         for folder in ("tools/bsp-viewer/src", "game/generated", "maps"):
-            (self.path / folder).mkdir(parents=True)
+            (self.path / folder).mkdir(parents=True, exist_ok=True)
         for src in (sources.root / "tools").glob("*.py"):
             shutil.copyfile(src, self.path / "tools" / src.name)
         self.log = self.path / "build.log"
         # The generator writes its fixed engine outputs relative to its own copy.
-        bake = ("from generate_demo_assets import generate; from pathlib import Path; "
+        bake = ("from tools.generate_demo_assets import generate; from pathlib import Path; "
                 "import sys; generate(*map(Path, sys.argv[1:]))")
         with self.log.open("w") as log:
             self.job = subprocess.Popen(
-                ["sh", "-ec", '(cd "$1/tools" && python3 -c "$2" "$3" "$4" "$5") && '
+                ["sh", "-ec", 'if test -n "$7"; then make build/characters/contacts.json; fi; '
+                 '(cd "$1" && python3 -c "$2" "$3" "$4" "$5") && '
                  'make stage-worker STAGE="$1" STAGE_CAMERA="$6"', "stage", self.path, bake, *paths,
-                 "1" if self.crossing else ""],
+                 "1" if self.crossing else "", "1" if sources.shop else ""],
                 cwd=sources.root, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def finish(self):
@@ -192,7 +193,7 @@ class Build:
         if sources.product:
             outputs = [*(self.path / "game/generated").iterdir(),
                        self.path / "tools/bsp-viewer/src/diagnostics.gen.ts",
-                       *(self.path / "maps").iterdir()]
+                       *(self.path / "maps").glob("demo*")]
             updates = {sources.root / p.relative_to(self.path): p.read_bytes() for p in outputs}
             updates[sources.assets] = self.asset_map.read_bytes()
             updates[sources.surface_path] = self.surfaces

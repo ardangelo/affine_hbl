@@ -12,7 +12,8 @@
 #include "game/generated/demo_assets.gen.hpp"
 
 namespace {
-uint8_t sampleBg(const AffineLayerLine& affine, int16_t pc, int32_t screenX, uint16_t control, const PortalFrame& portal) {
+uint8_t sampleBg(const AffineLayerLine& affine, int16_t pc, int32_t screenX, uint16_t control, const ObjFrame& objects) {
+    const auto& portal=objects.portal;
     if (control & tonc::BgMosaic::mask) screenX &= ~3;
     const int32_t u = affine.X + int32_t(affine.PA) * screenX;
     const int32_t v = affine.Y + int32_t(pc) * screenX;
@@ -20,9 +21,28 @@ uint8_t sampleBg(const AffineLayerLine& affine, int16_t pc, int32_t screenX, uin
     const int32_t y = v >> 8;
     constexpr int size = generated::assets::affineMapSize;
     if (x < 0 || x >= size * 8 || y < 0 || y >= size * 8) return 0;
-    const unsigned tile = ((control >> 2) & 3) * 256 + generated::assets::tilemap[
-        (y >> 3) * size + (x >> 3)];
+    const unsigned block=(control>>2)&3;
+    const unsigned col=x>>3, row=y>>3;
+    unsigned id=generated::assets::tilemap[row*size+col];
+#if defined(SHOP_GAME) && defined(SHOP_PAVING)
+    if (block==1) {
+        if (col>=36 && row-8<16) {
+            const unsigned pos=objects.paving.floorMap*448+(row-8)*28+col-36;
+            id=(generated::assets::floorMaps[pos/2]>>(8*(pos&1)))&255;
+        } else if (col>=56 && row-24<14) {
+            const unsigned pos=objects.paving.contactMap*112+(row-24)*8+col-56;
+            id=(generated::assets::contactMaps[pos/2]>>(8*(pos&1)))&255;
+        }
+    }
+#endif
+    const unsigned tile=block*256+id;
     const unsigned pixel = (y & 7) * 8 + (x & 7);
+#if defined(SHOP_GAME) && defined(SHOP_PAVING)
+    if (block==1 && id-generated::assets::contactStart<8) {
+        const unsigned offset=objects.paving.contactMap*512+(id-generated::assets::contactStart)*64+pixel;
+        return uint8_t(generated::assets::contactTiles[offset/2]>>(8*(offset&1)));
+    }
+#endif
     if (tile * 64u < sizeof(generated::assets::tiles))
         return generated::assets::tiles[tile * 64 + pixel];
     const unsigned offset = unsigned(tile) - portal.firstTile;
@@ -183,12 +203,12 @@ void renderSoftwareFrame(const RenderFrame& frame, const PaletteFrame& palette,
             uint8_t index = 0;
             uint8_t sampledLayer = 0xff;
             if ((flags & 1u) && x >= front.left && x < front.right) {
-                index = sampleBg(front, frame.affine[y].bg2Pc, x, paletteLine.front, objects.portal);
+                index = sampleBg(front, frame.affine[y].bg2Pc, x, paletteLine.front, objects);
                 if (index != 0) sampledLayer = 0;
             }
             if (index == 0 && (flags & 2u) &&
                 x >= back.left && x < back.right) {
-                index = sampleBg(back, frame.affine[y].bg3Pc, x, paletteLine.back, objects.portal);
+                index = sampleBg(back, frame.affine[y].bg3Pc, x, paletteLine.back, objects);
                 if (index != 0) sampledLayer = 1;
             }
             const ObjSample object = sampleObj(objects, x, y);

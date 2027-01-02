@@ -1,4 +1,4 @@
-"""Check streamed OBJ contents in a release ROM using Marquee cartridge inputs."""
+"""Check streamed OBJ contents in a release ROM using the cartridge route fixtures."""
 import json
 import subprocess
 from pathlib import Path
@@ -12,7 +12,7 @@ def verify(name):
     rom = Path('main.gba')
     table = symbols(rom.with_suffix('.elf'))
     resident, = [addr for name, addr in table.items() if name.endswith('::residentGuards')]
-    route = json.loads(Path(f'trials/{name}.json').read_text())
+    route = json.loads(Path(f'tests/routes/{name}.json').read_text())
     paths=['tactics[0].'+f for f in ('pressure','memory','order','duck','collapse')]+['enemies[0].health','enemies[0].untilShot']
     args=['((Game*)gameStorage)->session.status.'+p for p in paths]
     query='printf "'+'%u %u '*len(args)+'\\n", '+', '.join(f'&{p},sizeof({p})' for p in args)
@@ -112,7 +112,7 @@ print(string.format('PROFILE|END|%d|%d|%d',n,changes,peak))
 
 
 def main():
-    report = {name: verify('marquee/'+name) for name in ('clear','early','cover','ai','flank')}
+    report = {name: verify('shop/'+name) for name in ('clear','early','cover','ai','flank')}
     for name in ('impact','bodies','wound','suppress','pursuit'):
         report[name] = verify('enemies/'+name)
     body = report['bodies']['post']

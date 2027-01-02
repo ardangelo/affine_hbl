@@ -44,8 +44,8 @@ def numbers(seq, count):
 @lru_cache(None)
 def catalog():
     data = read(ROOT / "assets/catalog.json")
-    if set(data) != {"sheets", "props", "sides", "cover"}:
-        raise ValueError("expected sheets, props, sides and cover in catalog")
+    if set(data) != {"sheets", "props", "sides", "cover", "shop_materials", "shop_finishes"}:
+        raise ValueError("expected sheets, props, sides, cover, shop_materials and shop_finishes in catalog")
     sides = data["sides"]
     if (set(sides) != {"image", "cells"} or len(sides["cells"]) != 24
             or len(set(sides["cells"])) != 24):

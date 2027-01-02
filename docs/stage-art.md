@@ -4,7 +4,7 @@ The [Stage Designer](stage-designer.md) reads authored Tiled JSON and indexed PN
 
 For the production sheets and target-specific packing, use the [artwork guide](../gfx/lava-castle/README.md) and [asset workflow](assets.md).
 
-## First production trial
+## Set up a comparison
 
 Use one new character, one floor, one wall and one doorway. Keep the rest of an existing room unchanged for comparison. Capture a baseline at the spawn and both sides of the doorway. Change the character first and then the surfaces. This makes it easier to tell whether a silhouette disappeared because of the pose, the lighting or the background.
 
@@ -27,7 +27,7 @@ The shop uses [an indexed atlas of 64×64 cells and a pose manifest](../gfx/lava
 
 ### Grounded character poses
 
-Bind states by name through [Character](../game/play/PlayerAnimation.hpp) and check `static_assert(art.valid())`. A small pack can repeat states for multiple gait phases and omit the shoulder type. [Runner](../trials/sump07/player.cpp) binds a full-body type and a second cropped type with three aim poses. The crop's Q8 lift places its bottom above the foot pivot. Check both zoom directions at the entrance and exit distances. Keep the physical body dimensions independent of the patch. Budget each unique 32×32 pose as 16 OBJ tiles before adding [streams and overlays](gba.md#obj-budgets).
+Bind states by name through [Character](../game/play/PlayerAnimation.hpp) and check `static_assert(art.valid())`. A small pack can repeat states for multiple gait phases and omit the shoulder type. For a shoulder view, bind a separate cropped type with aim poses. The crop's Q8 lift places its bottom above the foot pivot. Check both zoom directions at the entrance and exit distances. Keep the physical body dimensions independent of the patch. Budget each unique 32×32 pose as 16 OBJ tiles before adding [streams and overlays](gba.md#obj-budgets).
 
 ## Surfaces
 
@@ -54,7 +54,7 @@ Review at 240×160 first, then magnify with nearest-neighbor sampling to diagnos
 
 The editor still resets actors to their spawn states for each preview. For pose comparisons, temporarily choose each spawn state in the test pack and reopen. Validate transitions, movement and frame pacing in a playable build. The product build still uses the product map. Saving a separate stage does not switch the ROM to it. For product changes, run `make generate` and the [regression checks](testing.md).
 
-## What to automate after the trial
+## Automation opportunities
 
 1. Export an orthographic turntable and pose sheet from a selected Blender rig with fixed framing and recorded pivots.
 2. Convert approved full-color exports to indexed PNGs with a locked palette and explicit alpha mask. Report the changed rectangles, palette errors and tile cost before accepting a replacement.

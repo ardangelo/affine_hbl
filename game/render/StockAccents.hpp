@@ -6,7 +6,11 @@ EWRAM_BSS HeaderBand headerBand;
 __attribute__((section(".iwram3"),target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #endif
 static void marquee(Column& col) {
+#ifdef SHOP_LONGPLAY
     const bool neon=col.eye.z-north+shutter.z<eastAt(27);
+#else
+    constexpr bool neon=true; // The shop itself uses the solid lightboxes.
+#endif
     const int plane=north-shutter.z+(neon ? p12 : -21*256);
     const int sill=neon ? floorY+15*256 : floorY+5*256;
     const int dz=plane-col.eye.z;
@@ -37,7 +41,7 @@ static void marquee(Column& col) {
 #else
         constexpr int offset=6144+4;
 #ifndef SHOP_EXPOSURE
-        lut=col.sides+sizeof(light::sideInk)+(lut-light::ink);
+        lut=light::rentalInk+(lut-light::ink);
 #endif
 #endif
         fineStripe(col.data()+y,offset+((u>>1)<<6)+((u&1)<<1),v<<15,unsigned(step)<<15,end-y,lut);
@@ -47,15 +51,6 @@ static void marquee(Column& col) {
     const unsigned mask=signBits[u];
     for (;y<end;++y,v+=step)
         col.data()[y]=mask&(1<<limit(v>>12,15)) ? 12 : 1;
-#else
-    const auto* src=headerAccent+16*u;
-    const auto* lut=light::ramp(124,light::fade(d));
-#ifndef SHOP_EXPOSURE
-    lut=col.sides+sizeof(light::sideInk)+(lut-light::ink);
-#endif
-    // The common sampler shifts by 26. Shift the Q12 row by 14 to
-    // read this sixteen-row column at exactly the same sample centres.
-    stripe(col.data()+y,src,v<<14,unsigned(step)<<14,end-y,lut);
 #endif
 }
 

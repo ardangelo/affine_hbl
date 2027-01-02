@@ -48,11 +48,24 @@ def adapt(script):
     if script.count(floor) != 1:
         raise ValueError("missing cartridge floor overlay")
     script = script.replace(floor, """.iwram6 {
-            *(.iwram6) . = ALIGN(4); __flat_end = .;
+            *(.iwram6) . = ALIGN(4); __detail_begin = .;
+            *(.iwram6.detail) . = ALIGN(4); __planes_begin = .;
+            *(.iwram6.planes) . = ALIGN(4); __flat_end = .;
             *(.iwram6.grades) . = ALIGN(4);
         }""").replace("__iwram_overlay_end =", """
     __load_flat_end = LOADADDR(.iwram6) + (__flat_end - ADDR(.iwram6));
     __iwram_overlay_end =""")
+    # Runner uploads follow the actor pass and never call the scenery kernel.
+    runner = ".iwram5 { *(.iwram5) . = ALIGN(4);}"
+    if script.count(runner)!=1:
+        raise ValueError("missing runner overlay boundary")
+    script=script.replace(runner, "").replace(".iwram2 {", runner+"\n\t\t.iwram2 {")
+    # The two optional kernels form a prefix of the cover image. Keep
+    # the common routines and linker veneers after the skipped bytes.
+    script=script.replace(".iwram3 { *(.iwram3)", """.iwram3 {
+            *(.iwram3.stairs) . = ALIGN(4); __shelf_begin = .;
+            *(.iwram3.shop) . = ALIGN(4); __common_begin = .;
+            *(.iwram3)""")
     # The partner and contacts occupy the inspection prefix during play.
     # Keep the shared actor suffix live across both configurations.
     play = ".iwram9 { *(.iwram9) . = ALIGN(4);}"

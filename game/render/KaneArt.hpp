@@ -4,17 +4,17 @@ __attribute__((section(".iwram9.partner"),noinline))
 #endif
 GBA_OPTIMIZE("Os")
 static void drawKane(uint32_t* dst,const uint16_t* upper,const uint16_t* lower,
-                     const uint8_t* top,const uint8_t* bottom,int start,int cols,int rows) {
+                     const uint8_t* bottom,int start,int cols,int rows) {
     for (int col=start;col<start+cols;++col) {
         uint32_t edges[65]{};
+        unsigned mask=0;
         for (int k=0;k<8;++k) {
             const int u=8*col+k;
-            if (top[u]>=bottom[u]) continue;
+            if (!bottom[u]) continue;
             const unsigned bit=15u<<(4*k);
-            edges[top[u]]|=bit;
+            mask|=bit;
             edges[bottom[u]]|=bit;
         }
-        unsigned mask=0;
         for (int row=0;row<rows;row+=8) {
             const int index=row+col;
             const unsigned key=row<32 ? upper[index] : lower[index-32];
@@ -79,7 +79,7 @@ Result addKane(Writer& w,int x,int y,int a,int d,bool narrow,int wing,bool low,i
     }
     // The crouched rifle uses the lower half of its cell.
     // Anchor the adjacent strip on the same source boundary.
-    const int gunTop=wing ? y-32+(low ? 1 : -1)*sdiv(4096+d/2,d) : 0;
+    const int gunTop=wing ? y-32+(low ? 1 : -1)*pixelRatio(4096+d/2,d) : 0;
     const bool small=__builtin_abs(wing)==1;
     const int gunWidth=small ? 16 : 32;
     if (wing && !w.charge(gunTop,64,objCycles(gunWidth))) {
@@ -94,7 +94,7 @@ Result addKane(Writer& w,int x,int y,int a,int d,bool narrow,int wing,bool low,i
     if (wing) {
         auto& gun=w.out.oam[w.out.actorCount++];
         ++w.out.entryCount;
-        const int reach=sdiv((small ? 20 : 24)*256+a/2,a);
+        const int reach=pixelRatio((small ? 20 : 24)*256+a/2,a);
         const int left=x+(wing<0 ? -reach : reach)-gunWidth/2;
         gun.attr0=(gunTop&255)|0x8300;
         gun.attr1=(left&511) | (id<<9) | ((small ? 1u : 2u)<<14);
@@ -161,25 +161,24 @@ Result zoomKane(Writer& w,int x,int y,const uint16_t* upper,const uint16_t* lowe
 __attribute__((target("thumb"),section(".iwram9.partner"),noinline))
 #endif
 GBA_OPTIMIZE("Os") static bool clipPartner(const ObjFrame& page,int depth,int edge,
-        int x,int y,int a,int d,int left,int right,int head,int foot,
-        const uint8_t* box,uint8_t* top,uint8_t* bottom,bool& cut) {
+        int x,int y,int a,int d,int left,int right,int foot,
+        const uint8_t* box,uint8_t* bottom,bool& cut) {
     bool visible=false;
     for (int sx=left;sx<right;) {
         const int next=min(right,(sx|1)+1);
         const auto span=turns::elbow::opening(page,sx/2,depth,edge);
-        if ((!span.top || span.top*2<=head) && (span.bottom==80 || span.bottom*2>foot)) {
+        if (span.bottom==80 || span.bottom*2>foot) {
             visible=true;
             sx=next;
             continue;
         }
         cut=true;
-        const int lo=span.top ? min(64,max(0,33+(((span.top*2-1-y)*d)>>8))) : 0;
-        const int hi=span.bottom==80 ? 64 : min(64,max(0,32+(((span.bottom*2-y)*d)>>8)));
-        visible|=lo<box[3] && hi>box[1] && lo<hi;
+        // Every folded opening starts at zero. Only store the first hidden row.
+        const int hi=min(64,max(0,32+(((span.bottom*2-y)*d)>>8)));
+        visible|=hi>box[1];
         for (;sx<next;++sx) {
             const int u=32+(((sx-x)*a)>>8);
             if (unsigned(u)>=64) continue;
-            top[u]=max(top[u],lo);
             bottom[u]=min(bottom[u],hi);
         }
     }
@@ -196,7 +195,7 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     // Keep the projected feet planted when an extreme close-up reaches
     // the 2x limit of a doubled affine OBJ.
     const int y=c.cy+(d==2*c.transform.pd ? 0 :
-                      sdiv(16*256,c.transform.pd)-64);
+                      pixelRatio(16*256,c.transform.pd)-64);
     unsigned cell=8*plan.kaneAction+plan.kaneView;
     int turn=0;
     if (plan.partnerSight) {
@@ -221,21 +220,21 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
     }
     if (plan.playingKane) cell+=runner64::supportLayout[0];
     const int offset=int8_t(runner64::supportOffset[cell]);
-    if (offset) x+=sdiv(offset*256+(offset<0 ? -a/2 : a/2),a);
+    if (offset) x+=pixelRatio(offset*256+(offset<0 ? -a/2 : a/2),a);
     const auto* box=runner64::kaneBounds+4*cell;
-    const int left=max(0,x+sdiv((box[0]-32)*256,a));
-    const int right=min(240,x+sdiv((box[2]-32)*256,a)+1);
-    const int head=y+sdiv((box[1]-32)*256,d);
-    const int foot=y+sdiv((box[3]-32)*256,d);
+    const int left=max(0,x+pixelRatio((box[0]-32)*256,a));
+    const int right=min(240,x+pixelRatio((box[2]-32)*256,a)+1);
+    const int head=y+pixelRatio((box[1]-32)*256,d);
+    const int foot=y+pixelRatio((box[3]-32)*256,d);
     if (left>=right || foot<0 || head>=160) return Result::Ok;
 
     // Project the openings at Kane's depth. An edge through a source
     // texel clears that texel, even if the opposite edge is visible.
-    uint8_t top[64]{}, bottom[64];
+    uint8_t bottom[64];
     __builtin_memset(bottom,64,sizeof(bottom));
     bool cut=false;
     const int edge=plan.counterEdges[KaneSlot];
-    const bool visible=clipPartner(w.out,c.z,edge,x,y,a,d,left,right,head,foot,box,top,bottom,cut);
+    const bool visible=clipPartner(w.out,c.z,edge,x,y,a,d,left,right,foot,box,bottom,cut);
     if (!visible) return Result::Ok;
     // The shared packer promotes these half maps and tiles to native
     // storage. Read the two maps directly, applying the scenery cut
@@ -270,7 +269,7 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
         const int extra=__builtin_abs(wing);
         const unsigned words=tall ? 256+32*extra : 512;
         if (w.out.fragmentWords+words>ActorFragmentWords) return Result::Tiles;
-        const int offset=shift && a!=128 ? shift*sdiv(2048+a/2,a) : 16*shift;
+        const int offset=shift && a!=128 ? shift*pixelRatio(2048+a/2,a) : 16*shift;
         const auto result=addKane(w,x+offset,y,a,d,tall,wing,plan.kaneAction==9,turn);
         if (result!=Result::Ok) return result;
         auto stream=[&](uint32_t* dst,int start,int cols,int rows) {
@@ -278,11 +277,10 @@ Result emitKane(Writer& w,const Candidate& c,const SpritePlan& plan) {
             if (cut) {
                 if (low) {
                     for (int i=start*8;i<(start+cols)*8;++i) {
-                        top[i]=max(0,top[i]-32);
                         bottom[i]=max(0,bottom[i]-32);
                     }
                 }
-                drawKane(dst,low ? lower : upper,lower,top,bottom,start,cols,rows);
+                drawKane(dst,low ? lower : upper,lower,bottom,start,cols,rows);
                 return;
             }
             copyKane(dst,low ? lower : upper,lower,start,cols,rows);

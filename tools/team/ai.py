@@ -6,14 +6,13 @@ import json
 import os
 import subprocess
 
-from . import ROOT, ROUTES, WAYFINDING
+from . import ROOT, ROUTES
 from tools.capture_route import KEYS
 from tools.profile_renderer import run, symbols
 
 
 OUT = ROOT/'build/kane'
 SCENARIOS = {p.stem:p for p in sorted(ROUTES.glob('*.json'))}
-SCENARIOS['avenue'] = WAYFINDING/'avenue.json'
 
 BASE = ('index frame delta tick bank leg x z kleg kx kz pose marker drops peak entries '
         'bytes lines tiles hp phase shots keys geom1 geom2 district delivered arrived').split()

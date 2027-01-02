@@ -429,6 +429,14 @@ void cutaway(bend::View& v,bend::Point feet,int depth,bool panels) {
     }
 }
 
+#if defined(SHOP_TEAM) && !defined(SHOP_EXPOSURE)
+// The scenery budget and the sprite pass use the same camera-space
+// guard positions. A shoulder cutaway can displace the origin between them.
+struct GuardProjection { bend::Point world,relative; };
+EWRAM_BSS GuardProjection projected[Status::slots];
+EWRAM_BSS bool displaced;
+#endif
+
 // Rotate the follow boom about the same point used for the billboard.
 // At the arch, release the constrained shoulder over the authored yaw.
 #if defined(SYS_GBA) && defined(SHOP_LONGPLAY)
@@ -466,7 +474,20 @@ bend::View localEye(World& w, bool turning) {
     view.fastStock=w.spritePlan.zoom>0;
 #endif
     if (h.orbit) orbitEye(view,feet,h,p.x.raw(),ground);
+#if defined(SHOP_TEAM) && !defined(SHOP_EXPOSURE)
+    // Reuse the projection when submitting guards and bodies.
+    for (int i=0;i<Status::slots;++i) {
+        const auto& g=w.actor(i);
+        if (!g.active && !(w.spritePlan.guardBodies&(1u<<i))) continue;
+        auto& rec=projected[i];
+        rec.world=bend::position(g.sector,g.x.raw(),g.z.raw());
+        rec.relative=view.relative(rec.world);
+    }
+#endif
     const int depth=view.relative(feet).z;
+#if defined(SHOP_TEAM) && !defined(SHOP_EXPOSURE)
+    displaced=depth<viewConfig.minimum;
+#endif
     if (depth<viewConfig.minimum) cutaway(view,feet,depth,true);
     return view;
 }
@@ -498,8 +519,14 @@ void transformActors(World& w,SpritePlan& plan,const bend::View& v,Camera& eye,u
         }
 #endif
         if (!m.active) continue;
+#if defined(SHOP_TEAM) && !defined(SHOP_EXPOSURE)
+        const auto pt=i<Status::slots ? projected[i].world :
+            bend::position(i==playerSlot ? w.heading.leg : m.sector,m.x.raw(),m.z.raw());
+        auto a=i<Status::slots && !displaced ? projected[i].relative : v.relative(pt);
+#else
         const auto pt=bend::position(i==playerSlot ? w.heading.leg : m.sector,m.x.raw(),m.z.raw());
         auto a=v.relative(pt);
+#endif
 #ifdef SHOP_VISIBILITY_TRACE
         auto& trace=visibility::slots[i];
         trace.x=a.x; trace.z=a.z;

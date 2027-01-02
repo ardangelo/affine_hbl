@@ -74,6 +74,34 @@ constexpr int min(int a, int b) { return a < b ? a : b; }
 constexpr int max(int a, int b) { return a > b ? a : b; }
 namespace portals = generated::profile;
 
+#ifdef SHOP_TEAM
+// For small divisors, rounding 2^32/d up overestimates the integer
+// quotient by at most one. Correct before restoring the sign.
+struct Inverse {
+    uint32_t table[2049]{};
+    constexpr Inverse() {
+        for (unsigned d=2;d<=2048;++d) table[d]=~0u/d+1;
+    }
+};
+constexpr Inverse inverse;
+__attribute__((noinline)) int pixelRatio(int n,int d) {
+    const unsigned a=__builtin_abs(n), b=__builtin_abs(d);
+    unsigned q;
+    if (b-2>2046) q=udiv(a,b);
+    else {
+        q=(uint64_t(a)*inverse.table[b])>>32;
+        q-=q*b>a;
+    }
+    return (n^d)<0 ? -int(q) : int(q);
+}
+__attribute__((noinline)) int artRatio(int n,int d) {
+    if (unsigned(n)+32767>65534 || unsigned(d)+2048>4096 || !d) return fixedRatioQ16(n,d);
+    return pixelRatio(n*65536,d);
+}
+#else
+constexpr auto artRatio=fixedRatioQ16;
+#endif
+
 struct Interval {
     int lo, hi;
     void intersect(int left, int right) {
@@ -198,9 +226,10 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
 #else
     const bool upright=!p.forwardY;
 #endif
+    int scale=0;
     if (upright) {
         if (dz <= ObjNearDepthQ8) return false;
-        const int scale = fixedRatioQ16(p.focalDistance, dz);
+        scale = fixedRatioQ16(p.focalDistance, dz);
         width = scaled(type.sizeXQ8, scale);
         height = scaled(type.sizeYQ8, scale);
         cx = 120 + ((scaled(x - camera.x.raw(), scale) + 128) >> 8);
@@ -279,9 +308,12 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
         if (plan.counterEdges) {
             // The scenery uses vertical faces and an offset horizon. Anchor
             // the quantized OBJ at the authored contact, even at overscale.
-            const int scale=fixedRatioQ16(p.focalDistance,dz);
+#ifdef SHOP_TEAM
+            if (!upright)
+#endif
+                scale=fixedRatioQ16(p.focalDistance,dz);
             cy=p.horizon+((scaled(camera.y.raw()-m.y.raw()-lift,scale)
-                           -fixedRatioQ16(art.pivotY-size/2,d)+128)>>8);
+                           -artRatio(art.pivotY-size/2,d)+128)>>8);
         } else
 #endif
         {
@@ -305,12 +337,12 @@ bool project(const bsp::MapData& map, const Camera& camera, const Mobj& m, Candi
     }
     // Invert the actual fixed-point coefficients, rounding outwards.
     // Bound only the authored nontransparent rectangle.
-    const int t = cy + ((fixedRatioQ16(art.top - size / 2, pd) + 255) >> 8);
-    const int b = cy + ((fixedRatioQ16(art.bottom - size / 2, pd) + 255) >> 8);
+    const int t = cy + ((artRatio(art.top - size / 2, pd) + 255) >> 8);
+    const int b = cy + ((artRatio(art.bottom - size / 2, pd) + 255) >> 8);
     if (t >= 160 || b <= 0) return false;
     const int h0 = pb * (max(t, 0) - cy), h1 = pb * (min(b, 160) - cy);
-    const int l = cx + (fixedRatioQ16((art.left - size / 2) * 256 - max(h0, h1), pa) >> 16);
-    const int r = cx + (fixedRatioQ16((art.right - size / 2) * 256 - min(h0, h1), pa) >> 16);
+    const int l = cx + (artRatio((art.left - size / 2) * 256 - max(h0, h1), pa) >> 16);
+    const int r = cx + (artRatio((art.right - size / 2) * 256 - min(h0, h1), pa) >> 16);
     int left = max(0, min(l, r)), right = min(240, max(l, r) + 1);
     if (right > left && !pb) {
         if (unsigned(((left - cx) * pa + size * 128) >> 8) - art.left >=
@@ -511,7 +543,13 @@ uint32_t range(const Candidate& c, int y, int l, int r) {
 #ifdef SYS_GBA
 __attribute__((target("thumb")))
 #endif
+// Only folded gameplay supplies counterEdges. Its guard cut runs
+// in the same actor phase as the per-ray contact masks.
+#if defined(SYS_GBA) && defined(SHOP_CARTRIDGE) && defined(SHOP_TEAM)
+__attribute__((section(".iwram9"),noinline))
+#else
 IWRAM_CODE __attribute__((noinline))
+#endif
 GBA_OPTIMIZE("Os")
 bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
     const auto& art=*c.patch;
@@ -535,81 +573,79 @@ bool cutGuard(Candidate& c,const ObjFrame& page,int edge,bool& masked) {
         return bottom>c.top;
     }
 #endif
-    int l=c.right,r=c.left,t=c.bottom,b=c.top;
-    int first=c.left, end=first, lo=0, hi=0;
+    // Every opening starts at row zero. Record only the last visible
+    // screen row of each run and the two source rows straddling the
+    // cut. Prefix/suffix scans recover the same masks in linear time.
+    int first=c.left, end=first, hi=0;
+    int l=c.right, r=c.left, b=c.top;
     unsigned hidden=0, visible=0;
     bool partial=false;
-    const int edgeRays=turns::elbow::fullPairs ? 60 : turns::elbow::outerRays;
     for (;;) {
-        int top=0,bottom=0,next=end;
+        int bottom=0,next=end;
         if (end<c.right) {
             const auto span=turns::elbow::opening(page,end/2,c.z,edge);
-            top=max(c.top,2*span.top);
             bottom=min(c.bottom,2*span.bottom);
-            next=min(c.right,!(end&3) && turns::elbow::paired(end/2,edgeRays) ? end+4 : (end|1)+1);
-            // Keep a single run through sloped rails below the guard.
-            if (end==first || (top==lo && bottom==hi)) {
-                lo=top; hi=bottom; end=next;
+#ifndef SHOP_EXPOSURE
+            // A shared scenery ray can have two distinct lid heights.
+            next=min(c.right,(end|1)+1);
+#else
+            const int rays=turns::elbow::fullPairs ? 60 : turns::elbow::outerRays;
+            next=min(c.right,!(end&3) && turns::elbow::paired(end/2,rays) ? end+4 : (end|1)+1);
+#endif
+            if (end==first || bottom==hi) {
+                hi=bottom;
+                end=next;
                 continue;
             }
         }
         if (first==c.left && end==c.right) {
-            if (lo>=hi) return false;
-            if (lo==c.top && hi==c.bottom) return true;
+            if (hi<=c.top) return false;
+            if (hi==c.bottom) return true;
         }
         const unsigned columns=range(c,0,first,end);
-        if (lo<hi) {
-            l=min(l,first); r=end;
-            t=min(t,lo); b=max(b,hi);
-            if (first==l) {
-                // At a vertical edge the first visible span covers every
-                // row, even when the first rays were entirely occluded.
-                if (end!=c.right && (lo>c.top || hi<c.bottom))
-                    for (int y=c.top;y<c.bottom;++y) scratch.rows[y]={240,0};
-                const workspace::Actors::Row row{uint8_t(first),uint8_t(end)};
-#pragma GCC unroll 8
-                for (int j=lo;j<hi;++j) scratch.rows[j]=row;
-            } else {
-                for (int j=lo;j<hi;++j) {
-                    auto& row=scratch.rows[j];
-                    if (row.left==240) row.left=first;
-                    row.right=end;
-                }
-            }
-        }
-        // A vertical edge hides or reveals the same columns on every
-        // source row. Only low cover and lintels need per-row masks.
-        if (lo>=hi) hidden|=columns;
-        else if (lo==c.top && hi==c.bottom) visible|=columns;
+        if (hi<=c.top) hidden|=columns;
         else {
-            if (!partial) {
-                for (int v=0;v<art.size;++v) scratch.hidden[v]=scratch.visible[v]=0;
-                partial=true;
+            l=min(l,first);
+            r=end;
+            while (b<hi) scratch.rows[b++]={uint8_t(first),0};
+            scratch.rows[hi-1].right=end;
+            if (hi==c.bottom) visible|=columns;
+            else {
+                if (!partial) {
+                    for (int v=0;v<art.size;++v) scratch.visible[v]=scratch.hidden[v]=0;
+                    partial=true;
+                }
+                scratch.visible[c.v(hi-1)]|=columns;
+                scratch.hidden[c.v(hi)]|=columns;
             }
-            for (int v=c.v(lo);v<=c.v(hi-1);++v) scratch.visible[v]|=columns;
-            if (lo>c.top)
-                for (int v=c.v(c.top);v<=c.v(lo-1);++v) scratch.hidden[v]|=columns;
-            if (hi<c.bottom)
-                for (int v=c.v(hi);v<=c.v(c.bottom-1);++v) scratch.hidden[v]|=columns;
         }
         if (end==c.right) break;
         first=end;
-        lo=top; hi=bottom;
+        hi=bottom;
         end=next;
     }
     if (l>=r) return false;
+    int last=0;
+    for (int j=b-1;j>=c.top;--j) {
+        last=max(last,scratch.rows[j].right);
+        scratch.rows[j].right=last;
+    }
     unsigned any=0, mixed=0;
     const int firstRow=c.v(c.top),lastRow=c.v(c.bottom-1);
     for (int v=firstRow;v<=lastRow;++v) {
-        const auto show=(visible|(partial ? scratch.visible[v] : 0))&art.rows[v];
+        if (partial) hidden|=scratch.hidden[v];
+        scratch.hidden[v]=hidden;
+    }
+    for (int v=lastRow;v>=firstRow;--v) {
+        if (partial) visible|=scratch.visible[v];
+        const unsigned show=visible&art.rows[v];
         scratch.visible[v]=show;
-        scratch.hidden[v]=hidden|(partial ? scratch.hidden[v] : 0);
         any|=show;
         mixed|=show&scratch.hidden[v];
     }
     masked=true;
     scratch.repair=mixed!=0;
-    c.left=l; c.right=r; c.top=t; c.bottom=b;
+    c.left=l; c.right=r; c.bottom=b;
     return any!=0;
 }
 #endif
@@ -773,10 +809,16 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
         return false;
     }
 #endif
-    // Keep the row walk resident while the inspection setup runs in
-    // external RAM. Folded play uses cutGuard instead of this clipper.
+    // The row walk shares the inspection-only prefix with Geometry::clip.
+    // Folded play replaces that prefix with its own guard and contact code.
 #if defined(SYS_GBA) && defined(SHOP_GAME) && defined(SHOP_ELBOW)
-    const auto walk=[&]() IWRAM_CODE __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os") {
+    const auto walk=[&]()
+#if defined(SHOP_CARTRIDGE) && defined(SHOP_TEAM)
+        __attribute__((section(".iwram1.inspect")))
+#else
+        IWRAM_CODE
+#endif
+        __attribute__((target("thumb"),noinline)) GBA_OPTIMIZE("Os") {
 #endif
     for (int v = 0; v < art.size; ++v)
         scratch.hidden[v] = scratch.visible[v] = 0;
@@ -839,10 +881,38 @@ __attribute__((noinline)) GBA_OPTIMIZE("Os") bool classify(const Geometry& g, co
 // OBJ charges are constant over a hardware box. A typical scene has
 // only a dozen distinct starts and ends. Split runs at most twice per
 // insertion, then charge just the overlapped intervals.
-IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool charge(int y, int height, int cost) {
+IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os")
+#ifdef SHOP_TEAM
+bool charge(int y, int height, int cost, int reserve=0) {
+#else
+bool charge(int y, int height, int cost) {
+#endif
     const int first = max(0, y), end = min(160, y + height);
     if (first >= end) return true;
     auto* r = scratch.runs;
+#ifdef SHOP_TEAM
+    // Reject before touching any run. Count the optional margin for
+    // this test only, leaving those cycles free for actual contacts.
+    auto* a=r;
+    while (a[1].first<=first) ++a;
+    auto* b=a;
+    do {
+        if (b->cost+cost+reserve>ObjScanlineCycles) return false;
+    } while ((++b)->first<end);
+    const int left=a->first<first,right=b->first>end;
+    const int extra=left+right;
+    if (extra) {
+        for (auto* i=r+scratch.count;i>=b;--i) i[extra]=*i;
+        if (right) b[left]={uint16_t(end),b[-1].cost};
+        scratch.count+=extra;
+    }
+    // Shift and charge the covered spans in a single backwards pass.
+    do {
+        --b;
+        b[left]={b->first,uint16_t(b->cost+cost)};
+    } while (b>a);
+    a[left].first=first;
+#else
     int a = 0;
     while (r[a + 1].first <= first)
         ++a;
@@ -865,6 +935,7 @@ IWRAM_CODE __attribute__((noinline)) GBA_OPTIMIZE("Os") bool charge(int y, int h
     }
     for (int i = a; i < b; ++i)
         r[i].cost += cost;
+#endif
     return true;
 }
 void uncharge(int y, int h, int cost) { charge(y, h, -cost); }
@@ -907,14 +978,11 @@ struct Writer {
         const bool plain = matrix.pa == 256 && !matrix.pb && matrix.pd == 256 && !twice;
         const int w = size * (twice ? 2 : 1), cost = objCycles(w, !plain);
 #ifdef SHOP_TEAM
-        if (cost>=objCycles(32) && contactRoom) {
-            const int top=y&rowMask;
-            for (int i=0;i<scratch.count && scratch.runs[i].first<top+w;++i)
-                if (scratch.runs[i+1].first>top &&
-                    scratch.runs[i].cost+cost+contactRoom>ObjScanlineCycles) return Result::Line;
-        }
-#endif
+        const int reserve=cost>=objCycles(32) ? contactRoom : 0;
+        if (!::charge(y&rowMask,w,cost,reserve)) return Result::Line;
+#else
         if (!charge(y, w, cost)) return Result::Line;
+#endif
         const unsigned id = plain ? 0 : internMatrix(out, matrix);
         if (id == MaxObjAffineMatrices) {
             uncharge(y, w, cost);
@@ -1567,6 +1635,10 @@ GBA_OPTIMIZE("Os") bool shadow(const Geometry& g, const Mobj& m, int rx, Writer&
 
 #ifdef TURN_CROWD
 GBA_COLD_CODE
+#elif defined(SYS_GBA) && defined(SHOP_CARTRIDGE) && defined(SHOP_TEAM)
+// The folded camera supplies room banks and counter edges directly.
+// Keep portal traversal out of the actor code copied during play.
+__attribute__((section(".iwram1.inspect"),target("thumb"),noinline)) GBA_OPTIMIZE("Os")
 #else
 __attribute__((always_inline)) inline
 #endif
@@ -2038,7 +2110,13 @@ GBA_OPTIMIZE("Os") void chargeHudEdges(uint8_t* rows, int extraCycles) {
             rows[y]=(excess+7)/8;
     }
 }
-GBA_COLD_CODE bool reserveRunnerEdge(ObjFrame& page, int x, int y, unsigned reserved) {
+// These helpers run only while the runner overlay owns IWRAM.
+#if defined(SYS_GBA) && defined(SHOP_CARTRIDGE)
+#define EDGE_REPAIR __attribute__((section(".iwram5"),noinline))
+#else
+#define EDGE_REPAIR GBA_COLD_CODE
+#endif
+EDGE_REPAIR bool reserveRunnerEdge(ObjFrame& page, int x, int y, unsigned reserved) {
     if (page.entryCount + reserved >= MaxObjEntries ||
         page.fragmentWords + 8u > FragmentWords || !charge(y, 8, objCycles(8, false)))
         return false;
@@ -2050,7 +2128,7 @@ GBA_COLD_CODE bool reserveRunnerEdge(ObjFrame& page, int x, int y, unsigned rese
     return true;
 }
 
-GBA_COLD_CODE void publishRunnerEdges(ObjFrame& page, SpriteDiagnostics& diag, unsigned runner,
+EDGE_REPAIR void publishRunnerEdges(ObjFrame& page, SpriteDiagnostics& diag, unsigned runner,
                                       unsigned previous) {
     const unsigned count = page.entryCount - previous;
     // Keep the fragments beside their parent in depth order. Affine
@@ -2076,4 +2154,5 @@ GBA_COLD_CODE void publishRunnerEdges(ObjFrame& page, SpriteDiagnostics& diag, u
     diag.entries = page.entryCount;
     diag.fragmentBytes = page.fragmentWords * 4;
 }
+#undef EDGE_REPAIR
 #endif

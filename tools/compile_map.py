@@ -539,7 +539,7 @@ def compile_sales(rows, stair=None):
     green = next((i for i,row in enumerate(rows) if row[:2] == ["green","case"]), None)
     if green is None:
         raise MapError("missing green case for sentry")
-    data = dict(boxes=boxes,cells=cells,hops=hops,green=green)
+    data = dict(names=[row[0] for row in rows],boxes=boxes,cells=cells,hops=hops,green=green)
     if stair is not None:
         if (len(rows)!=85 or [row[0] for row in rows[16:18]]!=["P07-north","P07-south"]
                 or rows[24][0]!="stair-north" or rows[54][0]!="low-entry"

@@ -15,7 +15,7 @@ def policy():
 
 
 def validate(spec, catalog):
-    if set(spec) != {"side_pairs", "props", "runner_error_limit", "runner_aim_kit", "character_poses", "wall_columns", "cover", "guards"}:
+    if set(spec) != {"side_pairs", "props", "runner_error_limit", "runner_aim_kit", "character_poses", "wall_columns", "cover", "shop_materials", "guards"}:
         raise ValueError("invalid multiboot profile fields")
     cover = spec["cover"]
     if (cover != {"width_divisor": 4, "box_width_divisor": 8, "rows": 32, "top_size": 16}

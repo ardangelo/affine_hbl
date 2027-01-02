@@ -58,11 +58,39 @@ IWRAM_CODE __attribute__((noinline)) void upload(volatile void* dst,const void* 
     sys.dma3Control.writeRaw(tonc::DMA_NOW_16 | count);
 }
 
+#if defined(SHOP_GAME) && defined(SHOP_PAVING)
+// Map rows are 64 bytes apart. Halfword stores keep the neighbouring
+// panorama intact. Only rebind changed windows on a successful page flip.
+GBA_COLD_CODE GBA_OPTIMIZE("Os") void publishPaving(const ObjFrame& page) {
+    using namespace generated::assets;
+    static uint8_t floor=0xff, contact=0xff;
+    auto copy=[](const uint16_t* src,int offset,int width,int rows) {
+        auto* dst=GBA::screenBase30()+offset;
+        for (int y=0;y<rows;++y,dst+=32)
+            for (int x=0;x<width;++x) dst[x]=*src++;
+    };
+    if (floor!=page.paving.floorMap) {
+        floor=page.paving.floorMap;
+        copy(floorMaps+224*floor,8*32+18,14,16);
+    }
+    if (contact!=page.paving.contactMap) {
+        contact=page.paving.contactMap;
+        static_assert(sizeof(contactTiles)==34*512);
+        auto* dst=GBA::charBase0()+8192+32*contactStart;
+        upload(dst,contactTiles+256*contact,256);
+        copy(contactMaps+56*contact,24*32+28,4,14);
+    }
+}
+#endif
+
 IWRAM_CODE GBA_OPTIMIZE("Os") void programDisplayedFrame() {
     if (!displayReady) return;
     const uint8_t displayIndex = frames::displayIndex;
     if (programmedObjIndex != displayIndex) {
         const auto& objects = frames::storage.live.objects[displayIndex];
+#if defined(SHOP_GAME) && defined(SHOP_PAVING)
+        publishPaving(objects);
+#endif
         uploadOam(GBA::oam(), objects, previousCount, upload);
         auto* stream = GBA::objVram() + sizeof(generated::assets::objTiles)/2;
         upload(stream,objects.words,objects.wallWordCount*2);

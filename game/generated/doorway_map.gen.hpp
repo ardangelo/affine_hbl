@@ -4137,7 +4137,7 @@ inline constexpr Grade grades[] = {
     {23040, 25600, -1536, -2176, 16384, 10},
 };
 }
-inline constexpr uint32_t profileHash = 2551427103u;
+inline constexpr uint32_t profileHash = 1156611728u;
 inline constexpr bsp::MapData map = {{vertices, 22}, {materials, 11}, {layers, 3}, {authored, 24}, {linedefs, 24}, {sidedefs, 26}, {renderSurfaces, 26}, {segs, 24}, {nodes, 23}, {sectors, 3}, {polygonVertices, 26}, {boundaryLinedefs, 26}, {visibilityChains, 26}, {openings, 2}, {stacks, 6}, {spawns, 1}, {spritePatches, 33}, {spriteFrames, 21}, {spriteStates, 21}, {thingTypes, 4}, {mapThings, 4}, {probes, 7}, 0, 0x16939f5du};
 static_assert(bsp::validateMap(map), "invalid generated map");
 inline constexpr auto runtime = bsp::runtimeMap(map);

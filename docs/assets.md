@@ -4,6 +4,16 @@ Doorway has one map, collision model, encounter script and set of pose IDs. The 
 
 For character work, start with the [sprite art philosophy and workflow](sprite-art.md). It covers posing, lighting, PhotoCraft, indexing and in-game review.
 
+For environment work, check the [shop route](../tests/routes/shop/early.json) from both targets. Look for shelf bands that shift with the camera, signs that obscure actors and cases whose visible edges disagree with cover.
+
+## Shop materials
+
+Edit `shop_materials` and `shop_finishes` in [the catalogue](../assets/catalog.json). The first maps material names to indexed sheets. The second assigns finishes by the fixture names in the Doorway sales floor. A case has a style. A wall has an ordered run of bays for each exposed face. Use `x0`, `x1`, `z0` and `z1` for the minimum and maximum planes of each axis. List the bays in order of increasing X for the Z faces and increasing Z for the X faces. Round the span to the nearest 12 world units per bay, with one to eight bays per run. Give a projecting end its own run so a shelf stops at the corner.
+
+[The compiler](../tools/shop_materials.py) resolves those names to collision fixture IDs and validates the assignments. Change collision and layout in the map. Keep artwork, bay choices and case styles in the catalogue. The host solid controls visibility even when the visible material is a recessed display or sign.
+
+[The prelight tool](../tools/prelight.cpp) bakes Spectrum ink ramps on the host and shares identical 128-sample columns across distances and materials. The resulting binary is private to each cartridge build. SDL and Wasm use the indexed sampler. Exposure and Longplay keep their compact packs.
+
 ## Rebuild and inspect
 
 Run from the repository root. Use GNU Make 4.3+, a host C++17 compiler (`g++`), Python 3.10+, Pillow, NumPy, the GBA toolchain and the [project mGBA setup](testing.md). A normal build uses the exported PNGs. Blender is only needed to change 3D sources.
@@ -50,11 +60,11 @@ Keep [guards.png](../gfx/lava-castle/characters/guards.png) and [combat.png](../
 
 Run `make guard-test` to compare both C++ selectors, pixels, coverage, pivots and contacts with the masters. Both `make check` and `make character-test` include this test. For mGBA readback, `make verify-guards` checks cartridge uploads and writes `build/guard_uploads.json`. `make verify-resident` checks the Longplay banks before and after a camera pan past a fallen guard. The corresponding release tests include these checks.
 
-## Marquee scenery
+## Shop scenery
 
-The [scenery directory](../gfx/lava-castle/scenery/) holds the indexed Marquee, Middle Hall, second shop and approach sheets. Both builds retain the canopy hem, sign silhouette, case geometry and tread shading. Multiboot uses 48 × 32 display faces, packs the fabric in pairs and reuses wall materials. Cartridge packs both orientations of the neon and stock walls at full and filtered resolution.
+The [scenery directory](../gfx/lava-castle/scenery/) holds the indexed entrance, Middle Hall, second shop and approach sheets. Both builds retain the canopy hem, sign silhouette, case geometry and tread shading. Multiboot uses 48 × 32 display faces, packs the fabric in pairs and reuses wall materials. Cartridge packs both orientations of the neon and stock walls at full and filtered resolution.
 
-The [earlier scenery library](../assets/library/README.md) retains the car models, cover samplers, props, placement fixtures and reduction profiles. The following cover and prop authoring sections describe that library. Its street assets are excluded from Marquee’s ROMs.
+The [earlier scenery library](../assets/library/README.md) retains the car models, cover samplers, props, placement fixtures and reduction profiles. The following cover and prop authoring sections describe that library. Its street assets are excluded from the product ROMs.
 
 [shop_planes_art.py](../tools/shop_planes_art.py) draws the cartridge floor at 16 × 16 per tile and samples the matching regular level from the same origin. Bank 1 holds four 112 × 64 close patches. Keep their origins in sync with `nearFloor` and run `test_near_floor_regions` after moving a joint.
 
@@ -62,15 +72,15 @@ The [earlier scenery library](../assets/library/README.md) retains the car model
 
 The `cover` entries in [the catalog](../assets/catalog.json) select indexed faces in [scenery](../gfx/lava-castle/scenery/). The sedan uses a 192 × 80 long view and two 96 × 80 ends. Keep transparent index zero above the roof. [side_art.py](../tools/side_art.py) fits the window band to the inset cabin and closes any holes below the deck with dark ink. Check the East, Front, Park, Row and Approach replays after editing the paint.
 
-The [produce counter](../trials/produce/Art.md) uses a 64 × 64 front, a 32 × 64 end and a 32 × 32 top. All three require opaque inks 1–15 with no transparency metadata. Each vertical face also supplies its opposite side. Keep the rolled lip and the two bays aligned with the top drawn by [StreetCover.hpp](../game/render/StreetCover.hpp).
+The produce counter uses a 64 × 64 front, a 32 × 64 end and a 32 × 32 top. All three require opaque inks 1–15 with no transparency metadata. Each vertical face also supplies its opposite side. Keep the rolled lip and the two bays aligned with the top drawn by [StreetCover.hpp](../game/render/StreetCover.hpp).
 
 Cartridge stores all five upright faces in column order at full width and 64 rows. [Multiboot](../assets/profiles/multiboot.json) uses quarter widths and 32 rows. In `coverInk`, each pair of adjacent Longplay columns shares 32 bytes, one per row. Even columns use the low nibble and odd columns the high nibble. This preserves every reduced sample in 1,536 bytes for the sedan and 384 bytes for the counter. The separate row-major `counterTop` keeps 32 × 32 bytes on cartridge. Longplay pairs adjacent X samples of the 16 × 16 top in the same nibble order for 128 bytes. Both paths read directly from the pack.
 
-Use the same lighting as the surrounding architecture. The hit position selects the aisle light and the ray depth selects distance fade. Spectrum uses the side palette banks for end faces. Exposure uses the wall and partition light tables. The top and car decks retain overhead illumination during a turn. Each doubled row of the countertop uses the floor distance curve at the height of the lip. See the [trial measurements](../trials/produce/README.md).
+Use the same lighting as the surrounding architecture. The hit position selects the aisle light and the ray depth selects distance fade. Spectrum uses the side palette banks for end faces. Exposure uses the wall and partition light tables. The top and car decks retain overhead illumination during a turn. Each doubled row of the countertop uses the floor distance curve at the height of the lip.
 
 ## Add a painted prop to the library
 
-The dressing catalog still feeds the multiboot shutter, rental landmark, retained side cells and courtyard exit. The cartridge trials bypass painted props on the replacement elevations. A valid entry alone does not guarantee that either profile will display it.
+The dressing catalog still feeds the multiboot shutter, rental landmark, retained side cells and courtyard exit. Cartridge uses separate artwork for the replacement elevations. A valid entry alone does not guarantee that either profile will display it.
 
 1. Export a tightly cropped indexed PNG under `gfx/lava-castle/props/`. Reuse the ink indices in [props.png](../gfx/lava-castle/props/props.png). Index zero is transparent, and visible ink uses indices 1–15. The compiler reads the indices directly. Keep art files in the art root or one directory below it so [the dependency rules](../tools/assets.mk) see edits.
 2. Give it a stable ID in the `props` object in [the catalog](../assets/catalog.json). For example, a new 20 × 28 source could use this entry.
@@ -123,8 +133,8 @@ Keep the near and far column limits within the fixed VRAM slots. Lowering a limi
 ```sh
 python3 -m unittest tools.test_catalog
 make character-test
-make preview PROFILE=cartridge ROUTE=laser/gallery
-make preview PROFILE=multiboot ROUTE=laser/gallery
+make preview PROFILE=cartridge ROUTE=shop/early
+make preview PROFILE=multiboot ROUTE=shop/early
 make test-cartridge
 make test-multiboot
 make test-parity

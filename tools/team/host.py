@@ -4,7 +4,7 @@ import os
 import subprocess
 from PIL import Image
 
-from . import ROOT, ROUTES, WAYFINDING
+from . import ROOT, ROUTES
 
 OUT = ROOT/'build/team'
 GFX = ROOT/'gfx/lava-castle'
@@ -15,7 +15,7 @@ def main():
                    cwd=ROOT,check=True)
     masks = {key: 1 << i for i, key in enumerate('Left Right Down A B Up L R'.split())}
     masks['-'] = 0
-    for path in (WAYFINDING/'avenue.json', ROUTES/'clear.json', ROUTES/'duo.json'):
+    for path in (ROUTES/'avenue.json', ROUTES/'clear.json', ROUTES/'duo.json'):
         route = json.loads(path.read_text())
         start = route.index(['Start', 1])
         assert all(keys == '-' for keys, _ in route[:start])

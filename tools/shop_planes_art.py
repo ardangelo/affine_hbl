@@ -198,6 +198,46 @@ def raw(kind, variant):
     return bytes(pixel(kind,variant,x,y) for y in range(8) for x in range(8))
 
 
+@lru_cache(None)
+def soffit(style):
+    # Flush panels share a shadow seam. Cold fluorescent cassettes over
+    # the sales run, warm strips at the till, an open panel by the vent.
+    def pixel(i,j):
+        if not i or not j:
+            return 113
+        if style in (3,4):
+            if i in (1,7) or j in (1,7): return 114
+            if i in (2,6): return 125 if style==3 else 123
+            if i==4: return 116
+            return 120 if style==3 else 124
+        if style==5:
+            return 114 if i in (1,7) or j%2 else 117
+        if style==6:
+            return 116 if i==j or j==7 else 113
+        if style==7:
+            return (113,115,114,114,113,114,116,113)[j]
+        if style==8:
+            return 114 if i in (1,7) or j in (1,7) else 115
+        return (114,115,116)[style]+int(j==1 or i==1)
+    return bytes(pixel(i,j) for j in range(8) for i in range(8))
+
+
+def ceiling(x,y):
+    if (x,y) in ((17,9),(17,14),(17,18),(21,12),(21,17)):
+        return soffit(3)
+    if x==19 and y in (10,15):
+        return soffit(4)
+    if (x,y) in ((15,12),(16,12),(20,17)):
+        return soffit(5)
+    if (x,y) in ((15,13),(20,18)):
+        return soffit(6)
+    if y in (8,16):
+        return soffit(7)
+    if (x,y) in ((22,10),(16,17),(18,11)):
+        return soffit(8)
+    return soffit(0 if x<15 or x>21 else 2 if x in (17,19) else 1)
+
+
 def tiles(ramp, detail=False, roof_panel=None):
     @lru_cache(None)
     def blend(a,b,c):
@@ -216,9 +256,14 @@ def tiles(ramp, detail=False, roof_panel=None):
                 key = pattern(x,y,roof)
                 if roof_panel and not detail and key[0] in ("slate","paver"):
                     key = (key[0],key[1]%3)
-                if roof and roof_panel and x<15 and y>=6:
+                if detail and roof and roof_panel and 12<=x<26 and 6<=y<20:
+                    native = ceiling(x,y)
+                elif roof and roof_panel and x<15 and y>=6:
                     native = bytes(112+roof_panel[((y%2)*8+v)*16+(x%2)*8+u]
                                    for v in range(8) for u in range(8))
+                elif roof_panel and not roof and 12<=x<26 and (y-6)%24<14:
+                    from tools import shop_materials
+                    native = shop_materials.base(shop_materials.pattern(x,40+(y-6)%24))
                 elif detail and not roof:
                     region = 0 if y < 5 and x < 16 else 1 if x < 12 else 3 if x >= 25 else 2
                     pixels = paving(region, (x-ORIGINS[region])%7, y%4)

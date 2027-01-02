@@ -6,7 +6,15 @@
 
 [ElbowRaster.hpp](../game/render/ElbowRaster.hpp) projects the folded route. Each scenery column stores the depth of nearby walls, lintels and counters before actor admission. The vendor draws into the visible part of the stall. Static props are already in the elevations. BG2 supplies the plane behind transparent pixels. The wall layer uses twelve doubled affine objects for 120 × 80 samples. A turn also reduces the plane and actor sampling resolution. The HUD stays native.
 
-[Spectrum](lighting.md) writes 8bpp wall tiles with orientation-dependent colors. Exposure writes 4bpp wall tiles. Both use the same geometric tests. [RunnerArt.hpp](../game/render/RunnerArt.hpp) selects a pose and its sight anchors. Cartridge uses lossless packing and Longplay uses a reduced dictionary. The [GBA tile stream](gba.md#gameplay-player) and software sampler resolve the selected pose before the final composition.
+[Spectrum](lighting.md) writes 8bpp wall tiles with orientation-dependent colors. Exposure writes 4bpp wall tiles. Both consume the same floor plan. Spectrum resolves [exterior profiles](architecture.md#exterior-profiles-on-spectrum) at half the colour sample width. [RunnerArt.hpp](../game/render/RunnerArt.hpp) selects a pose and its sight anchors. Cartridge uses lossless packing and Longplay uses a reduced dictionary. The [GBA tile stream](gba.md#gameplay-player) and software sampler resolve the selected pose before the final composition.
+
+## Plane projection
+
+[PlaneProjection](../game/render/PlaneProjection.hpp) sets up the affine windows and projects rows for arbitrary headings. At a landing the two decks may appear in one row. BG2 and BG3 have separate origins, depths and light groups. Both use [PlaneAtlas](../game/render/PlaneAtlas.hpp) to place the tiles in world coordinates. Anchor the roof separately where crossing P08 changes the floor origin.
+
+For Spectrum on GBA, [AxialPlanes](../game/render/AxialPlanes.hpp) handles cardinal headings in the supported horizon range. The Thumb driver groups rows with the same origin and height. The ARM loop combines the general path's projection, lighting, depth and page selection. Keep its register writes and rounding equivalent to the shared C++ path. Verify changes on both axes, both decks and a turn across the landing.
+
+Spectrum picks a paving window from the centre of the nearest visible floor row. From row 96 down, a scanline can use twice or four times the base resolution if its projected footprint warrants it and both ends fit. Retain the underlying world position and depth when changing scale. Apply the same eligibility test on each layer. The GBA binds only changed map windows at a successful page flip. The software sampler reads the page's selections directly.
 
 ## Inspection and private profiles
 

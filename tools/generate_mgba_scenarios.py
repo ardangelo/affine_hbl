@@ -94,8 +94,8 @@ def main():
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from tools.capture_route import KEYS
-    from hashlib import sha256
-    route = json.loads(Path("trials/marquee/early.json").read_text())
+    route = json.loads(Path("tests/routes/shop/early.json").read_text())
+    screenshots = json.loads(Path("tests/baseline/shop.json").read_text())["screenshots"]
 
     def scenario(name, samples, actors, admitted):
         last = samples[-1]
@@ -112,9 +112,8 @@ def main():
                 if tic - 1 in samples:
                     view = f"cart-early-{tic-1:04}"
                     actions.append(shot(view))
-                    reference = Path("tests/marquee/views") / (view + ".png")
                     captures.append({"artifact": actions[-1]["file"],
-                                     "sha256": sha256(reference.read_bytes()).hexdigest()})
+                                     "sha256": screenshots[view + ".png"]["png"]})
                 if tic > last:
                     break
             if tic > last:

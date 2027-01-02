@@ -63,6 +63,6 @@ delta.apply(view);
 follow.update(world, player, movement, view);
 ```
 
-- Choose the weights for the authored normal view. Use `rightShoulder` for the default +608 Q8 shoulder, `leftShoulder` for −608 or `centeredView` for zero. The caller sets the physical shoulder and distance separately. `MotionProjection` also accepts custom walk X, yaw and roll coefficients. See the [Sump mount comparison](../trials/sump07/rigs.md).
+- Choose the weights for the authored normal view. Use `rightShoulder` for the default +608 Q8 shoulder, `leftShoulder` for −608 or `centeredView` for zero. The caller sets the physical shoulder and distance separately. `MotionProjection` also accepts custom walk X, yaw and roll coefficients.
 - Add effects that should fade with zoom before `attenuate`. Gain runs from 0 to 256. Free space behind the boom fades Z and FOV over the last 256 Q8 steps. Omit this argument for unrestricted movement. Add unscaled impulses after attenuation.
 - `apply` changes both presets equally. It leaves the anchor, player, collision handling and base configuration alone. The caller owns event timers, map-specific limits and the decision to enable motion. The [Handicam adapter](../game/shop/Handheld.hpp) attenuates gait near the rear wall and while zooming, with separate impulses for vault landings, recoil, hits and reloading. The encounter limits sideways recovery as the eye clears each jamb.

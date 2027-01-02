@@ -556,6 +556,7 @@ class AssetTests(unittest.TestCase):
     def test_shop_portal_storage(self):
         plan = compile_map(PRODUCT / "maps/doorway.json")["render_plan"]
         self.assertEqual(shop_page_layout(plan), (True, 37436))
+        self.assertEqual(shop_page_layout(plan, paving=True), (True, 37444))
         streamed = dict(plan, pageTiles=1)
         self.assertEqual(shop_page_layout(streamed), (False, 43580))
         # A compact page can upload a full or reduced view with no graph tiles.
@@ -1033,30 +1034,47 @@ class AssetTests(unittest.TestCase):
         banks, table = allocate_banks(*compose(faces, specs), world)
         _, table = compact_affine_map(table)
         first = max(map(len, banks[:3]))
-        shop_planes(banks, table, palette, world, detail=True)
+        pages, detail, graphics = shop_planes(banks, table, palette, world, detail=True)
+        self.assertEqual(len(pages), 20*448)
+        self.assertEqual(len(detail), 34*112)
+        self.assertEqual(len(graphics),34*512)
+        self.assertNotIn(0,graphics)
+        from tools import shop_materials
+        for page in range(34):
+            for k in range(112):
+                if page<24:
+                    x,y = 64+4*(page%3)+k%8, 170+4*(page//3)+k//8
+                else:
+                    x,y = 64+k//8, 172+4*(page-24)+k%8
+                tile = shop_materials.detail_tile(x,y)
+                index = detail[page*112+k]-(first-8)
+                self.assertEqual(index>=0,tile is not None)
+                if tile:
+                    offset=page*512+index*64
+                    for i,value in enumerate(tile):
+                        pos=i if page<24 else 8*(i%8)+i//8
+                        self.assertEqual(value,graphics[offset+pos])
+        self.assertTrue(set(pages).isdisjoint(detail))
+        for tile in set(pages+detail):
+            self.assertTrue(0 < tile < first)
+            self.assertNotIn(0, banks[1][tile])
         for y in range(8, 24):
             for x in range(36, 64):
                 tile = table[y*64+x]
                 self.assertTrue(0 < tile < first)
                 self.assertNotIn(0, banks[1][tile])
-        # Every 2x2 block must share the same origin as its base tile,
-        # including the half-period offset at the eastbound gallery seam.
-        from tools.shop_planes_art import ORIGINS
-        for area, origin in enumerate(ORIGINS):
-            for y in range(4):
-                for x in range(7):
-                    base_y = ((y if area == 0 else y+8) - 6) % 24
-                    base = table[(40+base_y)*64+origin+x]
-                    for j in range(8):
-                        for i in range(8):
-                            tx=36+14*(area%2)+2*x+i//4
-                            ty=8+8*(area//2)+2*((y+2)%4)+j//4
-                            tile=table[ty*64+tx]
-                            self.assertEqual(banks[1][tile][16*(j%4)+2*(i%4)+1],
-                                             banks[1][base][8*j+i])
-        # One zinc joint and its adjacent fastener at the higher density.
-        self.assertEqual(banks[1][table[8*64+40]][:8], bytes([114]*8))
-        self.assertEqual(banks[1][table[8*64+40]][18], 119)
+        # Check the map origin, every close quadrant and its regular footprint.
+        for y in range(8):
+            for x in range(14):
+                k = shop_materials.pattern(12+x,44+y)
+                base = table[(44+y)*64+12+x]
+                self.assertEqual(bytes(banks[1][base]), shop_materials.base(k))
+                for j in range(16):
+                    for i in range(16):
+                        tile = table[(8+2*y+j//8)*64+36+2*x+i//8]
+                        self.assertEqual(banks[1][tile][8*(j%8)+i%8], shop_materials.ceramic(k)[16*j+i])
+        self.assertIn(113, shop_materials.ceramic(shop_materials.pattern(18,45)))
+        self.assertNotEqual(shop_materials.base(6), shop_materials.base(7))
 
     def test_roof_panorama(self):
         from tools.shop_sky import panorama

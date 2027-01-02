@@ -11,7 +11,7 @@ extern "C" {
 EWRAM_BSS volatile uint16_t runnerUpload[3];
 }
 #endif
-TURN_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
+RUNNER_CODE GBA_OPTIMIZE("Os") __attribute__((noinline))
 static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, const runner64::Pose& map, const RunnerClip& clip) {
     using namespace runner64;
     constexpr unsigned first=RunnerTile;
@@ -76,12 +76,31 @@ static unsigned streamRunner(ObjFrame& frame, [[maybe_unused]] unsigned pose, co
         unsigned bits=0;
         for (unsigned row=0;row<64;row+=8) {
             const unsigned i=row+col;
+#if defined(SHOP_CARTRIDGE) && defined(RUNNER_DUAL_ART)
+            // A mixed strip can still contain eight wholly visible or
+            // invisible rows. Reuse their native tile IDs in both banks.
+            unsigned uniform=mixed ? (bits^change[row]) : 0;
+            if (mixed) {
+                unsigned delta=0;
+#pragma GCC unroll 7
+                for (int j=1;j<8;++j) delta|=change[row+j];
+                if (delta) uniform=1;
+            }
+            const bool hidden=mixed ? !uniform : (row>=hi || row+8<=lo);
+            const unsigned id=hidden ? blank : map.key(i);
+            const bool partial=id!=blank && (mixed ? uniform!=~0u : row<lo || row+8>hi);
+            if (mixed && !partial) {
+                if (uniform!=1) bits=uniform;
+                else for (unsigned j=0;j<8;++j) bits^=change[row+j];
+            }
+#else
             const bool hidden=!mixed && (row>=hi || row+8<=lo);
             const unsigned id=hidden ? blank : map.key(i);
             const bool partial=id!=blank && (mixed || row<lo || row+8>hi);
             // Blank tiles still advance the mask for the next tile.
             if (mixed && !partial)
                 for (unsigned j=0;j<8;++j) bits^=change[row+j];
+#endif
 #ifdef SYS_GBA
             // A partial tile has no reusable dictionary ID.
             if (!partial && cached[front][i]==id+1) continue;

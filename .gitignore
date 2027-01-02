@@ -22,3 +22,7 @@ tools/bsp-viewer/public/core.wasm
 .omp/skills/mgba-development/work/
 /build/
 /elevenlabs_token
+
+# Local experiments and emulator captures
+/trials/
+*.BMP

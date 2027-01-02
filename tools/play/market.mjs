@@ -9,10 +9,10 @@ const game = instance.exports;
 game._initialize();
 const buttons = {'-':0, Left:1, Right:2, Down:4, A:8, B:16, Up:32, L:64, R:128};
 
-for (const name of ['marquee/approach','marquee/side','marquee/alcove','marquee/exitturn','marquee/stairwalk','marquee/clear','marquee/flank','marquee/cover','marquee/direct','marquee/retreat','marquee/hall','marquee/cross','marquee/hallback','marquee/glass','marquee/early','marquee/late','marquee/shopback','marquee/ai',
+for (const name of ['shop/approach','shop/side','shop/alcove','shop/exitturn','shop/stairwalk','shop/clear','shop/flank','shop/cover','shop/direct','shop/retreat','shop/hall','shop/cross','shop/hallback','shop/glass','shop/early','shop/late','shop/shopback','shop/ai',
     'enemies/impact','enemies/bodies','enemies/pursuit','enemies/wound','enemies/suppress','enemies/pass','enemies/passai','enemies/floorai',
-    'enemies/counter-backout','enemies/counter-sprint','marquee/lynch']) {
-    const [start, ...tape] = JSON.parse(readFileSync('trials/'+name+'.json','utf8'));
+    'enemies/counter-backout','enemies/counter-sprint','shop/lynch']) {
+    const [start, ...tape] = JSON.parse(readFileSync('tests/routes/'+name+'.json','utf8'));
     const ai=/\/(ai|passai|floorai|counter-backout|counter-sprint|lynch)$/.test(name);
     assert.deepEqual(start,[ai?'Start':'Start+Right',1]);
     game.restartTeam(+ai);

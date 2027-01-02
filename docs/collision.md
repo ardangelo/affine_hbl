@@ -28,30 +28,23 @@ The [profile segment query](../game/level/SpatialQuery.cpp) tests the height at 
 
 ## Guard visibility and combat
 
-The [folded layout](../game/shop/Folded.hpp) puts the Arcade, Gallery and Stockroom in one physical coordinate system. The two doorways, their lintels, both vault rails, the west return and the two recessed displays use the same dimensions for the game and [Stage Designer](../tools/stage_designer/Traversal.hpp). Press A to take cover at a marked rail, jamb, [produce counter](../trials/produce/README.md) or [parked car](../trials/streets/Cars.md). Release A and press Up + A at a vaultable rail. Painted scenery and the vendor add no collision geometry.
+The [folded layout](../game/shop/Folded.hpp) uses the [sales floor](maps.md#doorway-sales-floor) for the solid panels and counters. Press A at a cover prompt. Release A and press Up + A at a vaultable rail. Painted shelf detail adds no collision geometry.
 
-* **Visibility.** The [raster](../game/render/ElbowRaster.hpp) records wall stops, lintels and counter intersections for each of 120 columns. Some peripheral pairs share a ray. In the parking section and near the produce counter all pairs share rays. Each pair uses the same low cover depth and top row for paint and actor clipping. [Guard clipping](../game/render/Sprites.cpp) evaluates those rays at each guard’s own depth. An exposed shoulder can remain visible when the pivot is hidden. The runner and guards share the row and tile limits for restoring partially covered texels. Looking down onto a low wall still shows the tread even when the near face has passed below the screen.
-* **Fire.** The [shot trace](../game/shop/Folded.cpp) clips a finite segment against closed wall panels and counter boxes, including contact at an edge. The produce counter stops shots at or below the metal lip. For a car the trace checks the low body and the inset cabin. The floor and ceiling also block shots. [Combat](../game/shop/Encounter.cpp) tries the chest, head and both shoulders in order. The player fires from the raised or lowered muzzle. A guard fires at the point chosen twelve tics before release. The runner can move or duck after that decision. If all samples are blocked, the first obstruction on the chest ray supplies the impact. A blocked lock attempt holds fire. Firing with no aligned target still spends a round.
+* **Visibility.** The [raster](../game/render/ElbowRaster.hpp) records wall stops, lintels and counter intersections for each of 120 columns. Spectrum shares 60 colour samples across the 120 columns. The [edge pass](architecture.md#exterior-profiles-on-spectrum) keeps actor openings aligned with the visible lip in each column. [Guard clipping](../game/render/Sprites.cpp) evaluates those rays at each guard’s own depth. An exposed shoulder can remain visible when the pivot is hidden. The runner and guards share the row and tile limits for restoring partially covered texels. Looking down onto a low wall still shows the tread even when the near face has passed below the screen.
+* **Fire.** The [shot trace](../game/shop/Folded.cpp) clips a finite segment against closed wall panels and counter boxes, including contact at an edge. The floor and ceiling also block shots. [Combat](../game/shop/Encounter.cpp) tries the chest, head and both shoulders in order. The player fires from the raised or lowered muzzle. A guard fires at the point chosen twelve tics before release. The runner can move or duck after that decision. If all samples are blocked, the first obstruction on the chest ray supplies the impact. A blocked lock attempt holds fire. Firing with no aligned target still spends a round.
 * **Timing.** The runner plants both feet during a manual quarter-turn. Player fire is suppressed through the turn, which has seven intermediate frames. After the turn, a living guard on the current leg can be targeted immediately if forward, aligned and reachable. Crossing the Gallery exposure line or firing on that leg alerts the guards. Their existing reaction timers start counting down. Backing up does not reset awareness. A new run does.
 * **Feedback.** The final camera projects the selected aim point and the saved endpoints of incoming shots. Camera shake and sprite masking have no effect on damage. A shoulder camera can see past a jamb that blocks the muzzle. A guard behind the camera can still hit the runner, and a rail behind both actors provides no protection.
 
 ### How guards use cover
 
-Each Marquee post has a [shelter near a counter](../game/shop/Tactics.cpp). A guard who withdraws reaches that point before ducking, then rises to peek. Aggressors can flank while another guard aims or fires. They choose a route from the last observed position. A guard covering the withdrawal holds the firing lane.
+Each guard post has a [shelter near a counter](../game/shop/Tactics.cpp). A guard who withdraws reaches that point before ducking, then rises to peek. Aggressors can flank while another guard aims or fires. They choose a route from the last observed position. A guard covering the withdrawal holds the firing lane.
 
 When the countdown reaches twelve tics, the guard checks the exposed chest, head and shoulders. Crouching and leaning move these samples. The guard selects a target, applies [spread](../game/shop/Accuracy.hpp) once and holds the resulting bearing through release. The shot checks the committed point against the current body and intervening cover. A close miss or wound can [interrupt the attack](../game/shop/Pressure.hpp).
 
-Compare the [near miss](../trials/enemies/suppress.json) with the [wound](../trials/enemies/wound.json). Both recordings interrupt the first guard at publication 226. Pressure lasts 14 tics after the miss and 22 after the wound. The cartridge upload check verifies the withdrawal, peek and return to aiming.
+Compare the [near miss](../tests/routes/enemies/suppress.json) with the [wound](../tests/routes/enemies/wound.json). Both recordings interrupt the first guard at publication 226. Pressure lasts 14 tics after the miss and 22 after the wound. The cartridge upload check verifies the withdrawal, peek and return to aiming.
 
-### Reproducing the threshold
+### Check a shot at cover
 
-Follow the `early` route in the [combat replay](../tools/shop_replay.lua). After the vault, wait through tic 137, walk forward through 141 and sprint through 155. Turn right with B + Right, sprint one more tic, strafe right through 171 and take cover on 172. Wait through 176, then hold R.
-
-| Completed tic | Expected result |
-| ---: | --- |
-| 164 | Three player health, Mechanic timer still at 68 |
-| 184 | Lock before exposure, timer still at 68 |
-| 185 | R + A takes the Mechanic from two health to one and starts the timer at 67 |
-| 203 | After holding aim through 196 and steering right through 202, the second shot defeats the Mechanic with all three player health points intact |
+Use `make preview PROFILE=cartridge ROUTE=enemies/suppress` and repeat with `ROUTE=enemies/wound`. Compare the guard’s exposed shoulder, the impact position and the first frame of withdrawal. Run `make test-parity` to check the shared simulation on both GBA targets. See [release captures](testing.md#compare-the-two-targets).
 
 The [renderer tests](../tests/renderer_tests.cpp) compare isolated guard pixels to unobstructed artwork and scenery, test contact points in both directions and check the overhead tread. The four body samples approximate exposure. A visible sliver of clothing alone need not be a valid target.

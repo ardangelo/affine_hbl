@@ -151,6 +151,16 @@ endif
 
 include tools/assets.mk
 
+ifeq ($(CART)-$(LIGHTING),1-spectrum)
+$(GB)/game/render/Turn.iwram.gba.o: $(GB)/prelit.bin
+$(GB)/game/render/Turn.iwram.gba.o: GBA_CXXFLAGS += -DPRELIT_COLUMNS=\"$(GB)/prelit.bin\"
+$(GB)/prelit.bin: tools/prelight.cpp game/generated/demo_assets.gen.hpp
+	@mkdir -p $(@D)
+	g++ -std=c++17 -I. $< -o $(@D)/prelight
+	$(@D)/prelight > $@.tmp
+	mv $@.tmp $@
+endif
+
 ifeq ($(LONGPLAY),1)
 # Keep the corner camera and HUD at full speed on the return vault.
 LONGPLAY_SPEED := %.iwram.gba.o $(GB)/game/render/Sprites.gba.o $(GB)/system/Hud.gba.o $(GB)/game/shop/Corner.gba.o
@@ -253,7 +263,7 @@ asset-compare: cartridge multiboot
 .PHONY: cartridge test-cartridge test-multiboot test-parity preview
 cartridge: main.gba check-gba-link
 
-FLOOR_ROUTES := marquee/approach marquee/side marquee/alcove marquee/exitturn marquee/stairwalk marquee/direct marquee/flank marquee/cover marquee/clear marquee/retreat marquee/hall marquee/cross marquee/hallback marquee/glass marquee/early marquee/late marquee/shopback
+FLOOR_ROUTES := shop/approach shop/side shop/alcove shop/exitturn shop/stairwalk shop/direct shop/flank shop/cover shop/clear shop/retreat shop/hall shop/cross shop/hallback shop/glass shop/early shop/late shop/shopback
 FLOOR_ROUTES += enemies/impact enemies/bodies enemies/wound enemies/suppress enemies/pursuit enemies/pass
 .PHONY: cartridge-probe
 cartridge-probe: cartridge
@@ -265,8 +275,8 @@ visibility-sweep: $(CANONICAL) build/guard_art.hpp
 	python3 -m tools.check_visibility --sweep
 
 test-cartridge: cartridge-probe verify-guards
-	python3 tools/check_routes.py --target cart $(FLOOR_ROUTES) marquee/ai enemies/passai enemies/floorai \
-	    enemies/counter-backout enemies/counter-sprint marquee/lynch
+	python3 tools/check_routes.py --target cart $(FLOOR_ROUTES) shop/ai enemies/passai enemies/floorai \
+	    enemies/counter-backout enemies/counter-sprint shop/lynch
 
 test-multiboot: multiboot verify-resident
 	$(MAKE) LONGPLAY=1 CART=0 AUDIO=0 LIGHTING=exposure BENCHMARK=1 build/gba-bench-longplay/main.gba
@@ -276,10 +286,10 @@ test-parity: cartridge multiboot
 	python3 tools/verify_status.py --report build/parity.json main.gba build/gba-silent-longplay/main.gba $(FLOOR_ROUTES)
 
 # Capture the actual release ROM with mGBA. Never substitute a host sampler.
-ROUTE ?= marquee/clear
+ROUTE ?= shop/clear
 preview: $(if $(filter multiboot,$(PROFILE)),multiboot,cartridge)
 	$(if $(filter cartridge multiboot,$(PROFILE)),,$(error PROFILE must be cartridge or multiboot))
-	python3 tools/capture_route.py trials/$(ROUTE).json $(if $(filter multiboot,$(PROFILE)),build/gba-silent-longplay/main.gba,main.gba) build/preview/$(PROFILE)/$(ROUTE)
+	python3 tools/capture_route.py tests/routes/$(ROUTE).json $(if $(filter multiboot,$(PROFILE)),build/gba-silent-longplay/main.gba,main.gba) build/preview/$(PROFILE)/$(ROUTE)
 
 # The DVD slice has its own asset layout, linker audit and source branch.
 # Stage a clean snapshot without switching branches or touching main.gba.
@@ -302,7 +312,7 @@ pocket-test: pocket
 	cd $(POCKET_BUILD)/src && python3 "$(abspath tools/check_routes.py)" pocket/route pocket/recovery --target pocket
 
 # Preserve the playable street, car cover and earlier renderer together.
-# Pin the original sources so rebuilding them never overwrites Marquee.
+# Pin the original sources so rebuilding them never overwrites Last Copy.
 LAST_COPY_REF := 0710fbbd3c823dde564db249ca6da514ba657715
 LAST_COPY_DIR := build/last-copy
 .PHONY: last-copy last-copy-cars
@@ -321,7 +331,7 @@ last-copy-cars: last-copy
 	cp .omp/skills/mgba-development/project.json $(LAST_COPY_DIR)/.omp/skills/mgba-development/
 	cd $(LAST_COPY_DIR) && python3 tools/check_routes.py --target cart streets/row streets/park streets/front streets/east
 
-.PHONY: team-test team-mgba marquee-test
+.PHONY: team-test team-mgba
 team-test: $(CANONICAL)
 	$(MAKE) -C tests sales_floor.exe
 	tests/sales_floor.exe
@@ -331,10 +341,6 @@ team-mgba: cartridge-probe
 	python3 -m tools.team.coop all --capture
 	python3 -m tools.team.coop all --approach --capture
 	python3 -m tools.team.coop all --original
-
-marquee-test: shop-mgba test-multiboot test-parity play-test
-	python3 tests/marquee/verify_threshold.py
-	python3 tests/marquee/check.py
 
 check: guard-test
 	python3 -m unittest tools.test_compile_map tools.test_assets tools.test_catalog tools.test_profiles tools.test_audio_budget tools.test_sales_floor tools.test_coop

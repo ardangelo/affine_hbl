@@ -11,7 +11,22 @@ import tempfile
 from profile_renderer import measure_route, profile_pacing, run, symbols
 
 
-def replay(args, name, out):
+def check_screenshot(path, expected, reference):
+    if expected != reference["png"]:
+        raise SystemExit(f"Stale scenario hash for {path.name}, regenerate the mGBA scenarios")
+    if sha256(path.read_bytes()).hexdigest() == expected:
+        return
+    # libpng versions can encode identical pixels differently. Preserve
+    # the native dimensions and compare every decoded channel in row order.
+    from PIL import Image
+    with Image.open(path) as image:
+        if (image.size != (240, 160) or image.mode != "RGB" or
+                sha256(image.convert("RGBA").tobytes()).hexdigest() != reference["rgba"]):
+            raise SystemExit(f"Unexpected pixels {path.name}")
+    print(path.name, "same pixels, different PNG encoding")
+
+
+def replay(args, name, out, screenshots):
     scenario = json.loads(Path(f".omp/scenarios/{name}.json").read_text())
     script = []
     for action in scenario["actions"]:
@@ -33,18 +48,7 @@ def replay(args, name, out):
     for test in scenario["expect"]:
         if "artifact" in test:
             path = out / Path(test["artifact"]).name
-            if sha256(path.read_bytes()).hexdigest() != test["sha256"]:
-                # Different libpng builds can encode identical pixels differently.
-                # Require the original pinned file and exact decoded pixels.
-                from PIL import Image
-                reference = Path("tests/marquee/views") / path.name
-                if not reference.is_file() or sha256(reference.read_bytes()).hexdigest() != test["sha256"]:
-                    raise SystemExit(f"Unexpected image {path.name}")
-                with Image.open(path) as current, Image.open(reference) as approved:
-                    if (current.size != approved.size or current.mode != approved.mode or
-                            current.convert('RGBA').tobytes() != approved.convert('RGBA').tobytes()):
-                        raise SystemExit(f"Unexpected pixels {path.name}")
-                print(path.name, "same pixels, different PNG encoding")
+            check_screenshot(path, test["sha256"], screenshots[path.name])
         else:
             key = test["observation"]
             value = values[key]
@@ -96,7 +100,7 @@ def main():
             out = (args.captures or Path(tmp)).resolve()
             out.mkdir(parents=True, exist_ok=True)
             for name in ("doorway", "portals"):
-                replay(args, name, out)
+                replay(args, name, out, baseline["screenshots"])
         results = profile_pacing(args, table)
         for route, target in baseline["fps"].items():
             result = results[route]

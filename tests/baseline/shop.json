@@ -1,6 +1,5 @@
 {
-  "name": "Marquee · Neon Market",
-  "romSha256": "de9696a19ec167cba0cfc821c5dbe27be47fbbb524fbaa7aabae73b0987770a9",
+  "name": "Last Copy · Spectrum",
   "fps": {
     "level": 29.86,
     "pitch": 29.86,
@@ -12,5 +11,39 @@
     "2": 20884
   },
   "pixel-probe": "21bbb21d74c1aae790da9cbe12e9cab8d617a3b5889dbcbdb16d2352e0f66f63",
-  "sprite-probe": "a5a3028f0d069983a9a1341ed5ca78e4f8a50bd103645c37c895888efa06eb7b"
+  "sprite-probe": "a5a3028f0d069983a9a1341ed5ca78e4f8a50bd103645c37c895888efa06eb7b",
+  "screenshots": {
+    "cart-early-0002.png": {
+      "png": "24aa81241d3ec9e96cfc48d0399ecb176d6e50ca38300d469685927538939682",
+      "rgba": "c5cbf05d05ae2f6b72cd0e5744678b24de5777cb75d3a6edfd1a349bc28d3ea4"
+    },
+    "cart-early-0051.png": {
+      "png": "9641cfd3bb419f4ed6f660e9167a857f014831dc103899f5f2c58d20ad2761d6",
+      "rgba": "c636527fab42b6d5536a6a4dc930402046ea0efd26c0171b75dafab190151b0f"
+    },
+    "cart-early-0149.png": {
+      "png": "2f3c1029624fa348ce6c9a0463a8c39c862fca2170d56357848ab65c7d7e7228",
+      "rgba": "80eab21d884e6df8bb9c7c7faf7e3b0fc1bd3287bc0947b9c668b3efb084029a"
+    },
+    "cart-early-0218.png": {
+      "png": "7aa49ad3f3015c58b7d93d27305c35cd96c4c78e7a8423a39a4da191fd20ca2c",
+      "rgba": "6f31230aa116f38415a57986a7ffed8e11b87ed26f1cf3398051d672309f3a1f"
+    },
+    "cart-early-0350.png": {
+      "png": "becef2108a65f87b6aafc4c80fe6386926b83d4527918e48a3431b562d661b73",
+      "rgba": "b8a12fcec6d2b1d4820d80cc950fa6b2c49e2cca2fc79c4bf930b13702bd8ad8"
+    },
+    "cart-early-0452.png": {
+      "png": "d36ceaf9ff249a50a4966394573156904b7a82d11b8e9c88765bf17900b6e033",
+      "rgba": "3baecb4233959e996e180904fa69d1f54d58d2d316732761ef3ecda6b30029d5"
+    },
+    "cart-early-0824.png": {
+      "png": "bd6749c73eaee95e6820b10acb5e36ecab3777a4df55b8077646f461f7fb84ad",
+      "rgba": "cfafacc2313033461b56465437eb4ca27c58ffdc6e18071e586f783951ead0a7"
+    },
+    "cart-early-1010.png": {
+      "png": "95d1b81a7bd5813257030cf32dc624c0ca59865fb602286f5b487d5f2d0c854b",
+      "rgba": "8ed0fa8de962cefa3ca964b03c79be22fedc3db4f50def735fb36c963f58458a"
+    }
+  }
 }

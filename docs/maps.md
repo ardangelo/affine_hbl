@@ -1,6 +1,6 @@
 # Authoring a level
 
-## Marquee
+## Doorway sales floor
 
 The active route uses `sales_floor` in [doorway.json](../maps/doorway.json). Each row gives a stable name, material, two bounds in metres for the first corner and two for the opposite corner. Keep the authored order. Projection, visibility masks, combat and cover share fixture IDs. The compiler expands obstacles by the body radius and connects 125 walkable cells. `hall_stair` describes the P09 climb and `approaches` records the other three flights.
 
@@ -110,8 +110,8 @@ Run `make generate` after editing. The renderer, movement and shot traces read t
 
 Use the optional `cover` field on a market or street rectangle to give it a low silhouette. Omit it for a full-height solid. Low solids need level ground and endpoints on the 1/32-unit grid. The low three bits of each projected Q8 plane hold its partition index. [StreetCover.hpp](../game/render/StreetCover.hpp) draws the nearest low face over the first solid wall and uses its visible top for actor clipping. Keep a full-height sight break before placing a taller low object behind another.
 
-- The market has one `"cover": "produce"` rectangle, the [Submarket fruit stand](../trials/produce/README.md) at X −6…0, Z 64…69. Keep its 6 × 5 footprint and slot 1 for the first guard's post. The top stands 2.5 units above the floor.
-- The first four street rectangles use `"cover": "sedan"`. Keep the slot IDs `Glazier`, `Ticket office`, `Hotel canopy` and `Tram` in that order. Each [car](../trials/streets/Cars.md) faces positive X. Glazier is 8 × 3 units and the others are 9 × 4. Both builds use [two stacked boxes](../trials/streets/Stacked.md) up close. The cabin reaches 4 units and sits two units in from the rear and three from the front of the 2.5-unit body.
+- The market has one `"cover": "produce"` rectangle, the Submarket fruit stand at X −6…0, Z 64…69. Keep its 6 × 5 footprint and slot 1 for the first guard's post. The top stands 2.5 units above the floor.
+- The first four street rectangles use `"cover": "sedan"`. Keep the slot IDs `Glazier`, `Ticket office`, `Hotel canopy` and `Tram` in that order. Each car faces positive X. Glazier is 8 × 3 units and the others are 9 × 4. Both builds use two stacked boxes up close. The cabin reaches 4 units and sits two units in from the rear and three from the front of the 2.5-unit body.
 
 The rectangles define movement, camera clearance and cover anchors. [Folded.cpp](../game/shop/Folded.cpp) traces fire against the same solids. Check ground height, shoulder clearance, guard sight lines and the scale assertions in [Folded.hpp](../game/shop/Folded.hpp) after a move.
 
@@ -126,7 +126,7 @@ Add properties to the increasing-Z **top linedef** of a raised, horizontal tread
 | `approach` | Maximum center distance from the approached face, in world units | 1 |
 | `landing` | Landing center distance beyond the opposite face, in world units | 0.75 |
 
-Use `near` for the lower-Z side, `far` for higher Z, or `both`. Distances must quantize to positive unsigned Q8. A usable landing needs at least one body radius. See `Intake-bed1` in [shift.json](../trials/sump07/shift.json) and the [swept clearance rules](collision.md). Partial-width barriers need separate visible geometry and are outside this format.
+Use `near` for the lower-Z side, `far` for higher Z, or `both`. Distances must quantize to positive unsigned Q8. A usable landing needs at least one body radius. See the [swept clearance rules](collision.md). Partial-width barriers need separate visible geometry and are outside this format.
 
 Place a grounded player as a named thing with its feet on the support for its entire footprint. A camera spawn is a separate marker. The client binds the thing and [pose names](stage-art.md) at build time and checks body clearance when binding. A drawable sector can have steps, slopes or portals the selected body cannot traverse.
 

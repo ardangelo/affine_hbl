@@ -96,7 +96,6 @@ void shadeTop(ObjFrame& page,const Footprint& f,bool pairedRays) {
             for (int j=0;j<n;++j) {
                 const unsigned gray=dst[j]-32;
                 if (gray<25) dst[j]-=(gray*3+4)>>3;
-                if (pairedRays) dst[j+8]=dst[j];
             }
 #endif
             y+=n;
@@ -368,12 +367,31 @@ Span clipRays(const ObjFrame& page,int first,int end,int z,int edge,uint8_t* cut
     for (int i=first;i<end;++i) {
         const int b=2*(z ? opening(page,i,z,edge).bottom : runner[i].bottom);
         *cuts++=b;
+#ifdef SHOP_EXPOSURE
         if (!(i&1) && (fullPairs || paired(i))) { *cuts++=b; ++i; }
+#endif
         lo=smaller(lo,b);
         hi=larger(hi,b);
     }
     return {uint8_t(lo),uint8_t(hi)};
 }
+
+#ifdef SHOP_TEAM
+#ifdef SYS_GBA
+__attribute__((section(".iwram9"),long_call))
+#endif
+__attribute__((noinline)) int roomAt(int first,int end) {
+    const auto& a=workspace::storage.actors;
+    int peak=0;
+    // Foot contacts usually touch the last few runs.
+    const auto* p=a.runs+a.count;
+    while (p!=a.runs && p->first>first) {
+        --p;
+        if (p->first<end) peak=larger(peak,p->cost);
+    }
+    return ObjScanlineCycles-peak;
+}
+#endif
 
 // An opaque wall occludes the runner mask down to the foot of
 // the wall. If it ends sooner, clip explicitly to the runner rays.
@@ -450,20 +468,28 @@ void place(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan,
         if (f.ry>=4 && f.rx>=8 && add(page,diag,f.x,f.y,16,plan.doubleContacts)) return;
     }
     // Budget a tile and a plain eight-pixel row for later contacts.
-    int room=ObjScanlineCycles;
     const auto& a=workspace::storage.actors;
+#ifdef SHOP_TEAM
+    int room=roomAt(f.y-8,f.y+8);
+#else
+    int room=ObjScanlineCycles;
     for (int i=0;i<a.count;++i)
         if (a.runs[i].first<f.y+8 && a.runs[i+1].first>f.y-8)
             room=smaller(room,ObjScanlineCycles-a.runs[i].cost);
+#endif
     room=larger(8,room-pending*8);
     if (!subject && f.rx>16) {
         if (flat && lo>=bottom && f.rx<=32 && room>=objCycles(64)) {
             // The double-size affine box also charges the eight rows
             // above and below the ink. Preserve later contacts there.
+#ifdef SHOP_TEAM
+            const bool fits=roomAt(f.y-16,f.y+16)>=objCycles(64)+8*pending;
+#else
             bool fits=true;
             for (int i=0;i<a.count;++i)
                 if (a.runs[i].first<f.y+16 && a.runs[i+1].first>f.y-16 &&
                     a.runs[i].cost+objCycles(64)+8*pending>ObjScanlineCycles) fits=false;
+#endif
             if (fits && add(page,diag,f.x,f.y,32,plan.doubleContacts,f.rx,f.ry)) return;
         }
         if (flat && lo<bottom && f.ry>=4 && f.y<164) {
@@ -642,6 +668,19 @@ void floorContacts(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan
 }
 }
 
+#ifdef SHOP_TEAM
+#ifdef SYS_GBA
+__attribute__((section(".iwram"),long_call))
+#endif
+__attribute__((noinline)) int rowPeak() {
+    const auto& a=workspace::storage.actors;
+    int peak=0;
+    for (const auto* p=a.runs;p!=a.runs+a.count;++p)
+        peak=larger(peak,p->cost);
+    return peak;
+}
+#endif
+
 GBA_OPTIMIZE("Os")
 void finishActors(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan,
                   const View& v,const Mobj* actors,const Mobj& player,
@@ -695,9 +734,13 @@ void finishActors(ObjFrame& page,SpriteDiagnostics& diag,const SpritePlan& plan,
     // Insert runner repairs beside the actor, ahead of the wall and
     // contact suffix. The host upload can now reuse the scenery rays.
     finishRunner(page,diag,plan);
+#ifdef SHOP_TEAM
+    diag.peakCycles=rowPeak();
+#else
     const auto& scratch=workspace::storage.actors;
     for (int i=0;i<scratch.count;++i)
         diag.peakCycles=larger(diag.peakCycles,scratch.runs[i].cost);
+#endif
     diag.entries=page.entryCount;
     diag.matrices=page.matrixCount;
     diag.fragmentBytes=page.fragmentWords*4;

@@ -95,7 +95,7 @@ local function play(keys,duration)
     end
 end
 """
-    route = json.loads(Path('trials/enemies/bodies.json').read_text())
+    route = json.loads(Path('tests/routes/enemies/bodies.json').read_text())
     for chord, duration in route:
         mask = sum(KEYS[key] for key in chord.split('+'))
         script += f'play({mask},{duration})\n'

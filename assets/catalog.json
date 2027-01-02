@@ -1,4 +1,111 @@
 {
+  "shop_finishes": {
+    "cases": {
+      "green": "till",
+      "tray": "glass",
+      "glass": "till",
+      "stock": "tray",
+      "arrival": "glass",
+      "return": "till",
+      "rear-west": "parcel",
+      "rear-middle": "parcel",
+      "rear-east": "glass"
+    },
+    "walls": {
+      "shops": {
+        "z0": ["ad3"],
+        "z1": ["plaster3"],
+        "x1": ["shelf5", "shelf3", "service1"],
+        "x0": ["shelf0", "shelf2", "shelf1"]
+      },
+      "endcap": {
+        "z0": ["column1"],
+        "z1": ["column0"],
+        "x1": ["column0"],
+        "x0": ["column3"]
+      },
+      "bay-west": {
+        "z0": ["shelf4"],
+        "z1": ["plaster0"],
+        "x1": ["column1"],
+        "x0": ["column0"]
+      },
+      "bay-east": {
+        "z0": ["shelf0"],
+        "z1": ["shelf3"],
+        "x1": ["column2"],
+        "x0": ["column0"]
+      },
+      "rear-pier": {
+        "z0": ["column3"],
+        "z1": ["column3"],
+        "x1": ["column3"],
+        "x0": ["column3"]
+      },
+      "P08-west": {
+        "z0": ["plaster1"],
+        "z1": ["shelf2"],
+        "x1": ["plaster1"],
+        "x0": ["plaster1"]
+      },
+      "P08-east": {
+        "z0": ["shelf5"],
+        "z1": ["plaster1"],
+        "x1": ["shutter0", "shelf2", "shelf4", "shelf5"],
+        "x0": ["plaster3", "plaster0", "plaster1", "shelf3"]
+      },
+      "P07-north": {
+        "z0": ["shelf4"],
+        "z1": ["plaster1"],
+        "x1": ["service2"],
+        "x0": ["plaster1"]
+      },
+      "P07-south": {
+        "z0": ["service1", "shelf3"],
+        "z1": ["plaster1", "plaster1"],
+        "x1": ["plaster1"],
+        "x0": ["plaster3"]
+      },
+      "west-south": {
+        "z0": ["plaster1", "plaster1", "plaster2"],
+        "z1": ["plaster1", "plaster1", "plaster2"],
+        "x1": ["plaster1", "plaster1", "plaster2", "plaster3", "service0", "plaster1", "plaster3"],
+        "x0": ["shelf1", "shelf3", "shelf4", "shutter1", "service0", "shelf4", "plaster2"]
+      },
+      "neon-south": {
+        "z0": ["shelf5", "shutter1", "shelf2", "shelf4", "shelf3", "shutter0", "shelf0", "shelf1"],
+        "z1": ["shelf5", "shutter1", "shelf2", "shelf4", "shelf3", "shutter0", "shelf0", "shelf1"]
+      },
+      "landing-west": {
+        "z0": ["shelf2"],
+        "z1": ["shelf2"],
+        "x1": ["column1"],
+        "x0": ["column1"]
+      },
+      "bay-south": {
+        "z0": ["shutter0"],
+        "z1": ["plaster1"],
+        "x1": ["plaster1"],
+        "x0": ["plaster2"]
+      },
+      "bay-north": {
+        "z0": ["plaster1"],
+        "z1": ["plaster1"],
+        "x1": ["shutter1"],
+        "x0": ["plaster1"]
+      }
+    }
+  },
+  "shop_materials": {
+    "shelf": "scenery/dvd-shelf.png",
+    "shutter": "scenery/dvd-shutter.png",
+    "packing": "scenery/dvd-packing.png",
+    "plaster": "scenery/dvd-plaster.png",
+    "tray": "scenery/dvd-tray.png",
+    "glass": "scenery/dvd-glass.png",
+    "till": "scenery/dvd-till.png",
+    "parcel": "scenery/dvd-parcel.png"
+  },
   "cover": {
     "sedan-long": "scenery/sedan-long.png",
     "sedan-end": "scenery/sedan-end.png",
@@ -12,11 +119,11 @@
     "ice-front": "scenery/ice-front.png",
     "ice-end": "scenery/ice-end.png",
     "ice-top": "scenery/ice-top.png",
-    "header": "scenery/marquee-sign.png",
-    "stockwall": "scenery/marquee-wall.png",
-    "case": "scenery/marquee-case.png",
+    "header": "scenery/market-sign.png",
+    "stockwall": "scenery/market-wall.png",
+    "case": "scenery/market-case.png",
     "cafe": "scenery/brady-cafe.png",
-    "rack": "scenery/marquee-rack.png",
+    "rack": "scenery/market-rack.png",
     "stall": "scenery/stall.png",
     "court": "scenery/veranda-court.png",
     "canopy": "scenery/veranda-canopy.png",

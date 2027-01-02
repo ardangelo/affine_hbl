@@ -1,4 +1,4 @@
-"""Capture the same Marquee tics in mGBA and inspect the source art before packing."""
+"""Capture the same gameplay tics in mGBA and inspect the source art before packing."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -47,7 +47,7 @@ def source_sheet():
 
 
 def comparison():
-    route = json.loads(Path("trials/marquee/early.json").read_text())
+    route = json.loads(Path("tests/routes/shop/early.json").read_text())
     samples = [(2, "Neon"), (130, "Landing"), (218, "Shop 1"), (350, "Hall"),
                (452, "Shop 2"), (824, "Exit"), (1010, "Market")]
     board = Image.new("RGB", (1060, 40+326*len(samples)), DARK)

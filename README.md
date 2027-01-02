@@ -1,10 +1,8 @@
-# Affine HBlank · Last Copy / Marquee
+# Affine HBlank · Last Copy
 
 [Build and run](#run-it) · [Controls](#controls) · [Engine guides](#work-on-the-engine)
 
 Lead Lynch and Kane from the neon entrance at P12 to the market at P11. Six defenders remember their positions and injuries when you double back.
-
-![CRT descent](tests/marquee/views/cart-early-0051.png) ![First DVD shop](tests/marquee/views/cart-early-0218.png) ![Middle Hall](tests/marquee/views/cart-early-0350.png)
 
 1. Descend past the CRTs, turn right at the cases and take the short flight down to the first DVD shop. Turn left toward the pink sign.
 2. Hold the main aisle behind the counters or flank around the central block through the rear passage.
@@ -12,9 +10,6 @@ Lead Lynch and Kane from the neon entrance at P12 to the market at P11. Six defe
 4. Turn right at either crossing, left into the long aisle, left again at its far end and right at the final opening.
 5. Turn left at P10, follow the shuttered service corridor and climb to the market.
 
-![Second shop](tests/marquee/views/cart-early-0452.png) ![Exit hall](tests/marquee/views/cart-early-0824.png) ![Market](tests/marquee/views/cart-early-1010.png)
-
-These are native mGBA frames from the [full traversal](trials/marquee/early.json). See the [verification record](tests/marquee/verification.json) and [previous game and reusable scenery](assets/library/README.md).
 
 ## Run it
 
@@ -32,9 +27,9 @@ Both GBA releases use the same map, movement, six opponents, cover and exit. Car
 
 `make main.gba check-gba-link` builds and audits the default cartridge. Plain `make` also builds SDL when `sdl2-config` is available. Run `make generate` after editing art, map data or generators. If the GBA toolchain runs in a separate container, you can run `make longplay-assets` on the host first and share the working tree. See [assets](docs/assets.md), [lighting](docs/lighting.md) and [testing](docs/testing.md).
 
-Use `make preview PROFILE=cartridge ROUTE=marquee/early` or `make preview PROFILE=multiboot ROUTE=marquee/early` to capture release frames with headless mGBA. Compare them in `build/preview/<profile>/marquee/early/`. The standalone browser game uses Spectrum.
+Use `make preview PROFILE=cartridge ROUTE=shop/early` or `make preview PROFILE=multiboot ROUTE=shop/early` to capture release frames with headless mGBA. Compare them in `build/preview/<profile>/shop/early/`. The standalone browser game uses Spectrum.
 
-For the **older Pocket trial**, run `make pocket` for the silent three-guard pistol slice in `build/pocket.gba`. The target exports the tested revision of the separate `codex/pocket` branch under `build/pocket-target/` and leaves the cartridge and working tree in place. The Git object for that branch must be available locally. Set `POCKET_REF` to test another commit from that branch. Run `make pocket-test` to check the asset and link budgets, combat, knockdown and recovery on the native core and in mGBA.
+For the **independent Pocket build**, run `make pocket` for the silent three-guard pistol slice in `build/pocket.gba`. The target exports the tested revision of the separate `codex/pocket` branch under `build/pocket-target/` and leaves the cartridge and working tree in place. The Git object for that branch must be available locally. Set `POCKET_REF` to test another commit from that branch. Run `make pocket-test` to check the asset and link budgets, combat, knockdown and recovery on the native core and in mGBA.
 
 ## Controls
 
@@ -82,17 +77,11 @@ Handicam starts enabled. Hold Select and press Start for free inspection on cart
 
 Run `make last-copy` to build the original cartridge and multiboot game under `build/last-copy/`. Run `make last-copy-cars` to exercise the four street recordings with mGBA. Both targets use the [archived implementation](assets/library/README.md) and leave the active ROMs in place.
 
-## Play the separate Sump 07 trial
-
-Last Copy and Sump 07 share an [actor-controlled player](docs/gameplay.md#grounded-player), [terrain collision and cover](docs/collision.md), and a [third-person follow camera](docs/camera.md). Sump 07 exercises these systems with its own character and encounter.
-
-Run `make -C trials/sump07 gba` and open `build/sump07/Sump07.gba` in mGBA. The [encounter guide](trials/sump07/README.md) covers controls, art sources and the timed replay. The trial links the engine with its own entry point and generated assets. Last Copy uses the full route in `maps/doorway.json`.
-
 ## Animate the runner in Blender
 
 Start with the [sprite guide](docs/sprite-art.md) and [shared character workflow](docs/assets.md#character-artwork). Both builds read the same indexed masters. Run `make character-test` after editing the masters or pose selection.
 
-With the three packed characters and four weapon models in `build/kl2/`, run `make runner-rig` to create `build/runner/runner.blend` with Lynch, Roof-01 and Electro-04 on a shared armature with keyed weapons and hand targets. [The art guide](gfx/lava-castle/README.md#gameplay-runner) explains how to edit and bake the atlas. Normal builds use the checked-in art. After `make shop-mgba`, open `build/shop/Armory.html` to compare the four firearms, unarmed movement and both cameras using captures from the release ROM.
+With the three packed characters and four weapon models in `build/kl2/`, run `make runner-rig` to create `build/runner/runner.blend` with Lynch, Roof-01 and Electro-04 on a shared armature with keyed weapons and hand targets. [The art guide](gfx/lava-castle/README.md#gameplay-runner) explains how to edit and bake the atlas. Normal builds use the checked-in art. Use [release captures](docs/testing.md#compare-the-two-targets) to check the poses at play size.
 
 ## Edit maps in Blender
 

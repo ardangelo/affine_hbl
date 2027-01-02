@@ -6,7 +6,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from trials.produce.bake import photocraft, process
+from tools.kane.photocraft.bake import photocraft, process
 from tools.runner.bake import ART, OUT, PALETTE, indexed, finish, stabilize
 from tools.runner_poses import ANGLES, aim_layout, cover_available
 

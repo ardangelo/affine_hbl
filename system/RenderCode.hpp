@@ -17,6 +17,27 @@ __attribute__((noipa, optimize("Os"))) inline void copy(const unsigned* first,
     // burst during visible scanlines disrupts affine rows on NO$GBA.
     // Compare addresses against the last full burst. The linker gives
     // word-aligned EWRAM images, with no padding available at the end.
+#if defined(SHOP_CARTRIDGE) && defined(SHOP_GAME) && !defined(SHOP_EXPOSURE)
+    // Reduce taken branches on the large overlays, keeping the same
+    // maximum interrupt latency and retaining the short final burst.
+    const unsigned blockEnd = unsigned(end) - 40 * sizeof(unsigned);
+    if (unsigned(first) <= blockEnd) {
+        asm volatile("1:\n\t"
+                     "ldmia %0!, {r2-r11}\n\t"
+                     "stmia %1!, {r2-r11}\n\t"
+                     "ldmia %0!, {r2-r11}\n\t"
+                     "stmia %1!, {r2-r11}\n\t"
+                     "ldmia %0!, {r2-r11}\n\t"
+                     "stmia %1!, {r2-r11}\n\t"
+                     "ldmia %0!, {r2-r11}\n\t"
+                     "stmia %1!, {r2-r11}\n\t"
+                     "cmp %0, %2\n\t"
+                     "bls 1b"
+                     : "+&r"(first), "+&r"(dst)
+                     : "r"(blockEnd)
+                     : "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "cc", "memory");
+    }
+#endif
     const unsigned lastBurst = unsigned(end) - 10 * sizeof(unsigned);
     if (unsigned(first) <= lastBurst) {
         asm volatile("1:\n\t"

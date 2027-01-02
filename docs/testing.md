@@ -13,7 +13,10 @@ python3 -m tools.test_profiles --render
 make main.gba check-gba-link
 make main-sdl.exe
 make viewer-test viewer
-make marquee-test
+make shop-mgba
+make test-multiboot
+make test-parity
+make play-test
 make asset-report asset-compare
 
 make main.gba check-gba-link
@@ -22,21 +25,26 @@ python3 tools/regression.py --host
 python3 tools/regression.py --gba --stress --captures build/captures
 ```
 
-`make check` runs Python map and asset tests plus AddressSanitizer audio listener, math, register and renderer tests. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
+`make check` runs Python map and asset tests plus AddressSanitizer audio listener, math, register and renderer tests. The actor and surface tests also cover openings, runner clipping, fixed scenery layout and repeated views. Run `make -C tests surface-sweep` after `make check` for the full pose sweep. The browser build type-checks the viewer and compiles the engine to Wasm. For UI changes use the [HTTP viewer](../README.md), inspect both tabs and try movement, pitch, shadows and reset.
 
-### Marquee on mGBA 0.10.5
+### Compare the two targets
 
-`make marquee-test` runs the following checks and compares the results with [approved frames](../tests/marquee/views/) and [recorded measurements](../tests/marquee/verification.json). The cartridge and multiboot ROMs come from the same map. The parity run writes `build/parity.json` after checking every published tic. The final check requires the complete shared route set, the reviewed field and tic counts, and all reference filenames. It recomputes the co-op summaries from the four traces per tape. To review new captures, compare the same publication on each target before changing the reference images or the manifest. Regenerate the scenario addresses after building the default Spectrum ELF. Playback uses the [Marquee inputs](../trials/marquee/early.json).
+The GBA tests replay [shop routes](../tests/routes/shop/) and [combat routes](../tests/routes/enemies/) against the same Doorway map. Use mGBA 0.10.5 for release comparisons. To inspect the [full traversal](../tests/routes/shop/early.json), run both commands from the repository root.
+
+```sh
+make preview PROFILE=cartridge ROUTE=shop/early
+make preview PROFILE=multiboot ROUTE=shop/early
+```
+
+Compare the same gameplay publication under `build/preview/cartridge/shop/early/` and `build/preview/multiboot/shop/early/`. Check that cover, actor positions and stair contacts agree across lighting and art changes. For a shorter check, set `ROUTE=shop/approach` or `ROUTE=enemies/wound`.
 
 | Check | Coverage |
 | --- | --- |
 | `make test-cartridge` | 23 shared routes plus six partner and camera routes, streamed OBJ readback |
 | `make test-multiboot` | The same 23 solo routes, resident guard and wall data before and after a camera pan |
-| `make test-parity` | 443 named gameplay fields per tic over 13,031 tics |
+| `make test-parity` | Compares gameplay fields at each shared tic and writes `build/parity.json` |
 | `make team-mgba` | Independent Lynch and Kane streams, fixed and switching camera focus, 188 gameplay fields on the stress, original and landing tapes |
-| `make play-test` | 29 embedded Wasm routes including both counter passes and the solo controller tape |
-| `python3 tests/marquee/verify_threshold.py` | 90 exact floor coordinates per ROM and the eastward and westward P08 window boundaries |
-| `python3 tests/marquee/check.py` | Timings and all 124 release and co-op reference images after the runs above |
+| `make play-test` | Embedded Wasm routes including both counter passes and the solo controller tape |
 
 `make shop-mgba` runs the cartridge and co-op checks. The release check requires a page flip every two refreshes and at most 1,210 OBJ cycles per row. A separate probe measures preparation against the two-refresh budget of 561,792 cycles. The link audit enforces [audio reserves](gba.md#audio-reserves) on the silent control and multiboot. The independent simulation uses injected input streams. Physical cable transport is still pending.
 
@@ -68,20 +76,11 @@ After the shop memory changes, the chain, fork, nested, spread and sixteen-room 
 
 The profile probe binds a single-pose actor in slot zero, rejects a floating spawn, checks a ramp and two differently marked treads, tests low headroom and traverses fork and merge openings in both directions. The Doorway tests cover step and drop limits, conservative rounding and obstructed segments.
 
-Run the following from the repository root with the same GBA, Blender and Wasm prerequisites plus Node.js.
-
-```sh
-make -C trials/sump07 check
-make -C trials/sump07 play
-make -C trials/sump07 verify
-make -C trials/sump07 mgba
-```
-
-The native test checks snapped admission, moving player pixels at both jambs, camera recovery, held action, obstruction, damage, loss and a seven-shot clear. Verify compares Stage Designer stills and twelve Wasm frames. The emulator runs release and instrumented builds separately. Inspect `build/sump07/captures` and `performance.json` for publication intervals, peak rows, OAM use and preparation time. See the [trial guide](../trials/sump07/README.md).
+Run `python3 -m tools.test_profiles --render` for these checks and `make check` for the shared controller and renderer tests.
 
 ## Acceptance checks
 
-The active reference is [Marquee](../tests/baseline/shop.json). The [castle baseline](../tests/baseline/doorway.json) remains available for historical comparisons. Its manifest records the original ROM digest, host output hashes, timing thresholds and stress histogram. A new linked image has its own digest.
+The active reference is [the shop baseline](../tests/baseline/shop.json). The [castle baseline](../tests/baseline/doorway.json) remains available for historical comparisons. Its manifest records the original ROM digest, host output hashes, timing thresholds and stress histogram. A new linked image has its own digest.
 
 | Check | What it covers |
 | --- | --- |
@@ -91,7 +90,7 @@ The active reference is [Marquee](../tests/baseline/shop.json). The [castle base
 
 The five pacing routes and the stress paths use inspection controls. Pacing must reach 29.86 FPS for level 60°, narrow 30°, wide 90°, pitch and strafe. Compare [measured results](history/README.md) separately from the hardware budget. These are emulator checks. They do not certify physical hardware.
 
-When a screenshot differs, compare `build/captures` with [the reference images](../tests/marquee/views/). Check pose, actor state and input timing before changing a golden. Regenerate scenario addresses after linking. The generator measures the first publication in mGBA and aligns the initial idle wait to it. For offline regeneration use `--first-publication N` with the measured refresh of that exact ROM. Keep input durations and capture hashes fixed. Keep screenshot changes intentional and visually reviewed. Leave `.omp/skills/mgba-development/work/` untracked.
+When a screenshot differs, compare the frames in `build/captures` with captures from the last accepted build at the same publications. Check pose, actor state and input timing before changing a golden. Regenerate scenario addresses after linking. The generator measures the first publication in mGBA and aligns the initial idle wait to it. For offline regeneration use `--first-publication N` with the measured refresh of that exact ROM. Keep input durations and capture hashes fixed. Keep screenshot changes intentional and visually reviewed. Leave `.omp/skills/mgba-development/work/` untracked.
 
 ## Developer builds
 

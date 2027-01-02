@@ -20,7 +20,7 @@ ASSET_INPUTS := $(CHARACTER_ART) tools/aim_art.py tools/character_poses.py tools
     $(addprefix tools/,build_assets.py generate_demo_assets.py compile_map.py \
     diagnostics.py camera_path.py render_plan.py visibility.py graph_plan.py portal_views.py runner_art.py runner_team.py runner_poses.py shop_walls.py \
     shopfront.py street_props.py market_art.py street_art.py shop_sky.py \
-    shop_planes_art.py shop_lighting.py side_art.py stonework.py)
+    shop_materials.py shop_planes_art.py shop_lighting.py side_art.py stonework.py)
 BINDINGS := demo_assets.gen.hpp profile.gen.hpp runner_art.gen.hpp
 CANONICAL := $(addprefix game/generated/,$(BINDINGS) diagnostics.gen.hpp \
     doorway_map.gen.hpp doorway.json doorway.analysis.json) \

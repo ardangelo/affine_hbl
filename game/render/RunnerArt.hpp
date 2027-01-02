@@ -4,6 +4,12 @@
 #include "Sprites.hpp"
 #include "math/division.hpp"
 
+#if defined(SYS_GBA) && defined(SHOP_CARTRIDGE) && defined(SHOP_ELBOW)
+#define RUNNER_CODE __attribute__((section(".iwram5")))
+#else
+#define RUNNER_CODE TURN_CODE
+#endif
+
 namespace runner64 {
 // The two characters use identical logical pose indices, but their part
 // banks and sparse sets of shared leg tiles need not have the same order.
@@ -245,10 +251,10 @@ inline unsigned doublePixels(unsigned group) {
     return zoomPairs[group&255] | (unsigned(zoomPairs[group>>8])<<16);
 }
 
-// Expand while the turn overlay is resident. The mask visits each
+// Expand while the runner overlay is resident. The mask visits each
 // occupied tile in scan order without waiting for external code fetches.
 #if defined(SYS_GBA) && defined(TURN_CODE)
-TURN_CODE __attribute__((noinline)) GBA_OPTIMIZE("O2")
+RUNNER_CODE __attribute__((noinline)) GBA_OPTIMIZE("O2")
 #endif
 static inline void expandBody(uint16_t* tile,unsigned bank) {
     for (unsigned half=0;half<2;++half) {
@@ -277,7 +283,7 @@ struct Pose {
 };
 
 #if defined(SYS_GBA) && defined(TURN_CODE)
-TURN_CODE __attribute__((noinline))
+RUNNER_CODE __attribute__((noinline))
 #endif
 GBA_OPTIMIZE("O2") static inline void unpack(unsigned key,volatile uint16_t* dest) {
     constexpr unsigned raw=sizeof(direct)/32;
@@ -368,14 +374,14 @@ struct Pose {
 // Reflect in scratch memory to avoid reading the inactive OBJ bank.
 // A mirrored key can only point back to a normal, unreflected tile.
 #if defined(SHOP_LONGPLAY) && defined(SYS_GBA)
-TURN_CODE __attribute__((noinline))
+RUNNER_CODE __attribute__((noinline))
 #else
 GBA_COLD_CODE
 #endif
 GBA_OPTIMIZE("Os") static void reflect(unsigned offset,volatile uint16_t* dest);
 
 #ifdef SYS_GBA
-TURN_CODE __attribute__((noinline,target("thumb")))
+RUNNER_CODE __attribute__((noinline,target("thumb")))
 #endif
 GBA_OPTIMIZE("Os") static void unpack(unsigned offset,volatile uint16_t* dest) {
 #ifdef SHOP_LONGPLAY

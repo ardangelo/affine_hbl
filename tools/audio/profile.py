@@ -28,7 +28,7 @@ from .routes import SCENARIOS
 
 BUILD = Path("build/audio")
 OUT = BUILD / "release"
-PEARL = Path("trials/radio")
+HERE = Path(__file__).resolve().parent
 RATE = 32768
 CYCLES = budget.FRAME_CYCLES // 2
 # mGBA 0.10.5 without BIOS starts on line 126. The first frame ends at VBlank.
@@ -37,7 +37,7 @@ PERIOD = {name: LENGTH[name] for name in ("menu", "radio", "caught")}
 
 
 def tape(name="early", count=None):
-    route = json.loads(Path(f"trials/marquee/{name}.json").read_text())
+    route = json.loads(Path(f"tests/routes/shop/{name}.json").read_text())
     return "".join(f"{sum(KEYS[k] for k in keys.split('+'))} {ticks*2}\n"
                    for keys, ticks in route[:count])
 
@@ -60,7 +60,7 @@ ROUTES = {
     "p11": "0 84\n" + tape() + "0 400\n",
     # Match the release cadence test, including the post-arrival sprint.
     "shopback": "0 82\n" + tape("shopback"),
-    "effects": (PEARL / "vox/test.txt").read_text(),
+    "effects": (HERE / "effects-input.txt").read_text(),
     "walk": "0 84\n" + PASS,
     "pause": "0 84\n" + tape(count=26) + "0 70\n6 6\n0 60\n4 6\n0 120\n",
     # The current route fires on each of the eight trigger presses.
@@ -109,7 +109,7 @@ def build_capture():
     binary = OUT / "capture"
     tmp = OUT / f"capture-{os.getpid()}"
     subprocess.run(["gcc", "-O2", "-DUSE_DEBUGGERS", "-DM_CORE_GBA", f"-I{src}/include",
-                    f"-I{lib}/include", PEARL / "capture.c", f"-L{lib}",
+                    f"-I{lib}/include", HERE / "capture.c", f"-L{lib}",
                     f"-Wl,-rpath,{lib.resolve()}", "-lmgba", "-o", tmp], check=True)
     tmp.replace(binary)
     return binary

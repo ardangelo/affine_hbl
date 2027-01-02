@@ -61,6 +61,9 @@ struct SpritePlan {
     uint8_t kaneAction{}, kaneView{};
     bool playingKane{};
     bool fullBody{};
+#ifndef SHOP_EXPOSURE
+    bool independent{}; // Two live player simulations share the frame budget.
+#endif
     // One-based environmental exposure. Zero uses the free movement bank.
     static constexpr unsigned shelterCount=246, sceneCount=shelterCount+83;
     // Load and land follow the downed poses to preserve all existing pose numbers.

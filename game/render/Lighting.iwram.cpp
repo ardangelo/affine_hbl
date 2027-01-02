@@ -111,18 +111,22 @@ __attribute__((section(".iwram"))) constexpr FoldedEffects foldedEffects{};
 GBA_OPTIMIZE("O2") void foldedLighting(const LightingFrame& lighting,PaletteFrame& palette) {
     constexpr unsigned base=tonc::BG_AFF_64x64|tonc::BG_8BPP|tonc::BG_SBB30;
     for (unsigned y=0;y<160;++y) {
-        const auto line=lighting.rows[y];
-        const unsigned mosaic=line.back.lightLevel&FrontMosaic ? tonc::BgMosaic::mask : 0;
-        palette.controls[y]={uint16_t(base|(line.front.bank<<2)|mosaic|1),
-                             uint16_t(base|(line.back.bank<<2)|2)};
+        // Read the packed line once, including the spare mosaic bit.
+        // Most rows have no second plane. Extract the foreground level
+        // directly from this word rather than fetching both bytes again.
+        const uint32_t key=lightKey(lighting.rows[y]);
+        const unsigned mosaic=(key>>25)&tonc::BgMosaic::mask;
+        palette.controls[y]={uint16_t(base|(key&12)|mosaic|1),
+                             uint16_t(base|((key>>16)&12)|2)};
         auto& dst=palette.effects.rows[y];
-        if (line.back.group==InvalidLightingGroup) {
-            const auto& effect=foldedEffects.rows[line.front.lightLevel];
-            dst.blendControl=effect.blendControl;
-            dst.blendAlpha=effect.blendAlpha;
-            dst.blendY=effect.blendY;
+        if (((key>>16)&3)==InvalidLightingGroup) {
+            const auto& fx=foldedEffects.rows[(key>>8)&31];
+            dst.blendControl=fx.blendControl;
+            dst.blendAlpha=fx.blendAlpha;
+            dst.blendY=fx.blendY;
             continue;
         }
+        const auto line=__builtin_bit_cast(LightingLine,key);
         const auto& a=foldedEffects.rows[line.front.group==InvalidLightingGroup ? 31 : line.front.lightLevel];
         const auto& b=foldedEffects.rows[line.back.lightLevel];
         const auto& darkest=a.blendY>b.blendY ? a : b;

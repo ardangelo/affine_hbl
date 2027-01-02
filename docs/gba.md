@@ -13,7 +13,7 @@ One refresh takes 280,896 CPU cycles. A two-refresh interval gives 561,792 cycle
 | Cartridge | The load image lives in Game Pak ROM. Runtime state, copied code and working storage consume RAM. The audio and silent control builds have independent link maps. |
 | Longplay multiboot | The unpadded image and zero-fill share 256 KiB of EWRAM. Count the overlay load images here too. The [private linker layout](../tools/longplay_link.py) gives scratch storage the resident code’s original load address after relocation to IWRAM. The 120 low face planes occupy 240 bytes of zero-filled EWRAM outside this region. Never overwrite an overlay source. |
 
-The [Spectrum trial](../trials/chromatic/README.md) records the original 865,488-byte audio cartridge at 207,060 EWRAM bytes and 28,636 peak IWRAM bytes. The pre-integration Longplay reference was 232,192 bytes padded, 235,872 EWRAM bytes and 27,396 peak IWRAM bytes. These describe those builds only. The [castle report](memory-results.md) covers a separate historical fixture.
+Use `make cartridge` and `make multiboot` to obtain current memory totals. Compare each target with its own previous link report.
 
 ## Buffer ownership
 
@@ -28,9 +28,21 @@ The geometry build slot and display slot alternate. If lighting matches the disp
 
 [RenderCode.hpp](../system/RenderCode.hpp) loads code overlays sequentially at one execution address. Geometry uses `.iwram0`, sprites use `.iwram1`, and the [folded view](architecture.md#shop-turn) and [rolling turns](architecture.md#optional-rolling-turns-in-private-fixtures) use `.iwram2`. During cartridge play, the [linker](../tools/cartridge.py) places partner drawing and contact shadows in `.iwram9` over the inspection prefix of `.iwram1`. The shared actor code stays in place. The link audit checks the boundary and the order of the partner and contact routines. Longplay omits the inspection geometry pass and keeps its contact helpers resident. Reload the appropriate phase from resident code before entering its kernels. Keep IRQ code, shared helpers and `World::Render` callable during every pass. Keep the [tile reader’s](../system/TurnBackground.hpp) tilemap and character slots stable. The project limits the peak to 28 KiB above the IWRAM base to leave space for stack and system use.
 
-In the folded game, the inspection setup and sprite classification setup run in EWRAM. The window and sprite row loops stay resident in IWRAM. The turn overlay shares one reciprocal lookup routine for both display axes. The [link audit](../tools/check_gba_link.py) checks these placements and the laser scratch storage.
+### Spectrum overlays
 
-The optional `TURN_CROWD` profile runs sprite classification in the actor overlay. Portal clipping, path setup and screen-tile repair run from `.ewram.slow` and remain callable while the overlay is live. Pass `--crowd` to the link audit to verify these placements. Admission history belongs to the view and advances across alternating pages. The [crowd tests](../trials/kl2/README.md#sixteen-actors-in-the-first-room) measure intentional omissions separately from hardware drops.
+The [linker](../tools/cartridge.py) divides the scenery kernels into ranges that share the cover address. The [dispatcher](../game/render/ElbowRaster.hpp) loads only the ranges needed by the current view. Each partial copy invalidates the previous code at those addresses.
+
+| Phase | Live code and boundary |
+| --- | --- |
+| Affine rows | The cardinal path loads the suffix of `.iwram6` starting at `__flat_end`. Other headings start at `__detail_begin` to include near-floor selection and the general plane loop. |
+| Box projection | On a scenery cache miss, restore the turn code and copy the prefix of `.iwram6` up to `__detail_begin`. Finish projection before reusing this storage. |
+| Scenery | The common part of `.iwram3` starts at `__common_begin`. Include the shop code from `__shelf_begin` when the projecting sign or its hosts need it. The stair kernel occupies the leading range. The three exterior profile routines stay resident. |
+| Actors | The gameplay prefix of `.iwram9` replaces inspection routines in `.iwram1`. Solo can skip the partner prefix. Always load the shared suffix from `__play_actors`. |
+| Runner | Cartridge uses `.iwram5` for expansion and edge repair. Longplay keeps these routines in the turn overlay. |
+
+Keep the linker symbols, [copy ranges](../system/RenderCode.hpp) and [link audit](../tools/check_gba_link.py) in sync. Code copies use interruptible CPU transfers so HBlank can publish the next scanline. Never call a displaced range before loading it again.
+
+The optional `TURN_CROWD` profile runs sprite classification in the actor overlay. Portal clipping, path setup and screen-tile repair run from `.ewram.slow` and remain callable while the overlay is live. Pass `--crowd` to the link audit to verify these placements. Admission history belongs to the view and advances across alternating pages. Track intentional omissions separately from hardware drops.
 
 ## From pages to registers
 
@@ -87,6 +99,6 @@ The [laser](../system/Hud.cpp) interpolates reciprocal camera depth from the muz
 
 Each of the 120 scenery columns records the visible vertical interval at the player's depth and the exposed rail or stair surface. The four-byte records occupy 480 bytes of zero-filled EWRAM and survive runner uploads. [Contacts](../game/render/Contacts.cpp) use these bounds to shade only the intersecting tile rows, after the raster has copied any shared stripe. A nearer wall closes the interval, a lintel lowers its upper edge and a counter raises its lower edge. If the counter extends behind the player, only the tread up to the player plane can mask it. The method supports floor-connected cover and overhead lintels with a single unobstructed interval per ray.
 
-After actor sorting and mosaic alignment, the renderer reloads the turn overlay and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. The affine object omits any texel shared with a hidden pixel. The repair pass walks inward from each boundary until it meets an intact sample. It emits only the visible ink as 8×8 screen tiles, pairing pixels during a pan. [Sprite admission](../game/render/Sprites.cpp) charges the same row, OAM and tile budgets as the other actors and inserts these fragments next to the parent without shifting matrix coefficients. If a budget fills, any remaining edge pixels stay transparent. The overlay remains loaded for the next scenery pass. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
+After actor sorting and mosaic alignment, the renderer loads the runner code and [projects those intervals](../game/render/RunnerClip.hpp) through the final OBJ matrix. The affine object omits any texel shared with a hidden pixel. The repair pass walks inward from each boundary until it meets an intact sample. It emits only the visible ink as 8×8 screen tiles, pairing pixels during a pan. [Sprite admission](../game/render/Sprites.cpp) charges the same row, OAM and tile budgets as the other actors and inserts these fragments next to the parent without shifting matrix coefficients. If a budget fills, any remaining edge pixels stay transparent. The plane pass assigns window halfwords directly to avoid a ten-byte library copy for every scanline.
 
-The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary offset. Partially masked tiles must be rewritten. The maximum is 2,048 bytes per bank per frame. Measure actual uploads with the [weapon replay](testing.md#last-copy-on-mgba-0105). Each nonempty repair tile adds 32 bytes, one OAM entry and eight row cycles.
+The [tile stream](../system/RunnerTiles.hpp) caches complete and blank tiles by dictionary offset. Partially masked tiles must be rewritten. The maximum is 2,048 bytes per bank per frame. Measure actual uploads with the [release replays](testing.md#compare-the-two-targets). Each nonempty repair tile adds 32 bytes, one OAM entry and eight row cycles.

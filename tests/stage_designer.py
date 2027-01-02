@@ -22,7 +22,7 @@ ops = bpy.ops.stage
 def checkout(root, castle=True):
     folders = ("game", "tools", "math", "system")
     if not castle:
-        folders += ("maps", "gfx/lava-castle")
+        folders += ("maps", "gfx/lava-castle", "assets")
     for folder in folders:
         shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns(
             "node_modules", "dist", "public", "__pycache__", "*.o", "*.su", "*.exe"))
@@ -223,18 +223,21 @@ def exercise_leak(root):
     source = source.replace("panel=&shelves[panelIndex(half+u,depth,eye.focal)];",
                             "panel=room==1 ? &sides[8][0][dz<0][0] : &shelves[panelIndex(half+u,depth,eye.focal)];")
     source = source.replace("[side][side ? 63-u : u]", "[side][u]")
+    raster.write_text(source)
+    planes = root / "game/render/PlaneProjection.hpp"
+    source = planes.read_text()
+    assert "maxStride=512*256" in source and "bank=far ? 0 :" in source
     source = source.replace("maxStride=512*256", "maxStride=40*256")
     source = source.replace("bank=far ? 0 :", "bank=far ? 1 :")
-    raster.write_text(source)
+    planes.write_text(source)
     encounter = root / "game/shop/Encounter.cpp"
     encounter.write_text(encounter.read_text().replace(
-        "keys &= ~(Push|Back);",
-        "keys = h.elapsed==3 ? Right : 0;").replace(
-        "keys = controls(world,keys);", "keys = controls(world,keys); if (ticks>=28 && ticks<=32) keys=0;"))
+        "keys = controls(world,keys);",
+        "keys = controls(world,keys); if (ticks==20) keys=Right; if (ticks>=28 && ticks<=32) keys=0;"))
     sprites = root / "game/render/Sprites.cpp"
     sprites.write_text(sprites.read_text().replace(
         "    if (flip) {\n        pa = -pa;",
-        "    if (boxes==2 && camera.y.raw()>400) ++pb;\n    if (flip) {\n        pa = -pa;"))
+        "    if (slot==plan.subject && camera.y.raw()>400) ++pb;\n    if (flip) {\n        pa = -pa;"))
     s = addon.open_stage(root=root)
     ops.camera()
     s.validate()
@@ -598,17 +601,5 @@ if __name__ == "__main__":
             exercise_fork(shop)
             exercise(root)
             exercise_levels(root)
-            trial = root / "trials/sump07"
-            shutil.copytree(ROOT / "trials/sump07/art", trial / "art")
-            shutil.copyfile(ROOT / "trials/sump07/shift.json", trial / "shift.json")
-            current = addon.open_stage(trial / "shift.json", root=root)
-            current.validate()
-            sector = addon.find("sector", "Intake")
-            assert sector["cover_2"] == "near" and sector["vault_2"] == "both"
-            sector["cover_2"], sector["landing_2"] = "far", 1.25
-            current.validate()
-            tread = stage.layer(json.loads(current.draft), "linedefs")[2]
-            assert stage.props(tread)["cover"] == "far" and stage.props(tread)["landing"] == 1.25
-            print("Passed: Sump cover and vault editing", flush=True)
         finally:
             addon.unregister()
